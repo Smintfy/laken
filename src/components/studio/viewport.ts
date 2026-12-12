@@ -1,0 +1,118 @@
+// Zoom and pan of the stage canvas. Like playback, the state names the asset it belongs to, so
+// selecting another asset shows it fitted without a reset effect.
+
+export const ZOOMS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64] as const;
+const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
+
+/** Room kept clear around a fitted image: the asset label above it, the transport below it. */
+const FIT_SIDE = 48;
+const FIT_TOP = 56;
+const FIT_BOTTOM = 144;
+/** A small image fitted at a large zoom leaves some air instead of touching the margins. */
+const FIT_FILL = 0.8;
+const FIT_AIR_FROM = 8;
+
+export type Vec = { x: number; y: number };
+export type Size = { width: number; height: number };
+/** The stage in CSS pixels, and how many device pixels each of those is. */
+export type Stage = Size & { dpr: number };
+
+export type View = {
+  target: string | null;
+  zoom: number | "fit";
+  /** Offset of the image center from the fitted position, in CSS pixels. */
+  pan: Vec;
+};
+
+/**
+ * Where the image lands. `level` is the zoom the user chose (the "3×" in the toolbar). `zoom` is
+ * what is drawn, in CSS pixels per art pixel: the level snapped so every art pixel covers a
+ * whole number of device pixels, which differs from the level at a fractional pixel ratio.
+ * The canvas, the hover box and hit-testing all read `zoom` and `origin`, so they agree.
+ */
+export type Geometry = { level: number; zoom: number; origin: Vec };
+
+export type ViewAction =
+  | { type: "zoom"; target: string | null; direction: 1 | -1; anchor?: Vec; stage: Stage; art: Size }
+  | { type: "pan"; target: string | null; delta: Vec; stage: Stage; art: Size }
+  | { type: "fit"; target: string | null };
+
+const fitted = (target: string | null): View => ({ target, zoom: "fit", pan: { x: 0, y: 0 } });
+
+export function resolveView(view: View, target: string | null): View {
+  return view.target === target ? view : fitted(target);
+}
+
+function drawnZoom(level: number, dpr: number): number {
+  return Math.max(1, Math.round(level * dpr)) / dpr;
+}
+
+function fitZoom(stage: Stage, art: Size): number {
+  const room = Math.min((stage.width - 2 * FIT_SIDE) / art.width, (stage.height - FIT_TOP - FIT_BOTTOM) / art.height);
+  let level = Math.min(Math.max(Math.floor(room >= FIT_AIR_FROM ? room * FIT_FILL : room), 1), MAX_ZOOM);
+  while (level > 1 && drawnZoom(level, stage.dpr) > room) level--;
+  return level;
+}
+
+function center(stage: Size): Vec {
+  return { x: stage.width / 2, y: FIT_TOP + (stage.height - FIT_TOP - FIT_BOTTOM) / 2 };
+}
+
+export function geometry(view: View, stage: Stage, art: Size): Geometry {
+  const level = view.zoom === "fit" ? fitZoom(stage, art) : view.zoom;
+  const zoom = drawnZoom(level, stage.dpr);
+  const c = center(stage);
+  const snap = (css: number) => Math.round(css * stage.dpr) / stage.dpr;
+  return {
+    level,
+    zoom,
+    origin: {
+      x: snap(c.x + view.pan.x - (art.width * zoom) / 2),
+      y: snap(c.y + view.pan.y - (art.height * zoom) / 2),
+    },
+  };
+}
+
+export function nextZoom(zoom: number, direction: 1 | -1): number {
+  const next = direction === 1 ? ZOOMS.find((z) => z > zoom) : ZOOMS.findLast((z) => z < zoom);
+  return next ?? zoom;
+}
+
+/** The art pixel under a point in stage coordinates, or null outside the image. */
+export function cellAt(geo: Geometry, art: Size, point: Vec): Vec | null {
+  const x = Math.floor((point.x - geo.origin.x) / geo.zoom);
+  const y = Math.floor((point.y - geo.origin.y) / geo.zoom);
+  return x >= 0 && y >= 0 && x < art.width && y < art.height ? { x, y } : null;
+}
+
+export function viewReducer(state: View, action: ViewAction): View {
+  const view = resolveView(state, action.target);
+  switch (action.type) {
+    case "fit":
+      return fitted(action.target);
+    case "pan": {
+      const { level } = geometry(view, action.stage, action.art);
+      return { ...view, zoom: level, pan: { x: view.pan.x + action.delta.x, y: view.pan.y + action.delta.y } };
+    }
+    case "zoom": {
+      const { stage, art } = action;
+      const geo = geometry(view, stage, art);
+      const level = nextZoom(geo.level, action.direction);
+      if (level === geo.level) return view;
+      const zoom = drawnZoom(level, stage.dpr);
+      const anchor = action.anchor ?? center(stage);
+      const ratio = zoom / geo.zoom;
+      const origin = { x: anchor.x - (anchor.x - geo.origin.x) * ratio, y: anchor.y - (anchor.y - geo.origin.y) * ratio };
+      const c = center(stage);
+      return {
+        ...view,
+        zoom: level,
+        pan: { x: origin.x + (art.width * zoom) / 2 - c.x, y: origin.y + (art.height * zoom) / 2 - c.y },
+      };
+    }
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}

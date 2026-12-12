@@ -1,0 +1,123 @@
+import type { PaintStep } from "@/lib/pxl/runtime/protocol";
+import { type Pic, rgbaBytes } from "@/lib/studio/replay";
+import type { Geometry } from "./viewport";
+
+export type StageScene = {
+  pic: Pic | null;
+  geo: Geometry | null;
+  dpr: number;
+  grid: boolean;
+  /** The step whose pixels to tint, or null. */
+  change: PaintStep | null;
+};
+
+export const GRID_MIN_ZOOM = 6;
+
+const CHECK_LIGHT = "#ffffff";
+const CHECK_DARK = "#f1f1f3";
+const BRAND = [43, 127, 255] as const;
+const TINT_ALPHA = 120;
+
+let checkerTile: OffscreenCanvas | undefined;
+
+function checker(): OffscreenCanvas {
+  if (checkerTile) return checkerTile;
+  checkerTile = new OffscreenCanvas(2, 2);
+  const ctx = checkerTile.getContext("2d")!;
+  ctx.fillStyle = CHECK_LIGHT;
+  ctx.fillRect(0, 0, 2, 2);
+  ctx.fillStyle = CHECK_DARK;
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.fillRect(1, 1, 1, 1);
+  return checkerTile;
+}
+
+function bitmap(pic: Pic): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(pic.w, pic.h);
+  canvas.getContext("2d")!.putImageData(new ImageData(rgbaBytes(pic), pic.w, pic.h), 0, 0);
+  return canvas;
+}
+
+function changeMask(step: PaintStep, changes: Uint32Array) {
+  const mask = new ImageData(step.w, step.h);
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let j = 0; j < changes.length; j += 2) {
+    const i = changes[j];
+    const x = i % step.w, y = Math.floor(i / step.w);
+    mask.data.set([BRAND[0], BRAND[1], BRAND[2], TINT_ALPHA], i * 4);
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const canvas = new OffscreenCanvas(step.w, step.h);
+  canvas.getContext("2d")!.putImageData(mask, 0, 0);
+  return { canvas, box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
+}
+
+function gridPath(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, pic: Pic, z: number, ox: number, oy: number, major: boolean) {
+  ctx.beginPath();
+  for (let x = 1; x < pic.w; x++) {
+    if ((x % 8 === 0) !== major) continue;
+    ctx.moveTo(ox + x * z + 0.5, oy);
+    ctx.lineTo(ox + x * z + 0.5, oy + pic.h * z);
+  }
+  for (let y = 1; y < pic.h; y++) {
+    if ((y % 8 === 0) !== major) continue;
+    ctx.moveTo(ox, oy + y * z + 0.5);
+    ctx.lineTo(ox + pic.w * z, oy + y * z + 0.5);
+  }
+}
+
+/** Paints the whole stage: the 1x image is scaled up whole, never pixel by pixel. */
+export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, change }: StageScene) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!pic || !geo) return;
+
+  // Whole numbers already: the geometry snaps zoom and origin to device pixels.
+  const z = Math.round(geo.zoom * dpr);
+  const ox = Math.round(geo.origin.x * dpr);
+  const oy = Math.round(geo.origin.y * dpr);
+  const w = pic.w * z;
+  const h = pic.h * z;
+
+  ctx.save();
+  ctx.shadowColor = "rgb(0 0 0 / 0.14)";
+  ctx.shadowBlur = 32 * dpr;
+  ctx.shadowOffsetY = 12 * dpr;
+  ctx.fillStyle = CHECK_LIGHT;
+  ctx.fillRect(ox, oy, w, h);
+  ctx.restore();
+
+  ctx.imageSmoothingEnabled = false;
+  const pattern = ctx.createPattern(checker(), "repeat");
+  if (pattern) {
+    pattern.setTransform(new DOMMatrix([z, 0, 0, z, ox, oy]));
+    ctx.fillStyle = pattern;
+    ctx.fillRect(ox, oy, w, h);
+  }
+  ctx.drawImage(bitmap(pic), ox, oy, w, h);
+
+  if (grid && geo.level >= GRID_MIN_ZOOM) {
+    ctx.lineWidth = 1;
+    gridPath(ctx, pic, z, ox, oy, false);
+    ctx.strokeStyle = "rgb(0 0 0 / 0.09)";
+    ctx.stroke();
+    gridPath(ctx, pic, z, ox, oy, true);
+    ctx.strokeStyle = "rgb(0 0 0 / 0.28)";
+    ctx.stroke();
+  }
+
+  if (change?.changes?.length && change.w === pic.w && change.h === pic.h) {
+    const { canvas: mask, box } = changeMask(change, change.changes);
+    ctx.drawImage(mask, ox, oy, w, h);
+    const inset = 1.5 * dpr;
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = `rgb(${BRAND.join(" ")})`;
+    ctx.strokeRect(ox + box.x * z - inset, oy + box.y * z - inset, box.w * z + 2 * inset, box.h * z + 2 * inset);
+  }
+
+  ctx.lineWidth = dpr;
+  ctx.strokeStyle = `rgb(${BRAND.join(" ")} / 0.4)`;
+  ctx.strokeRect(ox - dpr / 2, oy - dpr / 2, w + dpr, h + dpr);
+}

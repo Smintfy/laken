@@ -17,7 +17,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Laken",
-  description: "A tiny pixel art editor",
+  description: "An AI pixel art studio: describe sprites, scenes and animations, and watch Claude paint them in pxl.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

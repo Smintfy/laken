@@ -1,0 +1,48 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { type Stage, type View, cellAt, geometry, viewReducer } from "../../src/components/studio/viewport.ts";
+
+const art = { width: 320, height: 180 };
+const stageAt = (dpr: number): Stage => ({ width: 1280, height: 800, dpr });
+const at = (zoom: View["zoom"], pan = { x: 0, y: 0 }): View => ({ target: "a", zoom, pan });
+
+test("at any pixel ratio the image is drawn on whole device pixels", () => {
+  for (const dpr of [1, 1.25, 1.5, 2, 2.2, 3]) {
+    for (const zoom of ["fit", 1, 3, 8] as const) {
+      const geo = geometry(at(zoom, { x: 7.3, y: -2.6 }), stageAt(dpr), art);
+      for (const css of [geo.zoom, geo.origin.x, geo.origin.y])
+        assert.ok(Math.abs(css * dpr - Math.round(css * dpr)) < 1e-9, `dpr ${dpr} zoom ${zoom}: ${css} css px is ${css * dpr} device px`);
+    }
+  }
+});
+
+test("the pixel under the pointer is the pixel drawn there, out to the far edge", () => {
+  // At 1.5x a level of 3 is drawn as 5 device pixels per art pixel: 3.33 CSS px, not 3.
+  const geo = geometry(at(3), stageAt(1.5), art);
+  assert.deepEqual([geo.level, geo.zoom], [3, 5 / 1.5]);
+  for (const [x, y] of [[0, 0], [160, 90], [319, 179]]) {
+    const middle = { x: geo.origin.x + (x + 0.5) * geo.zoom, y: geo.origin.y + (y + 0.5) * geo.zoom };
+    assert.deepEqual(cellAt(geo, art, middle), { x, y });
+  }
+  assert.equal(cellAt(geo, art, { x: geo.origin.x + 320 * geo.zoom + 1, y: geo.origin.y }), null);
+});
+
+test("fit keeps the image inside the room left by the label and the transport", () => {
+  for (const dpr of [1, 1.25, 1.5, 2]) {
+    const stage = stageAt(dpr);
+    const geo = geometry(at("fit"), stage, art);
+    assert.ok(geo.zoom * art.width <= stage.width - 96 || geo.level === 1, `dpr ${dpr}: ${geo.zoom * art.width}px wide`);
+    assert.ok(geo.zoom * art.height <= stage.height - 200 || geo.level === 1, `dpr ${dpr}: ${geo.zoom * art.height}px tall`);
+  }
+  assert.deepEqual(geometry(at("fit"), stageAt(2), art).level, 3);
+});
+
+test("zooming keeps the art pixel under the pointer in place", () => {
+  const stage = stageAt(1.5);
+  const before = geometry(at(2), stage, art);
+  const anchor = { x: before.origin.x + 100.5 * before.zoom, y: before.origin.y + 40.5 * before.zoom };
+  const view = viewReducer(at(2), { type: "zoom", target: "a", direction: 1, anchor, stage, art });
+  const after = geometry(view, stage, art);
+  assert.equal(after.level, 3);
+  assert.deepEqual(cellAt(after, art, anchor), { x: 100, y: 40 });
+});

@@ -1,5 +1,5 @@
-import { PixelEditorLoader } from "@/components/editor/pixel-editor-loader";
+import { StudioLoader } from "@/components/studio/studio-loader";
 
 export default function Home() {
-  return <PixelEditorLoader />;
+  return <StudioLoader />;
 }
