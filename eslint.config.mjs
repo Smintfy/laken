@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored from claude-pxl by scripts/sync-pxl.mjs; kept byte-identical to upstream.
+    "src/lib/pxl/core/**",
+    "src/lib/pxl/*.generated.ts",
+    "test/pxl/upstream/**",
   ]),
 ]);
 
