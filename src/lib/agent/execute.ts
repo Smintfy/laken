@@ -1,7 +1,7 @@
 // Runs Claude's tool calls in the browser, against the art file and the engine the user is
 // looking at.
-import { PxlCallError, type PxlClientApi } from "../pxl/runtime/client.ts";
-import type { BuildState } from "../pxl/runtime/protocol.ts";
+import { EngineCallError } from "../engine/runtime/client.ts";
+import type { BuildState, PreviewImage, Rect } from "../engine/runtime/protocol.ts";
 import { MAX_ASCII_CHARS, MAX_PREVIEWS } from "./config.ts";
 import { buildReport } from "./report.ts";
 import type { ArtOutput, PreviewOutput, StudioToolName, StudioTools } from "./tools.ts";
@@ -14,7 +14,11 @@ export interface StudioHost {
   applySource(source: string): Promise<BuildState>;
   /** Claude has now seen `source`: it read that text, or wrote it. */
   markSeen(source: string): void;
-  readonly engine: Pick<PxlClientApi, "preview" | "ascii">;
+  /** Questions about the art file as it was last built. */
+  readonly engine: {
+    preview(name: string): Promise<PreviewImage>;
+    ascii(name: string, frame?: number, region?: Rect): Promise<string>;
+  };
 }
 
 /**
@@ -26,7 +30,7 @@ export function hostWhile(host: StudioHost, live: () => boolean): StudioHost {
     ...host,
     applySource: (source) => (live() ? host.applySource(source) : Promise.reject(new Error("This conversation was closed before the change was made."))),
     markSeen: (source) => {
-      if (live()) host.markSeen(source);
+      if (live()) { host.markSeen(source); }
     },
   };
 }
@@ -39,26 +43,26 @@ export type ToolOutcome = {
 
 function base64(bytes: Uint8Array): string {
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x80_00) { binary += String.fromCharCode(...bytes.subarray(i, i + 0x80_00)); }
   return btoa(binary);
 }
 
-const messageOf = (e: unknown) => (e instanceof PxlCallError || e instanceof Error ? e.message : String(e));
+const messageOf = (e: unknown) => (e instanceof EngineCallError || e instanceof Error ? e.message : String(e));
 
-async function previews(host: StudioHost, names: string[]): Promise<{ previews: PreviewOutput[]; notes: string[] }> {
-  const out: PreviewOutput[] = [], notes: string[] = [];
+async function previews(host: StudioHost, names: Array<string>): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
+  const out: Array<PreviewOutput> = [], notes: Array<string> = [];
   for (const name of names.slice(0, MAX_PREVIEWS)) {
     try {
       const p = await host.engine.preview(name);
       out.push({ name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames, png: base64(p.png) });
-    } catch (e) {
-      notes.push(`Could not show '${name}': ${messageOf(e)}`);
+    } catch (error) {
+      notes.push(`Could not show '${name}': ${messageOf(error)}`);
     }
   }
   return { previews: out, notes };
 }
 
-async function applyAndReport(host: StudioHost, source: string, view: string[] | undefined): Promise<ArtOutput> {
+async function applyAndReport(host: StudioHost, source: string, view: Array<string> | undefined): Promise<ArtOutput> {
   const state = await host.applySource(source);
   // Not the file as it is now: the user may have typed while this built.
   host.markSeen(source);
@@ -68,7 +72,7 @@ async function applyAndReport(host: StudioHost, source: string, view: string[] |
 }
 
 function numbered(source: string, file: string): string {
-  if (source === "") return `(${file} is empty)`;
+  if (source === "") { return `(${file} is empty)`; }
   return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
 }
 
@@ -80,11 +84,11 @@ async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome>
     case "edit_art": {
       const { old_string, new_string, replace_all, view } = call.input;
       const source = host.getSource();
-      if (old_string === "") return fail("old_string is empty. Give the exact text to replace, or use write_art to replace the whole file.");
-      if (old_string === new_string) return fail("old_string and new_string are the same, so nothing would change.");
+      if (old_string === "") { return fail("old_string is empty. Give the exact text to replace, or use write_art to replace the whole file."); }
+      if (old_string === new_string) { return fail("old_string and new_string are the same, so nothing would change."); }
       const count = source.split(old_string).length - 1;
-      if (count === 0) return fail(`old_string was not found in ${host.file}. Call read_art and copy the text exactly, including spaces and line breaks.`);
-      if (count > 1 && !replace_all) return fail(`old_string occurs ${count} times in ${host.file}. Add surrounding text to make it unique, or set replace_all.`);
+      if (count === 0) { return fail(`old_string was not found in ${host.file}. Call read_art and copy the text exactly, including spaces and line breaks.`); }
+      if (count > 1 && !replace_all) { return fail(`old_string occurs ${count} times in ${host.file}. Add surrounding text to make it unique, or set replace_all.`); }
       const next = replace_all ? source.split(old_string).join(new_string) : source.replace(old_string, () => new_string);
       return { ok: true, toolName: call.toolName, output: await applyAndReport(host, next, view) };
     }
@@ -95,11 +99,12 @@ async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome>
       let text: string;
       try {
         text = await host.engine.ascii(name, frame, region);
-      } catch (e) {
-        return fail(messageOf(e));
+      } catch (error) {
+        return fail(messageOf(error));
       }
-      if (text.length > MAX_ASCII_CHARS)
+      if (text.length > MAX_ASCII_CHARS) {
         return fail(`'${name}' prints as ${text.length} characters, too much to read at once (the limit is ${MAX_ASCII_CHARS}). Pass region [x, y, w, h] to print the part you need${frame === undefined ? ", and frame to print one frame of an anim" : ""}.`);
+      }
       return { ok: true, toolName: call.toolName, output: text };
     }
     case "read_art": {
@@ -117,7 +122,7 @@ async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome>
 export function createToolRunner(host: StudioHost): (call: StudioToolCall) => Promise<ToolOutcome> {
   let queue: Promise<unknown> = Promise.resolve();
   return (call) => {
-    const result = queue.then(() => run(call, host).catch((e): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(e) })));
+    const result = queue.then(() => run(call, host).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
     queue = result;
     return result;
   };

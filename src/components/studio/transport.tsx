@@ -17,13 +17,14 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
-import type { PaintStep } from "@/lib/pxl/runtime/protocol";
-import { SPEEDS, type Speed } from "./playback";
+import type { PaintStep } from "@/lib/engine/runtime/protocol";
+import { SPEEDS } from "./playback";
+import type { Speed } from "./playback";
 
 export type Display = { animate: boolean; grid: boolean; highlight: boolean };
 
 type TransportProps = {
-  steps: PaintStep[];
+  steps: Array<PaintStep>;
   step: number;
   playing: boolean;
   speed: Speed;
@@ -61,7 +62,6 @@ function DisplayToggle({ label, shortcut, icon: Icon, pressed, disabled, onToggl
           pressed={pressed}
           disabled={disabled}
           onPressedChange={onToggle}
-          className="w-8 px-0 text-muted-foreground aria-pressed:bg-foreground/[0.08] aria-pressed:text-foreground"
         />
       }
     >
@@ -94,17 +94,17 @@ export function Transport({
   return (
     <div
       data-testid="transport"
-      className="absolute bottom-4 left-1/2 flex w-[min(720px,calc(100%-2rem))] -translate-x-1/2 flex-col rounded-xl border bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-8px_rgb(0_0_0/0.16)]"
+      className="absolute bottom-4 left-1/2 flex w-[min(720px,calc(100%-2rem))] -translate-x-1/2 flex-col rounded-lg border bg-background"
     >
       <div className="flex h-8 min-w-0 items-center gap-2 border-b px-3 text-xs">
         <span className="shrink-0 font-mono text-muted-foreground tabular-nums" data-testid="step-counter">
           {step} / {last}
         </span>
-        <span className="min-w-0 truncate font-mono text-foreground" title={current?.label}>
+        <span className="min-w-0 truncate font-mono" title={current?.label}>
           {current?.label ?? "No painting steps"}
         </span>
         {current?.loc !== undefined && (
-          <span className="ml-auto shrink-0 font-mono text-muted-foreground/80">{current.loc}</span>
+          <span className="ml-auto shrink-0 font-mono text-muted-foreground">{current.loc}</span>
         )}
       </div>
       <div className="flex items-center gap-0.5 p-1">
@@ -124,11 +124,10 @@ export function Transport({
               data-testid="play"
               disabled={noSteps}
               onClick={onTogglePlay}
-              className="mx-0.5 rounded-full bg-foreground text-background hover:bg-foreground/85"
             />
           }
         >
-          {playing ? <Pause className="fill-current" /> : <Play className="translate-x-px fill-current" />}
+          {playing ? <Pause /> : <Play />}
         </Hint>
         <IconButton label="Next step" shortcut="→" disabled={noSteps || step >= last} onClick={() => onSeek(step + 1)}>
           <StepForward />
@@ -146,15 +145,15 @@ export function Transport({
           step={1}
           value={[step]}
           disabled={noSteps}
-          onValueChange={(value) => onSeek(Array.isArray(value) ? value[0] : value)}
+          onValueChange={(value: number | ReadonlyArray<number>) => onSeek(typeof value === "number" ? value : value[0])}
         />
 
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" className="w-[4.5rem] justify-between px-2 font-normal text-muted-foreground tabular-nums" />}
+            render={<Button variant="ghost" size="sm" />}
           >
             {speedLabel(speed)}
-            <ChevronDown data-icon="inline-end" className="opacity-60" />
+            <ChevronDown data-icon="inline-end" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top" className="w-44">
             <DropdownMenuGroup>
@@ -163,7 +162,7 @@ export function Transport({
                 value={String(speed)}
                 onValueChange={(value) => {
                   const next = SPEEDS.find((s) => String(s) === value);
-                  if (next !== undefined) onSpeedChange(next);
+                  if (next !== undefined) { onSpeedChange(next); }
                 }}
               >
                 {SPEEDS.map((s) => (
@@ -176,11 +175,11 @@ export function Transport({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Separator orientation="vertical" className="mx-1 my-1.5" />
+        <Separator orientation="vertical" className="mx-1" />
         <DisplayToggle label="Animate" icon={Film} pressed={display.animate} disabled={!animated} onToggle={() => onDisplayChange("animate")} />
         <DisplayToggle label="Pixel grid" shortcut="G" icon={Grid3x3} pressed={display.grid} onToggle={() => onDisplayChange("grid")} />
         <DisplayToggle label="Highlight step" icon={Highlighter} pressed={display.highlight} onToggle={() => onDisplayChange("highlight")} />
-        <Separator orientation="vertical" className="mx-1 my-1.5" />
+        <Separator orientation="vertical" className="mx-1" />
 
         <IconButton label="Zoom out" shortcut="−" disabled={!canZoomOut} onClick={() => onZoom(-1)}>
           <Minus />

@@ -3,24 +3,19 @@
 import { useEffect, useReducer, useState } from "react";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-  emptyPixels,
-  exportFileName,
-  exportPng,
-  isBlank,
-  PALETTE,
-  parseStoredSprite,
-  type StoredSprite,
-} from "@/lib/sprite";
+import { emptyPixels, exportFileName, exportPng, isBlank, PALETTE, parseStoredSprite } from "@/lib/sprite";
+import type { StoredSprite } from "@/lib/sprite";
 import { createDoc, docReducer } from "@/lib/sprite-history";
-import { hoveredCell, viewReducer, type Vec } from "@/lib/view";
-import { cn } from "@/lib/utils";
+import { hoveredCell, viewReducer } from "@/lib/view";
+import type { Vec } from "@/lib/view";
 import { CanvasViewport } from "./canvas-viewport";
 import { PalettePanel } from "./palette-panel";
 import { PropertiesPanel } from "./properties-panel";
 import { Toolbar } from "./toolbar";
-import { TopBar, type ExportScale } from "./top-bar";
-import { toolForKey, type ToolId } from "./tools";
+import { TopBar } from "./top-bar";
+import type { ExportScale } from "./top-bar";
+import { toolForKey } from "./tools";
+import type { ToolId } from "./tools";
 
 const STORAGE_KEY = "laken:sprite:v1";
 const DEFAULT_TITLE = "Untitled";
@@ -29,7 +24,7 @@ function loadSprite(): StoredSprite {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const stored = raw === null ? null : parseStoredSprite(JSON.parse(raw));
-    if (stored !== null) return stored;
+    if (stored !== null) { return stored; }
   } catch {
     // Unreadable or blocked storage falls through to a fresh sprite.
   }
@@ -38,6 +33,7 @@ function loadSprite(): StoredSprite {
 
 function handlesOwnKeys(target: EventTarget | null): boolean {
   return (
+    // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
     target instanceof HTMLElement &&
     (target.isContentEditable || target.closest("input, textarea, select, [role='menu']") !== null)
   );
@@ -76,13 +72,13 @@ export function PixelEditor() {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Alt") setAltHeld(true);
-      if (handlesOwnKeys(event.target)) return;
+      if (event.key === "Alt") { setAltHeld(true); }
+      if (handlesOwnKeys(event.target)) { return; }
       const key = event.key.toLowerCase();
 
       if (event.metaKey || event.ctrlKey) {
         const redo = (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey);
-        if (key !== "z" && !redo) return;
+        if (key !== "z" && !redo) { return; }
         event.preventDefault();
         dispatchDoc({ type: redo ? "redo" : "undo" });
         return;
@@ -92,7 +88,7 @@ export function PixelEditor() {
         setSpaceHeld(true);
         return;
       }
-      if (event.altKey) return;
+      if (event.altKey) { return; }
 
       const shortcutTool = toolForKey(key);
       if (shortcutTool !== undefined) {
@@ -117,10 +113,10 @@ export function PixelEditor() {
     }
 
     function handleKeyUp(event: KeyboardEvent) {
-      if (event.key === "Alt") setAltHeld(false);
+      if (event.key === "Alt") { setAltHeld(false); }
       if (event.key === " ") {
         // Stops a focused button from activating when Space is released after a pan.
-        if (!handlesOwnKeys(event.target)) event.preventDefault();
+        if (!handlesOwnKeys(event.target)) { event.preventDefault(); }
         setSpaceHeld(false);
       }
     }
@@ -148,12 +144,12 @@ export function PixelEditor() {
 
   return (
     <TooltipProvider delay={400}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-chrome text-foreground">
+      <div className="flex h-dvh flex-col overflow-hidden">
         <TopBar
           title={title}
           onTitleChange={setTitle}
           onTitleCommit={() => {
-            if (title.trim() === "") setTitle(DEFAULT_TITLE);
+            if (title.trim() === "") { setTitle(DEFAULT_TITLE); }
           }}
           onExport={(scale) => void exportSprite(scale)}
           leftPanelOpen={leftPanelOpen}
@@ -161,9 +157,9 @@ export function PixelEditor() {
           onToggleLeftPanel={() => setLeftPanelOpen((open) => !open)}
           onToggleRightPanel={() => setRightPanelOpen((open) => !open)}
         />
-        <div className={cn("flex min-h-0 flex-1 pr-2 pb-2", !leftPanelOpen && "pl-2")}>
+        <div className="flex min-h-0 flex-1">
           {leftPanelOpen && <PalettePanel color={color} onColorChange={setColor} />}
-          <main className="flex min-w-0 flex-1 overflow-hidden rounded-xl border bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
+          <main className="flex min-w-0 flex-1 overflow-hidden">
             <div className="relative min-w-0 flex-1">
               <CanvasViewport
                 view={view}

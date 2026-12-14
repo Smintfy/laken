@@ -1,0 +1,195 @@
+"use client";
+
+import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@xyflow/react";
+import type { NodeChangeset } from "@xyflow/react";
+import { Maximize, Minus, Plus } from "lucide-react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
+
+import { Hint } from "@/components/editor/hint";
+import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { NODE_SIZE, toNodeId } from "@/lib/board/doc";
+import type { NodeId } from "@/lib/board/doc";
+import { dependents } from "@/lib/board/graph";
+import { activeNode } from "@/lib/board/store";
+import { ArtNodeCard, DeleteNodeContext } from "./art-node";
+import { BoardEmpty } from "./board-empty";
+import { createFlowMapping } from "./flow";
+import type { ArtFlowNode } from "./flow";
+import { getBoard, useBoardSnapshot } from "./use-board";
+
+const nodeTypes = { art: ArtNodeCard };
+
+/** Fitting one small node would otherwise blow it up to fill the screen. */
+const FIT = { maxZoom: 1 };
+const DELETE_KEYS = ["Delete", "Backspace"];
+
+function deleteWarning(dependentCount: number): string {
+  const lost = "Its art and conversation are deleted, and this cannot be undone.";
+  if (dependentCount === 0) { return lost; }
+  return `${dependentCount === 1 ? "1 node made from it is" : `${dependentCount} nodes made from it are`} deleted too. ${lost}`;
+}
+
+export function BoardCanvas() {
+  return (
+    <ReactFlowProvider>
+      <Canvas />
+    </ReactFlowProvider>
+  );
+}
+
+function Canvas() {
+  const { store } = getBoard();
+  const { doc, view, viewport } = useBoardSnapshot();
+  const flow = useReactFlow<ArtFlowNode>();
+  const [mapping] = useState(createFlowMapping);
+  const [initialViewport] = useState(viewport);
+  const [pendingDelete, setPendingDelete] = useState<{ id: NodeId; count: number } | null>(null);
+  // Kept apart from what is pending, so the dialog's text stays put while it closes.
+  const [asking, setAsking] = useState(false);
+
+  const selected = view.mode === "board" ? view.selected : null;
+  const nodes = useMemo(() => mapping.nodes(doc, selected), [mapping, doc, selected]);
+  const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
+  const empty = nodes.length === 0;
+
+  /** Always asks: a deleted node takes its conversation with it, and there is no undo. */
+  function requestDelete(id: NodeId) {
+    setPendingDelete({ id, count: dependents(store.getSnapshot().doc, id).length });
+    setAsking(true);
+  }
+
+  function onNodesChange(changes: NodeChangeset<ArtFlowNode>) {
+    for (const change of changes) {
+      const id = toNodeId(change.id);
+      switch (change.type) {
+        case "position":
+          if (change.position) { store.dispatch({ type: "node/move", id, position: change.position }); }
+          break;
+        case "select": {
+          const current = store.getSnapshot().view;
+          if (change.selected) { store.select(id); }
+          else if (current.mode === "board" && current.selected === id) { store.select(null); }
+          break;
+        }
+        case "remove":
+          requestDelete(id);
+          break;
+        case "add":
+        case "data":
+        case "dimensions":
+        case "replace":
+        case "update":
+          break;
+      }
+    }
+  }
+
+  const width = useViewportStore((s) => s.width);
+  const height = useViewportStore((s) => s.height);
+  const active = activeNode(view);
+  const reveal = useEffectEvent((id: NodeId) => {
+    const node = store.getSnapshot().doc.nodes[id];
+    if (!node || width === 0 || height === 0) { return; }
+    const { x, y, zoom } = flow.getViewport();
+    const left = node.position.x * zoom + x;
+    const top = node.position.y * zoom + y;
+    const inside = left >= 0 && top >= 0 && left + NODE_SIZE.width * zoom <= width && top + NODE_SIZE.height * zoom <= height;
+    if (!inside) {
+      void flow.setCenter(node.position.x + NODE_SIZE.width / 2, node.position.y + NODE_SIZE.height / 2, { zoom, duration: 300 });
+    }
+  });
+  useEffect(() => {
+    if (active !== null) { reveal(active); }
+  }, [active]);
+
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || handlesOwnKeys(event.target)) { return; }
+    // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
+    if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
+    const current = store.getSnapshot().view;
+    if (current.mode === "board" && current.selected !== null) {
+      event.preventDefault();
+      store.focus(current.selected);
+    }
+  });
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => onKeyDown(event);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  return (
+    <DeleteNodeContext value={requestDelete}>
+      <div className="absolute inset-0" data-testid="board-canvas">
+        <ReactFlow<ArtFlowNode>
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
+          onMoveEnd={(_, next) => store.setViewport(next)}
+          // Every input is fixed today. When a kind with a free input arrives, wire onConnect through `canConnect` from graph.ts.
+          nodesConnectable={false}
+          deleteKeyCode={DELETE_KEYS}
+          edgesFocusable={false}
+          multiSelectionKeyCode={null}
+          selectionKeyCode={null}
+          zoomOnDoubleClick={false}
+          defaultViewport={initialViewport ?? undefined}
+          fitView={initialViewport === null}
+          fitViewOptions={FIT}
+          minZoom={0.1}
+        >
+          <Panel position="bottom-left">
+            <div className="flex flex-col gap-1">
+              <Hint label="Zoom in" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => void flow.zoomIn()} />}>
+                <Plus />
+              </Hint>
+              <Hint label="Zoom out" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => void flow.zoomOut()} />}>
+                <Minus />
+              </Hint>
+              <Hint label="Fit to view" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Fit to view" onClick={() => void flow.fitView(FIT)} />}>
+                <Maximize />
+              </Hint>
+            </div>
+          </Panel>
+        </ReactFlow>
+        {empty && <BoardEmpty />}
+      </div>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent data-testid="delete-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this node?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteWarning(pendingDelete?.count ?? 0)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              data-testid="delete-confirm"
+              onClick={() => {
+                if (pendingDelete) { store.remove(pendingDelete.id); }
+                setAsking(false);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </DeleteNodeContext>
+  );
+}

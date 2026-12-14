@@ -2,7 +2,7 @@
 // selecting another asset shows it fitted without a reset effect.
 
 export const ZOOMS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64] as const;
-const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
+const MAX_ZOOM = Math.max(...ZOOMS);
 
 /** Room kept clear around a fitted image: the asset label above it, the transport below it. */
 const FIT_SIDE = 48;
@@ -50,7 +50,7 @@ function drawnZoom(level: number, dpr: number): number {
 function fitZoom(stage: Stage, art: Size): number {
   const room = Math.min((stage.width - 2 * FIT_SIDE) / art.width, (stage.height - FIT_TOP - FIT_BOTTOM) / art.height);
   let level = Math.min(Math.max(Math.floor(room >= FIT_AIR_FROM ? room * FIT_FILL : room), 1), MAX_ZOOM);
-  while (level > 1 && drawnZoom(level, stage.dpr) > room) level--;
+  while (level > 1 && drawnZoom(level, stage.dpr) > room) { level--; }
   return level;
 }
 
@@ -98,7 +98,7 @@ export function viewReducer(state: View, action: ViewAction): View {
       const { stage, art } = action;
       const geo = geometry(view, stage, art);
       const level = nextZoom(geo.level, action.direction);
-      if (level === geo.level) return view;
+      if (level === geo.level) { return view; }
       const zoom = drawnZoom(level, stage.dpr);
       const anchor = action.anchor ?? center(stage);
       const ratio = zoom / geo.zoom;

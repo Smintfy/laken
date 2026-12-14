@@ -11,7 +11,7 @@ test("write_art replaces the file, reports the build, and attaches the previews 
   assert.equal(state.source, SLIME);
   assert.deepEqual(state.seen, [SLIME]);
   assert.ok(out.ok && out.toolName === "write_art");
-  assert.match(out.output.report, /^art\.px\.js built in \d+ms: 1 assets, 0 errors\.\nchanged \(1\):\n {2}sprite slime 2x2$/);
+  assert.match(out.output.report, /^art\.js built in \d+ms: 1 assets, 0 errors\.\nchanged \(1\):\n {2}sprite slime 2x2$/);
   assert.deepEqual([out.output.assets, out.output.errors], [1, 0]);
   const [p] = out.output.previews;
   assert.deepEqual({ ...p, png: "" }, { name: "slime", w: 2, h: 2, scale: 16, frames: 1, totalFrames: 1, png: "" });
@@ -22,7 +22,7 @@ test("write_art of a file that does not load reports the error and shows nothing
   const { host } = testHost();
   const out = await createToolRunner(host)({ toolName: "write_art", input: { source: `sprite("a", "8"`, view: ["a"] } });
   assert.ok(out.ok && out.toolName === "write_art");
-  assert.equal(out.output.report, "art.px.js did not load, so nothing was built.\nerror: art.px.js:1:16: missing ) after argument list");
+  assert.equal(out.output.report, "art.js did not load, so nothing was built.\nerror: art.js:1:16: missing ) after argument list");
   assert.deepEqual([out.output.assets, out.output.errors, out.output.previews], [0, 1, []]);
 });
 
@@ -33,8 +33,8 @@ test("edit_art needs old_string to match exactly once, and treats new_string lit
     const out = await run({ toolName: "edit_art", input });
     return out.ok ? "ok" : out.errorText;
   };
-  assert.equal(await failure({ old_string: "nope", new_string: "x" }), "old_string was not found in art.px.js. Call read_art and copy the text exactly, including spaces and line breaks.");
-  assert.equal(await failure({ old_string: "8", new_string: "9" }), "old_string occurs 3 times in art.px.js. Add surrounding text to make it unique, or set replace_all.");
+  assert.equal(await failure({ old_string: "nope", new_string: "x" }), "old_string was not found in art.js. Call read_art and copy the text exactly, including spaces and line breaks.");
+  assert.equal(await failure({ old_string: "8", new_string: "9" }), "old_string occurs 3 times in art.js. Add surrounding text to make it unique, or set replace_all.");
   assert.equal(await failure({ old_string: "slime", new_string: "slime" }), "old_string and new_string are the same, so nothing would change.");
   assert.equal(state.source, SLIME);
 
@@ -74,7 +74,7 @@ test("ascii_asset and read_art return text; reading marks the file as seen", asy
   assert.deepEqual(state.seen, []);
   assert.deepEqual(await run({ toolName: "read_art", input: {} }), { ok: true, toolName: "read_art", output: `   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")` });
   assert.deepEqual(state.seen, [SLIME]);
-  assert.deepEqual(await createToolRunner(testHost().host)({ toolName: "read_art", input: {} }), { ok: true, toolName: "read_art", output: "(art.px.js is empty)" });
+  assert.deepEqual(await createToolRunner(testHost().host)({ toolName: "read_art", input: {} }), { ok: true, toolName: "read_art", output: "(art.js is empty)" });
 });
 
 test("what Claude is marked as having seen is the text it wrote, not what the user typed meanwhile", async () => {
@@ -96,7 +96,7 @@ test("ascii_asset prints one frame or a region, and refuses a dump too large to 
   const run = createToolRunner(host);
   const text = async (input: { name: string; frame?: number; region?: [number, number, number, number] }) => {
     const out = await run({ toolName: "ascii_asset", input });
-    return out.ok ? (out.output as string) : `ERROR ${out.errorText}`;
+    return out.ok ? (out.toolName === "ascii_asset" ? out.output : `wrong tool ${out.toolName}`) : `ERROR ${out.errorText}`;
   };
   assert.equal(await text({ name: "wide" }), "ERROR 'wide' prints as 83706 characters, too much to read at once (the limit is 30000). Pass region [x, y, w, h] to print the part you need, and frame to print one frame of an anim.");
   assert.equal(await text({ name: "wide", frame: 2, region: [0, 0, 4, 2] }), "frame 2 (125ms)\nregion x 0..3, y 0..1\n    0   \n    0123\n  0 ..8.\n  1 ....");

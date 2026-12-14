@@ -1,0 +1,164 @@
+// Claude at work on the board: one chat per node a prompt made. The prompt's node starts as a copy
+// of the node it was sent from; Claude's tools act on its studio, and the turn is written into the
+// node after every step, so the document always holds the conversation so far.
+import { Chat } from "@ai-sdk/react";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
+import type { ChatTransport } from "ai";
+import { createToolRunner, hostWhile } from "../agent/execute.ts";
+import { dropOldPreviews } from "../agent/messages.ts";
+import type { StudioUIMessage } from "../agent/tools.ts";
+import type { NodeId } from "./doc.ts";
+import type { BoardStore } from "./store.ts";
+import type { StudioLease, Studios } from "./studios.ts";
+import { thread } from "./thread.ts";
+
+export type RunState = { status: "working" } | { status: "failed"; error: string };
+
+export type Run = {
+  chat: Chat<StudioUIMessage>;
+  state: RunState;
+  /** Where this node's turn starts in `chat.messages`. The messages before it are the thread it builds on; the chat only appends, so the rest is the turn. */
+  turnStart: number;
+};
+
+interface Entry {
+  run: Run;
+  /** Turns false when the run is stopped or its node is removed: tool calls still queued can then no longer touch the node. */
+  live: boolean;
+  lease: StudioLease;
+  error?: string;
+}
+
+/** The route answers configuration problems with `{ error }` JSON; everything else is plain text. */
+export function chatErrorText(error: Error): string {
+  try {
+    const body: unknown = JSON.parse(error.message);
+    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") { return body.error; }
+  } catch {
+    // Not JSON: the message is already readable.
+  }
+  return error.message;
+}
+
+/** The chat route. Each request carries only the recent previews; the chat keeps all of them for display. */
+export function studioTransport(): ChatTransport<StudioUIMessage> {
+  return new DefaultChatTransport<StudioUIMessage>({
+    api: "/api/chat",
+    prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: dropOldPreviews(messages) } }),
+  });
+}
+
+export class Runs {
+  private runs = new Map<NodeId, Entry>();
+  private snapshot: ReadonlyMap<NodeId, Run> = new Map();
+  private listeners = new Set<() => void>();
+  private readonly store: BoardStore;
+  private readonly studios: Studios;
+  private readonly transport: ChatTransport<StudioUIMessage>;
+
+  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>) {
+    this.store = store;
+    this.studios = studios;
+    this.transport = transport;
+    store.subscribe(() => this.dropOrphans());
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
+
+  /** Send `text` from `from` (or from nothing, for a new piece). Returns the node the turn makes. */
+  prompt(text: string, from: NodeId | null): NodeId {
+    const { doc } = this.store.getSnapshot();
+    const history = from ? thread(doc, from) : [];
+    const unseen = from ? (doc.nodes[from]?.data.unseen ?? false) : false;
+    const id = this.store.branch(from, text);
+    const lease = this.studios.acquire(id);
+    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live));
+
+    const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
+      messages: history,
+      transport: this.transport,
+      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+      onToolCall: async ({ toolCall }) => {
+        if (toolCall.dynamic) { return; }
+        const { toolCallId } = toolCall;
+        // Awaited, so the output is in the messages before this step's onFinish writes the turn.
+        const outcome = await runTool(toolCall);
+        if (!entry.live) { return; }
+        // Not awaited: addToolOutput waits for the stream that is delivering this very call.
+        if (outcome.ok) { void chat.addToolOutput({ tool: outcome.toolName, toolCallId, output: outcome.output }); }
+        else { void chat.addToolOutput({ tool: outcome.toolName, toolCallId, state: "output-error", errorText: outcome.errorText }); }
+      },
+      onError: (error) => {
+        entry.error = chatErrorText(error);
+      },
+      onFinish: ({ messages, isAbort, isError, finishReason }) => {
+        if (!entry.live || this.runs.get(id) !== entry) { return; }
+        this.writeTurn(entry, id, messages);
+        const continuing = !isAbort && !isError && finishReason !== "interrupted" && lastAssistantMessageIsCompleteWithToolCalls({ messages });
+        if (continuing) { return; }
+        if (isError) { this.fail(entry, entry.error ?? "Claude could not answer."); }
+        else { this.end(id, entry); }
+      },
+    });
+
+    const entry: Entry = { run: { chat, state: { status: "working" }, turnStart: history.length }, live: true, lease };
+    this.runs.set(id, entry);
+    this.publish();
+    void chat.sendMessage({ text, metadata: unseen ? { artChanged: true } : undefined });
+    return id;
+  }
+
+  /** Stop Claude. The node keeps what the turn did so far. */
+  stop(id: NodeId): void {
+    const entry = this.runs.get(id);
+    if (!entry) { return; }
+    this.writeTurn(entry, id, entry.run.chat.messages);
+    this.end(id, entry);
+    // Not awaited: the chat waits for a tool that is running, and a build can take 30 seconds.
+    void entry.run.chat.stop();
+  }
+
+  /** Drop a run that failed. The node keeps its turn. */
+  dismiss(id: NodeId): void {
+    const entry = this.runs.get(id);
+    if (entry?.run.state.status === "failed") { this.end(id, entry); }
+  }
+
+  private writeTurn(entry: Entry, id: NodeId, messages: Array<StudioUIMessage>): void {
+    this.store.dispatch({ type: "art/patch", id, patch: { turn: messages.slice(entry.run.turnStart) } });
+  }
+
+  private fail(entry: Entry, error: string): void {
+    entry.live = false;
+    entry.run = { ...entry.run, state: { status: "failed", error } };
+    this.publish();
+  }
+
+  private end(id: NodeId, entry: Entry): void {
+    entry.live = false;
+    if (this.runs.get(id) !== entry) { return; }
+    this.runs.delete(id);
+    entry.lease.release();
+    this.publish();
+  }
+
+  /** A run whose node was removed has nothing left to work on. */
+  private dropOrphans(): void {
+    const { doc } = this.store.getSnapshot();
+    for (const [id, entry] of this.runs) {
+      if (doc.nodes[id]) { continue; }
+      this.end(id, entry);
+      void entry.run.chat.stop();
+    }
+  }
+
+  private publish(): void {
+    this.snapshot = new Map([...this.runs].map(([id, entry]) => [id, entry.run]));
+    for (const listener of this.listeners) { listener(); }
+  }
+}

@@ -1,0 +1,88 @@
+// Every change to the board document goes through here. Async work (a build, a step of Claude's)
+// may finish after its node was removed, so moving or patching a missing node does nothing.
+// Anything that would corrupt the document throws.
+import { KINDS } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position } from "./doc.ts";
+import { canConnect, dependents } from "./graph.ts";
+
+export type BoardAction =
+  | { type: "board/rename"; title: string }
+  /** The only way to wire a fixed input: together with the node it belongs to. */
+  | { type: "node/add"; node: BoardNode; edge?: Edge }
+  | { type: "node/move"; id: NodeId; position: Position }
+  | { type: "art/patch"; id: NodeId; patch: Partial<ArtData> }
+  /** Takes every dependent with it. */
+  | { type: "node/remove"; id: NodeId }
+  | { type: "edge/add"; edge: Edge }
+  | { type: "edge/remove"; id: EdgeId };
+
+function checkNewEdge(doc: BoardDoc, edge: Edge): void {
+  if (doc.edges.some((e) => e.id === edge.id)) { throw new Error(`edge ${edge.id} is already on the board`); }
+  const from = doc.nodes[edge.from.node], to = doc.nodes[edge.to.node];
+  if (!from || !to) { throw new Error(`edge ${edge.id} names a node that is not on the board`); }
+  const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);
+  const input = KINDS[to.kind].inputs.find((i) => i.id === edge.to.port);
+  if (!output || !input) { throw new Error(`edge ${edge.id} names a port its node does not have`); }
+  if (output.type !== input.type) { throw new Error(`edge ${edge.id} joins ${output.type} to ${input.type}`); }
+}
+
+function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
+  return { ...doc, nodes: { ...doc.nodes, [node.id]: node } };
+}
+
+export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
+  switch (action.type) {
+    case "board/rename":
+      return action.title === doc.title ? doc : { ...doc, title: action.title };
+
+    case "node/add": {
+      const { node, edge } = action;
+      if (doc.nodes[node.id]) { throw new Error(`node ${node.id} is already on the board`); }
+      const next = withNode(doc, node);
+      if (!edge) { return next; }
+      if (edge.to.node !== node.id) { throw new Error(`edge ${edge.id} must lead into the node it is added with`); }
+      checkNewEdge(next, edge);
+      return { ...next, edges: [...next.edges, edge] };
+    }
+
+    case "node/move": {
+      const node = doc.nodes[action.id];
+      if (!node || (node.position.x === action.position.x && node.position.y === action.position.y)) { return doc; }
+      return withNode(doc, { ...node, position: action.position });
+    }
+
+    case "art/patch": {
+      const node = doc.nodes[action.id];
+      if (!node || node.kind !== "art") { return doc; }
+      const before = new Map(Object.entries(node.data));
+      if (Object.entries(action.patch).every(([key, value]) => before.get(key) === value)) { return doc; }
+      return withNode(doc, { ...node, data: { ...node.data, ...action.patch } });
+    }
+
+    case "node/remove": {
+      if (!doc.nodes[action.id]) { return doc; }
+      const gone = new Set([action.id, ...dependents(doc, action.id)]);
+      const nodes: Record<NodeId, BoardNode> = {};
+      for (const node of Object.values(doc.nodes)) { if (!gone.has(node.id)) { nodes[node.id] = node; } }
+      const edges = doc.edges.filter((e) => !gone.has(e.from.node) && !gone.has(e.to.node));
+      return { ...doc, nodes, edges };
+    }
+
+    case "edge/add": {
+      checkNewEdge(doc, action.edge);
+      const check = canConnect(doc, action.edge.from, action.edge.to);
+      if (!check.ok) { throw new Error(check.reason); }
+      return { ...doc, edges: [...doc.edges, action.edge] };
+    }
+
+    case "edge/remove": {
+      const edge = doc.edges.find((e) => e.id === action.id);
+      if (!edge) { return doc; }
+      const target = doc.nodes[edge.to.node];
+      if (target && KINDS[target.kind].inputs.find((i) => i.id === edge.to.port)?.fixed) {
+        throw new Error(`edge ${edge.id} is a node's lineage; it goes only with the node`);
+      }
+      return { ...doc, edges: doc.edges.filter((e) => e !== edge) };
+    }
+  }
+}

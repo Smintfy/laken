@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { AssetInfo, BuildState } from "../../src/lib/pxl/runtime/protocol.ts";
+import type { AssetInfo, BuildState } from "../../src/lib/engine/runtime/protocol.ts";
 import { pickSelection } from "../../src/lib/studio/selection.ts";
 
 type Flags = Partial<Pick<AssetInfo, "kind" | "changed" | "edited">> & { error?: boolean; side?: number };
@@ -22,8 +22,9 @@ test("first build: keep a valid selection, else the first scene, else the bigges
   assert.deepEqual(pickSelection(null, build({}), true), { selected: null, repainted: false });
 });
 
+const edit = (assets: Record<string, Flags>, current = "slime") => pickSelection(current, build(assets), false);
+
 test("later builds follow what was edited, errors first", () => {
-  const edit = (assets: Record<string, Flags>, current = "slime") => pickSelection(current, build(assets), false);
   assert.deepEqual(edit({ slime: {}, cat: {} }), { selected: "slime", repainted: false });
   assert.deepEqual(edit({ slime: {}, cat: { changed: true, edited: true } }), { selected: "cat", repainted: true });
   // Both edited: stay on the one being looked at.
@@ -34,11 +35,12 @@ test("later builds follow what was edited, errors first", () => {
   assert.deepEqual(edit({ slime: {}, _eye: { changed: true }, face: { changed: true } }, "slime"), { selected: "face", repainted: true });
 });
 
+const allEdited = (flags: Record<string, Flags>) => Object.fromEntries(Object.entries(flags).map(([n, f]) => [n, { ...f, changed: true, edited: true }]));
+
 test("a whole new file lands on its main asset, not on whichever sprite comes first", () => {
-  const all = (flags: Record<string, Flags>) => Object.fromEntries(Object.entries(flags).map(([n, f]) => [n, { ...f, changed: true, edited: true }]));
-  const cave = build(all({ fungus: { kind: "anim", side: 8 }, bat: { side: 8 }, cave: { kind: "anim", side: 64 }, _stone: { side: 99 } }));
+  const cave = build(allEdited({ fungus: { kind: "anim", side: 8 }, bat: { side: 8 }, cave: { kind: "anim", side: 64 }, _stone: { side: 99 } }));
   assert.deepEqual(pickSelection(null, cave, false), { selected: "cave", repainted: true });
-  const shop = build(all({ sign: { side: 30 }, shop: { kind: "scene", side: 20 } }));
+  const shop = build(allEdited({ sign: { side: 30 }, shop: { kind: "scene", side: 20 } }));
   assert.deepEqual(pickSelection("gone", shop, false), { selected: "shop", repainted: true });
 });
 

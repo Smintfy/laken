@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createFlowMapping } from "../../src/components/board/flow.ts";
+import { reduce } from "../../src/lib/board/reduce.ts";
+import { art, board, id } from "./support.ts";
+
+const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
+
+test("a board node becomes a fixed-size flow node with its handles, and its edge a fixed one", () => {
+  const mapping = createFlowMapping();
+  const [a] = mapping.nodes(doc, id("a"));
+  assert.deepEqual(a, {
+    id: "a",
+    type: "art",
+    position: { x: 0, y: 0 },
+    data: { art: doc.nodes[id("a")].data },
+    width: 240,
+    height: 264,
+    measured: { width: 240, height: 264 },
+    handles: [
+      { id: "base", type: "target", position: "left", x: -3, y: 129, width: 6, height: 6 },
+      { id: "art", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 },
+    ],
+    selected: true,
+    ariaLabel: "a",
+  });
+  assert.deepEqual(mapping.edges(doc), [
+    { id: "a->b", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", selectable: false, deletable: false, focusable: false },
+  ]);
+});
+
+test("an unchanged board maps to the same flow nodes and edges", () => {
+  const mapping = createFlowMapping();
+  const nodes = mapping.nodes(doc, id("a"));
+  const edges = mapping.edges(doc);
+  const again = mapping.nodes(doc, id("a"));
+  assert.deepEqual(again.map((n, i) => n === nodes[i]), [true, true, true]);
+  assert.equal(mapping.edges(doc)[0], edges[0]);
+});
+
+test("changing the selection replaces only the two nodes involved", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(doc, id("a"));
+  const after = mapping.nodes(doc, id("b"));
+  assert.deepEqual(after.map((n, i) => n === before[i]), [false, false, true]);
+  assert.deepEqual(after.map((n) => [n.id, n.selected]), [["a", false], ["b", true], ["c", false]]);
+});
+
+test("moving a node replaces only that node", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(doc, null);
+  const moved = reduce(doc, { type: "node/move", id: id("c"), position: { x: 10, y: 400 } });
+  const after = mapping.nodes(moved, null);
+  assert.deepEqual(after.map((n, i) => n === before[i]), [true, true, false]);
+  assert.deepEqual(after[2].position, { x: 10, y: 400 });
+});

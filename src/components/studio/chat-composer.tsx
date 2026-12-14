@@ -1,68 +1,97 @@
 "use client";
 
-import { ArrowUp, Square } from "lucide-react";
-import { useState } from "react";
-
-import { Button } from "@/components/ui/button";
+import { ArrowUp, CornerDownRight, Square, X } from "lucide-react";
+import { Hint } from "@/components/editor/hint";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
 
 type ChatComposerProps = {
+  text: string;
+  onTextChange: (text: string) => void;
+  /** Title of the node a prompt builds on; null starts a new piece. */
+  target: string | null;
+  /** Given when the target can be let go of, so the next prompt starts a new piece. */
+  onClearTarget?: () => void;
   busy: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
 };
 
-export function ChatComposer({ busy, onSend, onStop }: ChatComposerProps) {
-  const [text, setText] = useState("");
+export function ChatComposer({ text, onTextChange, target, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
   const ready = text.trim() !== "" && !busy;
 
   function submit() {
-    if (!ready) return;
+    if (!ready) { return; }
     onSend(text.trim());
-    setText("");
+    onTextChange("");
   }
 
   return (
+    // Opaque, because the composer floats over the board.
     <form
-      className="mx-3 mb-3 flex flex-col rounded-xl border bg-background shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+      className="rounded-lg bg-background"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <textarea
-        value={text}
-        rows={2}
-        aria-label="Message Claude"
-        data-testid="composer"
-        placeholder="Describe what to draw or change…"
-        className="field-sizing-content max-h-48 min-h-16 w-full resize-none bg-transparent px-3 pt-2.5 text-sm leading-6 outline-none placeholder:text-muted-foreground"
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <div className="flex items-center justify-between gap-2 pr-2 pb-2 pl-3">
-        <span className="truncate text-[11px] text-muted-foreground/80">Enter to send · Shift+Enter for a new line</span>
-        {busy ? (
-          <Button type="button" size="icon-sm" aria-label="Stop" data-testid="stop" className="rounded-full" onClick={onStop}>
-            <Square className="size-3 fill-current" />
-          </Button>
-        ) : (
-          <Button
-            type="submit"
-            size="icon-sm"
-            aria-label="Send"
-            data-testid="send"
-            disabled={!ready}
-            className="rounded-full bg-brand text-brand-foreground hover:bg-brand/90"
-          >
-            <ArrowUp />
-          </Button>
+      <InputGroup>
+        {target !== null && (
+          <InputGroupAddon align="block-start">
+            <InputGroupText className="min-w-0" title={target} data-testid="composer-target">
+              <CornerDownRight />
+              <span className="truncate">{target}</span>
+            </InputGroupText>
+            {onClearTarget && (
+              <Hint
+                label="Start a new piece instead"
+                render={
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label="Start a new piece instead"
+                    data-testid="clear-target"
+                    className="ml-auto"
+                    onClick={onClearTarget}
+                  />
+                }
+              >
+                <X />
+              </Hint>
+            )}
+          </InputGroupAddon>
         )}
-      </div>
+        <InputGroupTextarea
+          value={text}
+          aria-label="Message Claude"
+          data-testid="composer"
+          placeholder={target !== null ? "Describe a change…" : "Describe a sprite, a scene or an animation…"}
+          className="max-h-48"
+          onChange={(event) => onTextChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <InputGroupAddon align="block-end">
+          {busy ? (
+            <InputGroupButton variant="default" size="icon-xs" aria-label="Stop" data-testid="stop" className="ml-auto" onClick={onStop}>
+              <Square />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              variant="default"
+              size="icon-xs"
+              aria-label="Send"
+              data-testid="send"
+              className="ml-auto"
+            >
+              <ArrowUp />
+            </InputGroupButton>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
     </form>
   );
 }

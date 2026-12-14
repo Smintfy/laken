@@ -6,5 +6,5 @@ import dynamic from "next/dynamic";
 // never prerender on the server.
 export const PixelEditorLoader = dynamic(
   () => import("./pixel-editor").then((module) => module.PixelEditor),
-  { ssr: false, loading: () => <div className="h-dvh bg-chrome" /> },
+  { ssr: false, loading: () => <div className="h-dvh" /> },
 );

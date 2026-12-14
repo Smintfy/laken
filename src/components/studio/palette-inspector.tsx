@@ -2,7 +2,8 @@
 
 import { useMemo } from "react";
 
-import { hexOf, paletteKeys, type Pic } from "@/lib/studio/replay";
+import { hexOf, paletteKeys } from "@/lib/studio/replay";
+import type { Pic } from "@/lib/studio/replay";
 import { cn } from "@/lib/utils";
 import type { Vec } from "./viewport";
 
@@ -14,7 +15,7 @@ type PaletteInspectorProps = {
 
 /** Dark text on light swatches, light text on dark ones. */
 function inkFor(hex: string): string {
-  const n = parseInt(hex.slice(1, 7), 16);
+  const n = Number.parseInt(hex.slice(1, 7), 16);
   const luma = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
   return luma > 150 ? "rgb(0 0 0 / 0.7)" : "rgb(255 255 255 / 0.9)";
 }
@@ -30,14 +31,14 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
   return (
     <>
       {entries.length > 0 && (
-        <div className="grid grid-cols-8 gap-1.5 px-1" data-testid="palette">
+        <div className="grid grid-cols-8 gap-1.5 px-2" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
               key={k}
               title={`${k}  ${hex}`}
               className={cn(
-                "flex aspect-square items-center justify-center rounded-[5px] font-mono text-[11px] font-medium inset-ring-1 inset-ring-black/10",
-                key === k && "outline-2 outline-offset-2 outline-foreground",
+                "flex aspect-square items-center justify-center rounded-sm border font-mono text-xs",
+                key === k && "ring-2 ring-ring",
               )}
               style={{ backgroundColor: hex, color: inkFor(hex) }}
             >
@@ -46,22 +47,22 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
           ))}
         </div>
       )}
-      <div className="flex h-10 items-center gap-2 rounded-lg bg-muted pr-2 pl-3 text-sm" data-testid="inspector">
+      <div className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm" data-testid="inspector">
         {inside && color !== null ? (
           <>
-            <span className="w-14 font-mono text-[13px] tabular-nums">
+            <span className="w-14 font-mono tabular-nums">
               {hover.x}, {hover.y}
             </span>
             <span
-              className="size-5 shrink-0 rounded-[5px] inset-ring-1 inset-ring-black/10"
+              className="size-5 shrink-0 rounded-sm border"
               style={{
                 background:
                   color === 0 ? "repeating-conic-gradient(#e4e4e7 0 25%, #ffffff 0 50%) 0 0 / 10px 10px" : hexOf(color),
               }}
             />
-            <span className="flex-1 truncate font-mono text-[13px]">{color === 0 ? "transparent" : hexOf(color)}</span>
-            <span className="font-mono text-[13px] text-muted-foreground">
-              key <span className="text-foreground">{key}</span>
+            <span className="flex-1 truncate font-mono">{color === 0 ? "transparent" : hexOf(color)}</span>
+            <span className="font-mono text-muted-foreground">
+              key {key}
             </span>
           </>
         ) : (

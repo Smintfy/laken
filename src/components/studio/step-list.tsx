@@ -2,11 +2,11 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 
-import type { PaintStep } from "@/lib/pxl/runtime/protocol";
+import type { PaintStep } from "@/lib/engine/runtime/protocol";
 import { cn } from "@/lib/utils";
 
 type StepListProps = {
-  steps: PaintStep[];
+  steps: Array<PaintStep>;
   current: number;
   onSeek: (step: number) => void;
 };
@@ -21,7 +21,7 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     const measure = () => setScroll({ top: element.scrollTop, height: element.clientHeight });
     measure();
     const observer = new ResizeObserver(measure);
@@ -31,10 +31,10 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     const top = current * ROW;
-    if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + ROW > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW - element.clientHeight;
+    if (top < element.scrollTop) { element.scrollTop = top; }
+    else if (top + ROW > element.scrollTop + element.clientHeight) { element.scrollTop = top + ROW - element.clientHeight; }
   }, [current, steps]);
 
   const first = Math.max(0, Math.floor(scroll.top / ROW) - OVERSCAN);
@@ -61,13 +61,13 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
                 title={[step.loc, step.label, silent ? "No visible change" : ""].filter(Boolean).join("\n")}
                 onClick={() => onSeek(index)}
                 className={cn(
-                  "flex h-full w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs hover:bg-foreground/[0.05]",
-                  index === current && "bg-brand/10 text-brand hover:bg-brand/15",
-                  silent && index !== current && "text-muted-foreground/60",
+                  "flex h-full w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs hover:bg-muted",
+                  index === current && "bg-muted",
+                  silent && "text-muted-foreground",
                 )}
               >
                 <span
-                  className={cn("shrink-0 text-right tabular-nums text-muted-foreground/70", index === current && "text-brand/70")}
+                  className="shrink-0 text-right text-muted-foreground tabular-nums"
                   style={{ width: `${digits}ch` }}
                 >
                   {index}

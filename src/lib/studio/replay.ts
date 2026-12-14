@@ -1,6 +1,5 @@
-// Painting replay: the image after any step of an asset's build. Ported from the step decoder
-// in claude-pxl's viewer (src/viewer/app.ts).
-import type { AssetPayload, PaintStep } from "../pxl/runtime/protocol.ts";
+// Painting replay: the image after any step of an asset's build.
+import type { AssetPayload, PaintStep } from "../engine/runtime/protocol.ts";
 
 /** Pixels packed 0xRRGGBBAA, row by row. */
 export interface Pic {
@@ -12,7 +11,7 @@ export interface Pic {
 const CHECKPOINT_EVERY = 32;
 
 export class Replay {
-  private readonly steps: PaintStep[];
+  private readonly steps: Array<PaintStep>;
   private readonly final: Pic;
   private readonly checkpoints = new Map<number, Pic>();
 
@@ -28,20 +27,20 @@ export class Replay {
 
   /** The image after step `n`, clamped to the steps there are. The caller owns the result. */
   at(n: number): Pic {
-    if (!this.steps.length) return this.final;
+    if (!this.steps.length) { return this.final; }
     const target = Math.max(0, Math.min(Math.floor(n), this.steps.length - 1));
     let from = target;
-    while (from > 0 && !this.checkpoints.has(from)) from--;
+    while (from > 0 && !this.checkpoints.has(from)) { from--; }
     const start = this.checkpoints.get(from);
     let pic: Pic = start
       ? { ...start, data: start.data.slice() }
       : { w: this.steps[0].w, h: this.steps[0].h, data: this.steps[0].full?.slice() ?? new Uint32Array(this.steps[0].w * this.steps[0].h) };
-    if (!start) this.checkpoints.set(0, { ...pic, data: pic.data.slice() });
+    if (!start) { this.checkpoints.set(0, { ...pic, data: pic.data.slice() }); }
     for (let i = from + 1; i <= target; i++) {
       const step = this.steps[i];
-      if (step.full) pic = { w: step.w, h: step.h, data: step.full.slice() };
-      else if (step.changes) for (let j = 0; j < step.changes.length; j += 2) pic.data[step.changes[j]] = step.changes[j + 1];
-      if (i % CHECKPOINT_EVERY === 0 && !this.checkpoints.has(i)) this.checkpoints.set(i, { ...pic, data: pic.data.slice() });
+      if (step.full) { pic = { w: step.w, h: step.h, data: step.full.slice() }; }
+      else if (step.changes) { for (let j = 0; j < step.changes.length; j += 2) { pic.data[step.changes[j]] = step.changes[j + 1]; } }
+      if (i % CHECKPOINT_EVERY === 0 && !this.checkpoints.has(i)) { this.checkpoints.set(i, { ...pic, data: pic.data.slice() }); }
     }
     return pic;
   }
@@ -71,8 +70,8 @@ export function hexOf(color: number): string {
 export function paletteKeys(palette: Record<string, string>): Map<number, string> {
   const keys = new Map<number, string>();
   for (const [key, hex] of Object.entries(palette)) {
-    const color = parseInt(hex.slice(1).padEnd(8, "f"), 16) >>> 0;
-    if (!keys.has(color) || /[A-Za-z]/.test(key)) keys.set(color, key);
+    const color = Number.parseInt(hex.slice(1).padEnd(8, "f"), 16) >>> 0;
+    if (!keys.has(color) || /[A-Za-z]/.test(key)) { keys.set(color, key); }
   }
   return keys;
 }

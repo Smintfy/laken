@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
-import type { AssetPayload, PaintStep } from "@/lib/pxl/runtime/protocol";
+import type { AssetPayload, PaintStep } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/replay";
 import { drawStage } from "./draw-stage";
-import { cellAt, type Geometry, type Stage, type Vec } from "./viewport";
+import { cellAt } from "./viewport";
+import type { Geometry, Stage, Vec } from "./viewport";
 
 export type StageSize = Stage;
 
@@ -60,7 +62,7 @@ export function CanvasStage({
 
   useLayoutEffect(() => {
     const element = rootRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
       onStageChange({ width, height, dpr: window.devicePixelRatio || 1 });
@@ -87,7 +89,7 @@ export function CanvasStage({
   }, [onStageChange]);
 
   useEffect(() => {
-    if (!animating) return;
+    if (!animating) { return; }
     let index = 0;
     let timer: ReturnType<typeof setTimeout>;
     const next = () => {
@@ -106,24 +108,24 @@ export function CanvasStage({
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas === null || stage === null) return;
+    if (canvas === null || stage === null) { return; }
     const width = Math.round(stage.width * stage.dpr);
     const height = Math.round(stage.height * stage.dpr);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
+    if (canvas.width !== width) { canvas.width = width; }
+    if (canvas.height !== height) { canvas.height = height; }
     drawStage(canvas, { pic: shown, geo, dpr: stage.dpr, grid, change: animating ? null : change });
   }, [shown, geo, stage, grid, change, animating]);
 
   const zoomFromWheel = useEffectEvent((direction: 1 | -1, anchor: Vec) => onZoom(direction, anchor));
   useEffect(() => {
     const element = rootRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     let delta = 0;
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       // Pinch arrives as ctrl+wheel with small deltas; scale it up so both feel alike.
       delta += event.deltaY * (event.ctrlKey ? 4 : 1);
-      if (Math.abs(delta) < WHEEL_ZOOM_STEP) return;
+      if (Math.abs(delta) < WHEEL_ZOOM_STEP) { return; }
       zoomFromWheel(delta < 0 ? 1 : -1, localPoint(element, event));
       delta = 0;
     };
@@ -132,7 +134,7 @@ export function CanvasStage({
   }, []);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (event.button !== 0 && event.button !== 1) { return; }
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, last: { x: event.clientX, y: event.clientY } };
     setDragging(true);
@@ -145,11 +147,11 @@ export function CanvasStage({
       dragRef.current = { ...drag, last: { x: event.clientX, y: event.clientY } };
     }
     const cell = geo && pic ? cellAt(geo, { width: pic.w, height: pic.h }, localPoint(event.currentTarget, event)) : null;
-    if (cell?.x !== hover?.x || cell?.y !== hover?.y) onHover(cell);
+    if (cell?.x !== hover?.x || cell?.y !== hover?.y) { onHover(cell); }
   }
 
   function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
+    if (dragRef.current?.pointerId !== event.pointerId) { return; }
     dragRef.current = null;
     setDragging(false);
   }
@@ -158,10 +160,9 @@ export function CanvasStage({
     <div
       ref={rootRef}
       data-testid="stage"
-      className="bg-dots absolute inset-0 touch-none overflow-hidden select-none"
+      className="absolute inset-0 touch-none overflow-hidden bg-muted select-none"
       style={{
         cursor: dragging ? "grabbing" : "grab",
-        backgroundPosition: geo ? `${geo.origin.x}px ${geo.origin.y}px` : undefined,
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -176,16 +177,16 @@ export function CanvasStage({
           className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-1.5 pb-2 text-xs whitespace-nowrap text-muted-foreground"
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
-          <span className="max-w-60 truncate font-medium text-foreground/80">{label.name}</span>
-          <span className="text-muted-foreground/70 tabular-nums">
+          <span className="max-w-60 truncate font-medium text-foreground">{label.name}</span>
+          <span className="tabular-nums">
             {pic.w} × {pic.h}
           </span>
-          <span className="text-muted-foreground/70">{label.kind}</span>
+          <span>{label.kind}</span>
         </div>
       )}
       {geo !== null && hover !== null && !dragging && (
         <div
-          className="pointer-events-none absolute top-0 left-0 outline outline-foreground/70"
+          className="pointer-events-none absolute top-0 left-0 outline outline-foreground"
           style={{
             width: geo.zoom,
             height: geo.zoom,

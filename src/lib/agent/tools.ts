@@ -1,7 +1,8 @@
 // The tools Claude draws with. They have no execute function: the art file and the engine live
 // in the browser, so the studio runs each call there (execute.ts) and sends the output back.
 // This module is the contract both sides share.
-import { type InferUITools, type UIDataTypes, type UIMessage, tool } from "ai";
+import { tool } from "ai";
+import type { InferUITools, UIDataTypes, UIMessage } from "ai";
 import { z } from "zod";
 import { ART_FILE, MAX_PREVIEWS } from "./config.ts";
 
@@ -50,16 +51,16 @@ function previewCaption(p: PreviewOutput): string {
 }
 
 function previewParts(p: PreviewOutput) {
-  if (p.png === "") return [{ type: "text" as const, text: `${previewCaption(p)} (image dropped from this old part of the conversation; call view_assets to see it now)` }];
+  if (p.png === "") { return [{ type: "text" as const, text: `${previewCaption(p)} (image dropped from this old part of the conversation; call view_assets to see it now)` }]; }
   return [
     { type: "text" as const, text: previewCaption(p) },
     { type: "file" as const, mediaType: "image/png", data: { type: "data" as const, data: p.png } },
   ];
 }
 
-const content = (text: string[], previews: PreviewOutput[]) => ({
+const content = (text: Array<string>, previews: Array<PreviewOutput>) => ({
   type: "content" as const,
-  value: [...text.filter(Boolean).map((t) => ({ type: "text" as const, text: t })), ...previews.flatMap(previewParts)],
+  value: [...text.flatMap((t) => (t ? [{ type: "text" as const, text: t }] : [])), ...previews.flatMap(previewParts)],
 });
 
 export const studioTools = {

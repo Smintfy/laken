@@ -45,13 +45,13 @@ export function playbackReducer(state: Playback, action: PlaybackAction): Playba
       return { ...state, target: action.target, step: action.step >= action.last ? null : Math.max(0, action.step), playing: false };
     case "play": {
       const { step } = resolvePlayback(state, action.target, action.last);
-      if (action.last <= 0) return state;
+      if (action.last <= 0) { return state; }
       return { ...state, target: action.target, step: step >= action.last ? 0 : step, playing: true };
     }
     case "pause":
       return state.playing ? { ...state, playing: false } : state;
     case "advance": {
-      if (state.target !== action.target || !state.playing) return state;
+      if (state.target !== action.target || !state.playing) { return state; }
       const next = (state.step ?? action.last) + action.by;
       return next >= action.last
         ? { ...state, step: null, playing: false }

@@ -1,19 +1,14 @@
 "use client";
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type Dispatch,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from "react";
 import { Hash } from "lucide-react";
 
-import { line, pixelAt, SIZE, toImageData, type Pixels, type Point } from "@/lib/sprite";
+import { line, pixelAt, SIZE, toImageData } from "@/lib/sprite";
+import type { Pixels, Point } from "@/lib/sprite";
 import type { DocAction } from "@/lib/sprite-history";
-import { cellAt, spriteOrigin, type Vec, type View, type ViewAction } from "@/lib/view";
+import { cellAt, spriteOrigin } from "@/lib/view";
+import type { Vec, View, ViewAction } from "@/lib/view";
 import type { ToolId } from "./tools";
 
 const WHEEL_ZOOM_STEP = 50;
@@ -48,9 +43,9 @@ function localPoint(element: Element, event: { clientX: number; clientY: number 
 }
 
 function cursorFor(tool: ToolId, panMode: "none" | "ready" | "dragging", altHeld: boolean) {
-  if (panMode === "dragging") return "grabbing";
-  if (panMode === "ready") return "grab";
-  if (tool === "zoom") return altHeld ? "zoom-out" : "zoom-in";
+  if (panMode === "dragging") { return "grabbing"; }
+  if (panMode === "ready") { return "grab"; }
+  if (tool === "zoom") { return altHeld ? "zoom-out" : "zoom-in"; }
   return "crosshair";
 }
 
@@ -75,7 +70,7 @@ export function CanvasViewport({
 
   useLayoutEffect(() => {
     const element = viewportRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
       onViewChange({ type: "resize", size: { width, height } });
@@ -89,7 +84,7 @@ export function CanvasViewport({
 
   useEffect(() => {
     const element = viewportRef.current;
-    if (element === null) return;
+    if (element === null) { return; }
     let zoomDelta = 0;
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -101,7 +96,7 @@ export function CanvasViewport({
             : 1;
       if (event.ctrlKey || event.metaKey) {
         zoomDelta += event.deltaY * unit;
-        if (Math.abs(zoomDelta) < WHEEL_ZOOM_STEP) return;
+        if (Math.abs(zoomDelta) < WHEEL_ZOOM_STEP) { return; }
         onViewChange({
           type: "zoom",
           direction: zoomDelta < 0 ? 1 : -1,
@@ -124,7 +119,7 @@ export function CanvasViewport({
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (gestureRef.current !== null || view === null) return;
+    if (gestureRef.current !== null || view === null) { return; }
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -142,14 +137,14 @@ export function CanvasViewport({
       case "pencil": {
         if (event.button === 0 && event.altKey) {
           const picked = pixelAt(pixels, cell);
-          if (picked !== null) onPickColor(picked);
+          if (picked !== null) { onPickColor(picked); }
         } else if (event.button === 0 || event.button === 2) {
           startStroke(event, cell, event.button === 0 ? color : null);
         }
         return;
       }
       case "eraser":
-        if (event.button === 0) startStroke(event, cell, null);
+        if (event.button === 0) { startStroke(event, cell, null); }
         return;
       case "zoom":
         if (event.button === 0) {
@@ -175,30 +170,30 @@ export function CanvasViewport({
     }
     const element = event.currentTarget;
     onPointerChange(localPoint(element, event));
-    if (gesture?.kind !== "paint" || gesture.pointerId !== event.pointerId || view === null) return;
+    if (gesture?.kind !== "paint" || gesture.pointerId !== event.pointerId || view === null) { return; }
 
     // Coalesced samples keep fast curved strokes from turning into straight chords.
     const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? [];
     const samples = coalesced.length > 0 ? coalesced : [event.nativeEvent];
-    const points: Point[] = [];
+    const points: Array<Point> = [];
     let last = gesture.last;
     for (const sample of samples) {
       const cell = cellAt(view, localPoint(element, sample));
-      if (cell[0] === last[0] && cell[1] === last[1]) continue;
+      if (cell[0] === last[0] && cell[1] === last[1]) { continue; }
       points.push(...line(last[0], last[1], cell[0], cell[1]).slice(1));
       last = cell;
     }
-    if (points.length === 0) return;
+    if (points.length === 0) { return; }
     gestureRef.current = { ...gesture, last };
     onDocChange({ type: "paint", points, color: gesture.color });
   }
 
   function endGesture(event: ReactPointerEvent<HTMLDivElement>) {
     const gesture = gestureRef.current;
-    if (gesture === null || gesture.pointerId !== event.pointerId) return;
+    if (gesture === null || gesture.pointerId !== event.pointerId) { return; }
     gestureRef.current = null;
-    if (gesture.kind === "paint") onDocChange({ type: "strokeEnd" });
-    else setPanning(false);
+    if (gesture.kind === "paint") { onDocChange({ type: "strokeEnd" }); }
+    else { setPanning(false); }
   }
 
   const panMode = panning ? "dragging" : spaceHeld ? "ready" : "none";
@@ -208,10 +203,9 @@ export function CanvasViewport({
     <div
       ref={viewportRef}
       data-testid="canvas-viewport"
-      className="bg-dots absolute inset-0 touch-none overflow-hidden select-none"
+      className="absolute inset-0 touch-none overflow-hidden bg-muted select-none"
       style={{
         cursor: cursorFor(tool, panMode, altHeld),
-        backgroundPosition: origin === null ? undefined : `${origin.x}px ${origin.y}px`,
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -229,12 +223,12 @@ export function CanvasViewport({
           >
             <Hash className="size-3" />
             <span className="max-w-60 truncate font-medium">{title}</span>
-            <span className="ml-1 text-muted-foreground/60 tabular-nums">
+            <span className="ml-1 tabular-nums">
               {SIZE} × {SIZE}
             </span>
           </div>
           <div
-            className="absolute top-0 left-0 shadow-[0_1px_3px_rgb(0_0_0/0.06),0_12px_32px_-12px_rgb(0_0_0/0.18)] outline outline-brand/40"
+            className="absolute top-0 left-0 outline outline-border"
             style={{
               width: SIZE * view.zoom,
               height: SIZE * view.zoom,
@@ -247,7 +241,7 @@ export function CanvasViewport({
             {grid && view.zoom >= GRID_MIN_ZOOM && <PixelGrid zoom={view.zoom} />}
             {hover !== null && panMode === "none" && tool !== "zoom" && (
               <div
-                className="pointer-events-none absolute top-0 left-0 outline outline-brand"
+                className="pointer-events-none absolute top-0 left-0 outline outline-foreground"
                 style={{
                   width: view.zoom,
                   height: view.zoom,

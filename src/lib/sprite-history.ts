@@ -1,4 +1,5 @@
-import { emptyPixels, isBlank, paint, type Pixels, type Point } from "./sprite";
+import { emptyPixels, isBlank, paint } from "./sprite";
+import type { Pixels, Point } from "./sprite";
 
 const HISTORY_LIMIT = 200;
 
@@ -35,25 +36,26 @@ export function docReducer(state: DocState, action: DocAction): DocState {
     case "strokeStart":
       return state.strokeBase === null ? { ...state, strokeBase: state.pixels } : state;
     case "paint": {
-      if (state.strokeBase === null) return state;
+      if (state.strokeBase === null) { return state; }
       const pixels = paint(state.pixels, action.points, action.color);
       return pixels === state.pixels ? state : { ...state, pixels };
     }
     case "strokeEnd":
-      if (state.strokeBase === null) return state;
-      if (state.strokeBase === state.pixels) return { ...state, strokeBase: null };
+      if (state.strokeBase === null) { return state; }
+      if (state.strokeBase === state.pixels) { return { ...state, strokeBase: null }; }
       return commit(state, state.strokeBase, state.pixels);
     case "undo": {
-      if (state.strokeBase !== null || state.past.length === 0) return state;
+      const previous = state.past.at(-1);
+      if (state.strokeBase !== null || previous === undefined) { return state; }
       return {
-        pixels: state.past[state.past.length - 1],
+        pixels: previous,
         past: state.past.slice(0, -1),
         future: [state.pixels, ...state.future],
         strokeBase: null,
       };
     }
     case "redo": {
-      if (state.strokeBase !== null || state.future.length === 0) return state;
+      if (state.strokeBase !== null || state.future.length === 0) { return state; }
       return {
         pixels: state.future[0],
         past: [...state.past, state.pixels],
@@ -62,7 +64,7 @@ export function docReducer(state: DocState, action: DocAction): DocState {
       };
     }
     case "clear":
-      if (state.strokeBase !== null || isBlank(state.pixels)) return state;
+      if (state.strokeBase !== null || isBlank(state.pixels)) { return state; }
       return commit(state, state.pixels, emptyPixels());
     default: {
       const exhaustive: never = action;

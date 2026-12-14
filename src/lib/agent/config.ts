@@ -1,5 +1,5 @@
 /** The one art file a studio session works on. */
-export const ART_FILE = "art.px.js";
+export const ART_FILE = "art.js";
 
 export const AGENT = {
   /** Override with the LAKEN_MODEL environment variable. */

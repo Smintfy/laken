@@ -1,0 +1,88 @@
+// The board document as React Flow nodes and edges. React Flow reuses its internal node only when
+// it is handed the same object again, and otherwise rebuilds it from that object alone, so an
+// unchanged board node must map to the very same flow node, and every flow node must carry its
+// size and handles instead of leaving them to be measured.
+import { Position } from "@xyflow/react";
+import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
+
+import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, NodeId } from "../../lib/board/doc.ts";
+
+export type ArtFlowNode = FlowNode<{ art: ArtData }, "art">;
+
+/** Matches `.react-flow__handle` in the library's stylesheet. */
+const HANDLE = 6;
+
+/** Inputs on the left edge, outputs on the right, each side spaced evenly down the node. */
+function handles(node: BoardNode): Array<NodeHandle> {
+  const { inputs, outputs } = KINDS[node.kind];
+  const side = (ports: ReadonlyArray<{ id: string }>, type: "target" | "source", x: number, position: Position) =>
+    ports.map((port, i): NodeHandle => ({
+      id: port.id,
+      type,
+      position,
+      x,
+      y: (NODE_SIZE.height * (i + 1)) / (ports.length + 1) - HANDLE / 2,
+      width: HANDLE,
+      height: HANDLE,
+    }));
+  return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
+}
+
+function toFlowNode(node: BoardNode, selected: boolean): ArtFlowNode {
+  return {
+    id: node.id,
+    type: node.kind,
+    position: node.position,
+    data: { art: node.data },
+    width: NODE_SIZE.width,
+    height: NODE_SIZE.height,
+    // Dragging reads `measured`, and a rebuilt node is never measured again: its element keeps its size.
+    measured: { width: NODE_SIZE.width, height: NODE_SIZE.height },
+    handles: handles(node),
+    selected,
+    ariaLabel: node.data.title,
+  };
+}
+
+function toFlowEdge(edge: Edge): FlowEdge {
+  return {
+    id: edge.id,
+    source: edge.from.node,
+    sourceHandle: edge.from.port,
+    target: edge.to.node,
+    targetHandle: edge.to.port,
+    selectable: false,
+    deletable: false,
+    focusable: false,
+  };
+}
+
+/** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
+export function createFlowMapping() {
+  const nodes = new WeakMap<BoardNode, ArtFlowNode>();
+  const edges = new WeakMap<Edge, FlowEdge>();
+  return {
+    nodes(doc: BoardDoc, selected: NodeId | null): Array<ArtFlowNode> {
+      return Object.values(doc.nodes).map((node) => {
+        const isSelected = node.id === selected;
+        let flow = nodes.get(node);
+        if (flow?.selected !== isSelected) {
+          flow = toFlowNode(node, isSelected);
+          nodes.set(node, flow);
+        }
+        return flow;
+      });
+    },
+    edges(doc: BoardDoc): Array<FlowEdge> {
+      return doc.edges.map((edge) => {
+        let flow = edges.get(edge);
+        if (!flow) {
+          flow = toFlowEdge(edge);
+          edges.set(edge, flow);
+        }
+        return flow;
+      });
+    },
+  };
+}

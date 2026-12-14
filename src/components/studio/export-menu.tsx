@@ -13,13 +13,13 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ExportFile } from "@/lib/pxl/runtime/protocol";
-import type { StudioStore } from "@/lib/studio/store";
+import type { ExportFile } from "@/lib/engine/runtime/protocol";
+import type { ArtStudio } from "@/lib/studio/art-studio";
 
 export type ExportTarget = { name: string; w: number; h: number; animated: boolean };
 
 type ExportMenuProps = {
-  store: StudioStore;
+  studio: ArtStudio;
   target: ExportTarget | null;
   canExportAll: boolean;
   onNotice: (notice: { tone: "error" | "info"; text: string }) => void;
@@ -37,7 +37,7 @@ function download(file: ExportFile) {
   setTimeout(() => URL.revokeObjectURL(url));
 }
 
-export function ExportMenu({ store, target, canExportAll, onNotice }: ExportMenuProps) {
+export function ExportMenu({ studio, target, canExportAll, onNotice }: ExportMenuProps) {
   async function run(what: string, job: () => Promise<ExportFile>) {
     try {
       download(await job());
@@ -48,10 +48,11 @@ export function ExportMenu({ store, target, canExportAll, onNotice }: ExportMenu
 
   async function exportAll() {
     try {
-      const { file, errors } = await store.exportAll();
+      const { file, errors } = await studio.exportAll();
       download(file);
-      if (errors.length > 0)
+      if (errors.length > 0) {
         onNotice({ tone: "info", text: `Exported everything except ${errors.length} asset${errors.length === 1 ? "" : "s"} with errors.` });
+      }
     } catch (error) {
       onNotice({ tone: "error", text: `Could not export the zip. ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -63,23 +64,23 @@ export function ExportMenu({ store, target, canExportAll, onNotice }: ExportMenu
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="export-menu"
-        render={<Button className="bg-brand px-3 text-brand-foreground hover:bg-brand/90 aria-expanded:bg-brand/90 focus-visible:ring-brand/40" />}
+        render={<Button />}
       >
         Export
-        <ChevronDown data-icon="inline-end" className="opacity-80" />
+        <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="truncate">{target ? `PNG · ${target.name}` : "PNG · select a built asset"}</DropdownMenuLabel>
+          <DropdownMenuLabel>{target ? `PNG · ${target.name}` : "PNG · select a built asset"}</DropdownMenuLabel>
           {PNG_SCALES.map((scale) => (
             <DropdownMenuItem
               key={scale}
               data-testid={`export-png-${scale}`}
               disabled={target === null}
-              onClick={() => target && void run(`${target.name}.png`, () => store.exportAsset(target.name, "png", scale))}
+              onClick={() => target && void run(`${target.name}.png`, () => studio.exportAsset(target.name, "png", scale))}
             >
               {scale}×
-              <DropdownMenuShortcut className="tracking-normal tabular-nums">{size(scale)}</DropdownMenuShortcut>
+              <DropdownMenuShortcut>{size(scale)}</DropdownMenuShortcut>
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
@@ -91,10 +92,10 @@ export function ExportMenu({ store, target, canExportAll, onNotice }: ExportMenu
               <DropdownMenuItem
                 key={scale}
                 data-testid={`export-gif-${scale}`}
-                onClick={() => void run(`${target.name}.gif`, () => store.exportAsset(target.name, "gif", scale))}
+                onClick={() => void run(`${target.name}.gif`, () => studio.exportAsset(target.name, "gif", scale))}
               >
                 {scale}×
-                <DropdownMenuShortcut className="tracking-normal tabular-nums">{size(scale)}</DropdownMenuShortcut>
+                <DropdownMenuShortcut>{size(scale)}</DropdownMenuShortcut>
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -102,7 +103,7 @@ export function ExportMenu({ store, target, canExportAll, onNotice }: ExportMenu
         <DropdownMenuSeparator />
         <DropdownMenuItem data-testid="export-all" disabled={!canExportAll} onClick={() => void exportAll()}>
           Everything
-          <DropdownMenuShortcut className="tracking-normal">.zip</DropdownMenuShortcut>
+          <DropdownMenuShortcut>.zip</DropdownMenuShortcut>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

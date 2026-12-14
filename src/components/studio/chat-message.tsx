@@ -1,43 +1,109 @@
 "use client";
 
+import { ListTree } from "lucide-react";
+
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Message, MessageContent } from "@/components/ui/message";
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from "@/components/ui/trace";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
 import { ToolChip } from "./tool-chip";
+import { blocks, foldSteps } from "./turn-parts";
+import type { Part } from "./turn-parts";
 
-export function ChatMessage({ message }: { message: StudioUIMessage }) {
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function TracePart({ part }: { part: Part }) {
+  switch (part.type) {
+    case "reasoning":
+      return <ReasoningLine part={part} />;
+    case "tool-write_art":
+    case "tool-edit_art":
+    case "tool-view_assets":
+    case "tool-ascii_asset":
+    case "tool-read_art":
+      return <ToolChip part={part} />;
+    default:
+      return null;
+  }
+}
+
+function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      {blocks(parts).map((block) =>
+        block.kind === "text" ? (
+          <p key={block.key} className="whitespace-pre-wrap">
+            {block.text}
+          </p>
+        ) : (
+          <Trace key={block.key}>
+            {block.parts.map((part, index) => (
+              <TracePart key={"toolCallId" in part ? part.toolCallId : index} part={part} />
+            ))}
+          </Trace>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** `working`: Claude is still on this message, so its steps line says so. */
+export function ChatMessage({ message, working }: { message: StudioUIMessage; working: boolean }) {
   if (message.role === "user") {
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     return (
-      <div className="flex justify-end" data-testid="user-message">
-        <p className="max-w-[85%] rounded-2xl rounded-br-md bg-background px-3.5 py-2 text-sm leading-6 whitespace-pre-wrap shadow-[0_1px_2px_rgb(0_0_0/0.05)]">
-          {text}
-        </p>
-      </div>
+      <Message align="end" data-testid="user-message">
+        <MessageContent>
+          <Bubble align="end">
+            <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
     );
   }
 
+  const { steps, stepCount, reply } = foldSteps(message.parts);
+  const count = plural(stepCount, "step");
+  // With nothing folded away, text among the steps would otherwise go unshown.
+  const answer = stepCount > 0 ? reply : message.parts;
+
   return (
-    <div className="flex flex-col gap-2" data-testid="assistant-message">
-      {message.parts.map((part, index) => {
-        switch (part.type) {
-          case "text":
-            return part.text.trim() === "" ? null : (
-              <p key={index} className="text-sm leading-6 whitespace-pre-wrap">
-                {part.text}
-              </p>
-            );
-          case "reasoning":
-            return <ReasoningLine key={index} part={part} />;
-          case "tool-write_art":
-          case "tool-edit_art":
-          case "tool-view_assets":
-          case "tool-ascii_asset":
-          case "tool-read_art":
-            return <ToolChip key={part.toolCallId} part={part} />;
-          default:
-            return null;
-        }
-      })}
-    </div>
+    <Message data-testid="assistant-message">
+      <MessageContent>
+        {stepCount > 0 && (
+          <TraceCollapsible data-testid="steps">
+            <TraceCollapsibleTrigger>
+              <TraceLine status={working ? "running" : undefined}>
+                <TraceIcon>
+                  <ListTree />
+                </TraceIcon>
+                <TraceTitle>{working ? "Working" : count}</TraceTitle>
+                {working && <TraceDescription>{count}</TraceDescription>}
+              </TraceLine>
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <Steps parts={steps} />
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        )}
+        {answer.map((part, index) =>
+          part.type === "text" && part.text.trim() !== "" ? (
+            <p key={index} className="whitespace-pre-wrap">
+              {part.text}
+            </p>
+          ) : null,
+        )}
+      </MessageContent>
+    </Message>
   );
 }

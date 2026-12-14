@@ -6,16 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit",
-    "sync:pxl": "node scripts/sync-pxl.mjs",
-    "parity:pxl": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pxl-parity.ts"
+    "lint": "next typegen && oxlint",
+    "test": "node --experimental-import-text --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.119",
     "@ai-sdk/react": "^4.0.200",
     "@base-ui/react": "^1.9.0",
+    "@shadcn/react": "^0.3.1",
+    "@xyflow/react": "^13.1.0",
     "acorn": "^8.19.2",
     "ai": "^7.1.4",
     "class-variance-authority": "^0.7.1",
@@ -30,13 +30,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.3.0",
+    "@interfere/landmines": "^0.4.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.4.6",
+    "oxlint": "^1.97.0",
     "tailwindcss": "4.3.3",
+    "tsrs": "7.1.0-rc.3",
     "typescript": "^5"
   },
   "packageManager": "pnpm@12.11.2"

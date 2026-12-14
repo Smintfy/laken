@@ -1,4 +1,5 @@
-import { Eraser, Pencil, ZoomIn, type LucideIcon } from "lucide-react";
+import { Eraser, Pencil, ZoomIn } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 type ToolSpec = { label: string; shortcut: string; icon: LucideIcon };
 

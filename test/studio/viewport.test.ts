@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type Stage, type View, cellAt, geometry, viewReducer } from "../../src/components/studio/viewport.ts";
+import { cellAt, geometry, viewReducer } from "../../src/components/studio/viewport.ts";
+import type { Stage, View } from "../../src/components/studio/viewport.ts";
 
 const art = { width: 320, height: 180 };
 const stageAt = (dpr: number): Stage => ({ width: 1280, height: 800, dpr });
@@ -10,8 +11,9 @@ test("at any pixel ratio the image is drawn on whole device pixels", () => {
   for (const dpr of [1, 1.25, 1.5, 2, 2.2, 3]) {
     for (const zoom of ["fit", 1, 3, 8] as const) {
       const geo = geometry(at(zoom, { x: 7.3, y: -2.6 }), stageAt(dpr), art);
-      for (const css of [geo.zoom, geo.origin.x, geo.origin.y])
+      for (const css of [geo.zoom, geo.origin.x, geo.origin.y]) {
         assert.ok(Math.abs(css * dpr - Math.round(css * dpr)) < 1e-9, `dpr ${dpr} zoom ${zoom}: ${css} css px is ${css * dpr} device px`);
+      }
     }
   }
 });

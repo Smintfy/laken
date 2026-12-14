@@ -1,5 +1,5 @@
-import { StudioLoader } from "@/components/studio/studio-loader";
+import { BoardLoader } from "@/components/board/board-loader";
 
 export default function Home() {
-  return <StudioLoader />;
+  return <BoardLoader />;
 }

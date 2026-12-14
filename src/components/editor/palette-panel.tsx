@@ -9,9 +9,9 @@ type PalettePanelProps = {
 
 export function PalettePanel({ color, onColorChange }: PalettePanelProps) {
   return (
-    <aside className="flex w-64 shrink-0 flex-col gap-5 overflow-y-auto px-4 pt-3 pb-4">
+    <aside className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-r p-4">
       <section className="flex flex-col gap-3">
-        <h2 className="text-[13px] font-semibold">Palette</h2>
+        <h2 className="text-sm font-medium">Palette</h2>
         <div className="grid grid-cols-8 gap-1.5">
           {PALETTE.map((swatch) => (
             <button
@@ -20,7 +20,7 @@ export function PalettePanel({ color, onColorChange }: PalettePanelProps) {
               aria-label={swatch}
               aria-pressed={swatch === color}
               onClick={() => onColorChange(swatch)}
-              className="aspect-square rounded-[5px] inset-ring-1 inset-ring-black/10 transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-95 aria-pressed:outline-2 aria-pressed:outline-offset-2 aria-pressed:outline-foreground"
+              className="aspect-square rounded-sm border outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{ backgroundColor: swatch }}
             />
           ))}
@@ -28,7 +28,7 @@ export function PalettePanel({ color, onColorChange }: PalettePanelProps) {
       </section>
       <section className="flex items-center gap-3">
         <span
-          className="size-9 shrink-0 rounded-lg inset-ring-1 inset-ring-black/10"
+          className="size-9 shrink-0 rounded-lg border"
           style={{ backgroundColor: color }}
         />
         <div className="flex flex-col">

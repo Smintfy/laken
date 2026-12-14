@@ -1,0 +1,151 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { NodeId } from "../../src/lib/board/doc.ts";
+import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
+import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
+import { art, baseEdge, id, say } from "./support.ts";
+
+/** Resolves once the store has read the stored board, or failed to. */
+function loaded(store: BoardStore): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (store.getSnapshot().ready) { stop(); resolve(); }
+    };
+    const stop = store.subscribe(check);
+    check();
+  });
+}
+
+function memoryStorage(stored: StoredBoard | null = null) {
+  const writes: Array<BoardWrites> = [];
+  let onWrite: (() => void) | undefined;
+  const storage: BoardStorage = { load: async () => stored, write: async (w) => { writes.push(w); onWrite?.(); } };
+  /** Resolves at the next write. */
+  const written = () => new Promise<void>((resolve) => { onWrite = resolve; });
+  return { storage, writes, written };
+}
+
+async function ready(stored: StoredBoard | null = null) {
+  const { storage, writes, written } = memoryStorage(stored);
+  const store = new BoardStore(storage);
+  await loaded(store);
+  return { store, writes, written, node: (nid: NodeId) => store.getSnapshot().doc.nodes[nid] };
+}
+
+const preview = { asset: "cat", w: 1, h: 1, png: new Uint8Array([1]) };
+const saved: StoredBoard = {
+  title: "Cats", viewport: { x: 0, y: 0, zoom: 2 },
+  nodes: [
+    { ...art("root", { source: "s", turn: [say("user", "draw")], unseen: true, preview, built: { assets: 1, errors: 0 } }) },
+    art("kid", {}, { x: 304, y: 0 }),
+  ],
+  edges: [baseEdge("root", "kid")],
+};
+
+test("loads the stored board; until then nothing can change it", async () => {
+  const store = new BoardStore(memoryStorage(saved).storage);
+  assert.equal(store.getSnapshot().ready, false);
+  assert.throws(() => store.dispatch({ type: "board/rename", title: "x" }), /the board is still loading/);
+  await loaded(store);
+  const snap = store.getSnapshot();
+  assert.deepEqual([snap.doc.title, Object.keys(snap.doc.nodes), snap.viewport, snap.view], ["Cats", ["root", "kid"], { x: 0, y: 0, zoom: 2 }, { mode: "board", selected: null }]);
+  assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [] });
+});
+
+test("branch copies the parent's art, links it, and makes it the active node", async () => {
+  const { store, node } = await ready(saved);
+  const child = store.branch(id("root"), "make it orange");
+  assert.deepEqual(node(child), {
+    id: child, kind: "art", position: { x: 304, y: 296 },
+    data: { title: "make it orange", source: "s", preview, built: { assets: 1, errors: 0 }, unseen: true, turn: [] },
+  });
+  assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.from, { node: "root", port: "art" });
+  assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.to, { node: child, port: "base" });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: child });
+
+  store.focus(child);
+  const root = store.branch(null, "a cat");
+  assert.deepEqual(node(root).data, { title: "a cat", source: "", turn: [], unseen: false, preview: null, built: null });
+  assert.deepEqual(store.getSnapshot().view, { mode: "focus", node: root });
+  assert.equal(store.getSnapshot().doc.edges.length, 2);
+});
+
+test("addArt and duplicate make roots; their art is unseen when there is any", async () => {
+  const { store, node } = await ready(saved);
+  const blank = store.addArt({ title: "Blank", source: "" });
+  assert.deepEqual([node(blank).data.unseen, node(blank).position, activeNode(store.getSnapshot().view)], [false, { x: 0, y: 296 }, blank]);
+  const copy = store.duplicate(id("root"));
+  assert.deepEqual(node(copy).data, { title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true });
+  assert.equal(store.getSnapshot().doc.edges.length, 1);
+});
+
+test("remove takes the dependents, and a view on a removed node falls back to the board", async () => {
+  const { store } = await ready(saved);
+  store.focus(id("kid"));
+  store.remove(id("root"));
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges, store.getSnapshot().view], [[], [], { mode: "board", selected: null }]);
+});
+
+test("the view moves between the board and one open node", async () => {
+  const { store } = await ready(saved);
+  store.select(id("kid"));
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "kid" });
+  store.focus(id("root"));
+  assert.deepEqual(store.getSnapshot().view, { mode: "focus", node: "root" });
+  store.unfocus();
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "root" });
+  store.select(id("gone"));
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: null });
+  store.focus(id("gone"));
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: null });
+});
+
+test("a run of changes is saved once, after a short pause", async () => {
+  const { store, writes, written } = await ready(saved);
+  const saving = written();
+  for (let x = 1; x <= 20; x++) { store.dispatch({ type: "node/move", id: id("kid"), position: { x, y: 0 } }); }
+  assert.equal(writes.length, 0);
+  await saving;
+  assert.deepEqual(writes.map((w) => [w.meta, w.nodes.map((n) => [n.id, n.position]), w.turns, w.remove]), [[undefined, [["kid", { x: 20, y: 0 }]], [], []]]);
+  store.setViewport({ x: 5, y: 5, zoom: 1 });
+  await store.flush();
+  assert.deepEqual(writes.at(-1)?.meta, { title: "Cats", edges: [baseEdge("root", "kid")], viewport: { x: 5, y: 5, zoom: 1 } });
+  await store.flush();
+  assert.equal(writes.length, 2);
+});
+
+test("a board that could not be read is never saved over", async (t) => {
+  const logged = t.mock.method(console, "error");
+  const writes: Array<BoardWrites> = [];
+  const store = new BoardStore({ load: () => Promise.reject(new Error("blocked")), write: async (w) => { writes.push(w); } });
+  await loaded(store);
+  assert.equal(store.getSnapshot().storage, "unreadable");
+  assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0])), ["[board] the saved board could not be read; changes will not be saved"]);
+  store.addArt({ title: "x", source: "" });
+  await store.flush();
+  assert.equal(writes.length, 0);
+});
+
+test("a save that fails is reported, and the next change saves everything since the last good save", async (t) => {
+  const logged = t.mock.method(console, "error");
+  const writes: Array<BoardWrites> = [];
+  let failing = true;
+  const store = new BoardStore({
+    load: async () => saved,
+    write: async (w) => {
+      if (failing) { throw new Error("quota"); }
+      writes.push(w);
+    },
+  });
+  await loaded(store);
+  store.dispatch({ type: "board/rename", title: "Dogs" });
+  await store.flush();
+  assert.equal(store.getSnapshot().storage, "failing");
+  assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0])), ["[board] saving the board failed"]);
+
+  failing = false;
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 9, y: 9 } });
+  await store.flush();
+  assert.equal(store.getSnapshot().storage, "ok");
+  assert.deepEqual(writes.map((w) => [w.meta?.title, w.nodes.map((n) => n.id)]), [["Dogs", ["kid"]]]);
+});

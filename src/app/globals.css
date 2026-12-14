@@ -1,14 +1,12 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@xyflow/react/dist/style.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
-  --color-brand: var(--brand);
-  --color-brand-foreground: var(--brand-foreground);
-  --color-chrome: var(--chrome);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
@@ -84,9 +82,6 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --brand: oklch(0.603 0.218 257.4);
-  --brand-foreground: oklch(1 0 0);
-  --chrome: oklch(0.948 0 0);
 }
 
 .dark {
@@ -121,15 +116,20 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --brand: oklch(0.624 0.206 255.5);
-  --brand-foreground: oklch(1 0 0);
-  --chrome: oklch(0.18 0 0);
 }
 
-@utility bg-dots {
-  background-color: oklch(0.985 0 0);
-  background-image: radial-gradient(circle at center, oklch(0.86 0 0) 1px, transparent 1.5px);
-  background-size: 20px 20px;
+/* The board canvas draws in the theme's colours, not React Flow's own. */
+.react-flow {
+  --xy-background-color: var(--muted);
+  --xy-edge-stroke: var(--muted-foreground);
+  --xy-edge-stroke-selected: var(--foreground);
+  --xy-connectionline-stroke: var(--muted-foreground);
+  --xy-handle-background-color: var(--muted-foreground);
+  --xy-handle-border-color: var(--background);
+  --xy-selection-background-color: var(--accent);
+  --xy-selection-border: 1px solid var(--ring);
+  --xy-node-color: var(--card-foreground);
+  --xy-attribution-background-color: var(--muted);
 }
 
 @layer base {
@@ -138,9 +138,6 @@
   }
   body {
     @apply bg-background text-foreground;
-  }
-  button:not(:disabled), [role="button"]:not(:disabled) {
-    cursor: pointer;
   }
   html {
     @apply font-sans;

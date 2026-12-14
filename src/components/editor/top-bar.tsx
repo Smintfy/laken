@@ -30,8 +30,6 @@ type TopBarProps = {
   onToggleRightPanel: () => void;
 };
 
-const PANEL_TOGGLE = "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground";
-
 export function TopBar({
   title,
   onTitleChange,
@@ -43,7 +41,7 @@ export function TopBar({
   onToggleRightPanel,
 }: TopBarProps) {
   return (
-    <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-2">
+    <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-2">
       <Hint
         label={leftPanelOpen ? "Hide palette" : "Show palette"}
         side="bottom"
@@ -53,7 +51,7 @@ export function TopBar({
             size="icon"
             aria-label="Toggle palette"
             aria-pressed={leftPanelOpen}
-            className={`justify-self-start ${PANEL_TOGGLE}`}
+            className="justify-self-start"
             onClick={onToggleLeftPanel}
           />
         }
@@ -67,23 +65,21 @@ export function TopBar({
         placeholder="Untitled"
         spellCheck={false}
         autoComplete="off"
-        className="h-8 w-72 border-transparent bg-transparent text-center text-sm font-medium shadow-none hover:bg-foreground/[0.05] focus-visible:bg-background md:text-sm dark:bg-transparent"
+        className="w-72 text-center"
         onChange={(event) => onTitleChange(event.target.value)}
         onBlur={onTitleCommit}
         onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+          if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
         }}
       />
 
       <div className="flex items-center justify-self-end gap-1">
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={
-              <Button className="bg-brand px-3 text-brand-foreground hover:bg-brand/90 aria-expanded:bg-brand/90 focus-visible:ring-brand/40" />
-            }
+            render={<Button />}
           >
             Export
-            <ChevronDown data-icon="inline-end" className="opacity-80" />
+            <ChevronDown data-icon="inline-end" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuGroup>
@@ -91,9 +87,7 @@ export function TopBar({
               {EXPORT_SCALES.map((scale) => (
                 <DropdownMenuItem key={scale} onClick={() => onExport(scale)}>
                   {scale}×
-                  <DropdownMenuShortcut className="tracking-normal tabular-nums">
-                    {SIZE * scale} px
-                  </DropdownMenuShortcut>
+                  <DropdownMenuShortcut>{SIZE * scale} px</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
@@ -108,7 +102,6 @@ export function TopBar({
               size="icon"
               aria-label="Toggle properties"
               aria-pressed={rightPanelOpen}
-              className={PANEL_TOGGLE}
               onClick={onToggleRightPanel}
             />
           }

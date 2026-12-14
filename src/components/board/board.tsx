@@ -1,0 +1,136 @@
+"use client";
+
+import { ChevronDown, Plus, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+
+import { NodeStudio } from "@/components/studio/node-studio";
+import { PromptDock } from "@/components/studio/prompt-dock";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
+import type { BoardSnapshot } from "@/lib/board/store";
+import { EXAMPLES } from "@/lib/engine/examples";
+import { BoardCanvas } from "./board-canvas";
+import { getBoard, useBoardSnapshot } from "./use-board";
+
+const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
+  unreadable: {
+    title: "The saved board could not be read",
+    text: "Nothing you do will be saved during this session, so the saved board is not overwritten.",
+  },
+  failing: {
+    title: "The last save failed",
+    text: "Your work is still here. The next change tries to save again.",
+  },
+};
+
+export function BoardPage() {
+  const snapshot = useBoardSnapshot();
+  if (!snapshot.ready) {
+    return (
+      <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
+        <Spinner />
+      </div>
+    );
+  }
+  return <LoadedBoard snapshot={snapshot} />;
+}
+
+function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
+  const { store } = getBoard();
+  // Held here, so it outlasts the open node: a prompt from it opens the node the prompt makes.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Held here too, so a half-written prompt survives opening a node and going back.
+  const [draft, setDraft] = useState("");
+  const { doc, view, storage } = snapshot;
+  const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
+
+  return (
+    <TooltipProvider delay={400}>
+      <div className="flex h-dvh flex-col overflow-hidden">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
+          <div className="flex items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger data-testid="add-menu" render={<Button variant="ghost" />}>
+                <Plus data-icon="inline-start" />
+                Add
+                <ChevronDown data-icon="inline-end" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-52">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem data-testid="add-blank" onClick={() => store.addArt({ title: "Blank", source: "" })}>
+                    Blank
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Examples</DropdownMenuLabel>
+                  {EXAMPLES.map((example) => (
+                    <DropdownMenuItem key={example.name} data-testid={`add-example-${example.name}`} onClick={() => store.addArt({ title: example.name, source: example.source })}>
+                      {example.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          <Input
+            value={doc.title}
+            aria-label="Board title"
+            data-testid="board-title"
+            placeholder={DEFAULT_BOARD_TITLE}
+            spellCheck={false}
+            autoComplete="off"
+            className="w-72"
+            onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
+            onBlur={() => {
+              if (doc.title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
+            }}
+          />
+        </header>
+        {problem !== null && (
+          <div className="shrink-0 border-b p-2">
+            <Alert variant="destructive" data-testid="storage-alert">
+              <TriangleAlert />
+              <AlertTitle>{problem.title}</AlertTitle>
+              <AlertDescription>{problem.text}</AlertDescription>
+            </Alert>
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1">
+          {view.mode === "focus" ? (
+            <NodeStudio
+              key={view.node}
+              id={view.node}
+              historyOpen={historyOpen}
+              onHistoryOpenChange={setHistoryOpen}
+              dock={<PromptDock draft={draft} onDraftChange={setDraft} />}
+            />
+          ) : (
+            <main className="relative min-w-0 flex-1">
+              <BoardCanvas />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
+              </div>
+            </main>
+          )}
+        </div>
+      </div>
+    </TooltipProvider>
+  );
+}

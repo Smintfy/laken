@@ -1,0 +1,152 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ChatTransport, UIMessageChunk } from "ai";
+import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import { createBoard } from "../../src/lib/board/board.ts";
+import type { NodeId } from "../../src/lib/board/doc.ts";
+import { inProcessClient } from "../engine/support/in-process.ts";
+
+const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const until = async (done: () => boolean) => { for (let i = 0; !done(); i++) { if (i > 500) { throw new Error("timed out"); } await pause(2); } };
+
+/** One answer of the chat route: the chunks of a stream, a request that fails, or a stream that never ends. */
+type Reply = Array<UIMessageChunk> | Error | "hang";
+
+const writeArt = (source: string): Array<UIMessageChunk> => [
+  { type: "start" },
+  { type: "start-step" },
+  { type: "tool-input-available", toolCallId: "call-1", toolName: "write_art", input: { source, view: ["slime"] } },
+  { type: "finish-step" },
+  { type: "finish", finishReason: "tool-calls" },
+];
+
+const say = (text: string): Array<UIMessageChunk> => [
+  { type: "start" },
+  { type: "start-step" },
+  { type: "text-start", id: "t" },
+  { type: "text-delta", id: "t", delta: text },
+  { type: "text-end", id: "t" },
+  { type: "finish-step" },
+  { type: "finish", finishReason: "stop" },
+];
+
+/** A chat route that answers each request with the next reply. It keeps the messages each request carried; `aborted` resolves when a reply that hangs is cancelled. */
+function scripted(...replies: Array<Reply>) {
+  const requests: Array<Array<StudioUIMessage>> = [];
+  const aborted = Promise.withResolvers<void>();
+  const transport: ChatTransport<StudioUIMessage> = {
+    sendMessages: async ({ messages, abortSignal }) => {
+      requests.push(structuredClone(messages));
+      const reply = replies.shift() ?? new Error("no more replies");
+      if (reply instanceof Error) { throw reply; }
+      return new ReadableStream<UIMessageChunk>({
+        start(controller) {
+          if (reply === "hang") {
+            abortSignal?.addEventListener("abort", () => {
+              controller.error(new DOMException("aborted", "AbortError"));
+              aborted.resolve();
+            });
+            return;
+          }
+          for (const chunk of reply) { controller.enqueue(chunk); }
+          controller.close();
+        },
+      });
+    },
+    reconnectToStream: async () => null,
+  };
+  return { transport, requests, aborted: aborted.promise };
+}
+
+async function setup(...replies: Array<Reply>) {
+  const { transport, requests, aborted } = scripted(...replies);
+  const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, lingerMs: 0 });
+  await until(() => board.store.getSnapshot().ready);
+  const node = (id: NodeId) => board.store.getSnapshot().doc.nodes[id];
+  return { ...board, requests, aborted, node };
+}
+
+/** Each message as its role and part types, with the text of its text parts. */
+const outline = (messages: ReadonlyArray<StudioUIMessage>) =>
+  messages.map((m) => [m.role, m.parts.map((p) => (p.type === "text" ? `text:${p.text}` : p.type === "tool-write_art" ? `${p.type}:${p.state}` : p.type))]);
+
+test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat goes back for more, and the reply ends it", async () => {
+  const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A red slime."), say("Now blue."));
+  const id = runs.prompt("draw a slime", null);
+  assert.equal(runs.getSnapshot().get(id)?.state.status, "working");
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: id });
+
+  await until(() => runs.getSnapshot().size === 0);
+  const turn = [
+    ["user", ["text:draw a slime"]],
+    ["assistant", ["step-start", "tool-write_art:output-available", "step-start", "text:A red slime."]],
+  ];
+  assert.deepEqual(outline(node(id).data.turn), turn);
+  assert.deepEqual([node(id).data.source, node(id).data.unseen, node(id).data.built, node(id).data.title], [SLIME, false, { assets: 1, errors: 0 }, "draw a slime"]);
+  assert.deepEqual(outline(requests[1]), [turn[0], ["assistant", ["step-start", "tool-write_art:output-available"]]]);
+  const [tool] = requests[1][1].parts.filter((p) => p.type === "tool-write_art");
+  assert.match(tool.state === "output-available" ? tool.output.report : "", /^art\.js built in \d+ms: 1 assets, 0 errors\.\nchanged \(1\):\n {2}sprite slime 2x2$/);
+
+  // The next prompt from that node carries its whole thread, and makes a child of it.
+  const next = runs.prompt("make it blue", id);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(outline(requests[2]), [...turn, ["user", ["text:make it blue"]]]);
+  assert.deepEqual(outline(node(next).data.turn), [["user", ["text:make it blue"]], ["assistant", ["step-start", "text:Now blue."]]]);
+  assert.deepEqual([node(next).data.source, store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node])], [SLIME, [[id, next]]]);
+});
+
+test("a request that fails leaves a failed run, and the node keeps the prompt", async () => {
+  const { runs, node } = await setup(new Error(JSON.stringify({ error: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local." })));
+  const id = runs.prompt("draw a slime", null);
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  assert.deepEqual(runs.getSnapshot().get(id)?.state, { status: "failed", error: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local." });
+  assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
+  runs.dismiss(id);
+  assert.equal(runs.getSnapshot().size, 0);
+  assert.notEqual(node(id), undefined);
+});
+
+test("stop ends the run mid-turn and keeps the node with what it has", async () => {
+  const { runs, requests, node } = await setup("hang");
+  const id = runs.prompt("draw a slime", null);
+  await until(() => requests.length === 1);
+  runs.stop(id);
+  assert.equal(runs.getSnapshot().size, 0);
+  assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
+});
+
+test("removing the node mid-turn drops its run", async () => {
+  const { runs, store, requests, aborted, node } = await setup("hang");
+  const id = runs.prompt("draw a slime", null);
+  await until(() => requests.length === 1);
+  store.remove(id);
+  assert.equal(runs.getSnapshot().size, 0);
+  await aborted;
+  assert.deepEqual([node(id), runs.getSnapshot().size, requests.length], [undefined, 0, 1]);
+});
+
+test("a prompt from a node whose art Claude has not seen says so, until Claude reads it", async () => {
+  const readArt: Array<UIMessageChunk> = [
+    { type: "start" },
+    { type: "start-step" },
+    { type: "tool-input-available", toolCallId: "call-1", toolName: "read_art", input: {} },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "tool-calls" },
+  ];
+  const { runs, store, requests, node } = await setup(say("Blue it is."), readArt, say("Read it."), say("Fine."));
+  const hand = store.addArt({ title: "mine", source: SLIME });
+  const unread = runs.prompt("make it blue", hand);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[0].map((m) => m.metadata), [{ artChanged: true }]);
+  assert.deepEqual([node(unread).data.turn[0].metadata, node(unread).data.unseen], [{ artChanged: true }, true]);
+
+  const read = runs.prompt("read it first", unread);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[1].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }]);
+  assert.equal(node(read).data.unseen, false);
+
+  runs.prompt("again", read);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[3].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }, undefined, undefined]);
+});

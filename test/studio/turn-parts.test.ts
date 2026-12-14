@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { foldSteps } from "../../src/components/studio/turn-parts.ts";
+import type { Part } from "../../src/components/studio/turn-parts.ts";
+
+const STEP: Part = { type: "step-start" };
+const text = (value: string): Part => ({ type: "text", text: value, state: "done" });
+const built = { report: "art.js built in 4ms: 1 assets, 0 errors.", assets: 1, errors: 0, previews: [] };
+
+test("a plain answer has no steps to fold: only the step marker goes before the reply", () => {
+  assert.deepEqual(foldSteps([STEP, text("A red slime.")]), { steps: [STEP], stepCount: 0, reply: [text("A red slime.")] });
+});
+
+test("reasoning and a tool call fold away; reasoning with nothing to show is not counted", () => {
+  const silent: Part = { type: "reasoning", text: " ", state: "done" };
+  const thought: Part = { type: "reasoning", text: "Read the file first.", state: "done" };
+  const read: Part = { type: "tool-read_art", toolCallId: "call-1", state: "output-available", input: {}, output: "1\tuse(\"pico8\")" };
+  assert.deepEqual(foldSteps([STEP, silent, thought, read, STEP, text("It uses pico8.")]), {
+    steps: [STEP, silent, thought, read, STEP],
+    stepCount: 2,
+    reply: [text("It uses pico8.")],
+  });
+});
+
+test("a message still ending in a tool call has no reply yet, and reasoning that streams counts before it has text", () => {
+  const thinking: Part = { type: "reasoning", text: "", state: "streaming" };
+  const writing: Part = { type: "tool-write_art", toolCallId: "call-1", state: "input-streaming", input: { source: "use(" } };
+  assert.deepEqual(foldSteps([STEP, thinking, writing]), { steps: [STEP, thinking, writing], stepCount: 2, reply: [] });
+});
+
+test("text between tool calls stays with the steps; only the text after the last call is the reply", () => {
+  const write: Part = { type: "tool-write_art", toolCallId: "call-1", state: "output-available", input: { source: "use(\"pico8\")" }, output: built };
+  const edit: Part = { type: "tool-edit_art", toolCallId: "call-2", state: "output-available", input: { old_string: "8", new_string: "c" }, output: built };
+  assert.deepEqual(foldSteps([STEP, text("First the body."), write, STEP, text("Now the eyes."), edit, STEP, text("Done.")]), {
+    steps: [STEP, text("First the body."), write, STEP, text("Now the eyes."), edit, STEP],
+    stepCount: 2,
+    reply: [text("Done.")],
+  });
+});

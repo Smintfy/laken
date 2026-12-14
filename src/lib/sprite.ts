@@ -36,27 +36,27 @@ export function paint(
 ): Pixels {
   let next: Array<string | null> | null = null;
   for (const point of points) {
-    if (!inBounds(point)) continue;
+    if (!inBounds(point)) { continue; }
     const index = point[1] * SIZE + point[0];
-    if ((next ?? pixels)[index] === color) continue;
+    if ((next ?? pixels)[index] === color) { continue; }
     next ??= [...pixels];
     next[index] = color;
   }
   return next ?? pixels;
 }
 
-export function line(x0: number, y0: number, x1: number, y1: number): Point[] {
+export function line(x0: number, y0: number, x1: number, y1: number): Array<Point> {
   const dx = Math.abs(x1 - x0);
   const dy = -Math.abs(y1 - y0);
   const stepX = x0 < x1 ? 1 : -1;
   const stepY = y0 < y1 ? 1 : -1;
-  const points: Point[] = [];
+  const points: Array<Point> = [];
   let x = x0;
   let y = y0;
   let error = dx + dy;
   for (;;) {
     points.push([x, y]);
-    if (x === x1 && y === y1) return points;
+    if (x === x1 && y === y1) { return points; }
     const doubled = 2 * error;
     if (doubled >= dy) {
       error += dy;
@@ -79,18 +79,18 @@ function isCell(value: unknown): value is string | null {
 }
 
 export function parseStoredSprite(value: unknown): StoredSprite | null {
-  if (typeof value !== "object" || value === null) return null;
-  if (!("title" in value) || typeof value.title !== "string") return null;
-  if (!("pixels" in value) || !Array.isArray(value.pixels)) return null;
-  const cells: unknown[] = value.pixels;
-  if (cells.length !== SIZE * SIZE || !cells.every(isCell)) return null;
+  if (typeof value !== "object" || value === null) { return null; }
+  if (!("title" in value) || typeof value.title !== "string") { return null; }
+  if (!("pixels" in value) || !Array.isArray(value.pixels)) { return null; }
+  const cells: Array<unknown> = value.pixels;
+  if (cells.length !== SIZE * SIZE || !cells.every(isCell)) { return null; }
   return { title: value.title, pixels: cells };
 }
 
 export function toImageData(pixels: Pixels): ImageData {
   const image = new ImageData(SIZE, SIZE);
   pixels.forEach((color, index) => {
-    if (color === null) return;
+    if (color === null) { return; }
     const rgb = Number.parseInt(color.slice(1), 16);
     image.data.set([rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff, 0xff], index * 4);
   });
@@ -100,9 +100,9 @@ export function toImageData(pixels: Pixels): ImageData {
 export async function exportPng(pixels: Pixels, scale: number): Promise<Blob> {
   const canvas = new OffscreenCanvas(SIZE * scale, SIZE * scale);
   const context = canvas.getContext("2d");
-  if (context === null) throw new Error("2D canvas is unavailable");
+  if (context === null) { throw new Error("2D canvas is unavailable"); }
   pixels.forEach((color, index) => {
-    if (color === null) return;
+    if (color === null) { return; }
     context.fillStyle = color;
     context.fillRect((index % SIZE) * scale, Math.floor(index / SIZE) * scale, scale, scale);
   });
@@ -112,9 +112,9 @@ export async function exportPng(pixels: Pixels, scale: number): Promise<Blob> {
 export function exportFileName(title: string): string {
   const slug = title
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replaceAll(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "");
   return `${slug || "sprite"}.png`;
 }

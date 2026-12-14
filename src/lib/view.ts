@@ -1,8 +1,9 @@
-import { inBounds, SIZE, type Point } from "./sprite";
+import { inBounds, SIZE } from "./sprite";
+import type { Point } from "./sprite";
 
 export const ZOOM_LEVELS = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64] as const;
 const MIN_ZOOM = ZOOM_LEVELS[0];
-const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
+const MAX_ZOOM = Math.max(...ZOOM_LEVELS);
 const FIT_RATIO = 0.6;
 
 export type Zoom = (typeof ZOOM_LEVELS)[number];
@@ -54,7 +55,7 @@ function fitView(size: Size): View {
 function zoomAbout(view: View, direction: ZoomDirection, anchor: Vec): View {
   const index = ZOOM_LEVELS.indexOf(view.zoom) + direction;
   const zoom = ZOOM_LEVELS[Math.min(Math.max(index, 0), ZOOM_LEVELS.length - 1)];
-  if (zoom === view.zoom) return view;
+  if (zoom === view.zoom) { return view; }
   const ratio = zoom / view.zoom;
   return {
     ...view,
@@ -67,8 +68,8 @@ function zoomAbout(view: View, direction: ZoomDirection, anchor: Vec): View {
 }
 
 function resize(view: View | null, size: Size): View {
-  if (view === null) return fitView(size);
-  if (size.width === view.size.width && size.height === view.size.height) return view;
+  if (view === null) { return fitView(size); }
+  if (size.width === view.size.width && size.height === view.size.height) { return view; }
   // Keep the point at the viewport's center fixed, so a centered sprite stays centered
   // when a panel opens or closes.
   return {
@@ -82,8 +83,8 @@ function resize(view: View | null, size: Size): View {
 }
 
 export function viewReducer(view: View | null, action: ViewAction): View | null {
-  if (action.type === "resize") return resize(view, action.size);
-  if (view === null) return null;
+  if (action.type === "resize") { return resize(view, action.size); }
+  if (view === null) { return null; }
   switch (action.type) {
     case "zoom":
       return zoomAbout(
