@@ -1,22 +1,19 @@
 "use client";
 
-import { Handle, NodeToolbar, Position } from "@xyflow/react";
+import { Handle, NodeToolbar, Position, useReactFlow } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { Copy, Maximize2, Trash2 } from "lucide-react";
-import { createContext, memo, use, useCallback } from "react";
+import { memo, useCallback } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { toNodeId } from "@/lib/board/doc";
-import type { ArtData, NodeId } from "@/lib/board/doc";
+import type { ArtData } from "@/lib/board/doc";
 import { cn } from "@/lib/utils";
 import type { ArtFlowNode } from "./flow";
 import { getBoard, useRuns } from "./use-board";
-
-/** The canvas owns deleting, because it may have to ask first. */
-export const DeleteNodeContext = createContext<(id: NodeId) => void>(() => {});
 
 /** Shows a PNG through an object URL that lives exactly as long as this picture is on screen. */
 function usePreviewRef(png: Uint8Array | undefined) {
@@ -53,7 +50,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
   const painting = useRuns().get(id)?.state.status === "working";
   const png = art.preview?.png;
   const previewRef = usePreviewRef(png);
-  const requestDelete = use(DeleteNodeContext);
+  const flow = useReactFlow();
   const { store } = getBoard();
 
   return (
@@ -68,7 +65,8 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
             <Copy data-icon="inline-start" />
             Duplicate
           </Button>
-          <Button variant="outline" size="sm" data-testid="node-delete" onClick={() => requestDelete(id)}>
+          {/* Takes the Delete key's path: the canvas hears a remove change and asks first. */}
+          <Button variant="outline" size="sm" data-testid="node-delete" onClick={() => void flow.deleteElements({ nodes: [{ id }] })}>
             <Trash2 data-icon="inline-start" />
             Delete
           </Button>

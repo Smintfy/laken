@@ -22,7 +22,7 @@ import { NODE_SIZE, toNodeId } from "@/lib/board/doc";
 import type { NodeId } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
 import { activeNode } from "@/lib/board/store";
-import { ArtNodeCard, DeleteNodeContext } from "./art-node";
+import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { ArtFlowNode } from "./flow";
@@ -130,7 +130,7 @@ function Canvas() {
   }, []);
 
   return (
-    <DeleteNodeContext value={requestDelete}>
+    <>
       <div className="absolute inset-0" data-testid="board-canvas">
         <ReactFlow<ArtFlowNode>
           nodes={nodes}
@@ -190,6 +190,6 @@ function Canvas() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </DeleteNodeContext>
+    </>
   );
 }
