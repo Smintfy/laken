@@ -1,71 +1,108 @@
 import { validateUIMessages } from "ai";
-import { ART_FILE, KEEP_PREVIEWS, MAX_MESSAGES, PREVIEW_DROP_STEP } from "./config.ts";
-import { studioMetadata, studioTools } from "./tools.ts";
-import type { PreviewOutput, StudioUIMessage } from "./tools.ts";
+import type { DataUIPart, FilePart } from "ai";
+import { ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
+import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
+import type { PreviewOutput, StudioDataTypes, StudioUIMessage } from "./tools.ts";
+
+type Part = StudioUIMessage["parts"][number];
 
 /** What the studio itself puts in a message. Anything else did not come from it. */
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text"]),
-  assistant: new Set(["text", "reasoning", "step-start", "custom", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
+  user: new Set(["text", "data-reference"]),
+  assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
 const CUSTOM_KINDS: ReadonlySet<string> = new Set(["anthropic.message_start", "anthropic.fallback"]);
 
 /**
- * The chat history as the browser sent it, checked against the tool and metadata schemas.
+ * A part of a kind the studio makes, in a shape it never makes. A dynamic tool part only records a
+ * call the AI SDK refused (a tool that does not exist, or input that breaks its schema) together with
+ * the error Claude reads as its result. An output in one, or one the provider ran, would reach Claude unchecked.
+ */
+function forged(part: Part): boolean {
+  switch (part.type) {
+    case "custom":
+      return !CUSTOM_KINDS.has(part.kind);
+    case "dynamic-tool":
+      return part.state !== "output-error" || part.providerExecuted === true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The chat history as the browser sent it, checked against the tool, data and metadata schemas.
  * Rejects with a description of the first thing that does not fit. The caller is not trusted:
  * file parts (which the server would fetch), system messages and unknown tools are refused.
  */
 export async function parseStudioMessages(messages: unknown): Promise<Array<StudioUIMessage>> {
   if (Array.isArray(messages) && messages.length > MAX_MESSAGES) { throw new Error(`the conversation has more than ${MAX_MESSAGES} messages; duplicate the node to start a fresh conversation from its art`); }
-  const parsed = await validateUIMessages<StudioUIMessage>({ messages, tools: studioTools, metadataSchema: studioMetadata.optional() });
+  const parsed = await validateUIMessages<StudioUIMessage>({ messages, tools: studioTools, dataSchemas: studioDataSchemas, metadataSchema: studioMetadata.optional() });
   for (const message of parsed) {
     const allowed = PARTS[message.role];
     if (!allowed) { throw new Error(`a message may come from the user or the assistant, not '${message.role}'`); }
-    const stray = message.parts.find((part) => !allowed.has(part.type) || (part.type === "custom" && !CUSTOM_KINDS.has(part.kind)));
+    const stray = message.parts.find((part) => !allowed.has(part.type) || forged(part));
     if (stray) { throw new Error(`${message.role} messages may not contain a '${stray.type === "custom" ? stray.kind : stray.type}' part`); }
   }
   return parsed;
 }
 
-/** The previews a finished tool call showed Claude. */
-function previews(part: StudioUIMessage["parts"][number]): Array<PreviewOutput> {
-  return (part.type === "tool-write_art" || part.type === "tool-edit_art" || part.type === "tool-view_assets") && part.state === "output-available" ? part.output.previews : [];
+type ImageKind = "preview" | "reference";
+
+/** Previews and reference images are kept apart, so the previews of one turn cannot push out the references it was asked to work from. */
+const BUDGET: Record<ImageKind, { keep: number; step: number }> = {
+  preview: { keep: KEEP_PREVIEWS, step: PREVIEW_DROP_STEP },
+  reference: { keep: KEEP_REFERENCES, step: REFERENCE_DROP_STEP },
+};
+
+/** How many of the oldest images to drop from a history that holds `total`. */
+export function imagesToDrop(total: number, { keep, step }: { keep: number; step: number }): number {
+  return total < keep + step ? 0 : Math.floor((total - keep) / step) * step;
 }
 
-/** The part with its previews replaced, if it is a finished tool call that has them. */
-function withPreviews(part: StudioUIMessage["parts"][number], replaced: Array<PreviewOutput>): StudioUIMessage["parts"][number] {
-  if ((part.type === "tool-write_art" || part.type === "tool-edit_art" || part.type === "tool-view_assets") && part.state === "output-available") {
-    return replacePreviews(part, replaced);
-  }
-  return part;
-}
-
-function replacePreviews<P extends { output: { previews: Array<PreviewOutput> } }>(part: P, previews: Array<PreviewOutput>): P {
+function withPreviews<P extends { output: { previews: Array<PreviewOutput> } }>(part: P, previews: Array<PreviewOutput>): P {
   return { ...part, output: { ...part.output, previews } };
 }
 
-/** How many of the oldest previews to drop from a history that holds `total`. */
-export function previewsToDrop(total: number): number {
-  return total < KEEP_PREVIEWS + PREVIEW_DROP_STEP ? 0 : Math.floor((total - KEEP_PREVIEWS) / PREVIEW_DROP_STEP) * PREVIEW_DROP_STEP;
+/**
+ * Offers each image the part holds to `empty`, in order, and returns the part with the ones it
+ * answers true for emptied. Images that are already empty are not offered.
+ */
+function mapImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
+  switch (part.type) {
+    case "tool-write_art":
+    case "tool-edit_art":
+    case "tool-view_assets":
+      if (part.state !== "output-available") { return part; }
+      return withPreviews(part, part.output.previews.map((p) => (p.png !== "" && empty("preview") ? { ...p, png: "" } : p)));
+    case "data-reference":
+      return part.data.data !== "" && empty("reference") ? { ...part, data: { ...part.data, data: "" } } : part;
+    case "tool-fetch_image":
+      return part.state === "output-available" && part.output.data !== "" && empty("reference") ? { ...part, output: { ...part.output, data: "" } } : part;
+    default:
+      return part;
+  }
 }
 
 /**
- * Empty the oldest preview images, keeping their captions. Every preview Claude ever saw would
- * otherwise ride along on each request: the request outgrows what a server accepts, and the API
- * limits how many images one request may hold. The same history always gives the same result.
+ * Empty the oldest images, keeping their captions. Every image Claude ever saw would otherwise
+ * ride along on each request: the request outgrows what a server accepts, and the API limits how
+ * many images one request may hold. Images go a step at a time, so the cached prefix of the
+ * conversation changes only once per step. The same history always gives the same result.
  */
-export function dropOldPreviews(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
-  const total = messages.reduce((n, m) => n + m.parts.reduce((k, part) => k + previews(part).filter((p) => p.png !== "").length, 0), 0);
-  let drop = previewsToDrop(total);
-  if (drop === 0) { return messages; }
-  return messages.map((message) => ({
-    ...message,
-    parts: message.parts.map((part) => {
-      if (drop === 0 || !previews(part).some((p) => p.png !== "")) { return part; }
-      return withPreviews(part, previews(part).map((p) => (p.png !== "" && drop-- > 0 ? { ...p, png: "" } : p)));
-    }),
-  }));
+export function dropOldImages(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
+  const held: Record<ImageKind, number> = { preview: 0, reference: 0 };
+  for (const message of messages) {
+    for (const part of message.parts) {
+      mapImages(part, (kind) => {
+        held[kind]++;
+        return false;
+      });
+    }
+  }
+  const drop: Record<ImageKind, number> = { preview: imagesToDrop(held.preview, BUDGET.preview), reference: imagesToDrop(held.reference, BUDGET.reference) };
+  if (drop.preview === 0 && drop.reference === 0) { return messages; }
+  return messages.map((message) => ({ ...message, parts: message.parts.map((part) => mapImages(part, (kind) => drop[kind]-- > 0)) }));
 }
 
 export const ART_CHANGED_NOTE =
@@ -73,10 +110,19 @@ export const ART_CHANGED_NOTE =
   "or it is left from an earlier session. Call read_art before you change it, and keep their work unless they ask to start over.]";
 
 /**
- * Spell out for Claude what the studio flagged on a user message. The note is derived from the
- * stored message every time, so the history Claude sees stays identical from request to request.
+ * Spell out for Claude what the studio put on a user message: a caption before each reference
+ * image, and a note when the art changed. The notes are derived from the stored message every
+ * time, so the history Claude sees stays identical from request to request.
  */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
-  return messages.map((m) =>
-    m.role === "user" && m.metadata?.artChanged ? { ...m, parts: [...m.parts, { type: "text", text: ART_CHANGED_NOTE }] } : m);
+  return messages.map((m) => {
+    if (m.role !== "user") { return m; }
+    const parts = m.parts.flatMap((part): Array<Part> => (part.type === "data-reference" ? [{ type: "text", text: referenceCaption(part.data) }, part] : [part]));
+    return { ...m, parts: m.metadata?.artChanged ? [...parts, { type: "text", text: ART_CHANGED_NOTE }] : parts };
+  });
+}
+
+/** A reference image in a user message, for `convertToModelMessages`. One that was dropped leaves only its caption. */
+export function referenceContent(part: DataUIPart<StudioDataTypes>): FilePart | undefined {
+  return part.data.data === "" ? undefined : referenceFile(part.data);
 }

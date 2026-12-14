@@ -1,10 +1,13 @@
 // The tools Claude draws with. They have no execute function: the art file and the engine live
 // in the browser, so the studio runs each call there (execute.ts) and sends the output back.
-// This module is the contract both sides share.
+// Web search is the exception: Anthropic runs it. This module is the contract both sides share.
+
+// Only the tool factories: the browser loads this module, and the provider itself would add about 38 KB of gzipped JS.
+import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
-import type { InferUITools, UIDataTypes, UIMessage } from "ai";
+import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
-import { ART_FILE, MAX_PREVIEWS } from "./config.ts";
+import { ART_FILE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -21,6 +24,21 @@ const preview = z.object({
   png: z.string(),
 });
 export type PreviewOutput = z.infer<typeof preview>;
+
+/** An image Claude looks at for reference: one the user attached, or one it fetched. */
+const referenceImage = z.object({
+  /** The attached file's name, or the URL the image came from. */
+  source: z.string().min(1).max(MAX_REFERENCE_SOURCE),
+  /** Size of the original image in pixels. */
+  w: z.number().int().positive(),
+  h: z.number().int().positive(),
+  /** Image pixels per original pixel: above 1 when a small image was enlarged, below 1 when a large one was shrunk. */
+  scale: z.number().positive(),
+  mediaType: z.enum(["image/png", "image/jpeg"]),
+  /** Base64. Empty once the image has been dropped from an old part of the history. */
+  data: z.union([z.literal(""), z.base64().max(Math.ceil(MAX_REFERENCE_BYTES / 3) * 4)]),
+});
+export type ReferenceImage = z.infer<typeof referenceImage>;
 
 const artOutput = z.object({
   /** Build report: what changed and every error, as Claude reads it. */
@@ -57,6 +75,16 @@ function previewParts(p: PreviewOutput) {
     { type: "file" as const, mediaType: "image/png", data: { type: "data" as const, data: p.png } },
   ];
 }
+
+/** What Claude reads before a reference image, or instead of it once it was dropped. `again` says how to get a dropped one back. */
+export function referenceCaption(r: ReferenceImage, again = ""): string {
+  const shown = r.scale < 1 ? `shrunk to ${Number(r.scale.toPrecision(2))}x` : `shown at ${r.scale}x`;
+  const dropped = r.data === "" ? ` (image dropped from this old part of the conversation${again})` : "";
+  return `Reference image ${r.source}: ${r.w}x${r.h}, ${shown}${dropped}`;
+}
+
+/** The image itself, inline: nothing is downloaded on the way to Claude. */
+export const referenceFile = (r: ReferenceImage) => ({ type: "file" as const, mediaType: r.mediaType, data: { type: "data" as const, data: r.data } });
 
 const content = (text: Array<string>, previews: Array<PreviewOutput>) => ({
   type: "content" as const,
@@ -116,10 +144,31 @@ export const studioTools = {
     inputSchema: z.object({}),
     outputSchema: z.string(),
   }),
+  fetch_image: tool({
+    description:
+      "Fetch an image from the web to use as a reference: a direct link to an image, or a web page, whose preview image " +
+      "(og:image) is taken. Only fetch URLs that appear in the conversation. Returns the image with its source, its original " +
+      "size and the scale it is shown at.",
+    // A plain string: the route answers a bad address with a sentence Claude can act on, not a schema error.
+    inputSchema: z.object({ url: z.string().describe("The http or https address of the image, or of a page that shows it.") }),
+    outputSchema: referenceImage,
+    toModelOutput: ({ output }) => ({
+      type: "content",
+      value: [
+        { type: "text", text: referenceCaption(output, "; call fetch_image to see it again") },
+        ...(output.data === "" ? [] : [referenceFile(output)]),
+      ],
+    }),
+  }),
+  // Not a later version: their dynamic filtering runs code_execution calls, which reach the chat as
+  // dynamic tool parts that parseStudioMessages refuses.
+  web_search: anthropicTools.webSearch_20250305({ maxUses: WEB_SEARCHES }),
 };
 
 export type StudioTools = InferUITools<typeof studioTools>;
 export type StudioToolName = keyof StudioTools;
+/** The tools the browser runs. Anthropic runs the others and returns their results in the same reply. */
+export type ClientToolName = { [N in StudioToolName]: (typeof studioTools)[N] extends { isProviderExecuted: true } ? never : N }[StudioToolName];
 
 export const studioMetadata = z.object({
   /** On user messages: the art file has content the assistant has not seen (hand edits, another file, an earlier session). */
@@ -129,4 +178,8 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-export type StudioUIMessage = UIMessage<StudioMetadata, UIDataTypes, StudioTools>;
+/** Custom parts of a message: the reference images a user message carries. */
+export type StudioDataTypes = { reference: ReferenceImage };
+export const studioDataSchemas = { reference: referenceImage };
+
+export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;

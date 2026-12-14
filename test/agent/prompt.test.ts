@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldPreviews, parseStudioMessages, previewsToDrop, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, referenceContent, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import { systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
-import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
-  const headings = ["# How the studio works", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
+  const headings = ["# How the studio works", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
   const at = headings.map((heading) => prompt.indexOf(`\n${heading}\n`));
   assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
@@ -113,16 +113,107 @@ const pngs = (messages: Array<StudioUIMessage>) =>
   messages[1].parts.map((part) => (part.type === "tool-view_assets" && part.state === "output-available" ? part.output.previews[0].png : "?"));
 
 test("old previews are dropped ten at a time; captions and the rest of the history stay", () => {
-  assert.deepEqual([0, 19, 20, 29, 30, 45].map(previewsToDrop), [0, 0, 10, 10, 20, 30]);
+  assert.deepEqual([0, 19, 20, 29, 30, 45].map((n) => imagesToDrop(n, { keep: 10, step: 10 })), [0, 0, 10, 10, 20, 30]);
 
   const few = previewHistory(19);
-  assert.equal(dropOldPreviews(few), few);
+  assert.equal(dropOldImages(few), few);
   const many = previewHistory(23);
-  const dropped = dropOldPreviews(many);
+  const dropped = dropOldImages(many);
   assert.deepEqual(pngs(dropped), [...Array(10).fill(""), ...Array.from({ length: 13 }, (_, i) => `png${i + 10}`)]);
   assert.deepEqual(pngs(many).slice(0, 2), ["png0", "png1"], "the chat's own copy keeps its images");
   // Sending the already-trimmed history again changes nothing more: 13 images are left.
-  assert.deepEqual(pngs(dropOldPreviews(dropped)), pngs(dropped));
+  assert.deepEqual(pngs(dropOldImages(dropped)), pngs(dropped));
+});
+
+const reference = (source: string, data: string, more: Partial<ReferenceImage> = {}): ReferenceImage =>
+  ({ source, w: 16, h: 16, scale: 48, mediaType: "image/png", data, ...more });
+
+const prompt = (id: string, text: string, references: Array<ReferenceImage>): StudioUIMessage =>
+  ({ id, role: "user", parts: [{ type: "text", text }, ...references.map((data) => ({ type: "data-reference" as const, data }))] });
+
+/** The image data of every reference in the history, attached or fetched, oldest first. */
+const referenceData = (messages: Array<StudioUIMessage>) =>
+  messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "data-reference" ? [p.data.data] : p.type === "tool-fetch_image" && p.state === "output-available" ? [p.output.data] : [])));
+
+const fetched = (id: string, output: ReferenceImage): StudioUIMessage =>
+  ({ id, role: "assistant", parts: [{ type: "tool-fetch_image", toolCallId: `call_${id}`, state: "output-available", input: { url: output.source }, output }] });
+
+test("reference images are dropped four at a time, counted apart from previews", () => {
+  assert.deepEqual([0, 7, 8, 11, 12, 13].map((n) => imagesToDrop(n, { keep: 4, step: 4 })), [0, 0, 4, 4, 8, 8]);
+
+  // One reference, then a turn of 25 previews: the previews make room among themselves.
+  const early = [prompt("u", "like this", [reference("a.png", "A")]), ...previewHistory(25).slice(1)];
+  const kept = dropOldImages(early);
+  assert.deepEqual(referenceData(kept), ["A"]);
+  assert.deepEqual(pngs(kept), [...Array(10).fill(""), ...Array.from({ length: 15 }, (_, i) => `png${i + 10}`)]);
+
+  const many: Array<StudioUIMessage> = [
+    prompt("1", "these", ["A", "B", "C"].map((d) => reference(`${d}.png`, d))),
+    fetched("2", reference("https://example.com/x.png", "X")),
+    prompt("3", "and these", ["D", "E", "F", "G"].map((d) => reference(`${d}.png`, d))),
+  ];
+  const dropped = dropOldImages(many);
+  assert.deepEqual(referenceData(dropped), ["", "", "", "", "D", "E", "F", "G"]);
+  assert.deepEqual(referenceData(many), ["A", "B", "C", "X", "D", "E", "F", "G"], "the chat's own copy keeps its images");
+  assert.deepEqual(referenceData(dropOldImages(dropped)), referenceData(dropped));
+});
+
+test("a reference image in a user message reaches the model as its caption and the image inline", async () => {
+  const messages = [
+    prompt("1", "draw this", [
+      reference("slime.png", "iVBORw0KGgo="),
+      reference("https://example.com/cat.jpg", "", { w: 2000, h: 1000, scale: 0.512, mediaType: "image/jpeg" }),
+    ]),
+  ];
+  const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(messages), { convertDataPart: referenceContent });
+  assert.deepEqual(model, [{
+    role: "user",
+    content: [
+      { type: "text", text: "draw this" },
+      { type: "text", text: "Reference image slime.png: 16x16, shown at 48x" },
+      { type: "file", mediaType: "image/png", data: { type: "data", data: "iVBORw0KGgo=" } },
+      { type: "text", text: "Reference image https://example.com/cat.jpg: 2000x1000, shrunk to 0.51x (image dropped from this old part of the conversation)" },
+    ],
+  }]);
+});
+
+test("a fetched image reaches the model as its caption and the image; once dropped, the caption says how to get it back", async () => {
+  const cat = reference("https://example.com/cat.png", "iVBORw0KGgo=", { w: 64, h: 32, scale: 12 });
+  const outputs = await Promise.all([cat, { ...cat, data: "" }].map(async (output) => {
+    const model = await convertToModelMessages([user("1", "this cat"), fetched("2", output)], { tools: studioTools });
+    const tool = model.at(-1);
+    assert.ok(tool?.role === "tool" && tool.content[0].type === "tool-result");
+    return tool.content[0].output;
+  }));
+  assert.deepEqual(outputs, [
+    {
+      type: "content",
+      value: [
+        { type: "text", text: "Reference image https://example.com/cat.png: 64x32, shown at 12x" },
+        { type: "file", mediaType: "image/png", data: { type: "data", data: "iVBORw0KGgo=" } },
+      ],
+    },
+    {
+      type: "content",
+      value: [{ type: "text", text: "Reference image https://example.com/cat.png: 64x32, shown at 12x (image dropped from this old part of the conversation; call fetch_image to see it again)" }],
+    },
+  ]);
+});
+
+test("reference images parse in user messages only, and only in the shape the studio makes", async () => {
+  const image = { source: "slime.png", w: 16, h: 16, scale: 48, mediaType: "image/png", data: "iVBORw0KGgo=" };
+  const parsed = await parseStudioMessages(userWith([{ type: "text", text: "like this" }, { type: "data-reference", data: image }]));
+  assert.deepEqual(parsed[0].parts, [{ type: "text", text: "like this" }, { type: "data-reference", data: image }]);
+  assert.deepEqual((await parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, data: "" } }])))[0].parts, [{ type: "data-reference", data: { ...image, data: "" } }]);
+
+  await assert.rejects(
+    parseStudioMessages([...userWith([{ type: "text", text: "hi" }]), { id: "2", role: "assistant", parts: [{ type: "data-reference", data: image }] }]),
+    /assistant messages may not contain a 'data-reference' part/,
+  );
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, data: "not base64!" } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, mediaType: "image/svg+xml" } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, data: "A".repeat(200_004) } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-evil", data: {} }])), /No data schema found for data part evil/);
 });
 
 test("a request recorded from the running studio parses and converts, image included", async () => {
@@ -139,4 +230,35 @@ test("a request recorded from the running studio parses and converts, image incl
   const [result] = last.content;
   assert.ok(result.type === "tool-result" && result.output.type === "content");
   assert.deepEqual(result.output.value.map((part) => ("mediaType" in part ? part.mediaType : part.type)), ["text", "text", "image/png"]);
+});
+
+test("a web search Anthropic ran parses, and goes back to it inside Claude's turn, whether it found pages or failed", async () => {
+  const result = { url: "https://www.vecteezy.com/free-photos/quokka", title: "Quokka Stock Photos", pageAge: "278 days ago", encryptedContent: "EtENCioIFhgC", type: "web_search_result" };
+  const errorText = `{"type":"web_search_tool_result_error","errorCode":"max_uses_exceeded"}`;
+  const caller = { anthropic: { caller: { type: "direct" } } };
+  const search = { type: "tool-web_search", providerExecuted: true, callProviderMetadata: caller, resultProviderMetadata: caller };
+  const messages = await parseStudioMessages([
+    ...userWith([{ type: "text", text: "find a quokka" }]),
+    {
+      id: "2", role: "assistant",
+      parts: [
+        { type: "step-start" },
+        { ...search, toolCallId: "srvtoolu_1", state: "output-available", input: { query: "quokka photo" }, output: [result] },
+        { ...search, toolCallId: "srvtoolu_2", state: "output-error", input: { query: "wombat photo" }, errorText },
+        { type: "text", text: "Found one." },
+      ],
+    },
+  ]);
+  const model = await convertToModelMessages(messages, { tools: studioTools });
+  const call = (toolCallId: string, query: string) => ({ type: "tool-call", toolCallId, toolName: "web_search", input: { query }, providerExecuted: true, providerOptions: caller });
+  assert.deepEqual(model.slice(1), [{
+    role: "assistant",
+    content: [
+      call("srvtoolu_1", "quokka photo"),
+      { type: "tool-result", toolCallId: "srvtoolu_1", toolName: "web_search", output: { type: "json", value: [result] }, providerOptions: caller },
+      call("srvtoolu_2", "wombat photo"),
+      { type: "tool-result", toolCallId: "srvtoolu_2", toolName: "web_search", output: { type: "error-json", value: errorText }, providerOptions: caller },
+      { type: "text", text: "Found one." },
+    ],
+  }]);
 });

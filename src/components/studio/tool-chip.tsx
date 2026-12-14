@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Eye, FilePen, FileText, Grid3x3, PenLine } from "lucide-react";
+import { CircleAlert, Eye, FilePen, FileText, Grid3x3, ImageDown, PenLine, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 
@@ -15,18 +15,22 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { ART_FILE } from "@/lib/agent/config";
-import type { ArtOutput, PreviewOutput, StudioToolName, StudioUIMessage } from "@/lib/agent/tools";
+import type { ArtOutput, PreviewOutput, ReferenceImage, StudioToolName, StudioUIMessage } from "@/lib/agent/tools";
 import { cn } from "@/lib/utils";
+import { ReferenceThumb } from "./reference-thumb";
+import type { RefusedCall } from "./turn-parts";
 
 export type ToolPart = Extract<StudioUIMessage["parts"][number], { type: `tool-${StudioToolName}` }>;
 
-type Outcome = { label: string; meta?: string; metaIsError?: boolean; detail?: string; previews?: Array<PreviewOutput> };
+type Outcome = { label: string; meta?: string; metaIsError?: boolean; detail?: string; previews?: Array<PreviewOutput>; reference?: ReferenceImage };
 
 type Chip = Outcome & { icon: LucideIcon; status: "running" | "done" | "error" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const lineCount = (text: string) => text.split("\n").length;
 const nameList = (names: Array<string | undefined> | undefined) => names?.filter(Boolean).join(", ") || "assets";
+const hostOf = (url: string | undefined) => (url === undefined ? undefined : URL.parse(url)?.host) || "an image";
+const quoted = (text: string) => `“${text}”`;
 
 function artOutcome(label: string, output: ArtOutput): Outcome {
   const meta = output.errors > 0 ? plural(output.errors, "error") : plural(output.assets, "asset");
@@ -81,6 +85,21 @@ function describe(part: ToolPart): Chip {
         return done(FileText, { label: `Read ${ART_FILE}`, meta: plural(lineCount(part.output), "line"), detail: part.output });
       }
       return pending(FileText, part, { label: `Reading ${ART_FILE}` }, `Could not read ${ART_FILE}`);
+    case "tool-fetch_image":
+      if (part.state === "output-available") {
+        const { output } = part;
+        return done(ImageDown, { label: `Fetched ${hostOf(part.input.url)}`, meta: `${output.w}×${output.h}`, detail: output.source, reference: output });
+      }
+      return pending(ImageDown, part, { label: `Fetching ${hostOf(part.input?.url)}` }, "Could not fetch the image");
+    case "tool-web_search":
+      if (part.state === "output-available") {
+        return done(Search, {
+          label: `Searched the web for ${quoted(part.input.query)}`,
+          meta: plural(part.output.length, "result"),
+          detail: part.output.length > 0 ? part.output.map((result) => [result.title, result.url].filter(Boolean).join("\n")).join("\n\n") : undefined,
+        });
+      }
+      return pending(Search, part, { label: part.input?.query ? `Searching the web for ${quoted(part.input.query)}` : "Searching the web" }, "Could not search the web");
     default: {
       const exhaustive: never = part;
       return exhaustive;
@@ -89,7 +108,16 @@ function describe(part: ToolPart): Chip {
 }
 
 export function ToolChip({ part }: { part: ToolPart }) {
-  const { icon: Icon, status, label, meta, metaIsError, detail, previews = [] } = describe(part);
+  return <ChipLine chip={describe(part)} />;
+}
+
+/** A call to a tool the studio does not have, with the error Claude read for it. */
+export function RefusedCallChip({ call }: { call: RefusedCall }) {
+  return <ChipLine chip={{ icon: CircleAlert, status: "error", label: `Could not call ${call.toolName}`, detail: call.errorText }} />;
+}
+
+function ChipLine({ chip }: { chip: Chip }) {
+  const { icon: Icon, status, label, meta, metaIsError, detail, previews = [], reference } = chip;
   const error = status === "error";
 
   const line = (
@@ -132,6 +160,7 @@ export function ToolChip({ part }: { part: ToolPart }) {
           ))}
         </div>
       )}
+      {reference !== undefined && <ReferenceThumb reference={reference} className="h-14 w-auto max-w-full self-start" />}
     </div>
   );
 }

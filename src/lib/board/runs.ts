@@ -5,8 +5,9 @@ import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
-import { dropOldPreviews } from "../agent/messages.ts";
-import type { StudioUIMessage } from "../agent/tools.ts";
+import type { FetchImage } from "../agent/execute.ts";
+import { dropOldImages } from "../agent/messages.ts";
+import type { ReferenceImage, StudioUIMessage } from "../agent/tools.ts";
 import type { NodeId } from "./doc.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
@@ -40,11 +41,11 @@ export function chatErrorText(error: Error): string {
   return error.message;
 }
 
-/** The chat route. Each request carries only the recent previews; the chat keeps all of them for display. */
+/** The chat route. Each request carries only the recent images; the chat keeps all of them for display. */
 export function studioTransport(): ChatTransport<StudioUIMessage> {
   return new DefaultChatTransport<StudioUIMessage>({
     api: "/api/chat",
-    prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: dropOldPreviews(messages) } }),
+    prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: dropOldImages(messages) } }),
   });
 }
 
@@ -55,11 +56,13 @@ export class Runs {
   private readonly store: BoardStore;
   private readonly studios: Studios;
   private readonly transport: ChatTransport<StudioUIMessage>;
+  private readonly fetchImage: FetchImage;
 
-  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>) {
+  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>, fetchImage: FetchImage) {
     this.store = store;
     this.studios = studios;
     this.transport = transport;
+    this.fetchImage = fetchImage;
     store.subscribe(() => this.dropOrphans());
   }
 
@@ -70,21 +73,25 @@ export class Runs {
 
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
-  /** Send `text` from `from` (or from nothing, for a new piece). Returns the node the turn makes. */
-  prompt(text: string, from: NodeId | null): NodeId {
+  /**
+   * Send `text` and the reference images from `from` (or from nothing, for a new piece). Either
+   * may be empty, not both. Returns the node the turn makes.
+   */
+  prompt(text: string, from: NodeId | null, references: ReadonlyArray<ReferenceImage> = []): NodeId {
     const { doc } = this.store.getSnapshot();
     const history = from ? thread(doc, from) : [];
     const unseen = from ? (doc.nodes[from]?.data.unseen ?? false) : false;
-    const id = this.store.branch(from, text);
+    const id = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`));
     const lease = this.studios.acquire(id);
-    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live));
+    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), this.fetchImage);
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
       messages: history,
       transport: this.transport,
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       onToolCall: async ({ toolCall }) => {
-        if (toolCall.dynamic) { return; }
+        // The chat never hands over a call Anthropic runs; naming web_search tells the compiler so.
+        if (toolCall.dynamic || toolCall.toolName === "web_search") { return; }
         const { toolCallId } = toolCall;
         // Awaited, so the output is in the messages before this step's onFinish writes the turn.
         const outcome = await runTool(toolCall);
@@ -109,7 +116,11 @@ export class Runs {
     const entry: Entry = { run: { chat, state: { status: "working" }, turnStart: history.length }, live: true, lease };
     this.runs.set(id, entry);
     this.publish();
-    void chat.sendMessage({ text, metadata: unseen ? { artChanged: true } : undefined });
+    void chat.sendMessage({
+      // Images before the text: Claude reads a prompt best that way.
+      parts: [...references.map((data) => ({ type: "data-reference" as const, data })), ...(text ? [{ type: "text" as const, text }] : [])],
+      metadata: unseen ? { artChanged: true } : undefined,
+    });
     return id;
   }
 

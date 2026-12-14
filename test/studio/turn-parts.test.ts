@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldSteps } from "../../src/components/studio/turn-parts.ts";
+import { blocks, foldSteps, refusedCall } from "../../src/components/studio/turn-parts.ts";
 import type { Part } from "../../src/components/studio/turn-parts.ts";
 
 const STEP: Part = { type: "step-start" };
@@ -36,4 +36,21 @@ test("text between tool calls stays with the steps; only the text after the last
     stepCount: 2,
     reply: [text("Done.")],
   });
+});
+
+test("a call to a tool the studio does not have counts as a step and shows as the error Claude read, in either shape the chat keeps it", () => {
+  const errorText = "AI_NoSuchToolError: Model tried to call unavailable tool 'web_fetch'.";
+  const dynamic: Part = { type: "dynamic-tool", toolName: "web_fetch", toolCallId: "call-1", state: "output-error", input: { url: "https://example.com" }, errorText };
+  assert.deepEqual(foldSteps([STEP, dynamic, STEP, text("I cannot fetch pages.")]), { steps: [STEP, dynamic, STEP], stepCount: 1, reply: [text("I cannot fetch pages.")] });
+  assert.deepEqual(refusedCall(dynamic), { toolName: "web_fetch", errorText });
+  assert.deepEqual(refusedCall({ type: "tool-web_fetch", state: "output-error", errorText }), { toolName: "web_fetch", errorText });
+  assert.equal(refusedCall({ type: "dynamic-tool", toolName: "web_fetch", state: "output-available" }), undefined);
+  assert.equal(refusedCall({ type: "reasoning", state: "done" }), undefined);
+});
+
+test("a reply that cites search results comes in a part per citation and reads as one text", () => {
+  assert.deepEqual(blocks([STEP, text("The first result is https://example.com/quokka, with titles like "), text("\"The Smiling Quokka\""), text(".")]), [
+    { kind: "trace", key: 0, parts: [STEP] },
+    { kind: "text", key: 1, text: "The first result is https://example.com/quokka, with titles like \"The Smiling Quokka\"." },
+  ]);
 });

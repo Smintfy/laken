@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createToolRunner } from "../../src/lib/agent/execute.ts";
+import { noFetch } from "../agent/host.ts";
 import type { ArtData } from "../../src/lib/board/doc.ts";
 import { ArtStudio } from "../../src/lib/studio/art-studio.ts";
 import type { ArtFile, ArtStudioSnapshot } from "../../src/lib/studio/art-studio.ts";
@@ -168,7 +169,7 @@ test("when the build on screen did not load, nothing is asked of the engine", as
 test("Claude's tools work through the studio exactly as through the engine: every argument arrives", async () => {
   const { studio, node } = setup(`use("pico8")\nanim("blink", { w: 12, h: 2, frames: 2 }, (c) => c.px(10 + c.frame, 1, "8"))`);
   await settled(studio);
-  const run = createToolRunner(studio.host);
+  const run = createToolRunner(studio.host, noFetch);
   assert.deepEqual(await run({ toolName: "ascii_asset", input: { name: "blink", frame: 1, region: [9, 1, 3, 1] } }), {
     ok: true, toolName: "ascii_asset", output: "frame 1 (125ms)\nregion x 9..11, y 1..1\n     1 \n    901\n  1 ..8",
   });

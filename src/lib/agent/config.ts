@@ -26,3 +26,24 @@ export const MAX_MESSAGES = 400;
  */
 export const KEEP_PREVIEWS = 10;
 export const PREVIEW_DROP_STEP = 10;
+
+/** Longest edge of a reference image as Claude sees it, in pixels. */
+export const MAX_REFERENCE_EDGE = 1024;
+/** Largest encoded reference image, in bytes before base64. */
+export const MAX_REFERENCE_BYTES = 150_000;
+/** Longest file name or URL a reference image records as its source. */
+export const MAX_REFERENCE_SOURCE = 2000;
+/** The fetch-image route's header for where an image came from in the end, after redirects and pages. */
+export const IMAGE_SOURCE_HEADER = "x-image-source";
+/** Reference images one prompt may carry. */
+export const MAX_ATTACHMENTS = 4;
+
+/** Web searches Claude may run in one request, which is one step of its loop. */
+export const WEB_SEARCHES = 5;
+
+/**
+ * Reference images kept in the history sent to Claude, counted apart from previews so the ones a
+ * prompt brings are not pushed out by the previews Claude makes while it works on them.
+ */
+export const KEEP_REFERENCES = 4;
+export const REFERENCE_DROP_STEP = 4;

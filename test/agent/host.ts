@@ -1,4 +1,4 @@
-import type { StudioHost } from "../../src/lib/agent/execute.ts";
+import type { FetchImage, StudioHost } from "../../src/lib/agent/execute.ts";
 import { EngineCallError } from "../../src/lib/engine/runtime/client.ts";
 import { Engine } from "../../src/lib/engine/runtime/engine.ts";
 import { errInfo } from "../../src/lib/engine/runtime/session.ts";
@@ -32,3 +32,6 @@ export function testHost(initial = "") {
   };
   return { host, state };
 }
+
+/** For tests that make no fetch_image call: one would fail. */
+export const noFetch: FetchImage = (url) => Promise.reject(new Error(`this test fetches nothing, not ${url}`));

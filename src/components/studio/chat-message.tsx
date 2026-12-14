@@ -16,8 +16,9 @@ import {
 } from "@/components/ui/trace";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
-import { ToolChip } from "./tool-chip";
-import { blocks, foldSteps } from "./turn-parts";
+import { ReferenceThumb } from "./reference-thumb";
+import { RefusedCallChip, ToolChip } from "./tool-chip";
+import { blocks, foldSteps, refusedCall } from "./turn-parts";
 import type { Part } from "./turn-parts";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -31,9 +32,13 @@ function TracePart({ part }: { part: Part }) {
     case "tool-view_assets":
     case "tool-ascii_asset":
     case "tool-read_art":
+    case "tool-fetch_image":
+    case "tool-web_search":
       return <ToolChip part={part} />;
-    default:
-      return null;
+    default: {
+      const call = refusedCall(part);
+      return call === undefined ? null : <RefusedCallChip call={call} />;
+    }
   }
 }
 
@@ -61,12 +66,22 @@ function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
 export function ChatMessage({ message, working }: { message: StudioUIMessage; working: boolean }) {
   if (message.role === "user") {
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    const references = message.parts.flatMap((part) => (part.type === "data-reference" ? [part.data] : []));
     return (
       <Message align="end" data-testid="user-message">
         <MessageContent>
-          <Bubble align="end">
-            <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
-          </Bubble>
+          {references.length > 0 && (
+            <div className="flex flex-wrap justify-end gap-2" data-testid="user-references">
+              {references.map((reference, index) => (
+                <ReferenceThumb key={index} reference={reference} className="h-14 w-auto max-w-full" />
+              ))}
+            </div>
+          )}
+          {text !== "" && (
+            <Bubble align="end">
+              <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
+            </Bubble>
+          )}
         </MessageContent>
       </Message>
     );
@@ -96,10 +111,10 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
             </TraceCollapsibleContent>
           </TraceCollapsible>
         )}
-        {answer.map((part, index) =>
-          part.type === "text" && part.text.trim() !== "" ? (
-            <p key={index} className="whitespace-pre-wrap">
-              {part.text}
+        {blocks(answer).map((block) =>
+          block.kind === "text" ? (
+            <p key={block.key} className="whitespace-pre-wrap">
+              {block.text}
             </p>
           ) : null,
         )}

@@ -3,8 +3,9 @@
 import { EngineCallError } from "../engine/runtime/client.ts";
 import type { BuildState, PreviewImage, Rect } from "../engine/runtime/protocol.ts";
 import { MAX_ASCII_CHARS, MAX_PREVIEWS } from "./config.ts";
+import { base64 } from "./reference.ts";
 import { buildReport } from "./report.ts";
-import type { ArtOutput, PreviewOutput, StudioToolName, StudioTools } from "./tools.ts";
+import type { ArtOutput, ClientToolName, PreviewOutput, ReferenceImage, StudioTools } from "./tools.ts";
 
 /** What the tools act on. The studio UI implements it over its own state. */
 export interface StudioHost {
@@ -35,17 +36,14 @@ export function hostWhile(host: StudioHost, live: () => boolean): StudioHost {
   };
 }
 
-export type StudioToolCall = { [N in StudioToolName]: { toolName: N; input: StudioTools[N]["input"] } }[StudioToolName];
+/** Gets an image from the web for Claude to look at. It leaves the art alone, so it is not part of the host. */
+export type FetchImage = (url: string) => Promise<ReferenceImage>;
+
+export type StudioToolCall = { [N in ClientToolName]: { toolName: N; input: StudioTools[N]["input"] } }[ClientToolName];
 
 export type ToolOutcome = {
-  [N in StudioToolName]: { ok: true; toolName: N; output: StudioTools[N]["output"] } | { ok: false; toolName: N; errorText: string };
-}[StudioToolName];
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x80_00) { binary += String.fromCharCode(...bytes.subarray(i, i + 0x80_00)); }
-  return btoa(binary);
-}
+  [N in ClientToolName]: { ok: true; toolName: N; output: StudioTools[N]["output"] } | { ok: false; toolName: N; errorText: string };
+}[ClientToolName];
 
 const messageOf = (e: unknown) => (e instanceof EngineCallError || e instanceof Error ? e.message : String(e));
 
@@ -76,7 +74,7 @@ function numbered(source: string, file: string): string {
   return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
 }
 
-async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome> {
+async function run(call: StudioToolCall, host: StudioHost, fetchImage: FetchImage): Promise<ToolOutcome> {
   const fail = (errorText: string): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText });
   switch (call.toolName) {
     case "write_art":
@@ -112,6 +110,8 @@ async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome>
       host.markSeen(source);
       return { ok: true, toolName: call.toolName, output: numbered(source, host.file) };
     }
+    case "fetch_image":
+      return { ok: true, toolName: call.toolName, output: await fetchImage(call.input.url) };
   }
 }
 
@@ -119,10 +119,10 @@ async function run(call: StudioToolCall, host: StudioHost): Promise<ToolOutcome>
  * Claude may issue several calls in one step, and they all act on the one art file. The runner
  * executes them strictly in the order they arrive, so two edits never read the same stale source.
  */
-export function createToolRunner(host: StudioHost): (call: StudioToolCall) => Promise<ToolOutcome> {
+export function createToolRunner(host: StudioHost, fetchImage: FetchImage): (call: StudioToolCall) => Promise<ToolOutcome> {
   let queue: Promise<unknown> = Promise.resolve();
   return (call) => {
-    const result = queue.then(() => run(call, host).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
+    const result = queue.then(() => run(call, host, fetchImage).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
     queue = result;
     return result;
   };

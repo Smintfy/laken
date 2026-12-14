@@ -3,7 +3,7 @@ import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream } from "ai";
 
 import { AGENT, MAX_REQUEST_BYTES } from "@/lib/agent/config";
-import { dropOldPreviews, parseStudioMessages, withStudioNotes } from "@/lib/agent/messages";
+import { dropOldImages, parseStudioMessages, referenceContent, withStudioNotes } from "@/lib/agent/messages";
 import { systemPrompt } from "@/lib/agent/prompt";
 import { studioTools } from "@/lib/agent/tools";
 import type { StudioMetadata, StudioUIMessage } from "@/lib/agent/tools";
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   }
 
   // A stored turn can end in a tool call with no output: the user stopped it, or the output limit cut it off.
-  const history = await convertToModelMessages(withStudioNotes(dropOldPreviews(messages)), { tools: studioTools, ignoreIncompleteToolCalls: true });
+  const history = await convertToModelMessages<StudioUIMessage>(withStudioNotes(dropOldImages(messages)), { tools: studioTools, ignoreIncompleteToolCalls: true, convertDataPart: referenceContent });
   // Cache the conversation up to its newest message, so each step of a long loop rereads the rest cheaply.
   const last = history.at(-1);
   if (last) { last.providerOptions = { ...last.providerOptions, ...cached }; }

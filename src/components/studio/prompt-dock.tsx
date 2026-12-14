@@ -1,13 +1,18 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
+
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
 import { activeNode } from "@/lib/board/store";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
+import type { PromptDraft } from "./chat-composer";
 import { ChatError } from "./chat-error";
 
+type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
+
 /** The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when there is none. */
-export function PromptDock({ draft, onDraftChange, className }: { draft: string; onDraftChange: (draft: string) => void; className?: string }) {
+export function PromptDock({ draft, onDraftChange, className }: PromptDockProps) {
   const { runs, store } = getBoard();
   const { doc, view } = useBoardSnapshot();
   const active = activeNode(view);
@@ -19,13 +24,13 @@ export function PromptDock({ draft, onDraftChange, className }: { draft: string;
     <div className={cn("flex w-full max-w-2xl flex-col gap-2", className)} data-testid="prompt-dock">
       {run?.state.status === "failed" && active !== null && <ChatError text={run.state.error} onDismiss={() => runs.dismiss(active)} />}
       <ChatComposer
-        text={draft}
-        onTextChange={onDraftChange}
+        draft={draft}
+        onDraftChange={onDraftChange}
         target={target}
         // On the board the target is only a selection; an open node stays the target.
         onClearTarget={view.mode === "board" ? () => store.select(null) : undefined}
         busy={run?.state.status === "working"}
-        onSend={(text) => void runs.prompt(text, active)}
+        onSend={(text, references) => void runs.prompt(text, active, references)}
         onStop={() => active !== null && runs.stop(active)}
       />
     </div>

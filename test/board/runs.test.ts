@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChatTransport, UIMessageChunk } from "ai";
-import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -59,12 +59,19 @@ function scripted(...replies: Array<Reply>) {
   return { transport, requests, aborted: aborted.promise };
 }
 
+const CAT: ReferenceImage = { source: "https://example.com/cat.png", w: 32, h: 32, scale: 24, mediaType: "image/png", data: "iVBORw0KGgo=" };
+
 async function setup(...replies: Array<Reply>) {
   const { transport, requests, aborted } = scripted(...replies);
-  const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, lingerMs: 0 });
+  const fetched: Array<string> = [];
+  const fetchImage = async (url: string) => {
+    fetched.push(url);
+    return CAT;
+  };
+  const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, fetchImage, lingerMs: 0 });
   await until(() => board.store.getSnapshot().ready);
   const node = (id: NodeId) => board.store.getSnapshot().doc.nodes[id];
-  return { ...board, requests, aborted, node };
+  return { ...board, requests, aborted, node, fetched };
 }
 
 /** Each message as its role and part types, with the text of its text parts. */
@@ -149,4 +156,33 @@ test("a prompt from a node whose art Claude has not seen says so, until Claude r
   runs.prompt("again", read);
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[3].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }, undefined, undefined]);
+});
+
+test("reference images go after the prompt's text; a prompt of images alone is named for them", async () => {
+  const { runs, requests, node } = await setup(say("A cat."), say("Another cat."));
+  const id = runs.prompt("draw this", null, [CAT]);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[0].map((m) => [m.role, m.parts]), [["user", [{ type: "data-reference", data: CAT }, { type: "text", text: "draw this" }]]]);
+  assert.deepEqual(node(id).data.turn[0].parts, [{ type: "data-reference", data: CAT }, { type: "text", text: "draw this" }]);
+
+  const bare = runs.prompt("", id, [CAT]);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[1].at(-1)?.parts, [{ type: "data-reference", data: CAT }]);
+  assert.equal(node(bare).data.title, "From a reference");
+});
+
+test("Claude's fetch_image call goes through the board's fetcher, and the image goes back to Claude", async () => {
+  const fetchCat: Array<UIMessageChunk> = [
+    { type: "start" },
+    { type: "start-step" },
+    { type: "tool-input-available", toolCallId: "call-1", toolName: "fetch_image", input: { url: "https://example.com/cat" } },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "tool-calls" },
+  ];
+  const { runs, requests, fetched } = await setup(fetchCat, say("Got it."));
+  runs.prompt("draw the cat at https://example.com/cat", null);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(fetched, ["https://example.com/cat"]);
+  const [call] = requests[1][1].parts.filter((p) => p.type === "tool-fetch_image");
+  assert.deepEqual(call.state === "output-available" && call.output, CAT);
 });
