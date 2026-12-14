@@ -2,6 +2,7 @@
 // or from an image the server fetched for Claude's fetch_image tool.
 import { IMAGE_SOURCE_HEADER, MAX_REFERENCE_BYTES, MAX_REFERENCE_EDGE, MAX_REFERENCE_SOURCE } from "./config.ts";
 import type { ReferenceImage } from "./tools.ts";
+import type { Pixels } from "./trace.ts";
 
 /** An image with a long edge up to this is taken for pixel art, and enlarged with hard edges so Claude can read its pixels. */
 const PIXEL_ART_EDGE = 256;
@@ -88,4 +89,18 @@ export async function fetchReference(url: string): Promise<ReferenceImage> {
   const response = await fetch("/api/fetch-image", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
   if (!response.ok) { throw new Error(await errorText(response)); }
   return prepareReference(await response.blob(), response.headers.get(IMAGE_SOURCE_HEADER) ?? url);
+}
+
+/** The pixels of a reference image as Claude was shown it. */
+export async function referencePixels(image: ReferenceImage): Promise<Pixels> {
+  const bytes = Uint8Array.from(atob(image.data), (char) => char.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: image.mediaType }));
+  try {
+    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    if (!context) { throw new Error("This browser cannot read images."); }
+    context.drawImage(bitmap, 0, 0);
+    return { w: bitmap.width, h: bitmap.height, data: context.getImageData(0, 0, bitmap.width, bitmap.height).data };
+  } finally {
+    bitmap.close();
+  }
 }

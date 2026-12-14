@@ -33,6 +33,7 @@ function TracePart({ part }: { part: Part }) {
     case "tool-ascii_asset":
     case "tool-read_art":
     case "tool-fetch_image":
+    case "tool-trace_reference":
     case "tool-web_search":
       return <ToolChip part={part} />;
     default: {

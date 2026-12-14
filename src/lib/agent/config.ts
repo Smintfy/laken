@@ -38,6 +38,9 @@ export const IMAGE_SOURCE_HEADER = "x-image-source";
 /** Reference images one prompt may carry. */
 export const MAX_ATTACHMENTS = 4;
 
+/** Largest sprite trace_reference makes, in art pixels: the grid goes into the art file, which Claude reads. */
+export const MAX_TRACE_PIXELS = 16_384;
+
 /** Web searches Claude may run in one request, which is one step of its loop. */
 export const WEB_SEARCHES = 5;
 

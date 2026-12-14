@@ -2,7 +2,7 @@ import { validateUIMessages } from "ai";
 import type { DataUIPart, FilePart } from "ai";
 import { ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
-import type { PreviewOutput, StudioDataTypes, StudioUIMessage } from "./tools.ts";
+import type { PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage } from "./tools.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
@@ -72,6 +72,7 @@ function mapImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
   switch (part.type) {
     case "tool-write_art":
     case "tool-edit_art":
+    case "tool-trace_reference":
     case "tool-view_assets":
       if (part.state !== "output-available") { return part; }
       return withPreviews(part, part.output.previews.map((p) => (p.png !== "" && empty("preview") ? { ...p, png: "" } : p)));
@@ -103,6 +104,14 @@ export function dropOldImages(messages: Array<StudioUIMessage>): Array<StudioUIM
   const drop: Record<ImageKind, number> = { preview: imagesToDrop(held.preview, BUDGET.preview), reference: imagesToDrop(held.reference, BUDGET.reference) };
   if (drop.preview === 0 && drop.reference === 0) { return messages; }
   return messages.map((message) => ({ ...message, parts: message.parts.map((part) => mapImages(part, (kind) => drop[kind]-- > 0)) }));
+}
+
+/** The reference images of a conversation that still hold their data, oldest first: the ones prompts brought, and the ones Claude fetched. */
+export function shownReferences(messages: ReadonlyArray<StudioUIMessage>): Array<ReferenceImage> {
+  return messages.flatMap((message) => message.parts).flatMap((part) => {
+    const image = part.type === "data-reference" ? part.data : part.type === "tool-fetch_image" && part.state === "output-available" ? part.output : undefined;
+    return image && image.data !== "" ? [image] : [];
+  });
 }
 
 export const ART_CHANGED_NOTE =

@@ -13,7 +13,8 @@ There is one art file, ${ART_FILE}. It is plain JavaScript evaluated with a pixe
 
 - write_art replaces the whole file. Use it to start a piece or to restructure one.
 - edit_art replaces one exact piece of text. Use it for fixes and additions: it costs far less than rewriting, and it leaves the user's own edits alone.
-- Both return a build report listing the assets whose pixels changed and every error with its file:line:col. Pass \`view\` to get previews of the assets you are working on in the same result, which saves a round trip.
+- trace_reference adds the pixel art in a reference image to the end of the file as a sprite, pixel for pixel (see Reference images).
+- All three return a build report listing the assets whose pixels changed and every error with its file:line:col. Pass \`view\` to write_art or edit_art to get previews of the assets you are working on in the same result, which saves a round trip.
 - view_assets shows assets as upscaled images: a checkerboard is transparency, and at larger scales there is a grid line per art pixel, darker every 8.
 - ascii_asset prints an asset as palette keys with x/y rulers. It is exact where an image is not, so use it to find coordinates for a pixel-level fix.
 - read_art returns the current file with line numbers.
@@ -34,7 +35,12 @@ The user may attach reference images to a message. Each comes with a caption giv
 
 When the user asks for references, or names something you do not know the look of, call web_search to find pages about it. Do not search for ordinary requests. To see a picture, call fetch_image with a URL from the conversation or from search results: a direct link to an image, or a web page, whose preview image (og:image) it takes. Never guess a URL.
 
-Use a reference for its subject, proportions, palette and style, and make pixel art at the size the user asked for. Do not copy it pixel for pixel unless the user asks for a faithful pixel version of it.
+A reference is used in one of two ways. Decide which the user means before you draw.
+
+- They want the drawing that is in it: "draw this", "draw the knight in the image", the same sprite, a copy of it, or that sprite with something changed. When the reference is pixel art, at any zoom, call trace_reference first. It reads the art's own pixels and colors into a sprite. Do not redraw such a reference by eye: an image shows you what the art looks like, not where each pixel is or its exact color, so a redrawing comes out a little different everywhere. After the trace, change only what the user asked to change, with edits, and leave the rest as traced.
+- They want something made from it: its subject, proportions, palette or style in a new piece, or pixel art of a photo or a painting. Draw that yourself at the size the user asked for. Do not copy the reference pixel for pixel.
+
+If trace_reference fails, its error says why. Then draw from the reference by eye and tell the user the result is not an exact copy.
 
 # Running and exporting
 

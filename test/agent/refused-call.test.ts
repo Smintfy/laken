@@ -41,7 +41,7 @@ const refusals = [
   {
     toolName: "web_fetch",
     input: { url: "https://example.com/cat" },
-    errorText: "AI_NoSuchToolError: Model tried to call unavailable tool 'web_fetch'. Available tools: write_art, edit_art, view_assets, ascii_asset, read_art, fetch_image, web_search.",
+    errorText: "AI_NoSuchToolError: Model tried to call unavailable tool 'web_fetch'. Available tools: write_art, edit_art, view_assets, ascii_asset, read_art, fetch_image, trace_reference, web_search.",
   },
 ];
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, referenceContent, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, referenceContent, shownReferences, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import { systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
 import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
@@ -156,6 +156,24 @@ test("reference images are dropped four at a time, counted apart from previews",
   assert.deepEqual(referenceData(dropped), ["", "", "", "", "D", "E", "F", "G"]);
   assert.deepEqual(referenceData(many), ["A", "B", "C", "X", "D", "E", "F", "G"], "the chat's own copy keeps its images");
   assert.deepEqual(referenceData(dropOldImages(dropped)), referenceData(dropped));
+});
+
+test("the references Claude can trace are the attached and the fetched ones that still hold their image, oldest first", () => {
+  const a = reference("a.png", "A"), x = reference("https://example.com/x.png", "X"), b = reference("b.png", "B");
+  assert.deepEqual(shownReferences([prompt("1", "these", [a, reference("gone.png", "")]), fetched("2", x), prompt("3", "and this", [b])]), [a, x, b]);
+});
+
+test("a trace's preview is dropped with the other old previews", () => {
+  const traced: StudioUIMessage = {
+    id: "t", role: "assistant",
+    parts: [{
+      type: "tool-trace_reference", toolCallId: "call_t", state: "output-available", input: { image: "a.png", name: "a" },
+      output: { report: "Traced a.png", assets: 1, errors: 0, previews: [{ name: "a", w: 2, h: 2, scale: 16, frames: 1, totalFrames: 1, png: "traced" }] },
+    }],
+  };
+  const [first] = dropOldImages([traced, ...previewHistory(20)]);
+  const [part] = first.parts;
+  assert.deepEqual(part.type === "tool-trace_reference" && part.state === "output-available" && part.output.previews.map((p) => p.png), [""]);
 });
 
 test("a reference image in a user message reaches the model as its caption and the image inline", async () => {

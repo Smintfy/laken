@@ -5,8 +5,8 @@ import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
-import type { FetchImage } from "../agent/execute.ts";
-import { dropOldImages } from "../agent/messages.ts";
+import type { ImageAccess } from "../agent/execute.ts";
+import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ReferenceImage, StudioUIMessage } from "../agent/tools.ts";
 import type { NodeId } from "./doc.ts";
 import type { BoardStore } from "./store.ts";
@@ -56,13 +56,13 @@ export class Runs {
   private readonly store: BoardStore;
   private readonly studios: Studios;
   private readonly transport: ChatTransport<StudioUIMessage>;
-  private readonly fetchImage: FetchImage;
+  private readonly images: ImageAccess;
 
-  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>, fetchImage: FetchImage) {
+  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>, images: ImageAccess) {
     this.store = store;
     this.studios = studios;
     this.transport = transport;
-    this.fetchImage = fetchImage;
+    this.images = images;
     store.subscribe(() => this.dropOrphans());
   }
 
@@ -83,7 +83,7 @@ export class Runs {
     const unseen = from ? (doc.nodes[from]?.data.unseen ?? false) : false;
     const id = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`));
     const lease = this.studios.acquire(id);
-    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), this.fetchImage);
+    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
       messages: history,

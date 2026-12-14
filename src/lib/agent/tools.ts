@@ -160,6 +160,21 @@ export const studioTools = {
       ],
     }),
   }),
+  trace_reference: tool({
+    description:
+      `Read the pixel art in a reference image and add it to ${ART_FILE} as a sprite: the same pixels and colors, which looking ` +
+      "at the image cannot give you. It works on pixel art at any zoom, such as a screenshot, and finds the grid the art was " +
+      "enlarged on. A flat backdrop around the art, one color in all four corners, is made transparent and cropped away. " +
+      `It appends the traced colors as a pal() and the sprite as a grid at the end of ${ART_FILE}, so nothing above changes, and ` +
+      "builds. Returns what it read, the build report and a preview. It fails with the reason when the image is not pixel art.",
+    inputSchema: z.object({
+      image: z.string().describe("The reference to trace: its source exactly as its caption gives it, a file name or a URL."),
+      name: z.string().min(1).describe("A name for the sprite, not used in the file yet."),
+      keep_backdrop: z.boolean().optional().describe("Keep the whole image, for a scene whose corners are part of the art."),
+    }),
+    outputSchema: artOutput,
+    toModelOutput: ({ output }) => content([output.report], output.previews),
+  }),
   // Not a later version: their dynamic filtering runs code_execution calls, which reach the chat as
   // dynamic tool parts that parseStudioMessages refuses.
   web_search: anthropicTools.webSearch_20250305({ maxUses: WEB_SEARCHES }),

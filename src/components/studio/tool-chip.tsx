@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Eye, FilePen, FileText, Grid3x3, ImageDown, PenLine, Search } from "lucide-react";
+import { CircleAlert, Eye, FilePen, FileText, Grid3x3, ImageDown, PenLine, ScanLine, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 
@@ -91,6 +91,9 @@ function describe(part: ToolPart): Chip {
         return done(ImageDown, { label: `Fetched ${hostOf(part.input.url)}`, meta: `${output.w}×${output.h}`, detail: output.source, reference: output });
       }
       return pending(ImageDown, part, { label: `Fetching ${hostOf(part.input?.url)}` }, "Could not fetch the image");
+    case "tool-trace_reference":
+      if (part.state === "output-available") { return done(ScanLine, artOutcome(`Traced ${part.input.image}`, part.output)); }
+      return pending(ScanLine, part, { label: `Tracing ${part.input?.image ?? "a reference"}` }, "Could not trace the image");
     case "tool-web_search":
       if (part.state === "output-available") {
         return done(Search, {

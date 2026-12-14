@@ -59,6 +59,9 @@ function scripted(...replies: Array<Reply>) {
   return { transport, requests, aborted: aborted.promise };
 }
 
+/** What the board reads as the pixels of any reference: one red art pixel on gray, enlarged 8 times. */
+const TRACED = { w: 24, h: 24, data: Uint8ClampedArray.from({ length: 24 * 24 * 4 }, (_, i) => { const x = (i >> 2) % 24, y = (i >> 2) / 24; return i % 4 === 3 ? 255 : x >= 8 && x < 16 && y >= 8 && y < 16 ? [226, 88, 94][i % 4] : 100; }) };
+
 const CAT: ReferenceImage = { source: "https://example.com/cat.png", w: 32, h: 32, scale: 24, mediaType: "image/png", data: "iVBORw0KGgo=" };
 
 async function setup(...replies: Array<Reply>) {
@@ -68,7 +71,7 @@ async function setup(...replies: Array<Reply>) {
     fetched.push(url);
     return CAT;
   };
-  const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, fetchImage, lingerMs: 0 });
+  const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 });
   await until(() => board.store.getSnapshot().ready);
   const node = (id: NodeId) => board.store.getSnapshot().doc.nodes[id];
   return { ...board, requests, aborted, node, fetched };
@@ -185,4 +188,20 @@ test("Claude's fetch_image call goes through the board's fetcher, and the image 
   assert.deepEqual(fetched, ["https://example.com/cat"]);
   const [call] = requests[1][1].parts.filter((p) => p.type === "tool-fetch_image");
   assert.deepEqual(call.state === "output-available" && call.output, CAT);
+});
+
+test("Claude's trace_reference call reads the image the prompt brought, and its art becomes the node's", async () => {
+  const traceCat: Array<UIMessageChunk> = [
+    { type: "start" },
+    { type: "start-step" },
+    { type: "tool-input-available", toolCallId: "call-1", toolName: "trace_reference", input: { image: CAT.source, name: "cat" } },
+    { type: "finish-step" },
+    { type: "finish", finishReason: "tool-calls" },
+  ];
+  const { runs, requests, node } = await setup(traceCat, say("Traced."));
+  const id = runs.prompt("draw this cat", null, [CAT]);
+  await until(() => runs.getSnapshot().size === 0);
+  const [call] = requests[1][1].parts.filter((p) => p.type === "tool-trace_reference");
+  assert.match(call.state === "output-available" ? call.output.report : "", /^Traced https:\/\/example\.com\/cat\.png into sprite 'cat': 1x1 art pixels in 1 colors, read from pixel art enlarged 8x\./);
+  assert.deepEqual([node(id).data.source, node(id).data.built], [`// Traced from https://example.com/cat.png.\npal({ a: "#e2585e" })\nsprite("cat", \`\n  a\n\`)\n`, { assets: 1, errors: 0 }]);
 });

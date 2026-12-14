@@ -2,10 +2,12 @@
 // looking at.
 import { EngineCallError } from "../engine/runtime/client.ts";
 import type { BuildState, PreviewImage, Rect } from "../engine/runtime/protocol.ts";
-import { MAX_ASCII_CHARS, MAX_PREVIEWS } from "./config.ts";
+import { MAX_ASCII_CHARS, MAX_PREVIEWS, MAX_TRACE_PIXELS } from "./config.ts";
 import { base64 } from "./reference.ts";
 import { buildReport } from "./report.ts";
 import type { ArtOutput, ClientToolName, PreviewOutput, ReferenceImage, StudioTools } from "./tools.ts";
+import { trace, traceCode, traceReport } from "./trace.ts";
+import type { Pixels } from "./trace.ts";
 
 /** What the tools act on. The studio UI implements it over its own state. */
 export interface StudioHost {
@@ -36,8 +38,17 @@ export function hostWhile(host: StudioHost, live: () => boolean): StudioHost {
   };
 }
 
-/** Gets an image from the web for Claude to look at. It leaves the art alone, so it is not part of the host. */
-export type FetchImage = (url: string) => Promise<ReferenceImage>;
+/** The reference images of a conversation. Getting and reading them leaves the art alone, so they are not part of the host. */
+export interface References {
+  /** Gets an image from the web for Claude to look at. */
+  fetch(url: string): Promise<ReferenceImage>;
+  /** The images Claude has been shown so far, oldest first. */
+  shown(): ReadonlyArray<ReferenceImage>;
+  /** The pixels of an image as Claude was shown it. */
+  pixels(image: ReferenceImage): Promise<Pixels>;
+}
+/** The part of `References` that depends on where the studio runs, not on the conversation. */
+export type ImageAccess = Pick<References, "fetch" | "pixels">;
 
 export type StudioToolCall = { [N in ClientToolName]: { toolName: N; input: StudioTools[N]["input"] } }[ClientToolName];
 
@@ -74,7 +85,7 @@ function numbered(source: string, file: string): string {
   return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
 }
 
-async function run(call: StudioToolCall, host: StudioHost, fetchImage: FetchImage): Promise<ToolOutcome> {
+async function run(call: StudioToolCall, host: StudioHost, references: References): Promise<ToolOutcome> {
   const fail = (errorText: string): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText });
   switch (call.toolName) {
     case "write_art":
@@ -111,7 +122,22 @@ async function run(call: StudioToolCall, host: StudioHost, fetchImage: FetchImag
       return { ok: true, toolName: call.toolName, output: numbered(source, host.file) };
     }
     case "fetch_image":
-      return { ok: true, toolName: call.toolName, output: await fetchImage(call.input.url) };
+      return { ok: true, toolName: call.toolName, output: await references.fetch(call.input.url) };
+    case "trace_reference": {
+      const { image, name, keep_backdrop } = call.input;
+      const shown = references.shown();
+      const reference = shown.findLast((r) => r.source === image);
+      if (!reference) {
+        const sources = [...new Set(shown.map((r) => r.source))];
+        return fail(sources.length > 0 ? `No reference image has the source '${image}'. This conversation has: ${sources.join(", ")}.` : "This conversation has no reference image to trace.");
+      }
+      const traced = trace(await references.pixels(reference), { keepBackdrop: keep_backdrop, maxPixels: MAX_TRACE_PIXELS });
+      const above = host.getSource().trimEnd();
+      const output = await applyAndReport(host, `${above}${above === "" ? "" : "\n\n"}${traceCode(traced, name, image)}\n`, [name]);
+      // Measured on a traced screenshot: JPEG kept every pixel's place and moved almost half of their colors by a step or two.
+      const lossy = reference.mediaType === "image/jpeg" ? ["The studio keeps this reference as a JPEG, which moves colors a step or two: the shapes are the art's own, the colors very near it."] : [];
+      return { ok: true, toolName: call.toolName, output: { ...output, report: [traceReport(traced, name, image), ...lossy, output.report].join("\n") } };
+    }
   }
 }
 
@@ -119,10 +145,10 @@ async function run(call: StudioToolCall, host: StudioHost, fetchImage: FetchImag
  * Claude may issue several calls in one step, and they all act on the one art file. The runner
  * executes them strictly in the order they arrive, so two edits never read the same stale source.
  */
-export function createToolRunner(host: StudioHost, fetchImage: FetchImage): (call: StudioToolCall) => Promise<ToolOutcome> {
+export function createToolRunner(host: StudioHost, references: References): (call: StudioToolCall) => Promise<ToolOutcome> {
   let queue: Promise<unknown> = Promise.resolve();
   return (call) => {
-    const result = queue.then(() => run(call, host, fetchImage).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
+    const result = queue.then(() => run(call, host, references).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
     queue = result;
     return result;
   };
