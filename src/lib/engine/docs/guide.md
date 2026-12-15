@@ -54,9 +54,8 @@ sheet("chars", ["slime*", "chest"], { pad: 1 })
   of those keys a halo (flames, potions, moons, neon); `ramp: 2` instead stays in the palette.
   Give glowing things their own keys so nothing else lights up, or limit it with `where`.
 
-Full API with every option: [reference.md](reference.md).
-Dynamic lighting (lamps, light blocked by solid layers, sky light): read
-[lighting.md](lighting.md) only when a scene needs lights.
+The DSL reference below lists every option of every call. Lighting, after it, covers dynamic
+lighting (lamps, light blocked by solid layers, sky light) for scenes that need lights.
 
 ## Habits that save tokens
 

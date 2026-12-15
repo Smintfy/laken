@@ -25,8 +25,6 @@ scene("cabin", { w: 200, h: 130, bg: "n" },
   layer("ui", ...))                                            // after lighting() = not lit
 ```
 
-Full demo: the `lighting` example in the Examples menu.
-
 ## lamp(x, y, { r = 32, color = "#fff", power = 1, z = 8 })
 
 A light source. It's an op, so it goes anywhere: in a sprite body (torches, chandeliers, lanterns,
@@ -107,13 +105,10 @@ usual engine encoding (RGB = normal × 0.5 + 0.5, green pointing up, flat = `#80
 Unity and similar engines can light the sprite with it. The painting steps on the canvas
 include a **normal map** frame before the light map.
 
-Full demo: the `normals` example in the Examples menu (`relief` animates a lantern swinging past; `lit` and `flat`
-compare the same lamp with and without relief).
-
 ## Glow on top of the light
 
 Lighting darkens; it doesn't make things shine. Add `glow()` after `lighting()` for halos around
-flames, potions, moons and eyes (see reference.md, "Glow"). Glowing pixels are found by their
+flames, potions, moons and eyes (see Glow in the DSL reference). Glowing pixels are found by their
 palette key even though lighting changed their colors, so you don't need them in `emit` (though
 `emit` keeps them at full brightness):
 

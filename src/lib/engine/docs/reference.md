@@ -121,7 +121,7 @@ one placement doesn't reshuffle the others. Change `seed` to reroll.
 ## Lighting
 
 `lamp(x, y, { r, color, power })`, `lighting({ cell, sky, ambient, emit, ... })`, and the layer flags
-`solid`, `wall`, `unlit`: see [lighting.md](lighting.md). The same file covers normal maps:
+`solid`, `wall`, `unlit` are covered under Lighting, after this reference. So are normal maps:
 `bump("dome"|"bevel"|"luma", { w, depth, on, where })` and the numpad grid `normals(x, y, grid)`.
 
 ## Glow
