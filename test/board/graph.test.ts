@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
-import type { ArtNode, BoardDoc, Edge } from "../../src/lib/board/doc.ts";
-import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight } from "../../src/lib/board/graph.ts";
+import type { ArtNode, BoardDoc, BoardNode, Edge } from "../../src/lib/board/doc.ts";
+import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight, tidied } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
-import { art, board, id, styleEdge, styled, usesEdge } from "./support.ts";
+import { art, baseEdge, board, id, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 // root -> a -> a1, root -> b, and a separate root `solo`.
 const doc = board([art("root", { source: "r" })], [art("a")], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
@@ -118,4 +118,66 @@ test("new roots that do not fit at that point go to the nearest spot with room f
   assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 2), [{ x: 304, y: -148 }, { x: 304, y: 148 }]);
   // A node off the grid still blocks every spot it comes near.
   assert.deepEqual(placeInSight(board([art("a", {}, { x: 100, y: 50 })]), { x: 120, y: 132 }, 1), [{ x: 0, y: -296 }]);
+});
+
+/** Where the nodes named go when they are tidied up. */
+const tidy = (doc: BoardDoc, ...names: Array<string>) => Object.fromEntries(tidied(doc, names.map(id)));
+
+/** A board of `nodes`, added in order, each with the edges of `edges` that lead into it. */
+const joined = (nodes: Array<BoardNode>, ...edges: Array<Edge>) =>
+  nodes.reduce<BoardDoc>((doc, node) => reduce(doc, { type: "node/add", node, edges: edges.filter((e) => e.to.node === node.id) }), EMPTY_BOARD);
+
+test("a root and its children tidy into a column right of it, centered on it, in their order top to bottom, and their top-left corner stays put", () => {
+  const doc = board([art("root")], [art("far", {}, { x: -900, y: 100 }), "root"], [art("over", {}, { x: 10, y: 20 }), "root"], [art("high", {}, { x: 500, y: -50 }), "root"]);
+  assert.deepEqual(tidy(doc, "root", "far", "over", "high"), {
+    root: { x: -900, y: 246 },
+    high: { x: -596, y: -50 },
+    over: { x: -596, y: 246 },
+    far: { x: -596, y: 542 },
+  });
+});
+
+test("a node with children of its own is centered on them, and its parent on the rows both children's trees take", () => {
+  const doc = board([art("root")], [art("a", {}, { x: 300, y: 400 }), "root"], [art("b", {}, { x: 300, y: 900 }), "root"], [art("a1", {}, { x: 700, y: 300 }), "a"], [art("a2", {}, { x: 650, y: 800 }), "a"]);
+  assert.deepEqual(tidy(doc, "root", "a", "b", "a1", "a2"), {
+    root: { x: 0, y: 370 },
+    a: { x: 304, y: 148 },
+    a1: { x: 608, y: 0 },
+    a2: { x: 608, y: 296 },
+    b: { x: 304, y: 592 },
+  });
+});
+
+test("a style goes a column left of the pieces drawn in it, centered on them", () => {
+  const doc = joined([style("look", {}, { x: 900, y: 0 }), art("chef", {}, { x: 0, y: 500 }), art("maid", {}, { x: 0, y: 100 })], styleEdge("look", "chef"), styleEdge("look", "maid"));
+  assert.deepEqual(tidy(doc, "look", "chef", "maid"), { look: { x: 0, y: 148 }, maid: { x: 304, y: 0 }, chef: { x: 304, y: 296 } });
+});
+
+test("art brought into a node deep in a tree goes a column left of it, in rows of its own", () => {
+  const doc = joined([art("root"), art("a", {}, { x: 304, y: 0 }), art("desk", {}, { x: 0, y: 400 }), art("b", {}, { x: 608, y: 0 })], baseEdge("root", "a"), baseEdge("a", "b"), usesEdge("desk", "b"));
+  assert.deepEqual(tidy(doc, "root", "a", "b", "desk"), { root: { x: 0, y: 0 }, a: { x: 304, y: 0 }, b: { x: 608, y: 0 }, desk: { x: 304, y: 296 } });
+});
+
+test("only the nodes named move, and edges to other nodes do not count: a node whose base is not named is a root", () => {
+  const doc = board([art("root")], [art("a", {}, { x: 304, y: 0 }), "root"], [art("a1", {}, { x: 608, y: 300 }), "a"], [art("b", {}, { x: 304, y: 600 }), "root"]);
+  assert.deepEqual(tidy(doc, "a", "a1", "b", "gone", "a1"), { a: { x: 304, y: 0 }, a1: { x: 608, y: 0 }, b: { x: 304, y: 296 } });
+});
+
+test("nodes already tidied stay where they are", () => {
+  const doc = joined(
+    [style("look", {}, { x: -500, y: -500 }), art("root"), art("a", {}, { x: 300, y: 400 }), art("b", {}, { x: 300, y: 900 }), art("a1", {}, { x: 700, y: 300 }), art("a2", {}, { x: 650, y: 800 })],
+    baseEdge("root", "a"), baseEdge("root", "b"), baseEdge("a", "a1"), styleEdge("look", "a1"), baseEdge("a", "a2"), usesEdge("b", "a2"),
+  );
+  const laid = {
+    look: { x: -196, y: -500 },
+    root: { x: -500, y: 166 },
+    a: { x: -196, y: -56 },
+    a1: { x: 108, y: -204 },
+    a2: { x: 108, y: 92 },
+    b: { x: -196, y: 388 },
+  };
+  const names = Object.keys(laid);
+  assert.deepEqual(tidy(doc, ...names), laid);
+  const moved = [...tidied(doc, names.map(id))].reduce((d, [nid, position]) => reduce(d, { type: "node/move", id: nid, position }), doc);
+  assert.deepEqual(tidy(moved, ...names), laid);
 });

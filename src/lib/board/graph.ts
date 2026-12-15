@@ -180,3 +180,53 @@ export function upstreamFirst(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<
   for (const id of ids) { visit(id); }
   return order;
 }
+
+/** Top to bottom, then left to right. */
+const byPlace = (a: BoardNode, b: BoardNode) => a.position.y - b.position.y || a.position.x - b.position.x || (a.id < b.id ? -1 : 1);
+
+/**
+ * Where each of `ids` goes to tidy them up: trees that grow right, each node centered on its
+ * children, which keep their order top to bottom. A node's parent is the node on its first input
+ * that has an edge, in the order its kind lists them. Each node is a column right of the rightmost
+ * node it takes an edge from, and a root a column left of the leftmost node it feeds. Only edges
+ * between `ids` count, and their top-left corner stays put.
+ */
+export function tidied(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Map<NodeId, Position> {
+  const nodes = [...new Set(ids)].flatMap((id) => (doc.nodes[id] ? [doc.nodes[id]] : []));
+  const chosen = new Set(nodes.map((n) => n.id));
+  const edges = doc.edges.filter((e) => chosen.has(e.from.node) && chosen.has(e.to.node));
+  const into = (id: NodeId) => edges.filter((e) => e.to.node === id);
+  const out = (id: NodeId) => edges.filter((e) => e.from.node === id);
+
+  /** The most edges on a path into `id`. The board has no loops, so this ends. */
+  const depths = new Map<NodeId, number>();
+  const depth = (id: NodeId): number => {
+    const known = depths.get(id);
+    if (known !== undefined) { return known; }
+    const found = Math.max(0, ...into(id).map((e) => depth(e.from.node) + 1));
+    depths.set(id, found);
+    return found;
+  };
+  const column = (id: NodeId) => (into(id).length === 0 && out(id).length > 0 ? Math.min(...out(id).map((e) => depth(e.to.node))) - 1 : depth(id));
+
+  // The roots are the children of null.
+  const children = new Map<NodeId | null, Array<NodeId>>();
+  for (const node of [...nodes].sort(byPlace)) {
+    const parent = KINDS[node.kind].inputs.flatMap((input) => into(node.id).filter((e) => e.to.port === input.id)).at(0)?.from.node ?? null;
+    children.set(parent, [...(children.get(parent) ?? []), node.id]);
+  }
+
+  const left = Math.min(...nodes.map((n) => n.position.x)), top = Math.min(...nodes.map((n) => n.position.y));
+  const placed = new Map<NodeId, Position>();
+  let free = 0;
+  /** Places `id` and the tree under it, and gives its row: a leaf takes the next free row, and a parent the middle of its children's. */
+  const place = (id: NodeId): number => {
+    const rows = (children.get(id) ?? []).map((child) => place(child));
+    const row = rows.length === 0 ? free++ : (Math.min(...rows) + Math.max(...rows)) / 2;
+    // Some node is in column 0 and some in row 0, so the top-left corner stays where it was.
+    placed.set(id, { x: left + column(id) * (NODE_SIZE.width + GAP.x), y: top + row * ROW });
+    return row;
+  };
+  for (const root of children.get(null) ?? []) { place(root); }
+  return placed;
+}
