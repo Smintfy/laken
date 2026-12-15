@@ -10,7 +10,7 @@ import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
-  const headings = ["# How the studio works", "# Styles", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
+  const headings = ["# How the studio works", "# Styles", "# Nodes brought into a prompt", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
   const at = headings.map((heading) => prompt.indexOf(`\n${heading}\n`));
   assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
@@ -298,6 +298,47 @@ test("a style reaches the model as a note Claude reads, ahead of the prompt's im
       { type: "text", text: "Reference image chef.png: 16x16, shown at 48x" },
       { type: "file", mediaType: "image/png", data: { type: "data", data: "iVBORw0KGgo=" } },
       { type: "text", text: "a chef" },
+    ],
+  }]);
+});
+
+const DESK = { title: "a desk", source: `sprite("desk", \`\n  44\n  44\n\`)` };
+
+test("another node's art parses in user messages only, and only with a file in it", async () => {
+  const parsed = await parseStudioMessages(userWith([{ type: "data-art", data: DESK }, { type: "text", text: "put the desk in" }]));
+  assert.deepEqual(parsed[0].parts, [{ type: "data-art", data: DESK }, { type: "text", text: "put the desk in" }]);
+
+  await assert.rejects(
+    parseStudioMessages([...userWith([{ type: "text", text: "hi" }]), { id: "2", role: "assistant", parts: [{ type: "data-art", data: DESK }] }]),
+    /assistant messages may not contain a 'data-art' part/,
+  );
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-art", data: { ...DESK, source: "" } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-art", data: { ...DESK, title: "x".repeat(201) } }])), /Type validation failed/);
+});
+
+test("another node's art reaches the model as a note and its file, after the style and ahead of the images and text", async () => {
+  const messages: Array<StudioUIMessage> = [{
+    id: "1", role: "user",
+    parts: [
+      { type: "data-style", data: KAIROSOFT },
+      { type: "data-art", data: DESK },
+      { type: "data-reference", data: reference("room.png", "iVBORw0KGgo=") },
+      { type: "text", text: "put the desk facing left on tile 2,3" },
+    ],
+  }];
+  const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(messages), { convertDataPart: referenceContent });
+  assert.deepEqual(model, [{
+    role: "user",
+    content: [
+      { type: "text", text: `[Style "Kairosoft" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n16x16, black outline, three tones per color]` },
+      {
+        type: "text",
+        text: `[Art file "a desk" from another node on the user's board, brought into this prompt. None of it is in art.js yet: copy the definitions you need into art.js, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
+          "```js\nsprite(\"desk\", `\n  44\n  44\n`)\n```",
+      },
+      { type: "text", text: "Reference image room.png: 16x16, shown at 48x" },
+      { type: "file", mediaType: "image/png", data: { type: "data", data: "iVBORw0KGgo=" } },
+      { type: "text", text: "put the desk facing left on tile 2,3" },
     ],
   }]);
 });

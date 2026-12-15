@@ -46,6 +46,10 @@ export const IMAGE_SOURCE_HEADER = "x-image-source";
 /** Reference images one prompt may carry. */
 export const MAX_ATTACHMENTS = 4;
 
+/** Longest art file a node brought into a prompt carries to Claude, in characters, and its longest title. */
+export const MAX_ATTACHED_SOURCE = 200_000;
+export const MAX_ATTACHED_TITLE = 200;
+
 /** Longest instructions a style holds, in characters, and its longest title. */
 export const MAX_STYLE_TEXT = 4000;
 export const MAX_STYLE_TITLE = 100;

@@ -3,13 +3,13 @@ import type { DataUIPart, FilePart } from "ai";
 import { AGENT, ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
 import type { Effort } from "./config.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
-import type { PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import type { AttachedArt, PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 /** What the studio itself puts in a message. Anything else did not come from it. */
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style"]),
+  user: new Set(["text", "data-reference", "data-style", "data-art"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -130,6 +130,11 @@ export const ART_CHANGED_NOTE =
 const styleNoteText = ({ title, text }: StyleNote) =>
   `[Style "${title}" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n${text}]`;
 
+const attachedArtText = ({ title, source }: AttachedArt) =>
+  `[Art file "${title}" from another node on the user's board, brought into this prompt. None of it is in ${ART_FILE} yet: copy the ` +
+  `definitions you need into ${ART_FILE}, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
+  `\`\`\`js\n${source}\n\`\`\``;
+
 /** The note on a prompt sent as run `index` of `of`. The runs cannot see each other, so it is what makes them differ. */
 export function variationNote(index: number, of: number): string {
   const reading = index === 1
@@ -141,10 +146,10 @@ export function variationNote(index: number, of: number): string {
 }
 
 /**
- * Spell out for Claude what the studio put on a user message: the style it was sent with, a
- * caption before each reference image, a note when the art changed, and one when the prompt is a
- * variation. The notes are derived from the stored message every time, so the history Claude sees
- * stays identical from request to request.
+ * Spell out for Claude what the studio put on a user message: the style it was sent with, the art
+ * file of each node brought into it, a caption before each reference image, a note when the art
+ * changed, and one when the prompt is a variation. The notes are derived from the stored message
+ * every time, so the history Claude sees stays identical from request to request.
  */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
   return messages.map((m) => {
@@ -153,6 +158,8 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
       switch (part.type) {
         case "data-style":
           return [{ type: "text", text: styleNoteText(part.data) }];
+        case "data-art":
+          return [{ type: "text", text: attachedArtText(part.data) }];
         case "data-reference":
           return [{ type: "text", text: referenceCaption(part.data) }, part];
         default:
