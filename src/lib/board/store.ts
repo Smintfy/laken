@@ -1,6 +1,7 @@
 // The board the user works on: the document, what they are looking at, and keeping both in the
 // browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
 import type { Variations } from "../agent/config.ts";
+import { promptAttachments } from "./attach.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Viewport } from "./doc.ts";
 import { placeChildren, placeRoots } from "./graph.ts";
@@ -38,8 +39,21 @@ function activating(view: BoardView, id: NodeId, kind: NodeKind): BoardView {
   return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: id };
 }
 
-/** What a prompt's node starts with when it is made from `parent`: its art, and the output its `link` input is wired from, if any. */
-function seed(parent: BoardNode | null, title: string): { data: ArtData; link: { from: PortRef; input: string } | null } {
+/** An edge into a prompt's node: the output it comes from and the input it goes into. */
+type Link = { from: PortRef; input: string };
+
+/** How a node a prompt brings in is wired into the node it makes: art into `uses`, a style into `style`. */
+function broughtIn(node: BoardNode): Link {
+  switch (node.kind) {
+    case "art":
+      return { from: { node: node.id, port: "art" }, input: "uses" };
+    case "style":
+      return { from: { node: node.id, port: "style" }, input: "style" };
+  }
+}
+
+/** What a prompt's node starts with when it is made from `parent`: its art, and the link from `parent`, if any. */
+function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
   const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
@@ -48,7 +62,7 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: {
       return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
     }
     case "style":
-      return { data: empty, link: { from: { node: parent.id, port: "style" }, input: "style" } };
+      return { data: empty, link: broughtIn(parent) };
   }
 }
 
@@ -128,21 +142,22 @@ export class BoardStore {
 
   /**
    * The nodes a prompt makes, one per run: children of art `from` that start as a copy of its art
-   * with no turn of their own, empty pieces wired from style `from`, or empty roots. One node
-   * becomes the active one. Of several, none does: the view goes to the board with `from`
-   * selected, so all of them are in sight.
+   * with no turn of their own, empty pieces wired from style `from`, or empty roots. Each is also
+   * wired from the nodes of `attached` the prompt brings in. One node becomes the active one. Of
+   * several, none does: the view goes to the board with `from` selected, so all of them are in sight.
    */
-  branch(from: NodeId | null, title: string, count: Variations): Array<NodeId> {
+  branch(from: NodeId | null, title: string, count: Variations, attached: ReadonlyArray<NodeId> = []): Array<NodeId> {
     const { doc, view } = this.snapshot;
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
     const parent = from === null ? null : doc.nodes[from];
     const { data, link } = seed(parent, title);
+    const links = [...(link ? [link] : []), ...promptAttachments(doc, from, attached).map(broughtIn)];
     const positions = parent === null ? placeRoots(doc, count) : placeChildren(doc, parent.id, count);
     const ids = positions.map(() => newNodeId());
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
       node: { id: ids[i], kind: "art", position, data },
-      edges: link ? [{ id: newEdgeId(), from: link.from, to: { node: ids[i], port: link.input } }] : [],
+      edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
     this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from, made: ids });
     return ids;

@@ -95,6 +95,33 @@ test("a branch of several new pieces is a column of unlinked roots, and nothing 
   assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: null, made: cats }]);
 });
 
+test("every node of a branch is wired from each node the prompt brings in: art into `uses`, a style into `style`", async () => {
+  const { store } = await ready(saved);
+  const desk = store.addArt({ title: "desk", source: "d" });
+  const look = store.addStyle();
+  const kids = store.branch(id("root"), "put the desk in", 2, [desk, look, id("root"), id("gone")]);
+  assert.deepEqual(store.getSnapshot().doc.edges.slice(1).map((e) => [e.from, e.to]), kids.flatMap((k) => [
+    [{ node: "root", port: "art" }, { node: k, port: "base" }],
+    [{ node: desk, port: "art" }, { node: k, port: "uses" }],
+    [{ node: look, port: "style" }, { node: k, port: "style" }],
+  ]));
+  assert.deepEqual(kids.map((k) => store.getSnapshot().doc.nodes[k].position), [{ x: 304, y: 296 }, { x: 304, y: 592 }]);
+
+  store.remove(desk);
+  assert.deepEqual([kids.every((k) => store.getSnapshot().doc.nodes[k] !== undefined), store.getSnapshot().doc.edges.filter((e) => e.to.port === "uses")], [true, []]);
+});
+
+test("a piece drawn from a style takes no other style it is given", async () => {
+  const { store } = await ready(saved);
+  const look = store.addStyle();
+  const other = store.addStyle();
+  const [piece] = store.branch(look, "a chef", 1, [other, id("kid")]);
+  assert.deepEqual(store.getSnapshot().doc.edges.slice(1).map((e) => [e.from, e.to]), [
+    [{ node: look, port: "style" }, { node: piece, port: "style" }],
+    [{ node: "kid", port: "art" }, { node: piece, port: "uses" }],
+  ]);
+});
+
 test("addArt and duplicate make roots; their art is unseen when there is any", async () => {
   const { store, node } = await ready(saved);
   const blank = store.addArt({ title: "Blank", source: "" });

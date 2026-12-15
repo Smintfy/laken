@@ -173,6 +173,50 @@ test("a prompt with variations makes a node for each, and each runs on its own f
   assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node]), takes.map((t) => [slime, t]));
 });
 
+const DESK = `sprite("desk", "44\\n44")`;
+
+test("a prompt that brings in another node sends its art ahead of the text, and every node it makes is wired from it", async () => {
+  const { runs, store, requests } = await setup(say("A room."), say("Desk on 2,3."), say("Desk by the wall."));
+  const [room] = runs.prompt(null, { text: "draw a room" });
+  await until(() => runs.getSnapshot().size === 0);
+  const desk = store.addArt({ title: "a desk", source: DESK });
+
+  const takes = runs.prompt(room, { text: "put the desk facing left on tile 2,3", attached: [desk], variations: 2 });
+  await until(() => runs.getSnapshot().size === 0);
+  const thread = [["user", ["text:draw a room"]], ["assistant", ["step-start", "text:A room."]]];
+  assert.deepEqual(requests.slice(1).map(outline), [1, 2].map(() => [...thread, ["user", ["data-art", "text:put the desk facing left on tile 2,3"]]]));
+  assert.deepEqual(requests.slice(1).map((r) => r.at(-1)?.parts), [1, 2].map(() => [
+    { type: "data-art", data: { title: "a desk", source: DESK } },
+    { type: "text", text: "put the desk facing left on tile 2,3" },
+  ]));
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from, e.to]), takes.flatMap((t) => [
+    [{ node: room, port: "art" }, { node: t, port: "base" }],
+    [{ node: desk, port: "art" }, { node: t, port: "uses" }],
+  ]));
+});
+
+test("a style brought in goes first and is wired; an empty piece brought in sends nothing but is wired; a long title is cut", async () => {
+  const { runs, store, requests } = await setup(say("Furnished."));
+  const room = store.addArt({ title: "room", source: DESK });
+  const blank = store.addArt({ title: "Blank", source: "" });
+  const rug = store.addArt({ title: "r".repeat(300), source: DESK });
+  const look = store.addStyle();
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16 " } });
+  const [made] = runs.prompt(room, { text: "furnish it", attached: [blank, rug, look] });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[0].map((m) => m.parts), [[
+    { type: "data-style", data: { title: "Kairosoft", text: "16x16" } },
+    { type: "data-art", data: { title: "r".repeat(200), source: DESK } },
+    { type: "text", text: "furnish it" },
+  ]]);
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to]), [
+    [room, { node: made, port: "base" }],
+    [blank, { node: made, port: "uses" }],
+    [rug, { node: made, port: "uses" }],
+    [look, { node: made, port: "style" }],
+  ]);
+});
+
 test("a request that fails leaves a failed run, and the node keeps the prompt", async () => {
   const { runs, node } = await setup(new Error(JSON.stringify({ error: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local." })));
   const [id] = runs.prompt(null, { text: "draw a slime" });

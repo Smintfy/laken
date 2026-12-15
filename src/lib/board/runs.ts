@@ -5,12 +5,14 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
+import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
-import type { NodeId } from "./doc.ts";
+import { promptAttachments } from "./attach.ts";
+import type { NodeId, StyleNode } from "./doc.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
@@ -18,11 +20,12 @@ import { thread } from "./thread.ts";
 export type RunState = { status: "working" } | { status: "failed"; error: string };
 
 /**
- * What the user sends: text and reference images, either of which may be empty but not both. Claude
- * thinks at `effort`, or at the route's default when it is not given. `variations` is how many
- * nodes the prompt makes, each its own run; one when it is not given.
+ * What the user sends: text and reference images, either of which may be empty but not both, and
+ * the other nodes of the board it brings in. Claude thinks at `effort`, or at the route's default
+ * when it is not given. `variations` is how many nodes the prompt makes, each its own run; one when
+ * it is not given.
  */
-export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; effort?: Effort; variations?: Variations };
+export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; effort?: Effort; variations?: Variations };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -84,19 +87,25 @@ export class Runs {
 
   /**
    * Send a prompt from `from`: an art node to build on, a style to draw new pieces in, or nothing
-   * for a new piece. Returns the nodes it makes.
+   * for a new piece. The art and the style of the nodes it brings in go with it. Returns the nodes
+   * it makes.
    */
-  prompt(from: NodeId | null, { text, references = [], effort, variations = 1 }: Prompt): Array<NodeId> {
+  prompt(from: NodeId | null, { text, references = [], attached = [], effort, variations = 1 }: Prompt): Array<NodeId> {
     const { doc } = this.store.getSnapshot();
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
     const history = art ? thread(doc, art.id) : [];
     const unseen = art?.data.unseen ?? false;
-    const style = parent?.kind === "style" && parent.data.text.trim() !== "" ? { title: parent.data.title, text: parent.data.text.trim() } : null;
-    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations);
-    // The style, then images, then the text: Claude reads a prompt best that way.
+    const brought = promptAttachments(doc, from, attached);
+    // The attach rules let at most one style into a prompt, counting the one it is sent from.
+    const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
+    const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
+    const files = brought.flatMap((node) => (node.kind === "art" && node.data.source !== "" ? [{ title: node.data.title.slice(0, MAX_ATTACHED_TITLE), source: node.data.source }] : []));
+    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations, attached);
+    // The style, then the art brought in, then images, then the text: Claude reads a prompt best that way.
     const parts = [
       ...(style ? [{ type: "data-style" as const, data: style }] : []),
+      ...files.map((data) => ({ type: "data-art" as const, data })),
       ...references.map((data) => ({ type: "data-reference" as const, data })),
       ...(text ? [{ type: "text" as const, text }] : []),
     ];
