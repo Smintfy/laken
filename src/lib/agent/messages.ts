@@ -1,7 +1,9 @@
 import { validateUIMessages } from "ai";
 import type { DataUIPart, FilePart } from "ai";
-import { AGENT, ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
+import { ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
 import type { Effort } from "./config.ts";
+import { DEFAULT_MODEL, isModelId } from "./models.ts";
+import type { ModelId } from "./models.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
 import type { AttachedArt, PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
 
@@ -49,11 +51,39 @@ export async function parseStudioMessages(messages: unknown): Promise<Array<Stud
 }
 
 /**
- * The reasoning effort the latest prompt was sent with. Every step of a turn resends the history
- * with that prompt as its latest user message, so the whole turn thinks at the same effort.
+ * The model the latest prompt was sent to, or Claude when it names none Laken offers. Every step of
+ * a turn resends the history with that prompt as its latest user message, so the whole turn runs on
+ * the same model.
  */
-export function promptEffort(messages: ReadonlyArray<StudioUIMessage>): Effort {
-  return messages.findLast((m) => m.role === "user")?.metadata?.effort ?? AGENT.effort;
+export function promptModel(messages: ReadonlyArray<StudioUIMessage>): ModelId {
+  const model = messages.findLast((m) => m.role === "user")?.metadata?.model;
+  return model !== undefined && isModelId(model) ? model : DEFAULT_MODEL;
+}
+
+/** The reasoning effort the latest prompt was sent with, which holds for the whole turn as its model does. None when it picked none. */
+export function promptEffort(messages: ReadonlyArray<StudioUIMessage>): Effort | undefined {
+  return messages.findLast((m) => m.role === "user")?.metadata?.effort;
+}
+
+function searchText(part: Extract<Part, { type: "tool-web_search"; state: "output-available" }>): string {
+  const found = part.output.map(({ title, url }, i) => `\n${i + 1}. ${title === null ? url : `${title} ${url}`}`).join("");
+  return `\n[Web search for "${part.input.query}"${found === "" ? " found nothing" : `:${found}`}]\n`;
+}
+
+/**
+ * Claude's web searches as text, for a model on OpenRouter. OpenRouter keeps a search's call but
+ * drops its result, and a call with no result is refused, so each finished search becomes a note
+ * of its query and the pages it found, which later steps can still fetch images from. Searches
+ * that did not finish are left out.
+ */
+export function withSearchesAsText(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
+  return messages.map((m) => ({
+    ...m,
+    parts: m.parts.flatMap((part): Array<Part> => {
+      if (part.type !== "tool-web_search") { return [part]; }
+      return part.state === "output-available" ? [{ type: "text", text: searchText(part) }] : [];
+    }),
+  }));
 }
 
 type ImageKind = "preview" | "reference";

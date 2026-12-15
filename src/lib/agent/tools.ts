@@ -204,6 +204,8 @@ export const studioMetadata = z.object({
   artChanged: z.boolean().optional(),
   /** On user messages: the reasoning effort the prompt was sent with. */
   effort: z.enum(EFFORTS).optional(),
+  /** On user messages: the model the prompt was sent to. Any string, so a prompt to a model Laken no longer offers still parses. */
+  model: z.string().max(100).optional(),
   /** On user messages: the prompt was sent as `of` runs, and this is run `index`, counted from 1. */
   variation: z.object({ index: z.number().int().min(1), of: z.number().int().min(2).max(Math.max(...VARIATIONS)) })
     .refine((v) => v.index <= v.of, "a variation's index is at most its count").optional(),

@@ -2,11 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, referenceContent, shownReferences, variationNote, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, promptModel, referenceContent, shownReferences, variationNote, withSearchesAsText, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import { systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
-import type { Effort } from "../../src/lib/agent/config.ts";
-import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
@@ -102,21 +101,29 @@ test("requests from the chat parse: messages with and without metadata, and a fu
   await assert.rejects(parseStudioMessages(undefined), /./);
 });
 
-const promptAt = (id: string, effort?: Effort): StudioUIMessage =>
-  ({ id, role: "user", metadata: effort && { effort }, parts: [{ type: "text", text: "draw" }] });
+const promptAt = (id: string, metadata?: StudioMetadata): StudioUIMessage =>
+  ({ id, role: "user", metadata, parts: [{ type: "text", text: "draw" }] });
 const reply = (id: string): StudioUIMessage => ({ id, role: "assistant", parts: [{ type: "text", text: "drawn" }] });
 
-test("a request thinks at the effort of its latest prompt, or at medium when that prompt has none", () => {
-  assert.equal(promptEffort([promptAt("1", "max"), reply("2"), promptAt("3", "low")]), "low");
-  assert.equal(promptEffort([promptAt("1", "max"), reply("2"), promptAt("3", "low"), reply("4")]), "low");
-  assert.equal(promptEffort([promptAt("1", "high"), reply("2"), promptAt("3")]), "medium");
+test("a request thinks at the effort of its latest prompt, or at the model's own default when that prompt has none", () => {
+  assert.equal(promptEffort([promptAt("1", { effort: "max" }), reply("2"), promptAt("3", { effort: "low" })]), "low");
+  assert.equal(promptEffort([promptAt("1", { effort: "max" }), reply("2"), promptAt("3", { effort: "low" }), reply("4")]), "low");
+  assert.equal(promptEffort([promptAt("1", { effort: "high" }), reply("2"), promptAt("3")]), undefined);
 });
 
-test("a prompt's effort parses as one of the levels and nothing else", async () => {
-  const sent = { id: "1", role: "user", metadata: { effort: "high" }, parts: [{ type: "text", text: "think hard" }] };
+test("a request goes to the model of its latest prompt, or to Claude when that prompt names none Laken offers", () => {
+  assert.equal(promptModel([promptAt("1", { model: "claude" }), reply("2"), promptAt("3", { model: "openai/gpt-6-luna" }), reply("4")]), "openai/gpt-6-luna");
+  assert.equal(promptModel([promptAt("1", { model: "openai/gpt-6-luna" }), reply("2"), promptAt("3", { model: "openai/gpt-5" })]), "claude");
+  assert.equal(promptModel([promptAt("1", { model: "openai/gpt-6-luna" }), reply("2"), promptAt("3")]), "claude");
+});
+
+test("a prompt's effort parses as one of the levels and nothing else, and its model as any short name", async () => {
+  const sent = { id: "1", role: "user", metadata: { effort: "high", model: "z-ai/glm-5.3-flash" }, parts: [{ type: "text", text: "think hard" }] };
   const parsed = await parseStudioMessages([sent]);
-  assert.deepEqual([parsed[0].metadata, promptEffort(parsed)], [{ effort: "high" }, "high"]);
+  assert.deepEqual([parsed[0].metadata, promptEffort(parsed), promptModel(parsed)], [{ effort: "high", model: "z-ai/glm-5.3-flash" }, "high", "z-ai/glm-5.3-flash"]);
+  assert.deepEqual((await parseStudioMessages([{ ...sent, metadata: { model: "a model Laken dropped" } }]))[0].metadata, { model: "a model Laken dropped" });
   await assert.rejects(parseStudioMessages([{ ...sent, metadata: { effort: "turbo" } }]), /Type validation failed/);
+  await assert.rejects(parseStudioMessages([{ ...sent, metadata: { model: "x".repeat(101) } }]), /Too big: expected string to have <=100 characters/);
 });
 
 const userWith = (parts: Array<unknown>) => [{ id: "1", role: "user", parts }];
@@ -385,6 +392,35 @@ test("a web search Anthropic ran parses, and goes back to it inside Claude's tur
       { type: "tool-result", toolCallId: "srvtoolu_1", toolName: "web_search", output: { type: "json", value: [result] }, providerOptions: caller },
       call("srvtoolu_2", "wombat photo"),
       { type: "tool-result", toolCallId: "srvtoolu_2", toolName: "web_search", output: { type: "error-json", value: errorText }, providerOptions: caller },
+      { type: "text", text: "Found one." },
+    ],
+  }]);
+});
+
+test("for a model on OpenRouter, a search Claude ran becomes a note of what it found, and one that failed is left out", async () => {
+  const quokka = { url: "https://www.vecteezy.com/free-photos/quokka", title: "Quokka Stock Photos", pageAge: "278 days ago", encryptedContent: "EtENCioIFhgC", type: "web_search_result" };
+  const untitled = { ...quokka, url: "https://example.com/q.png", title: null };
+  const caller = { anthropic: { caller: { type: "direct" } } };
+  const search = { type: "tool-web_search", providerExecuted: true, callProviderMetadata: caller, resultProviderMetadata: caller };
+  const messages = await parseStudioMessages([
+    ...userWith([{ type: "text", text: "find a quokka" }]),
+    {
+      id: "2", role: "assistant",
+      parts: [
+        { type: "step-start" },
+        { ...search, toolCallId: "srvtoolu_1", state: "output-available", input: { query: "quokka photo" }, output: [quokka, untitled] },
+        { ...search, toolCallId: "srvtoolu_2", state: "output-error", input: { query: "wombat photo" }, errorText: "max_uses_exceeded" },
+        { ...search, toolCallId: "srvtoolu_3", state: "output-available", input: { query: "quokka sprite" }, output: [] },
+        { type: "text", text: "Found one." },
+      ],
+    },
+  ]);
+  const model = await convertToModelMessages(withSearchesAsText(messages), { tools: studioTools });
+  assert.deepEqual(model.slice(1), [{
+    role: "assistant",
+    content: [
+      { type: "text", text: '\n[Web search for "quokka photo":\n1. Quokka Stock Photos https://www.vecteezy.com/free-photos/quokka\n2. https://example.com/q.png]\n' },
+      { type: "text", text: '\n[Web search for "quokka sprite" found nothing]\n' },
       { type: "text", text: "Found one." },
     ],
   }]);
