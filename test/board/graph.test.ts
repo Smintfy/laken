@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, Edge } from "../../src/lib/board/doc.ts";
 import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeRoots } from "../../src/lib/board/graph.ts";
-import { art, board, id, styled } from "./support.ts";
+import { reduce } from "../../src/lib/board/reduce.ts";
+import { art, board, id, styleEdge, styled, usesEdge } from "./support.ts";
 
 // root -> a -> a1, root -> b, and a separate root `solo`.
 const doc = board([art("root", { source: "r" })], [art("a")], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
@@ -35,6 +37,18 @@ test("canConnect refuses missing nodes and ports, and any edge into a fixed inpu
   assert.equal(refuse(["root", "art"], ["solo", "base"]), "'base' is set when the node is made and cannot be rewired");
 });
 
+/** Style `look`, art `chef` and `desk`, and art `room` with `edges` into it. */
+const room = (...edges: Array<Edge>) => reduce(reduce(styled(), { type: "node/add", node: art("desk") }), { type: "node/add", node: art("room"), edges });
+const intoRoom = (doc: BoardDoc, from: [string, string], port: string) => {
+  const result = canConnect(doc, { node: id(from[0]), port: from[1] }, { node: id("room"), port });
+  return result.ok ? "ok" : result.reason;
+};
+
+test("canConnect lets `uses` take art from several nodes, once from each, and `style` take one style", () => {
+  assert.deepEqual([intoRoom(room(usesEdge("chef", "room")), ["desk", "art"], "uses"), intoRoom(room(usesEdge("desk", "room")), ["desk", "art"], "uses")], ["ok", "'uses' is already connected"]);
+  assert.deepEqual([intoRoom(room(), ["look", "style"], "style"), intoRoom(room(styleEdge("look", "room")), ["look", "style"], "style")], ["ok", "'style' is already connected"]);
+});
+
 test("outputSource is the art file at a node's output", () => {
   assert.deepEqual([outputSource(wired, id("root")), outputSource(wired, id("a")), outputSource(wired, id("gone"))], ["r", "", null]);
 });
@@ -46,6 +60,11 @@ test("a child goes right of its parent, below the children it has, and never on 
   assert.deepEqual(placeChildren(one, id("p"), 1), [{ x: 304, y: 296 }]);
   const blocked = board([art("p")], [art("c1", {}, { x: 304, y: 0 }), "p"], [art("other", {}, { x: 304, y: 296 })]);
   assert.deepEqual(placeChildren(blocked, id("p"), 1), [{ x: 304, y: 592 }]);
+});
+
+test("a node its art was brought into is not a child: the next child still goes beside the parent", () => {
+  const used = reduce(board([art("p")], [art("room", {}, { x: 304, y: 900 })]), { type: "edge/add", edge: usesEdge("p", "room") });
+  assert.deepEqual(placeChildren(used, id("p"), 1), [{ x: 304, y: 0 }]);
 });
 
 test("several children are a column centered on a parent that has none, and go below the children it has", () => {

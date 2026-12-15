@@ -4,7 +4,7 @@ import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, legacyBoard, parseBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardState } from "../../src/lib/board/storage.ts";
-import { art, baseEdge, board, id, say, style, styleEdge, styled } from "./support.ts";
+import { art, baseEdge, board, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 const saved: BoardState = { doc: board([art("a", { turn: [say("user", "hi")] })], [art("b"), "a"]), viewport: null };
 
@@ -103,6 +103,24 @@ test("art drawn in a style that is gone stays, without the edge; a style record 
     turns: [],
   });
   assert.deepEqual([board?.nodes.map((n) => n.id), board?.edges], [["a", "b"], []]);
+});
+
+test("art brought in from two nodes is written and read back; a second edge into an input that takes one is dropped", () => {
+  const doc = reduce(board([art("desk")], [art("lamp")], [art("room")]), { type: "node/add", node: art("lit"), edges: [baseEdge("room", "lit"), usesEdge("desk", "lit"), usesEdge("lamp", "lit")] });
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc, viewport: null });
+  const edges = [baseEdge("room", "lit"), usesEdge("desk", "lit"), usesEdge("lamp", "lit")];
+  assert.deepEqual(writes?.meta?.edges, edges);
+  const read = parseBoard({ meta: { ...writes?.meta, edges: [...edges, { ...usesEdge("desk", "lit"), id: "again" }, baseEdge("desk", "lit")] }, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [] });
+  assert.deepEqual([read?.nodes.map((n) => n.id), read?.edges], [["desk", "lamp", "room", "lit"], edges]);
+});
+
+test("a board saved before nodes could be brought into a prompt reads back unchanged", () => {
+  const meta = { title: "Old", edges: [baseEdge("a", "b"), styleEdge("look", "b")], viewport: { x: 0, y: 0, zoom: 1 } };
+  const look = { id: "look", kind: "style", position: { x: 0, y: 300 }, data: { title: "Kairosoft", text: "16x16" } };
+  assert.deepEqual(parseBoard({ meta, nodes: [stored("a"), stored("b"), look], turns: [{ id: "b", turn: [say("user", "hat")] }] }), {
+    ...meta,
+    nodes: [art("a"), art("b", { turn: [say("user", "hat")] }), style("look", { title: "Kairosoft", text: "16x16" }, { x: 0, y: 300 })],
+  });
 });
 
 test("no records is no board; a damaged meta record still gives the nodes", () => {

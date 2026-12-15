@@ -28,10 +28,14 @@ export function styleEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}~>${to}`), from: { node: id(from), port: "style" }, to: { node: id(to), port: "style" } };
 }
 
+export function usesEdge(from: string, to: string): Edge {
+  return { id: toEdgeId(`${from}=>${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "uses" } };
+}
+
 /** A board from `[node, parent?]` pairs, in order. */
 export function board(...entries: Array<[ArtNode, string?]>): BoardDoc {
   return entries.reduce<BoardDoc>(
-    (doc, [node, parent]) => reduce(doc, { type: "node/add", node, edge: parent ? baseEdge(parent, node.id) : undefined }),
+    (doc, [node, parent]) => reduce(doc, { type: "node/add", node, edges: parent ? [baseEdge(parent, node.id)] : [] }),
     EMPTY_BOARD,
   );
 }
@@ -39,7 +43,7 @@ export function board(...entries: Array<[ArtNode, string?]>): BoardDoc {
 /** Style `look` and the piece `chef` drawn in it. */
 export function styled(look: Partial<StyleData> = {}, chef = { x: 304, y: 0 }): BoardDoc {
   const doc = reduce(EMPTY_BOARD, { type: "node/add", node: style("look", look) });
-  return reduce(doc, { type: "node/add", node: art("chef", {}, chef), edge: styleEdge("look", "chef") });
+  return reduce(doc, { type: "node/add", node: art("chef", {}, chef), edges: [styleEdge("look", "chef")] });
 }
 
 export const say = (role: "user" | "assistant", text: string, n = text): StudioUIMessage => ({ id: n, role, parts: [{ type: "text", text }] });

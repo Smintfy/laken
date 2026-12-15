@@ -3,12 +3,12 @@
 // Anything that would corrupt the document throws.
 import { KINDS } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position, StyleData } from "./doc.ts";
-import { canConnect, dependents } from "./graph.ts";
+import { canConnect, dependents, inputTaken } from "./graph.ts";
 
 export type BoardAction =
   | { type: "board/rename"; title: string }
-  /** The only way to wire a fixed input: together with the node it belongs to. */
-  | { type: "node/add"; node: BoardNode; edge?: Edge }
+  /** The only way to wire a fixed input: together with the node it belongs to. Every edge leads into the node. */
+  | { type: "node/add"; node: BoardNode; edges?: ReadonlyArray<Edge> }
   | { type: "node/move"; id: NodeId; position: Position }
   | { type: "art/patch"; id: NodeId; patch: Partial<ArtData> }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
@@ -25,6 +25,7 @@ function checkNewEdge(doc: BoardDoc, edge: Edge): void {
   const input = KINDS[to.kind].inputs.find((i) => i.id === edge.to.port);
   if (!output || !input) { throw new Error(`edge ${edge.id} names a port its node does not have`); }
   if (output.type !== input.type) { throw new Error(`edge ${edge.id} joins ${output.type} to ${input.type}`); }
+  if (inputTaken(doc.edges, edge.from, edge.to, input)) { throw new Error(`edge ${edge.id} leads into '${edge.to.port}', which is already connected`); }
 }
 
 function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
@@ -43,13 +44,17 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       return action.title === doc.title ? doc : { ...doc, title: action.title };
 
     case "node/add": {
-      const { node, edge } = action;
+      const { node, edges = [] } = action;
       if (doc.nodes[node.id]) { throw new Error(`node ${node.id} is already on the board`); }
       const next = withNode(doc, node);
-      if (!edge) { return next; }
-      if (edge.to.node !== node.id) { throw new Error(`edge ${edge.id} must lead into the node it is added with`); }
-      checkNewEdge(next, edge);
-      return { ...next, edges: [...next.edges, edge] };
+      if (edges.length === 0) { return next; }
+      const all = [...next.edges];
+      for (const edge of edges) {
+        if (edge.to.node !== node.id) { throw new Error(`edge ${edge.id} must lead into the node it is added with`); }
+        checkNewEdge({ ...next, edges: all }, edge);
+        all.push(edge);
+      }
+      return { ...next, edges: all };
     }
 
     case "node/move": {

@@ -40,10 +40,12 @@ export interface PortSpec {
 export interface InputSpec extends PortSpec {
   /** Wired when the node is made and never rewired by hand. */
   fixed?: boolean;
+  /** Takes any number of edges. */
+  multiple?: boolean;
 }
 
 export interface KindSpec {
-  /** Each input takes at most one edge. */
+  /** An input takes at most one edge, unless it takes `multiple`. */
   inputs: ReadonlyArray<InputSpec>;
   outputs: ReadonlyArray<PortSpec>;
 }
@@ -98,7 +100,8 @@ export type NodeKind = BoardNode["kind"];
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
-    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }],
+    // `uses` is the art of other nodes brought into the prompt that made the node. Not a lineage: deleting one keeps the node.
+    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }, { id: "uses", type: "art", multiple: true }],
     outputs: [{ id: "art", type: "art" }],
   },
   style: {

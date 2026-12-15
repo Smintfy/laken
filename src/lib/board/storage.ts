@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, newNodeId, nodeIdSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, StyleNode, Viewport } from "./doc.ts";
+import { inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 
 /** A node as stored: an art node's turn lives in a store of its own, because it can be megabytes. */
@@ -150,9 +151,8 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
       if (input?.fixed) { orphans.push(edge.to.node); }
       continue;
     }
-    const taken = edges.some((e) => e.id === edge.id || (e.to.node === edge.to.node && e.to.port === edge.to.port));
     const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);
-    if (input && output && output.type === input.type && !taken) { edges.push(edge); }
+    if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   doc = { ...doc, edges };
   for (const id of orphans) { doc = reduce(doc, { type: "node/remove", id }); }

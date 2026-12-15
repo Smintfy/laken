@@ -18,8 +18,9 @@ test("a board node becomes a fixed-size flow node with its handles, and its edge
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -3, y: 85, width: 6, height: 6 },
-      { id: "style", type: "target", position: "left", x: -3, y: 173, width: 6, height: 6 },
+      { id: "base", type: "target", position: "left", x: -3, y: 63, width: 6, height: 6 },
+      { id: "style", type: "target", position: "left", x: -3, y: 129, width: 6, height: 6 },
+      { id: "uses", type: "target", position: "left", x: -3, y: 195, width: 6, height: 6 },
       { id: "art", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 },
     ],
     selected: true,

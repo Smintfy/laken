@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { toEdgeId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, baseEdge, board, id, say, style, styleEdge, styled } from "./support.ts";
+import { art, baseEdge, board, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 const doc = board([art("root")], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -46,11 +46,25 @@ test("removing a style keeps the art drawn in it and drops the edge between them
   assert.deepEqual([Object.keys(next.nodes), next.edges], [["chef"], []]);
 });
 
-test("node/add wires the new node's base input together with the node", () => {
-  const next = reduce(doc, { type: "node/add", node: art("a2"), edge: baseEdge("a", "a2") });
-  assert.deepEqual(next.edges.at(-1), baseEdge("a", "a2"));
+test("node/add wires the new node's inputs together with the node", () => {
+  const next = reduce(doc, { type: "node/add", node: art("a2"), edges: [baseEdge("a", "a2"), usesEdge("b", "a2"), usesEdge("solo", "a2")] });
+  assert.deepEqual(next.edges.slice(-3), [baseEdge("a", "a2"), usesEdge("b", "a2"), usesEdge("solo", "a2")]);
   assert.deepEqual(next.nodes[id("a2")], art("a2"));
-  assert.throws(() => reduce(doc, { type: "node/add", node: art("a2"), edge: baseEdge("a", "b") }), /must lead into the node it is added with/);
+  assert.equal(reduce(doc, { type: "node/add", node: art("a2") }).edges, doc.edges);
+  assert.throws(() => reduce(doc, { type: "node/add", node: art("a2"), edges: [baseEdge("a", "a2"), baseEdge("a", "b")] }), /must lead into the node it is added with/);
+});
+
+test("an input that takes one edge refuses a second; `uses` takes one from each node", () => {
+  const looks = reduce(reduce(doc, { type: "node/add", node: style("s1") }), { type: "node/add", node: style("s2") });
+  assert.throws(() => reduce(looks, { type: "node/add", node: art("c"), edges: [styleEdge("s1", "c"), styleEdge("s2", "c")] }), /edge s2~>c leads into 'style', which is already connected/);
+  const used = reduce(doc, { type: "node/add", node: art("c"), edges: [usesEdge("a", "c")] });
+  assert.deepEqual(reduce(used, { type: "edge/add", edge: usesEdge("b", "c") }).edges.slice(-2), [usesEdge("a", "c"), usesEdge("b", "c")]);
+  assert.throws(() => reduce(used, { type: "edge/add", edge: { ...usesEdge("a", "c"), id: toEdgeId("again") } }), /edge again leads into 'uses', which is already connected/);
+});
+
+test("removing a node whose art another was made with keeps that node and drops the edge between them", () => {
+  const next = reduce(reduce(doc, { type: "node/add", node: art("room"), edges: [baseEdge("b", "room"), usesEdge("solo", "room")] }), { type: "node/remove", id: id("solo") });
+  assert.deepEqual([Object.keys(next.nodes), next.edges.slice(-1)], [["root", "a", "a1", "b", "room"], [baseEdge("b", "room")]]);
 });
 
 test("node/remove takes every dependent and every edge touching them", () => {
@@ -66,8 +80,8 @@ test("edges into a fixed input are neither drawn nor removed by hand", () => {
 
 test("anything that would corrupt the board throws", () => {
   assert.throws(() => reduce(doc, { type: "node/add", node: art("a") }), /node a is already on the board/);
-  assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edge: baseEdge("gone", "c") }), /names a node that is not on the board/);
-  assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edge: { ...baseEdge("a", "c"), from: { node: id("a"), port: "nope" } } }), /names a port its node does not have/);
+  assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edges: [baseEdge("gone", "c")] }), /names a node that is not on the board/);
+  assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edges: [{ ...baseEdge("a", "c"), from: { node: id("a"), port: "nope" } }] }), /names a port its node does not have/);
   assert.throws(() => reduce(doc, { type: "edge/add", edge: baseEdge("gone", "solo") }), /names a node that is not on the board/);
   assert.throws(() => reduce(doc, { type: "edge/add", edge: baseEdge("root", "a") }), /edge root->a is already on the board/);
 });

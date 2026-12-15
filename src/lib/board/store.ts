@@ -142,7 +142,7 @@ export class BoardStore {
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
       node: { id: ids[i], kind: "art", position, data },
-      edge: link ? { id: newEdgeId(), from: link.from, to: { node: ids[i], port: link.input } } : undefined,
+      edges: link ? [{ id: newEdgeId(), from: link.from, to: { node: ids[i], port: link.input } }] : [],
     }));
     this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from, made: ids });
     return ids;

@@ -1,7 +1,7 @@
 // Questions about the shape of a board: lineage, what depends on what, which edges may be drawn,
 // and where a new node goes. Pure functions of the document.
 import { KINDS, NODE_SIZE } from "./doc.ts";
-import type { BoardDoc, BoardNode, Edge, NodeId, PortRef, Position } from "./doc.ts";
+import type { BoardDoc, BoardNode, Edge, InputSpec, NodeId, PortRef, Position } from "./doc.ts";
 
 const GAP = { x: 64, y: 32 } as const;
 
@@ -47,6 +47,11 @@ export function dependents(doc: BoardDoc, id: NodeId): Array<NodeId> {
   return found;
 }
 
+/** An edge from `from` into `to` would be one too many: the input takes one edge and has it, or that very edge is there already. */
+export function inputTaken(edges: ReadonlyArray<Edge>, from: PortRef, to: PortRef, input: InputSpec): boolean {
+  return edges.some((e) => e.to.node === to.node && e.to.port === to.port && (!input.multiple || (e.from.node === from.node && e.from.port === from.port)));
+}
+
 /** `to` can be reached from `from` along edges. */
 function reaches(doc: BoardDoc, from: NodeId, to: NodeId): boolean {
   const queue = [from];
@@ -72,7 +77,7 @@ export function canConnect(doc: BoardDoc, from: PortRef, to: PortRef): { ok: tru
   if (!input) { return { ok: false, reason: `${target.kind} nodes have no input '${to.port}'` }; }
   if (input.fixed) { return { ok: false, reason: `'${to.port}' is set when the node is made and cannot be rewired` }; }
   if (output.type !== input.type) { return { ok: false, reason: `'${from.port}' gives ${output.type}, but '${to.port}' takes ${input.type}` }; }
-  if (doc.edges.some((e) => e.to.node === to.node && e.to.port === to.port)) { return { ok: false, reason: `'${to.port}' is already connected` }; }
+  if (inputTaken(doc.edges, from, to, input)) { return { ok: false, reason: `'${to.port}' is already connected` }; }
   if (reaches(doc, to.node, from.node)) { return { ok: false, reason: "that would make a loop" }; }
   return { ok: true };
 }
@@ -113,7 +118,8 @@ function freeBelow(doc: BoardDoc, start: Position, count: number): Array<Positio
  */
 export function placeChildren(doc: BoardDoc, parent: NodeId, count: number): Array<Position> {
   const { position } = doc.nodes[parent];
-  const children = doc.edges.filter((e) => e.from.node === parent).map((e) => doc.nodes[e.to.node].position.y);
+  // Nodes its art was only brought into are not its children.
+  const children = doc.edges.filter((e) => e.from.node === parent && !inputSpec(doc.nodes[e.to.node], e.to.port)?.multiple).map((e) => doc.nodes[e.to.node].position.y);
   const y = children.length ? Math.max(...children) + ROW : position.y - ((count - 1) * ROW) / 2;
   return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y }, count);
 }
