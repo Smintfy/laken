@@ -44,18 +44,24 @@ test("a call made before the tab connects goes down its stream, and the tab's an
   await steering.close();
 });
 
-test("a new tab takes the slot: the calls the old one held are lost, and the next call goes to the new one", async () => {
+test("the newest tab takes new calls while an older one answers those it holds, and takes them again once the newest closes", async () => {
   const hub = createHub();
   const first = tab(hub);
-  const lost = hub.call(READ, live());
-  await first.next();
+  const held = hub.call(READ, live());
+  const { id: heldId } = await first.next();
   const second = tab(hub);
-  assert.deepEqual(await lost, { ok: false, reason: "tab-lost" });
-  const outcome = hub.call(READ, live());
-  const { id } = await second.next();
+  const toSecond = hub.call(READ, live());
+  const { id: secondId } = await second.next();
+  answer(hub, heldId, BOARD);
+  answer(hub, secondId, BOARD);
+  assert.deepEqual([await held, await toSecond], [{ ok: true, result: BOARD }, { ok: true, result: BOARD }]);
+
+  await second.close();
+  const back = hub.call(READ, live());
+  const { id } = await first.next();
   answer(hub, id, BOARD);
-  assert.deepEqual(await outcome, { ok: true, result: BOARD });
-  await Promise.all([first.close(), second.close()]);
+  assert.deepEqual(await back, { ok: true, result: BOARD });
+  await first.close();
 });
 
 test("a tab that closes loses the calls it held, and frees the slot", async () => {

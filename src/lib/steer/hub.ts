@@ -1,6 +1,7 @@
-// The server's end of the wire to the tab that steers the board. One tab holds the slot at a time:
-// the browser picks it, so the hub only keeps the newest stream. Each call goes down to it once
-// and is settled once, so a prompt never runs twice. Server only.
+// The server's end of the wire to the tab that steers the board. In one browser a Web Lock keeps a
+// single tab connected; with several browsers the newest stream takes new calls, and an older one
+// takes them again once the newest is gone. Each call goes down one stream once and is settled
+// once, so a prompt never runs twice. Server only.
 import { fromTabSchema, newCallId } from "./contract.ts";
 import type { CallId, SteerCall, SteerResult, ToTab } from "./contract.ts";
 
@@ -18,7 +19,7 @@ export interface HubTiming {
 export interface Hub {
   /** Runs `call` in the tab and resolves with what came of it. Never rejects. */
   call(call: SteerCall, signal: AbortSignal): Promise<CallOutcome>;
-  /** A tab's stream of calls (SSE). It takes the slot from the one before. */
+  /** A tab's stream of calls (SSE). It takes new calls from the streams before it, which still answer the calls they hold. */
   connect(request: Request): Response;
   /** A tab's answer to a call. One the hub no longer waits for is dropped. */
   receive(body: string): Response;
@@ -41,7 +42,8 @@ const encoder = new TextEncoder();
 const frame = (text: string) => encoder.encode(`${text}\n\n`);
 
 export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 15_000 }: Partial<HubTiming> = {}): Hub {
-  let slot: Link | null = null;
+  /** The open streams, oldest first. The last one steers. */
+  const links: Array<Link> = [];
   const pending = new Map<CallId, Pending>();
 
   function send(id: CallId, entry: Pending, link: Link): void {
@@ -54,7 +56,7 @@ export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 1
 
   /** `link` no longer reaches its tab: the calls sent down it can no longer be answered. */
   function lose(link: Link): void {
-    if (slot === link) { slot = null; }
+    links.splice(links.indexOf(link), 1);
     for (const entry of pending.values()) {
       if (entry.sentTo === link) { entry.settle({ ok: false, reason: "tab-lost" }); }
     }
@@ -79,7 +81,8 @@ export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 1
         };
         pending.set(id, entry);
         signal.addEventListener("abort", cancel, { once: true });
-        if (slot) { send(id, entry, slot); }
+        const steering = links.at(-1);
+        if (steering) { send(id, entry, steering); }
       });
     },
 
@@ -100,9 +103,7 @@ export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 1
           link = mine;
           keepAlive = setInterval(() => write(": keep-alive"), keepAliveMs);
           write(": connected");
-          const before = slot;
-          slot = mine;
-          if (before) { lose(before); }
+          links.push(mine);
           for (const [id, entry] of pending) {
             if (entry.sentTo === null) { send(id, entry, mine); }
           }
