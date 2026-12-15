@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, Plus, TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronDown, Lock, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
 import type { PromptDraft } from "@/components/studio/chat-composer";
@@ -18,21 +18,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { toggleAttached } from "@/lib/board/attach";
-import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import type { NodeId } from "@/lib/board/doc";
+import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
+import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, useBoardSnapshot } from "./use-board";
+import { getBoard, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
@@ -46,18 +47,77 @@ const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: 
 };
 
 export function BoardPage() {
-  const snapshot = useBoardSnapshot();
-  if (!snapshot.ready) {
-    return (
-      <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
-        <Spinner />
-      </div>
-    );
+  const projects = useProjects();
+  switch (projects.status) {
+    case "loading":
+      return <BoardLoading />;
+    case "blocked":
+      return <ProjectsBlocked />;
+    case "outdated":
+      return <ProjectsOutdated />;
+    case "open":
+      // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
+      return <ProjectBoard key={projects.current} projects={projects} />;
   }
-  return <LoadedBoard snapshot={snapshot} />;
 }
 
-function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
+function ProjectBoard({ projects }: { projects: OpenProjects }) {
+  const { current, storage } = projects;
+  useEffect(() => {
+    // A project kept in the page only has no address worth keeping, so the one asked for stays.
+    if (storage === "ok") { showInAddress(current); }
+  }, [current, storage]);
+  const snapshot = useBoardSnapshot();
+  if (!snapshot.ready) { return <BoardLoading />; }
+  return <LoadedBoard snapshot={snapshot} projects={projects} />;
+}
+
+function BoardLoading() {
+  return (
+    <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
+      <Spinner />
+    </div>
+  );
+}
+
+function ProjectsBlocked() {
+  return (
+    <div className="flex h-dvh" data-testid="projects-blocked">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Lock />
+          </EmptyMedia>
+          <EmptyTitle>Close Laken&apos;s other tabs</EmptyTitle>
+          <EmptyDescription>Laken was updated. A tab that still runs the older version keeps your projects locked. Reload or close it, and this page goes on by itself.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </div>
+  );
+}
+
+function ProjectsOutdated() {
+  return (
+    <div className="flex h-dvh" data-testid="projects-outdated">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <RefreshCw />
+          </EmptyMedia>
+          <EmptyTitle>Laken was updated in another tab</EmptyTitle>
+          <EmptyDescription>Reload this tab to keep working. Your saved work is kept.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button data-testid="projects-reload" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </div>
+  );
+}
+
+function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects: OpenProjects }) {
   const { store } = getBoard();
   // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -132,23 +192,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
               </ToggleGroup>
             )}
           </div>
-          <Input
-            value={doc.title}
-            aria-label="Board title"
-            data-testid="board-title"
-            placeholder={DEFAULT_BOARD_TITLE}
-            spellCheck={false}
-            autoComplete="off"
-            className="w-72"
-            onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
-            onBlur={() => {
-              if (doc.title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
-              store.seal();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
-            }}
-          />
+          <ProjectMenu title={doc.title} projects={projects} />
         </header>
         {problem !== null && (
           <div className="shrink-0 border-b p-2">
