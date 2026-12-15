@@ -110,8 +110,11 @@ function freeBelow(doc: BoardDoc, start: Position, count: number): Array<Positio
   for (let near = crowding(doc, at, count); near.length; near = crowding(doc, at, count)) {
     at = { x: at.x, y: Math.max(...near.map((n) => n.position.y)) + ROW };
   }
-  return Array.from({ length: count }, (_, i) => ({ x: at.x, y: at.y + i * ROW }));
+  return column(at, count);
 }
+
+/** A column of `count` nodes from `top` down. */
+const column = (top: Position, count: number) => Array.from({ length: count }, (_, i) => ({ x: top.x, y: top.y + i * ROW }));
 
 /**
  * Where `count` nodes made from `parent` go: a column to its right, below the children it already
@@ -141,23 +144,39 @@ function shell(d: number): Array<Step> {
   return steps.sort((a, b) => turn(a) - turn(b));
 }
 
-/** A column of `count` nodes at the nearest spot to `start`, whole columns and rows away, with room for all of them. */
-function nearestFree(doc: BoardDoc, start: Position, count: number): Array<Position> {
+/** The spots of `shape` moved together the fewest whole columns and rows to where none of them is crowded. */
+function nearestFree(doc: BoardDoc, shape: ReadonlyArray<Position>): Array<Position> {
   // The board has finitely many nodes, so some spot is free.
   for (let d = 0; ; d++) {
     for (const { dx, dy } of shell(d)) {
-      const at = { x: start.x + dx * (NODE_SIZE.width + GAP.x), y: start.y + dy * ROW };
-      if (crowding(doc, at, count).length === 0) { return Array.from({ length: count }, (_, i) => ({ x: at.x, y: at.y + i * ROW })); }
+      const moved = shape.map((p) => ({ x: p.x + dx * (NODE_SIZE.width + GAP.x), y: p.y + dy * ROW }));
+      if (moved.every((at) => crowding(doc, at, 1).length === 0)) { return moved; }
     }
   }
 }
 
 /** Where `count` new roots go: a column centered on `center`, or the nearest spot to it with room for all of them. */
 export function placeInSight(doc: BoardDoc, center: Position, count: number): Array<Position> {
-  return nearestFree(doc, { x: center.x - NODE_SIZE.width / 2, y: center.y - (count * ROW - GAP.y) / 2 }, count);
+  return nearestFree(doc, column({ x: center.x - NODE_SIZE.width / 2, y: center.y - (count * ROW - GAP.y) / 2 }, count));
 }
 
-/** Where a copy of `id` goes: directly below it, or the nearest free spot around it, trying below, right, above, then left. */
-export function placeBeside(doc: BoardDoc, id: NodeId): Position {
-  return nearestFree(doc, doc.nodes[id].position, 1)[0];
+/**
+ * Where copies of `ids` go, in the same order: laid out as the originals are, and moved together to
+ * the nearest spot with room for all of them, trying below, right, above, then left.
+ */
+export function placeCopies(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<Position> {
+  return nearestFree(doc, ids.map((id) => doc.nodes[id].position));
+}
+
+/** `ids`, each once, each after those of them it has an edge from. */
+export function upstreamFirst(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<NodeId> {
+  const pending = new Set(ids);
+  const order: Array<NodeId> = [];
+  const visit = (id: NodeId) => {
+    if (!pending.delete(id)) { return; }
+    for (const edge of doc.edges) { if (edge.to.node === id) { visit(edge.from.node); } }
+    order.push(id);
+  };
+  for (const id of ids) { visit(id); }
+  return order;
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, Edge } from "../../src/lib/board/doc.ts";
-import { baseOf, canConnect, dependents, lineage, outputSource, placeBeside, placeChildren, placeInSight } from "../../src/lib/board/graph.ts";
+import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, board, id, styleEdge, styled, usesEdge } from "./support.ts";
 
@@ -93,10 +93,17 @@ test("a style's next piece goes right of it, below the pieces drawn in it, where
 const taken = (...spots: Array<{ x: number; y: number }>) => board([art("o")], ...spots.map((at, i): [ArtNode] => [art(`n${i}`, {}, at)]));
 
 test("a copy goes directly below the original, or else right of it, above it, then left of it", () => {
-  assert.deepEqual(placeBeside(taken(), id("o")), { x: 0, y: 296 });
-  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }), id("o")), { x: 304, y: 0 });
-  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }, { x: 304, y: 0 }), id("o")), { x: 0, y: -296 });
-  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }, { x: 304, y: 0 }, { x: 0, y: -296 }), id("o")), { x: -304, y: 0 });
+  assert.deepEqual(placeCopies(taken(), [id("o")]), [{ x: 0, y: 296 }]);
+  assert.deepEqual(placeCopies(taken({ x: 0, y: 296 }), [id("o")]), [{ x: 304, y: 0 }]);
+  assert.deepEqual(placeCopies(taken({ x: 0, y: 296 }, { x: 304, y: 0 }), [id("o")]), [{ x: 0, y: -296 }]);
+  assert.deepEqual(placeCopies(taken({ x: 0, y: 296 }, { x: 304, y: 0 }, { x: 0, y: -296 }), [id("o")]), [{ x: -304, y: 0 }]);
+});
+
+test("copies of several nodes keep their layout, and move together to the nearest spot with room for all of them", () => {
+  const pair = taken({ x: 304, y: 0 });
+  assert.deepEqual(placeCopies(pair, [id("o"), id("n0")]), [{ x: 0, y: 296 }, { x: 304, y: 296 }]);
+  // Below the right one is taken, so the pair goes above rather than split up.
+  assert.deepEqual(placeCopies(board([art("o")], [art("n0", {}, { x: 304, y: 0 })], [art("n1", {}, { x: 304, y: 296 })]), [id("o"), id("n0")]), [{ x: 0, y: -296 }, { x: 304, y: -296 }]);
 });
 
 test("new roots are a column centered on the point they are placed at", () => {

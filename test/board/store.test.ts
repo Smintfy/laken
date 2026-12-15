@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
-import { art, baseEdge, id, say } from "./support.ts";
+import { thread } from "../../src/lib/board/thread.ts";
+import { art, baseEdge, id, say, style, styleEdge } from "./support.ts";
 
 /** Resolves once the store has read the stored board, or failed to. */
 function loaded(store: BoardStore): Promise<void> {
@@ -122,13 +123,10 @@ test("a piece drawn from a style takes no other style it is given", async () => 
   ]);
 });
 
-test("addArt and duplicate make roots; their art is unseen when there is any", async () => {
+test("addArt makes a root, which becomes the active node; its art is unseen when there is any", async () => {
   const { store, node } = await ready(saved);
   const blank = store.addArt({ title: "Blank", source: "" });
   assert.deepEqual([node(blank).data, node(blank).position, activeNode(store.getSnapshot().view)], [{ title: "Blank", source: "", turn: [], unseen: false, preview: null, built: null }, { x: 0, y: 296 }, blank]);
-  const [copy] = store.duplicate([id("root")]);
-  assert.deepEqual([node(copy).data, node(copy).position], [{ title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true }, { x: 0, y: -296 }]);
-  assert.equal(store.getSnapshot().doc.edges.length, 1);
 });
 
 test("a copy of a node moved far from the rest goes directly below it", async () => {
@@ -136,6 +134,7 @@ test("a copy of a node moved far from the rest goes directly below it", async ()
   store.dispatch({ type: "node/move", id: id("kid"), position: { x: 3000, y: 2000 } });
   const [copy] = store.duplicate([id("kid")]);
   assert.deepEqual([node(copy).position, store.getSnapshot().view], [{ x: 3000, y: 2296 }, { mode: "board", selected: [copy] }]);
+  assert.deepEqual(store.getSnapshot().doc.edges.at(-1), { ...store.getSnapshot().doc.edges.at(-1), from: { node: "root", port: "art" }, to: { node: copy, port: "base" } });
 });
 
 test("a new root goes in the middle of what the user can see", async () => {
@@ -202,27 +201,40 @@ test("removing several nodes is one change that takes what was made from them, a
   assert.deepEqual([Object.keys(doc.nodes), doc.edges, view, changes], [[blank], [], { mode: "board", selected: [blank] }, 1]);
 });
 
-test("duplicating several nodes puts each copy beside its original in one change, and selects the copies and brings them into sight", async () => {
-  const { store, node } = await ready(saved);
-  const look = store.addStyle();
-  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16" } });
-  assert.throws(() => store.duplicate([id("root"), id("gone")]), /node gone is not on the board/);
+// Game Dev styles the floor, and a smaller floor is made from it.
+const flow: StoredBoard = {
+  title: "Office", viewport: null,
+  nodes: [
+    style("look", { title: "Game Dev", text: "cozy" }),
+    art("floor", { source: "f", turn: [say("user", "a floor")], preview, built: { assets: 1, errors: 0 } }, { x: 304, y: 0 }),
+    art("small", { source: "s", turn: [say("user", "make it 6x6")], unseen: true }, { x: 608, y: 0 }),
+  ],
+  edges: [styleEdge("look", "floor"), baseEdge("floor", "small")],
+};
+
+/** The edges into `to`, as `from` and the input they go into. */
+const into = (store: BoardStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
+
+test("a duplicate of a whole flow is an exact copy, wired among the copies and laid out as the originals, made in one change", async () => {
+  const { store, node } = await ready(flow);
+  assert.throws(() => store.duplicate([id("floor"), id("gone")]), /node gone is not on the board/);
   let changes = 0;
   store.subscribe(() => changes++);
-  const copies = store.duplicate([id("root"), look]);
-  assert.deepEqual(copies.map((c) => node(c)), [
-    { id: copies[0], kind: "art", position: { x: 0, y: -296 }, data: { title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true } },
-    { id: copies[1], kind: "style", position: { x: 0, y: 592 }, data: { title: "Kairosoft", text: "16x16" } },
-  ]);
-  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view, changes], [1, { mode: "board", selected: copies, made: copies }, 1]);
+  const [small, look, floor] = store.duplicate([id("small"), id("look"), id("floor")]);
+  const originals = [id("small"), id("look"), id("floor")].map(node);
+  assert.deepEqual([small, look, floor].map(node), originals.map((o, i) => ({ ...o, id: [small, look, floor][i], position: { ...o.position, y: 296 } })));
+  assert.deepEqual([into(store, look), into(store, floor), into(store, small)], [[], [[{ node: look, port: "style" }, "style"]], [[{ node: floor, port: "art" }, "base"]]]);
+  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: [small, look, floor], made: [small, look, floor] }, 1]);
 });
 
-test("copies of several nodes never land on one spot", async () => {
-  // Below b and right of it are taken, and above it is where a's copy goes.
-  const nodes = [art("a"), art("b", {}, { x: 0, y: 592 }), art("c", {}, { x: 0, y: 888 }), art("d", {}, { x: 304, y: 592 })];
-  const { store, node } = await ready({ title: "Stack", viewport: null, nodes, edges: [] });
-  const [a, b] = store.duplicate([id("a"), id("b")]);
-  assert.deepEqual([node(a).position, node(b).position], [{ x: 0, y: 296 }, { x: -304, y: 592 }]);
+test("a copy keeps its inputs from the nodes left out, so a lone copy is a sibling with the same history and style", async () => {
+  const { store } = await ready(flow);
+  const [small] = store.duplicate([id("small")]);
+  assert.deepEqual(into(store, small), [[{ node: "floor", port: "art" }, "base"]]);
+  assert.deepEqual(thread(store.getSnapshot().doc, small), [say("user", "a floor"), say("user", "make it 6x6")]);
+
+  const [floor, small2] = store.duplicate([id("floor"), id("small")]);
+  assert.deepEqual([into(store, floor), into(store, small2)], [[[{ node: "look", port: "style" }, "style"]], [[{ node: floor, port: "art" }, "base"]]]);
 });
 
 test("the view moves between the board and one open node", async () => {

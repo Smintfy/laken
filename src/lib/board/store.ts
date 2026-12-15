@@ -4,7 +4,7 @@ import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
-import { placeBeside, placeChildren, placeInSight } from "./graph.ts";
+import { placeChildren, placeCopies, placeInSight, upstreamFirst } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
@@ -86,18 +86,6 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
     }
     case "style":
       return { data: empty, link: broughtIn(parent) };
-  }
-}
-
-/** A new root with the same art and no history, so a fresh conversation starts from it; or a style with the same title and text. */
-function copyOf(node: BoardNode, id: NodeId, position: Position): BoardNode {
-  switch (node.kind) {
-    case "art": {
-      const { title, source, preview, built } = node.data;
-      return { id, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } };
-    }
-    case "style":
-      return { id, kind: "style", position, data: node.data };
   }
 }
 
@@ -209,21 +197,26 @@ export class BoardStore {
   }
 
   /**
-   * A copy of each node, each beside its original, made in one change. The board shows the copies
-   * selected, and brings several into sight.
+   * An exact copy of each node, history included, with the same inputs, made in one change. An input
+   * from a node that is copied too comes from its copy instead. The copies keep the originals'
+   * layout. The board shows them selected, and brings several into sight.
    */
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
-    let placed = this.snapshot.doc;
-    const copies = ids.map((id) => {
-      const node = placed.nodes[id];
-      if (!node) { throw new Error(`node ${id} is not on the board`); }
-      const copy = copyOf(node, newNodeId(), placeBeside(placed, id));
-      // Each copy is placed around the ones before it, so no two land on one spot.
-      placed = { ...placed, nodes: { ...placed.nodes, [copy.id]: copy } };
-      return copy;
-    });
-    const made = copies.map((copy) => copy.id);
-    this.commit(copies.map((node): BoardAction => ({ type: "node/add", node })), { mode: "board", selected: made, ...(made.length > 1 && { made }) });
+    const { doc } = this.snapshot;
+    const missing = ids.find((id) => !doc.nodes[id]);
+    if (missing !== undefined) { throw new Error(`node ${missing} is not on the board`); }
+    // A node is added with the edges into it, so the copies it takes from come first.
+    const order = upstreamFirst(doc, ids);
+    const positions = placeCopies(doc, order);
+    const copies = new Map(order.map((id) => [id, newNodeId()]));
+    const copied = (id: NodeId) => copies.get(id) ?? id;
+    const adds = order.map((id, i): BoardAction => ({
+      type: "node/add",
+      node: { ...doc.nodes[id], id: copied(id), position: positions[i] },
+      edges: doc.edges.filter((e) => e.to.node === id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
+    }));
+    const made = [...new Set(ids)].map(copied);
+    this.commit(adds, { mode: "board", selected: made, ...(made.length > 1 && { made }) });
     return made;
   }
 
