@@ -26,3 +26,70 @@ export function createTabAgent(board: Board, post: (message: FromTab) => Promise
     await post({ id, result: await answer(board, call) });
   };
 }
+
+const LOCK = "laken-steering";
+
+/** This tab's hold on the lock: queued for it until `release` is set, then holding it. */
+type Attempt = { queued: AbortController; release: (() => void) | null };
+
+async function post(message: FromTab): Promise<void> {
+  const response = await fetch("/api/steer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(message) });
+  if (!response.ok) { throw new Error(`the server answered ${response.status}`); }
+}
+
+function unanswered(error: unknown) {
+  // oxlint-disable-next-line no-console -- the agent reads that the tab did not answer in time; the console keeps the cause
+  console.error("[steer] a call could not be answered", error);
+}
+
+/**
+ * Steers `board` from the server's calls while this tab holds the Web Lock, so one tab per browser
+ * is steered however many are open. A tab takes the lock when it gains focus and queues for it
+ * otherwise. A refused stream stops steering until the page reloads. Returns the cleanup for useEffect.
+ */
+export function connectSteering(board: Board): () => void {
+  // Web Locks exist only in a secure context, and the server refuses any host but localhost anyway.
+  if (!window.isSecureContext) { return () => {}; }
+  const agent = createTabAgent(board, post);
+  let attempt: Attempt | null = null;
+
+  function end() {
+    const ending = attempt;
+    attempt = null;
+    ending?.queued.abort();
+    ending?.release?.();
+  }
+
+  function take(steal: boolean) {
+    end();
+    const current: Attempt = { queued: new AbortController(), release: null };
+    attempt = current;
+    // A request that steals may not take a signal. It is granted at once, so it needs none.
+    const options = steal ? { steal: true } : { signal: current.queued.signal };
+    navigator.locks.request(LOCK, options, () => new Promise<void>((resolve) => {
+      // Given up before it was granted: let the lock go at once.
+      if (attempt !== current) { resolve(); return; }
+      const source = new EventSource("/api/steer");
+      source.addEventListener("message", (event: MessageEvent<string>) => { agent(event.data).catch(unanswered); });
+      // EventSource retries a dropped connection by itself and closes only on a refusal.
+      source.addEventListener("error", () => { if (source.readyState === EventSource.CLOSED) { stop(); } });
+      current.release = () => { source.close(); resolve(); };
+    })).catch(() => {
+      // Another tab stole the lock, so queue for it again. A request given up has no attempt left.
+      if (attempt === current) { take(false); }
+    });
+  }
+
+  function onFocus() {
+    if (attempt?.release === null) { take(true); }
+  }
+
+  function stop() {
+    window.removeEventListener("focus", onFocus);
+    end();
+  }
+
+  take(document.hasFocus());
+  window.addEventListener("focus", onFocus);
+  return stop;
+}

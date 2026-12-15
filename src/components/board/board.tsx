@@ -29,6 +29,7 @@ import type { NodeId } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
+import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
 import { ProjectMenu } from "./project-menu";
@@ -127,6 +128,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
   // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
+  // Here and not in BoardPage: an outside agent steers the board only once it is loaded.
+  useEffect(() => connectSteering(getBoard()), []);
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
 
