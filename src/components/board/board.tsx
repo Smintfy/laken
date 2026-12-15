@@ -55,7 +55,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   // Held here, so it outlasts the open node: a prompt from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], effort: AGENT.effort });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], effort: AGENT.effort, variations: 1 });
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
 

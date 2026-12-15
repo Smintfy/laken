@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Palette, Square, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Square, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -17,15 +17,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
-import { EFFORTS, MAX_ATTACHMENTS } from "@/lib/agent/config";
-import type { Effort } from "@/lib/agent/config";
+import { EFFORTS, MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
+import type { Effort, Variations } from "@/lib/agent/config";
 import { prepareReference } from "@/lib/agent/reference";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeKind } from "@/lib/board/doc";
 import { ReferenceThumb } from "./reference-thumb";
 
-/** A prompt being written: its text, the reference images attached to it, and how hard Claude thinks about it. */
-export type PromptDraft = { text: string; references: Array<ReferenceImage>; effort: Effort };
+/** A prompt being written: its text, the reference images attached to it, how hard Claude thinks about it, and how many nodes it makes. */
+export type PromptDraft = { text: string; references: Array<ReferenceImage>; effort: Effort; variations: Variations };
 
 const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
@@ -48,7 +48,7 @@ type ChatComposerProps = {
 };
 
 export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
-  const { text, references, effort } = draft;
+  const { text, references, effort, variations } = draft;
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = (text.trim() !== "" || references.length > 0) && !busy;
@@ -56,7 +56,7 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
 
   function submit() {
     if (!ready) { return; }
-    onSend({ text: text.trim(), references, effort });
+    onSend({ text: text.trim(), references, effort, variations });
     onDraftChange((d) => ({ ...d, text: "", references: [] }));
     setAttachError(null);
   }
@@ -216,6 +216,33 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
                     {EFFORTS.map((level) => (
                       <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
                         {EFFORT_LABELS[level]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<InputGroupButton size="xs" aria-label={`Variations: ${variations}`} data-testid="variations" />}
+              >
+                <Layers />
+                {variations}
+                <ChevronDown />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Variations</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={variations}
+                    onValueChange={(value) => {
+                      const count = VARIATIONS.find((n) => n === value);
+                      if (count) { onDraftChange((d) => ({ ...d, variations: count })); }
+                    }}
+                  >
+                    {VARIATIONS.map((count) => (
+                      <DropdownMenuRadioItem key={count} value={count} closeOnClick data-testid={`variations-${count}`}>
+                        {count}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
