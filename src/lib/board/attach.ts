@@ -19,6 +19,23 @@ export function toggleAttached(doc: BoardDoc, from: NodeId | null, attached: Rea
   return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : live;
 }
 
+/**
+ * Why `attached` cannot go with a prompt sent from `from`, or null when it can. The composer only
+ * builds lists that can; a list from outside the board may not be one.
+ */
+export function attachedProblem(doc: BoardDoc, from: NodeId | null, attached: ReadonlyArray<NodeId>): string | null {
+  const gone = attached.filter((id) => doc.nodes[id] === undefined);
+  if (gone.length > 0) { return `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not on the board`; }
+  if (from !== null && attached.includes(from)) { return `the prompt is sent from ${from}, so it does not bring it in as well`; }
+  const twice = attached.find((id, i) => attached.indexOf(id) !== i);
+  if (twice !== undefined) { return `${twice} is brought in twice`; }
+  if (attached.length > MAX_ATTACHED_NODES) { return `a prompt brings in at most ${MAX_ATTACHED_NODES} nodes`; }
+  const styles = attached.filter((id) => isStyle(doc, id));
+  if (from !== null && styles.length > 0 && isStyle(doc, from)) { return `the prompt is sent from style ${from}, so it brings in no other style`; }
+  if (styles.length > 1) { return `a prompt brings in one style at most, and ${styles.join(" and ")} are all styles`; }
+  return null;
+}
+
 /** The nodes a prompt sent from `from` brings in: those of `attached` still on the board, other than `from`, and no style when `from` is one. */
 export function promptAttachments(doc: BoardDoc, from: NodeId | null, attached: ReadonlyArray<NodeId>): Array<BoardNode> {
   return attached.flatMap((id) => {

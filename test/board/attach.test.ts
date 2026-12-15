@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { promptAttachments, toggleAttached } from "../../src/lib/board/attach.ts";
+import { attachedProblem, promptAttachments, toggleAttached } from "../../src/lib/board/attach.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, board, id, style } from "./support.ts";
 
@@ -43,4 +43,15 @@ test("a prompt brings in the nodes other than its own, and no style when it is s
   assert.deepEqual(promptAttachments(doc, id("room"), ids("desk", "room", "look")).map((n) => n.id), ids("desk", "look"));
   assert.deepEqual(promptAttachments(doc, id("look"), ids("desk", "other")).map((n) => n.id), ids("desk"));
   assert.deepEqual(promptAttachments(doc, null, ids("desk", "look")).map((n) => n.id), ids("desk", "look"));
+});
+
+test("a list of nodes the composer would never build is refused with the reason", () => {
+  assert.equal(attachedProblem(doc, id("room"), ids("desk", "look")), null);
+  assert.equal(attachedProblem(doc, null, ids("desk", "chair", "lamp", "look")), null);
+  assert.equal(attachedProblem(doc, id("room"), ids("desk", "gone", "lost")), "gone, lost are not on the board");
+  assert.equal(attachedProblem(doc, id("room"), ids("desk", "room")), "the prompt is sent from room, so it does not bring it in as well");
+  assert.equal(attachedProblem(doc, id("room"), ids("desk", "desk")), "desk is brought in twice");
+  assert.equal(attachedProblem(doc, id("room"), ids("desk", "chair", "lamp", "rug", "plant")), "a prompt brings in at most 4 nodes");
+  assert.equal(attachedProblem(doc, id("look"), ids("desk", "other")), "the prompt is sent from style look, so it brings in no other style");
+  assert.equal(attachedProblem(doc, id("room"), ids("look", "desk", "other")), "a prompt brings in one style at most, and look and other are all styles");
 });

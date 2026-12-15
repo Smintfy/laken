@@ -310,6 +310,18 @@ test("select takes the nodes on the board once each; the same nodes again change
   assert.deepEqual([changes, activeNode(store.getSnapshot().view)], [1, "root"]);
 });
 
+test("show selects the nodes on the board and brings them into sight, each time it is asked to", async () => {
+  const { store } = await ready(saved);
+  store.focus(id("kid"));
+  store.show([id("root"), id("gone"), id("kid"), id("root")]);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["root", "kid"], reveal: ["root", "kid"] });
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.show([id("root"), id("kid")]);
+  store.show([id("kid")]);
+  assert.deepEqual([changes, store.getSnapshot().view, activeNode(store.getSnapshot().view)], [2, { mode: "board", selected: ["kid"] }, "kid"]);
+});
+
 test("a run of changes is saved once, after a short pause", async () => {
   const { store, writes, written } = await ready(saved);
   const saving = written();

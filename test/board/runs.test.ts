@@ -181,6 +181,18 @@ test("stop ends the run mid-turn and keeps the node with what it has", async () 
   assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
 });
 
+test("a node Claude is still working on cannot be prompted from until its run ends", async () => {
+  const { runs, store, requests } = await setup("hang", say("Bigger."));
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => requests.length === 1);
+  assert.throws(() => runs.prompt(id, { text: "make it bigger" }), { message: `node ${id} is still working` });
+  assert.deepEqual([runs.getSnapshot().size, Object.keys(store.getSnapshot().doc.nodes)], [1, [id]]);
+  runs.stop(id);
+  const [next] = runs.prompt(id, { text: "make it bigger" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node]), [[id, next]]);
+});
+
 test("removing the node mid-turn drops its run", async () => {
   const { runs, store, requests, aborted, node } = await setup("hang");
   const [id] = runs.prompt(null, { text: "draw a slime" });
