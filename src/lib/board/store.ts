@@ -1,7 +1,8 @@
 // The board the user works on: the document, what they are looking at, and keeping both in the
 // browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
+import type { Variations } from "../agent/config.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
-import type { ArtData, BoardDoc, NodeId, Viewport } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Viewport } from "./doc.ts";
 import { placeChildren, placeRoots } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
@@ -27,6 +28,25 @@ export interface BoardSnapshot {
 /** The node a prompt builds on: the selected one on the board, or the open one. */
 export function activeNode(view: BoardView): NodeId | null {
   return view.mode === "board" ? view.selected : view.node;
+}
+
+/** The view with `id` as the active node: an open art node gives way to it, and anything else is selected on the board. */
+function activating(view: BoardView, id: NodeId, kind: NodeKind): BoardView {
+  return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: id };
+}
+
+/** What a prompt's node starts with when it is made from `parent`: its art, and the output its `link` input is wired from, if any. */
+function seed(parent: BoardNode | null, title: string): { data: ArtData; link: { from: PortRef; input: string } | null } {
+  const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
+  if (parent === null) { return { data: empty, link: null }; }
+  switch (parent.kind) {
+    case "art": {
+      const { source, preview, built, unseen } = parent.data;
+      return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
+    }
+    case "style":
+      return { data: empty, link: { from: { node: parent.id, port: "style" }, input: "style" } };
+  }
 }
 
 /** A drag moves a node every frame; this collects the frames into one write. */
@@ -66,7 +86,7 @@ export class BoardStore {
   getSnapshot = (): BoardSnapshot => this.snapshot;
 
   dispatch(action: BoardAction): void {
-    this.commit(action, null);
+    this.commit([action]);
   }
 
   select(id: NodeId | null): void {
@@ -92,50 +112,37 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
     const data: ArtData = { ...seed, turn: [], unseen: seed.source !== "", preview: null, built: null };
-    this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoots(this.snapshot.doc, 1)[0], data } }, id);
+    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeRoots(this.snapshot.doc, 1)[0], data } }], activating(this.snapshot.view, id, "art"));
     return id;
   }
 
   /** A new style made by hand, with no instructions yet. It becomes the selected node. */
   addStyle(): NodeId {
     const id = newNodeId();
-    this.commit({ type: "node/add", node: { id, kind: "style", position: placeRoots(this.snapshot.doc, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }, id);
+    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeRoots(this.snapshot.doc, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], activating(this.snapshot.view, id, "style"));
     return id;
   }
 
   /**
-   * The node a prompt makes, and the active one from now on: a child of art `from` that starts as
-   * a copy of its art with no turn of its own, an empty root wired from style `from`, or an empty root.
+   * The nodes a prompt makes, one per run: children of art `from` that start as a copy of its art
+   * with no turn of their own, empty pieces wired from style `from`, or empty roots. One node
+   * becomes the active one. Of several, none does: the view goes to the board with `from`
+   * selected, so all of them are in sight.
    */
-  branch(from: NodeId | null, title: string): NodeId {
-    const { doc } = this.snapshot;
-    const id = newNodeId();
-    const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
-    if (from === null) {
-      this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoots(doc, 1)[0], data: empty } }, id);
-      return id;
-    }
-    const parent = doc.nodes[from];
-    if (!parent) { throw new Error(`node ${from} is not on the board`); }
-    switch (parent.kind) {
-      case "art": {
-        const { source, preview, built, unseen } = parent.data;
-        this.commit({
-          type: "node/add",
-          node: { id, kind: "art", position: placeChildren(doc, from, 1)[0], data: { title, source, preview, built, unseen, turn: [] } },
-          edge: { id: newEdgeId(), from: { node: from, port: "art" }, to: { node: id, port: "base" } },
-        }, id);
-        break;
-      }
-      case "style":
-        this.commit({
-          type: "node/add",
-          node: { id, kind: "art", position: placeChildren(doc, from, 1)[0], data: empty },
-          edge: { id: newEdgeId(), from: { node: from, port: "style" }, to: { node: id, port: "style" } },
-        }, id);
-        break;
-    }
-    return id;
+  branch(from: NodeId | null, title: string, count: Variations): Array<NodeId> {
+    const { doc, view } = this.snapshot;
+    if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
+    const parent = from === null ? null : doc.nodes[from];
+    const { data, link } = seed(parent, title);
+    const positions = parent === null ? placeRoots(doc, count) : placeChildren(doc, parent.id, count);
+    const ids = positions.map(() => newNodeId());
+    const adds = positions.map((position, i): BoardAction => ({
+      type: "node/add",
+      node: { id: ids[i], kind: "art", position, data },
+      edge: link ? { id: newEdgeId(), from: link.from, to: { node: ids[i], port: link.input } } : undefined,
+    }));
+    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from });
+    return ids;
   }
 
   /** A new root with the same art and no history, so a fresh conversation starts from it; or a copy of a style. */
@@ -147,11 +154,11 @@ export class BoardStore {
     switch (node.kind) {
       case "art": {
         const { title, source, preview, built } = node.data;
-        this.commit({ type: "node/add", node: { id: copy, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } } }, copy);
+        this.commit([{ type: "node/add", node: { id: copy, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } } }], activating(this.snapshot.view, copy, "art"));
         break;
       }
       case "style":
-        this.commit({ type: "node/add", node: { id: copy, kind: "style", position, data: node.data } }, copy);
+        this.commit([{ type: "node/add", node: { id: copy, kind: "style", position, data: node.data } }], activating(this.snapshot.view, copy, "style"));
         break;
     }
     return copy;
@@ -185,15 +192,13 @@ export class BoardStore {
     return this.writing;
   }
 
-  private commit(action: BoardAction, activate: NodeId | null): void {
+  /** Applies `actions` as one change, which shows `view`, or the board when the node it shows is gone. */
+  private commit(actions: ReadonlyArray<BoardAction>, view: BoardView = this.snapshot.view): void {
     if (!this.snapshot.ready) { throw new Error("the board is still loading"); }
-    const doc = reduce(this.snapshot.doc, action);
+    const doc = actions.reduce((next, action) => reduce(next, action), this.snapshot.doc);
     if (doc === this.snapshot.doc) { return; }
-    let { view } = this.snapshot;
-    if (activate !== null) { view = view.mode === "focus" && doc.nodes[activate]?.kind === "art" ? { mode: "focus", node: activate } : { mode: "board", selected: activate }; }
     const shown = activeNode(view);
-    if (shown !== null && !doc.nodes[shown]) { view = { mode: "board", selected: null }; }
-    this.set({ doc, view });
+    this.set({ doc, view: shown !== null && !doc.nodes[shown] ? { mode: "board", selected: null } : view });
     this.scheduleSave();
   }
 

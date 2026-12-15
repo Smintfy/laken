@@ -88,7 +88,7 @@ const outline = (messages: ReadonlyArray<StudioUIMessage>) =>
 
 test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat goes back for more, and the reply ends it", async () => {
   const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A red slime."), say("Now blue."));
-  const id = runs.prompt("draw a slime", null);
+  const [id] = runs.prompt(null, { text: "draw a slime" });
   assert.equal(runs.getSnapshot().get(id)?.state.status, "working");
   assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: id });
 
@@ -104,7 +104,7 @@ test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat g
   assert.match(tool.state === "output-available" ? tool.output.report : "", /^art\.js built in \d+ms: 1 assets, 0 errors\.\nchanged \(1\):\n {2}sprite slime 2x2$/);
 
   // The next prompt from that node carries its whole thread, and makes a child of it.
-  const next = runs.prompt("make it blue", id);
+  const [next] = runs.prompt(id, { text: "make it blue" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(outline(requests[2]), [...turn, ["user", ["text:make it blue"]]]);
   assert.deepEqual(outline(node(next).data.turn), [["user", ["text:make it blue"]], ["assistant", ["step-start", "text:Now blue."]]]);
@@ -115,7 +115,7 @@ test("a prompt from a style draws a new piece wired from it, and carries the sty
   const { runs, store, requests } = await setup(say("A chef."), say("Taller."), say("A knight."));
   const look = store.addStyle();
   store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "  16x16, black outline\n" } });
-  const piece = runs.prompt("a chef", look);
+  const [piece] = runs.prompt(look, { text: "a chef" });
   await until(() => runs.getSnapshot().size === 0);
   const style = { type: "data-style", data: { title: "Kairosoft", text: "16x16, black outline" } };
   assert.deepEqual(requests[0].map((m) => [m.role, m.parts]), [["user", [style, { type: "text", text: "a chef" }]]]);
@@ -126,21 +126,56 @@ test("a prompt from a style draws a new piece wired from it, and carries the sty
     { mode: "board", selected: piece },
   ]);
 
-  runs.prompt("make him taller", piece);
+  runs.prompt(piece, { text: "make him taller" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[1][0].parts, [style, { type: "text", text: "a chef" }]);
 
   store.dispatch({ type: "style/patch", id: look, patch: { text: " \n" } });
-  const blank = runs.prompt("a knight", look);
+  const [blank] = runs.prompt(look, { text: "a knight" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[2].map((m) => [m.role, m.parts]), [["user", [{ type: "text", text: "a knight" }]]]);
   assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.from, { node: look, port: "style" });
   assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.to, { node: blank, port: "style" });
 });
 
+test("a prompt of several from a style draws a piece wired from it for each, every one carrying the style", async () => {
+  const { runs, store, requests } = await setup(say("A chef."), say("A cook."));
+  const look = store.addStyle();
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16" } });
+  const pieces = runs.prompt(look, { text: "a chef", variations: 2 });
+  await until(() => runs.getSnapshot().size === 0);
+  const style = { type: "data-style", data: { title: "Kairosoft", text: "16x16" } };
+  assert.deepEqual(requests.map((r) => r.map((m) => [m.parts, m.metadata])), [1, 2].map((index) => [[[style, { type: "text", text: "a chef" }], { variation: { index, of: 2 } }]]));
+  const { doc, view } = store.getSnapshot();
+  assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), pieces.map((p) => doc.nodes[p].position), view], [
+    pieces.map((p) => [{ node: look, port: "style" }, { node: p, port: "style" }]),
+    [{ x: 304, y: -148 }, { x: 304, y: 148 }],
+    { mode: "board", selected: look },
+  ]);
+});
+
+test("a prompt with variations makes a node for each, and each runs on its own from the same thread", async () => {
+  const { runs, store, requests, node } = await setup(say("A slime."), say("Round."), say("Tall."), say("Flat."));
+  const [slime] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => runs.getSnapshot().size === 0);
+
+  const takes = runs.prompt(slime, { text: "make it bigger", variations: 3 });
+  assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: slime }]);
+  await until(() => runs.getSnapshot().size === 0);
+  const thread = [["user", ["text:draw a slime"]], ["assistant", ["step-start", "text:A slime."]]];
+  assert.deepEqual(requests.slice(1).map(outline), [1, 2, 3].map(() => [...thread, ["user", ["text:make it bigger"]]]));
+  assert.deepEqual(requests.slice(1).map((r) => r.at(-1)?.metadata), [{ variation: { index: 1, of: 3 } }, { variation: { index: 2, of: 3 } }, { variation: { index: 3, of: 3 } }]);
+  assert.deepEqual(takes.map((t) => [node(t).data.title, outline(node(t).data.turn), node(t).data.turn[0].metadata]), [
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Round."]]], { variation: { index: 1, of: 3 } }],
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Tall."]]], { variation: { index: 2, of: 3 } }],
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Flat."]]], { variation: { index: 3, of: 3 } }],
+  ]);
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node]), takes.map((t) => [slime, t]));
+});
+
 test("a request that fails leaves a failed run, and the node keeps the prompt", async () => {
   const { runs, node } = await setup(new Error(JSON.stringify({ error: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local." })));
-  const id = runs.prompt("draw a slime", null);
+  const [id] = runs.prompt(null, { text: "draw a slime" });
   await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
   assert.deepEqual(runs.getSnapshot().get(id)?.state, { status: "failed", error: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local." });
   assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
@@ -151,7 +186,7 @@ test("a request that fails leaves a failed run, and the node keeps the prompt", 
 
 test("stop ends the run mid-turn and keeps the node with what it has", async () => {
   const { runs, requests, node } = await setup("hang");
-  const id = runs.prompt("draw a slime", null);
+  const [id] = runs.prompt(null, { text: "draw a slime" });
   await until(() => requests.length === 1);
   runs.stop(id);
   assert.equal(runs.getSnapshot().size, 0);
@@ -160,7 +195,7 @@ test("stop ends the run mid-turn and keeps the node with what it has", async () 
 
 test("removing the node mid-turn drops its run", async () => {
   const { runs, store, requests, aborted, node } = await setup("hang");
-  const id = runs.prompt("draw a slime", null);
+  const [id] = runs.prompt(null, { text: "draw a slime" });
   await until(() => requests.length === 1);
   store.remove(id);
   assert.equal(runs.getSnapshot().size, 0);
@@ -178,42 +213,42 @@ test("a prompt from a node whose art Claude has not seen says so, until Claude r
   ];
   const { runs, store, requests, node } = await setup(say("Blue it is."), readArt, say("Read it."), say("Fine."));
   const hand = store.addArt({ title: "mine", source: SLIME });
-  const unread = runs.prompt("make it blue", hand);
+  const [unread] = runs.prompt(hand, { text: "make it blue" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[0].map((m) => m.metadata), [{ artChanged: true }]);
   assert.deepEqual([node(unread).data.turn[0].metadata, node(unread).data.unseen], [{ artChanged: true }, true]);
 
-  const read = runs.prompt("read it first", unread);
+  const [read] = runs.prompt(unread, { text: "read it first" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[1].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }]);
   assert.equal(node(read).data.unseen, false);
 
-  runs.prompt("again", read);
+  runs.prompt(read, { text: "again" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[3].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }, undefined, undefined]);
 });
 
 test("a prompt's effort rides on its message through every step of the turn, next to the unseen-art flag", async () => {
   const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A slime."), say("Fine."));
-  const id = runs.prompt("think hard", null, [], "max");
+  const [id] = runs.prompt(null, { text: "think hard", effort: "max" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests.map((request) => request.map((m) => m.metadata)), [[{ effort: "max" }], [{ effort: "max" }, undefined]]);
   assert.deepEqual(node(id).data.turn[0].metadata, { effort: "max" });
 
   const hand = store.addArt({ title: "mine", source: SLIME });
-  runs.prompt("a quick look", hand, [], "low");
+  runs.prompt(hand, { text: "a quick look", effort: "low" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[2].map((m) => m.metadata), [{ artChanged: true, effort: "low" }]);
 });
 
 test("reference images go after the prompt's text; a prompt of images alone is named for them", async () => {
   const { runs, requests, node } = await setup(say("A cat."), say("Another cat."));
-  const id = runs.prompt("draw this", null, [CAT]);
+  const [id] = runs.prompt(null, { text: "draw this", references: [CAT] });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[0].map((m) => [m.role, m.parts]), [["user", [{ type: "data-reference", data: CAT }, { type: "text", text: "draw this" }]]]);
   assert.deepEqual(node(id).data.turn[0].parts, [{ type: "data-reference", data: CAT }, { type: "text", text: "draw this" }]);
 
-  const bare = runs.prompt("", id, [CAT]);
+  const [bare] = runs.prompt(id, { text: "", references: [CAT] });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(requests[1].at(-1)?.parts, [{ type: "data-reference", data: CAT }]);
   assert.equal(node(bare).data.title, "From a reference");
@@ -228,7 +263,7 @@ test("Claude's fetch_image call goes through the board's fetcher, and the image 
     { type: "finish", finishReason: "tool-calls" },
   ];
   const { runs, requests, fetched } = await setup(fetchCat, say("Got it."));
-  runs.prompt("draw the cat at https://example.com/cat", null);
+  runs.prompt(null, { text: "draw the cat at https://example.com/cat" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(fetched, ["https://example.com/cat"]);
   const [call] = requests[1][1].parts.filter((p) => p.type === "tool-fetch_image");
@@ -244,7 +279,7 @@ test("Claude's trace_reference call reads the image the prompt brought, and its 
     { type: "finish", finishReason: "tool-calls" },
   ];
   const { runs, requests, node } = await setup(traceCat, say("Traced."));
-  const id = runs.prompt("draw this cat", null, [CAT]);
+  const [id] = runs.prompt(null, { text: "draw this cat", references: [CAT] });
   await until(() => runs.getSnapshot().size === 0);
   const [call] = requests[1][1].parts.filter((p) => p.type === "tool-trace_reference");
   assert.match(call.state === "output-available" ? call.output.report : "", /^Traced https:\/\/example\.com\/cat\.png into sprite 'cat': 1x1 art pixels in 1 colors, read from pixel art enlarged 8x\./);

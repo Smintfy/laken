@@ -1,21 +1,28 @@
-// Claude at work on the board: one chat per node a prompt made. The prompt's node starts as a copy
-// of the art node it was sent from, or empty with the style it was sent from; Claude's tools act on
-// its studio, and the turn is written into the node after every step, so the document always holds
-// the conversation so far.
+// Claude at work on the board: one chat per node a prompt made. Each of the prompt's nodes starts as
+// a copy of the art node it was sent from, or empty with the style it was sent from; Claude's tools
+// act on its studio, and the turn is written into the node after every step, so the document always
+// holds the conversation so far.
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
-import type { Effort } from "../agent/config.ts";
+import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { dropOldImages, shownReferences } from "../agent/messages.ts";
-import type { ReferenceImage, StudioUIMessage } from "../agent/tools.ts";
+import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import type { NodeId } from "./doc.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
 
 export type RunState = { status: "working" } | { status: "failed"; error: string };
+
+/**
+ * What the user sends: text and reference images, either of which may be empty but not both. Claude
+ * thinks at `effort`, or at the route's default when it is not given. `variations` is how many
+ * nodes the prompt makes, each its own run; one when it is not given.
+ */
+export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; effort?: Effort; variations?: Variations };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -76,18 +83,32 @@ export class Runs {
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
   /**
-   * Send `text` and the reference images from `from`: an art node to build on, a style to draw a
-   * new piece in, or nothing for a new piece. Either may be empty, not both. Claude thinks at
-   * `effort`, or at the route's default when it is not given. Returns the node the turn makes.
+   * Send a prompt from `from`: an art node to build on, a style to draw new pieces in, or nothing
+   * for a new piece. Returns the nodes it makes.
    */
-  prompt(text: string, from: NodeId | null, references: ReadonlyArray<ReferenceImage> = [], effort?: Effort): NodeId {
+  prompt(from: NodeId | null, { text, references = [], effort, variations = 1 }: Prompt): Array<NodeId> {
     const { doc } = this.store.getSnapshot();
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
     const history = art ? thread(doc, art.id) : [];
     const unseen = art?.data.unseen ?? false;
     const style = parent?.kind === "style" && parent.data.text.trim() !== "" ? { title: parent.data.title, text: parent.data.text.trim() } : null;
-    const id = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`));
+    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations);
+    // The style, then images, then the text: Claude reads a prompt best that way.
+    const parts = [
+      ...(style ? [{ type: "data-style" as const, data: style }] : []),
+      ...references.map((data) => ({ type: "data-reference" as const, data })),
+      ...(text ? [{ type: "text" as const, text }] : []),
+    ];
+    ids.forEach((id, i) => {
+      const metadata: StudioMetadata = { ...(unseen && { artChanged: true }), ...(effort && { effort }), ...(variations > 1 && { variation: { index: i + 1, of: variations } }) };
+      this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
+    });
+    return ids;
+  }
+
+  /** Claude's run on `id`: a chat from the thread the node builds on, started with the message the user sent. */
+  private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">): void {
     const lease = this.studios.acquire(id);
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
 
@@ -122,16 +143,7 @@ export class Runs {
     const entry: Entry = { run: { chat, state: { status: "working" }, turnStart: history.length }, live: true, lease };
     this.runs.set(id, entry);
     this.publish();
-    void chat.sendMessage({
-      // The style, then images, then the text: Claude reads a prompt best that way.
-      parts: [
-        ...(style ? [{ type: "data-style" as const, data: style }] : []),
-        ...references.map((data) => ({ type: "data-reference" as const, data })),
-        ...(text ? [{ type: "text" as const, text }] : []),
-      ],
-      metadata: unseen || effort ? { ...(unseen && { artChanged: true }), ...(effort && { effort }) } : undefined,
-    });
-    return id;
+    void chat.sendMessage(message);
   }
 
   /** Stop Claude. The node keeps what the turn did so far. */

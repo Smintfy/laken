@@ -25,7 +25,7 @@ export function BoardEmpty() {
         </EmptyHeader>
         <EmptyContent className="pointer-events-auto items-stretch">
           {SUGGESTIONS.map((prompt) => (
-            <Button key={prompt} variant="outline" data-testid="suggestion" className="justify-between" onClick={() => getBoard().runs.prompt(prompt, null)}>
+            <Button key={prompt} variant="outline" data-testid="suggestion" className="justify-between" onClick={() => getBoard().runs.prompt(null, { text: prompt })}>
               {prompt}
               <ArrowUpRight data-icon="inline-end" />
             </Button>
