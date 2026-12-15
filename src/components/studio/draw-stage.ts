@@ -22,6 +22,7 @@ const BORDER = "rgb(229 229 229)";
 const TINT_ALPHA = 120;
 
 let checkerTile: OffscreenCanvas | undefined;
+let gridLayer: OffscreenCanvas | undefined;
 
 function context2d(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
   const ctx = canvas.getContext("2d");
@@ -75,6 +76,27 @@ function gridPath(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContex
   }
 }
 
+/** Grid lines kept only over painted pixels: the checkerboard already marks transparent ones. */
+function gridOverArt(canvas: HTMLCanvasElement, art: OffscreenCanvas, pic: Pic, z: number, ox: number, oy: number): OffscreenCanvas {
+  if (gridLayer?.width !== canvas.width || gridLayer.height !== canvas.height) {
+    gridLayer = new OffscreenCanvas(canvas.width, canvas.height);
+  }
+  const ctx = context2d(gridLayer);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.clearRect(0, 0, gridLayer.width, gridLayer.height);
+  ctx.lineWidth = 1;
+  gridPath(ctx, pic, z, ox, oy, false);
+  ctx.strokeStyle = "rgb(0 0 0 / 0.09)";
+  ctx.stroke();
+  gridPath(ctx, pic, z, ox, oy, true);
+  ctx.strokeStyle = "rgb(0 0 0 / 0.28)";
+  ctx.stroke();
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(art, ox, oy, pic.w * z, pic.h * z);
+  return gridLayer;
+}
+
 /** Paints the whole stage: the 1x image is scaled up whole, never pixel by pixel. */
 export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, change }: StageScene) {
   const ctx = canvas.getContext("2d");
@@ -100,16 +122,11 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, chan
     ctx.fillStyle = pattern;
     ctx.fillRect(ox, oy, w, h);
   }
-  ctx.drawImage(bitmap(pic), ox, oy, w, h);
+  const art = bitmap(pic);
+  ctx.drawImage(art, ox, oy, w, h);
 
   if (grid && geo.level >= GRID_MIN_ZOOM) {
-    ctx.lineWidth = 1;
-    gridPath(ctx, pic, z, ox, oy, false);
-    ctx.strokeStyle = "rgb(0 0 0 / 0.09)";
-    ctx.stroke();
-    gridPath(ctx, pic, z, ox, oy, true);
-    ctx.strokeStyle = "rgb(0 0 0 / 0.28)";
-    ctx.stroke();
+    ctx.drawImage(gridOverArt(canvas, art, pic, z, ox, oy), 0, 0);
   }
 
   if (change?.changes?.length && change.w === pic.w && change.h === pic.h) {
