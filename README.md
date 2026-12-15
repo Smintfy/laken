@@ -36,6 +36,8 @@ The steered tab sends its answers to the server under its other loopback name. A
 
 Both endpoints answer only requests that name this machine, so a deployed Laken refuses them. Those checks read request headers, which another computer can fake, so `pnpm dev` listens on `127.0.0.1` only. `pnpm dev -H 0.0.0.0` opens the server to your network again, and with it the board and your Anthropic credits to anyone on that network.
 
+On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken, it moves to the next free one, as Next does. When you named the port with `-p` or `PORT`, it stops instead.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
