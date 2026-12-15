@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toEdgeId } from "../../src/lib/board/doc.ts";
+import { baseOf } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, baseEdge, board, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
+import { art, artData, baseEdge, board, id, say, style, styleEdge, styled, talk, usesEdge } from "./support.ts";
 
 const doc = board([art("root")], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -39,11 +40,13 @@ test("style/patch changes a style, and returns the same board for an art node, a
   assert.equal(reduce(doc, { type: "art/patch", id: id("look"), patch: { source: "x" } }), doc);
 });
 
-test("removing a style keeps the art drawn in it and drops the edge between them", () => {
-  const doc = styled();
-  assert.deepEqual(doc.edges, [styleEdge("look", "chef")]);
+test("removing a style keeps the art drawn in it, which loses only the edge from it and keeps its thread", () => {
+  let doc = reduce(styled(), { type: "art/patch", id: id("chef"), patch: { turn: talk("chef") } });
+  doc = reduce(doc, { type: "node/add", node: art("knight", { turn: talk("knight") }), edges: [styleEdge("look", "knight")] });
+  doc = reduce(doc, { type: "node/add", node: art("taller", { turn: talk("taller") }), edges: [baseEdge("chef", "taller")] });
   const next = reduce(doc, { type: "node/remove", id: id("look") });
-  assert.deepEqual([Object.keys(next.nodes), next.edges], [["chef"], []]);
+  assert.deepEqual([Object.keys(next.nodes), next.edges], [["chef", "knight", "taller"], [baseEdge("chef", "taller")]]);
+  assert.deepEqual(["chef", "knight", "taller"].map((n) => thread(next, id(n))), [talk("chef"), talk("knight"), talk("chef", "taller")]);
 });
 
 test("node/add wires the new node's inputs together with the node", () => {
@@ -67,10 +70,24 @@ test("removing a node whose art another was made with keeps that node and drops 
   assert.deepEqual([Object.keys(next.nodes), next.edges.slice(-1)], [["root", "a", "a1", "b", "room"], [baseEdge("b", "room")]]);
 });
 
-test("node/remove takes every dependent and every edge touching them", () => {
-  const next = reduce(doc, { type: "node/remove", id: id("a") });
-  assert.deepEqual(Object.keys(next.nodes), ["root", "b", "solo"]);
-  assert.deepEqual(next.edges, [baseEdge("root", "b")]);
+const chain = board([art("1", { turn: talk("1") })], [art("2", { turn: talk("2") }), "1"], [art("3", { turn: talk("3") }), "2"], [art("4", { turn: talk("4") }), "3"], [art("5", { turn: talk("5") }), "4"]);
+
+test("removing the middle of a chain takes only that node and its edges; the next node becomes a head with the same thread", () => {
+  const next = reduce(chain, { type: "node/remove", id: id("3") });
+  assert.deepEqual([Object.keys(next.nodes), next.edges], [["1", "2", "4", "5"], [baseEdge("1", "2"), baseEdge("4", "5")]]);
+  assert.deepEqual([baseOf(next, id("4")), artData(next, id("4")).inherited, artData(next, id("5")).inherited], [null, talk("1", "2", "3"), []]);
+  assert.deepEqual([thread(next, id("4")), thread(next, id("5"))], [talk("1", "2", "3", "4"), talk("1", "2", "3", "4", "5")]);
+});
+
+test("removing a node with several children makes each of them a head that keeps the whole conversation before it", () => {
+  const forked = reduce(chain, { type: "node/add", node: art("3b", { turn: talk("3b") }), edges: [baseEdge("2", "3b")] });
+  const next = reduce(forked, { type: "node/remove", id: id("2") });
+  assert.deepEqual(next.edges, [baseEdge("3", "4"), baseEdge("4", "5")]);
+  assert.deepEqual(["3", "3b"].map((n) => [artData(next, id(n)).inherited, thread(next, id(n))]), [
+    [talk("1", "2"), talk("1", "2", "3")],
+    [talk("1", "2"), talk("1", "2", "3b")],
+  ]);
+  assert.deepEqual(thread(next, id("5")), talk("1", "2", "3", "4", "5"));
 });
 
 test("edges into a fixed input are neither drawn nor removed by hand", () => {

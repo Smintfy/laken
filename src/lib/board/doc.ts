@@ -65,6 +65,11 @@ export interface ArtData {
   source: string;
   /** The conversation turn that made this node: the user's prompt and Claude's replies. Empty when made by hand. */
   turn: ReadonlyArray<StudioUIMessage>;
+  /**
+   * The conversation this node was built on, kept in the node once there is no parent to read it
+   * from: its parent was deleted, or it was copied without it. Empty while it has a parent.
+   */
+  inherited: ReadonlyArray<StudioUIMessage>;
   /** The source has content Claude has not seen: written by hand, or edited since Claude last read or wrote it. */
   unseen: boolean;
   /** From the last build that loaded, so the board can draw the node without building it. */

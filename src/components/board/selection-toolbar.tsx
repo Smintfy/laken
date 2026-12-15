@@ -4,7 +4,6 @@ import { NodeToolbar, Position } from "@xyflow/react";
 import { BrushCleaning, Copy, Maximize2, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { NodeId } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/store";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
@@ -15,10 +14,10 @@ export const TOOLBAR_ROOM = 28 + OFFSET;
 
 /**
  * What can be done with the selected nodes, over all of them. Only one art node opens, and only
- * several are tidied up. `onDelete` asks before anything is deleted. It has to be rendered inside
- * React Flow.
+ * several are tidied up. Delete does not ask: undo brings the nodes back. It has to be rendered
+ * inside React Flow.
  */
-export function SelectionToolbar({ onDelete }: { onDelete: (ids: ReadonlyArray<NodeId>) => void }) {
+export function SelectionToolbar() {
   const { store } = getBoard();
   const { doc, view } = useBoardSnapshot();
   if (view.mode !== "board" || view.selected.length === 0) { return null; }
@@ -45,7 +44,7 @@ export function SelectionToolbar({ onDelete }: { onDelete: (ids: ReadonlyArray<N
           <Copy data-icon="inline-start" />
           Duplicate
         </Button>
-        <Button variant="outline" size="sm" data-testid="node-delete" onClick={() => onDelete(selected)}>
+        <Button variant="outline" size="sm" data-testid="node-delete" onClick={() => store.remove(selected)}>
           <Trash2 data-icon="inline-start" />
           Delete
         </Button>

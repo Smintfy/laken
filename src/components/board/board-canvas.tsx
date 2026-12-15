@@ -8,20 +8,9 @@ import type { RefObject } from "react";
 
 import { Hint } from "@/components/editor/hint";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
-import type { BoardNode, NodeId, NodeKind, Viewport } from "@/lib/board/doc";
-import { dependents } from "@/lib/board/graph";
+import type { NodeId, Viewport } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
@@ -66,30 +55,6 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
   return target.matches(".react-flow__pane") ? "board" : "other";
 }
 
-/** What a delete loses, said of one node of a kind and of several. */
-const LOST: Record<NodeKind, { one: string; several: string }> = {
-  art: {
-    one: "Its art and conversation are deleted. Undo brings them back until you reload the page.",
-    several: "Their art and conversations are deleted. Undo brings them back until you reload the page.",
-  },
-  style: {
-    one: "Its text is deleted. Art made in this style stays. Undo brings it back until you reload the page.",
-    several: "Their text is deleted. Art made in these styles stays. Undo brings it back until you reload the page.",
-  },
-};
-const LOST_MIXED = "Their art, conversations and text are deleted. Undo brings them back until you reload the page.";
-
-type DeleteQuestion = { ids: ReadonlyArray<NodeId>; title: string; text: string };
-
-/** Asks before `nodes` go, along with the `dependentCount` nodes made from them. */
-function deleteQuestion(nodes: ReadonlyArray<BoardNode>, dependentCount: number): DeleteQuestion {
-  const one = nodes.length === 1;
-  const kind = nodes.every((n) => n.kind === nodes[0].kind) ? nodes[0].kind : null;
-  const lost = kind === null ? LOST_MIXED : LOST[kind][one ? "one" : "several"];
-  const made = dependentCount === 0 ? "" : `${dependentCount === 1 ? "1 node" : `${dependentCount} nodes`} made from ${one ? "it" : "them"} ${dependentCount === 1 ? "is" : "are"} deleted too. `;
-  return { ids: nodes.map((n) => n.id), title: one ? "Delete this node?" : `Delete ${nodes.length} nodes?`, text: made + lost };
-}
-
 /**
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
  * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
@@ -117,9 +82,6 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
   const [initialViewport] = useState(viewport);
-  const [pendingDelete, setPendingDelete] = useState<DeleteQuestion | null>(null);
-  // Kept apart from what is pending, so the dialog's text stays put while it closes.
-  const [asking, setAsking] = useState(false);
 
   const gesture = useRef<Gesture>(PLAIN);
   // Bringing nodes into sight while a box is drawn would pan the board under it.
@@ -129,15 +91,6 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
-
-  /** Always asks: a deleted node takes its conversation with it, and undo lasts only until a reload. */
-  function requestDelete(ids: ReadonlyArray<NodeId>) {
-    const { doc: current } = store.getSnapshot();
-    const nodes = ids.flatMap((id) => (current.nodes[id] ? [current.nodes[id]] : []));
-    if (nodes.length === 0) { return; }
-    setPendingDelete(deleteQuestion(nodes, dependents(current, nodes.map((n) => n.id)).length));
-    setAsking(true);
-  }
 
   /** Selects `ids`. A node cannot be both the one a prompt is sent from and one it brings in. */
   function choose(ids: ReadonlyArray<NodeId>) {
@@ -177,7 +130,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
       }
     }
     if (selection !== null && started.kind === "select") { choose([...started.kept, ...selection]); }
-    if (removed.length > 0) { requestDelete(removed); }
+    if (removed.length > 0) { store.remove(removed); }
   }
 
   const width = useViewportStore((s) => s.width);
@@ -247,114 +200,89 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   }, []);
 
   return (
-    <>
-      <div
-        className="absolute inset-0"
-        data-testid="board-canvas"
-        onPointerDownCapture={(event) => {
-          // React Flow does not end a box whose pointer is cancelled; a box only starts after this.
+    <div
+      className="absolute inset-0"
+      data-testid="board-canvas"
+      onPointerDownCapture={(event) => {
+        // React Flow does not end a box whose pointer is cancelled; a box only starts after this.
+        boxing.current = false;
+        const at = pointedAt(event.target);
+        const { view: shown } = store.getSnapshot();
+        // A Cmd- or Ctrl-click in a text field of a card belongs to the field.
+        if (at === "node" && (event.metaKey || event.ctrlKey) && !handlesOwnKeys(event.target)) { gesture.current = { kind: "attach", dragged: false }; }
+        else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected, dragged: false }; }
+        else { gesture.current = PLAIN; }
+      }}
+      onKeyDownCapture={(event) => {
+        // A key can select a focused node too, and that is never a click. A held modifier repeats.
+        if (!MODIFIER_KEYS.has(event.key)) { gesture.current = PLAIN; }
+        // React Flow moves the selected nodes with the arrow keys, and no drag ends those moves. A held key is one step.
+        if (event.key.startsWith("Arrow") && !event.repeat && !handlesOwnKeys(event.target)) { store.seal(); }
+      }}
+    >
+      <ReactFlow<BoardFlowNode>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onNodeClick={(event, node) => {
+          const { kind, dragged } = gesture.current;
+          if (dragged) { return; }
+          const id = toNodeId(node.id);
+          if (kind === "attach") { onToggleAttached(id); }
+          // React Flow keeps several selected when one of them is clicked, so they drag together. A click that moves nothing picks that one, as Figma does.
+          else if (!event.shiftKey) { choose([id]); }
+        }}
+        onNodeDragStart={() => {
+          gesture.current = { ...gesture.current, dragged: true };
+          store.seal();
+        }}
+        onNodeDragStop={() => store.seal()}
+        {...DRAG[tool]}
+        selectionMode={SelectionMode.Partial}
+        onSelectionStart={() => {
+          boxing.current = true;
+        }}
+        onSelectionEnd={() => {
           boxing.current = false;
-          const at = pointedAt(event.target);
-          const { view: shown } = store.getSnapshot();
-          // A Cmd- or Ctrl-click in a text field of a card belongs to the field.
-          if (at === "node" && (event.metaKey || event.ctrlKey) && !handlesOwnKeys(event.target)) { gesture.current = { kind: "attach", dragged: false }; }
-          else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected, dragged: false }; }
-          else { gesture.current = PLAIN; }
         }}
-        onKeyDownCapture={(event) => {
-          // A key can select a focused node too, and that is never a click. A held modifier repeats.
-          if (!MODIFIER_KEYS.has(event.key)) { gesture.current = PLAIN; }
-          // React Flow moves the selected nodes with the arrow keys, and no drag ends those moves. A held key is one step.
-          if (event.key.startsWith("Arrow") && !event.repeat && !handlesOwnKeys(event.target)) { store.seal(); }
+        onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
+        onMoveEnd={(_, next) => {
+          store.setViewport(next);
+          store.setSight(sightAt(next));
         }}
+        // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.
+        nodesConnectable={false}
+        deleteKeyCode={DELETE_KEYS}
+        edgesFocusable={false}
+        multiSelectionKeyCode="Shift"
+        // A held selection key would start a box even over a node, which takes Shift-clicks from the nodes.
+        selectionKeyCode={null}
+        panOnScroll
+        // React Flow's default moves the board half as far as the fingers.
+        panOnScrollSpeed={1}
+        zoomOnDoubleClick={false}
+        defaultViewport={initialViewport ?? undefined}
+        fitView={initialViewport === null}
+        fitViewOptions={FIT}
+        minZoom={0.1}
       >
-        <ReactFlow<BoardFlowNode>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onNodeClick={(event, node) => {
-            const { kind, dragged } = gesture.current;
-            if (dragged) { return; }
-            const id = toNodeId(node.id);
-            if (kind === "attach") { onToggleAttached(id); }
-            // React Flow keeps several selected when one of them is clicked, so they drag together. A click that moves nothing picks that one, as Figma does.
-            else if (!event.shiftKey) { choose([id]); }
-          }}
-          onNodeDragStart={() => {
-            gesture.current = { ...gesture.current, dragged: true };
-            store.seal();
-          }}
-          onNodeDragStop={() => store.seal()}
-          {...DRAG[tool]}
-          selectionMode={SelectionMode.Partial}
-          onSelectionStart={() => {
-            boxing.current = true;
-          }}
-          onSelectionEnd={() => {
-            boxing.current = false;
-          }}
-          onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
-          onMoveEnd={(_, next) => {
-            store.setViewport(next);
-            store.setSight(sightAt(next));
-          }}
-          // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.
-          nodesConnectable={false}
-          deleteKeyCode={DELETE_KEYS}
-          edgesFocusable={false}
-          multiSelectionKeyCode="Shift"
-          // A held selection key would start a box even over a node, which takes Shift-clicks from the nodes.
-          selectionKeyCode={null}
-          panOnScroll
-          // React Flow's default moves the board half as far as the fingers.
-          panOnScrollSpeed={1}
-          zoomOnDoubleClick={false}
-          defaultViewport={initialViewport ?? undefined}
-          fitView={initialViewport === null}
-          fitViewOptions={FIT}
-          minZoom={0.1}
-        >
-          <Panel position="bottom-left">
-            <div className="flex flex-col gap-1">
-              <Hint label="Zoom in" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => void flow.zoomIn()} />}>
-                <Plus />
-              </Hint>
-              <Hint label="Zoom out" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => void flow.zoomOut()} />}>
-                <Minus />
-              </Hint>
-              <Hint label="Fit to view" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Fit to view" onClick={() => void flow.fitView(FIT)} />}>
-                <Maximize />
-              </Hint>
-            </div>
-          </Panel>
-          <SelectionToolbar onDelete={requestDelete} />
-        </ReactFlow>
-        {empty && <BoardEmpty />}
-      </div>
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent data-testid="delete-dialog">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{pendingDelete?.title}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDelete?.text}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              data-testid="delete-confirm"
-              onClick={() => {
-                if (pendingDelete) { store.remove(pendingDelete.ids); }
-                setAsking(false);
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+        <Panel position="bottom-left">
+          <div className="flex flex-col gap-1">
+            <Hint label="Zoom in" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => void flow.zoomIn()} />}>
+              <Plus />
+            </Hint>
+            <Hint label="Zoom out" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => void flow.zoomOut()} />}>
+              <Minus />
+            </Hint>
+            <Hint label="Fit to view" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Fit to view" onClick={() => void flow.fitView(FIT)} />}>
+              <Maximize />
+            </Hint>
+          </div>
+        </Panel>
+        <SelectionToolbar />
+      </ReactFlow>
+      {empty && <BoardEmpty />}
+    </div>
   );
 }

@@ -32,7 +32,7 @@ export function lineage(doc: BoardDoc, id: NodeId): Array<BoardNode> {
   return chain;
 }
 
-/** Every node made from any of `ids`, directly or not, other than `ids` themselves. They cannot outlive them. */
+/** Every node made from any of `ids`, directly or not, other than `ids` themselves. */
 export function dependents(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<NodeId> {
   const seen = new Set(ids);
   const queue = [...seen];

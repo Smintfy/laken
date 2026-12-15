@@ -71,6 +71,7 @@ type Moment = { doc: BoardDoc; view: BoardView };
 /**
  * How an action enters the history. Art is written by Claude, by builds and in the code editor,
  * which has an undo of its own; the board's undo takes back structure only, so art is never a step.
+ * What a node was built on is structure: only removing and adding nodes write it.
  */
 function entryOf(action: BoardAction): Entry {
   switch (action.type) {
@@ -91,12 +92,17 @@ function entryOf(action: BoardAction): Entry {
   }
 }
 
-/** `doc` with the art its nodes have on `live`. A node not on `live` keeps the art it had when it went, as nothing can write to it while it is gone. */
+/**
+ * `doc` with the art its nodes have on `live`. A node not on `live` keeps the art it had when it
+ * went, as nothing can write to it while it is gone. What a node was built on stays as `doc` has
+ * it, to match the edges `doc` has: a node linked to its parent again must not hold its parent's
+ * conversation too.
+ */
 function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   const nodes: Record<NodeId, BoardNode> = {};
   for (const node of Object.values(doc.nodes)) {
     const now = live.nodes[node.id];
-    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: now.data } : node;
+    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: { ...now.data, inherited: node.data.inherited } } : node;
   }
   return { ...doc, nodes };
 }
@@ -125,7 +131,7 @@ function broughtIn(node: BoardNode): Link {
 
 /** What a prompt's node starts with when it is made from `parent`: its art, and the link from `parent`, if any. */
 function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
-  const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
+  const empty: ArtData = { title, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
@@ -225,7 +231,7 @@ export class BoardStore {
   /** A new root made by hand. It becomes the active node. */
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
-    const data: ArtData = { ...seed, turn: [], unseen: seed.source !== "", preview: null, built: null };
+    const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", activating(this.snapshot.view, id, "art"));
     return id;
   }
@@ -284,7 +290,7 @@ export class BoardStore {
     return made;
   }
 
-  /** Removes the nodes and everything made from them, in one change. */
+  /** Removes the nodes, and only them, in one change. A node made from one of them keeps the conversation it was built on. */
   remove(ids: ReadonlyArray<NodeId>): void {
     this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step");
   }

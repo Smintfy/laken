@@ -2,14 +2,16 @@
 // trust what was read back, and the import of the single-file studio that came before the board.
 // storage-idb.ts does the IndexedDB calls.
 import { z } from "zod";
-import type { StudioUIMessage } from "../agent/tools.ts";
 import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, newNodeId, nodeIdSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, StyleNode, Viewport } from "./doc.ts";
-import { inputTaken } from "./graph.ts";
+import { dependents, inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 
-/** A node as stored: an art node's turn lives in a store of its own, because it can be megabytes. */
-export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, "turn"> }) | StyleNode;
+/** An art node's conversation: its turn, and what it was built on. Either can be megabytes, so they live in a store of their own. */
+type Said = Pick<ArtData, "turn" | "inherited">;
+
+/** A node as stored, without its conversation. */
+export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, keyof Said> }) | StyleNode;
 
 export interface BoardMeta {
   title: string;
@@ -17,7 +19,7 @@ export interface BoardMeta {
   viewport: Viewport | null;
 }
 
-/** A board as read back, nodes joined with their turns. */
+/** A board as read back, nodes joined with their conversations. */
 export interface StoredBoard {
   title: string;
   edges: Array<Edge>;
@@ -28,7 +30,7 @@ export interface StoredBoard {
 export interface BoardWrites {
   meta?: BoardMeta;
   nodes: Array<StoredNode>;
-  turns: Array<{ id: NodeId; turn: ReadonlyArray<StudioUIMessage> }>;
+  turns: Array<{ id: NodeId } & Said>;
   /** Nodes to delete, with their turns. */
   remove: Array<NodeId>;
 }
@@ -67,7 +69,9 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
     const before = saved.doc.nodes[node.id];
     if (before === node) { continue; }
     writes.nodes.push(storedNode(node));
-    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn)) { writes.turns.push({ id: node.id, turn: node.data.turn }); }
+    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn || before.data.inherited !== node.data.inherited)) {
+      writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited });
+    }
   }
   for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
   return meta || writes.nodes.length || writes.remove.length ? writes : null;
@@ -109,25 +113,26 @@ const nodeSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
 ]);
-const turnSchema = z.object({
-  id: nodeIdSchema,
-  turn: z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) })),
-});
+const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
+// Saved before a node could outlive its parent: it was built on nothing.
+const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]) });
 
 /**
  * The board from what the three stores held, or null when they hold no board. Records that do
  * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
- * conversation.
+ * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
  */
 export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown> }): StoredBoard | null {
   if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
   const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? { title: DEFAULT_BOARD_TITLE, edges: [], viewport: null };
-  const turns = new Map<NodeId, Array<StudioUIMessage>>();
+  const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
-    const turn = turnSchema.safeParse(record);
+    const parsed = turnSchema.safeParse(record);
+    if (!parsed.success) { continue; }
+    const { id, turn, inherited } = parsed.data;
     // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- checking parts against today's tool schemas would drop a node's history whenever a tool changes; the chat route validates every message before Claude sees it
-    if (turn.success) { turns.set(turn.data.id, turn.data.turn as unknown as Array<StudioUIMessage>); }
+    said.set(id, { turn, inherited } as unknown as Said);
   }
 
   let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title };
@@ -135,7 +140,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     const parsed = nodeSchema.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
     const stored = parsed.data;
-    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, turn: turns.get(stored.id) ?? [] } } : stored;
+    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [] }) } } : stored;
     doc = reduce(doc, { type: "node/add", node });
   }
 
@@ -155,7 +160,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   doc = { ...doc, edges };
-  for (const id of orphans) { doc = reduce(doc, { type: "node/remove", id }); }
+  for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), viewport: meta.viewport };
 }
@@ -180,7 +185,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
     viewport: null,
     nodes: [{
       id: newNodeId(), kind: "art", position: { x: 0, y: 0 },
-      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], unseen: true, preview: null, built: null },
+      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null },
     }],
   };
 }

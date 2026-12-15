@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 export const id = toNodeId;
 
 export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }): ArtNode {
-  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], unseen: false, preview: null, built: null, ...data } };
+  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, ...data } };
 }
 
 export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }): StyleNode {
@@ -47,3 +47,6 @@ export function styled(look: Partial<StyleData> = {}, chef = { x: 304, y: 0 }): 
 }
 
 export const say = (role: "user" | "assistant", text: string, n = text): StudioUIMessage => ({ id: n, role, parts: [{ type: "text", text }] });
+
+/** A turn for each of `names`, in order: the user asks for it, and Claude draws it. */
+export const talk = (...names: Array<string>): Array<StudioUIMessage> => names.flatMap((n) => [say("user", `draw ${n}`), say("assistant", `drew ${n}`)]);

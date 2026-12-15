@@ -111,6 +111,26 @@ test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat g
   assert.deepEqual([node(next).data.source, store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node])], [SLIME, [[id, next]]]);
 });
 
+test("a prompt from a node whose parent was deleted sends the whole conversation it was built on", async () => {
+  const { runs, store, requests } = await setup(say("A slime."), say("Now blue."), say("Round."));
+  const [slime] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => runs.getSnapshot().size === 0);
+  const [blue] = runs.prompt(slime, { text: "make it blue" });
+  await until(() => runs.getSnapshot().size === 0);
+  store.remove([slime]);
+
+  const [round] = runs.prompt(blue, { text: "make it round" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(outline(requests[2]), [
+    ["user", ["text:draw a slime"]],
+    ["assistant", ["step-start", "text:A slime."]],
+    ["user", ["text:make it blue"]],
+    ["assistant", ["step-start", "text:Now blue."]],
+    ["user", ["text:make it round"]],
+  ]);
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node]), [[blue, round]]);
+});
+
 test("a prompt from a style draws a new piece wired from it, and carries the style ahead of the text into every later version", async () => {
   const { runs, store, requests } = await setup(say("A chef."), say("Taller."), say("A knight."));
   const look = store.addStyle();

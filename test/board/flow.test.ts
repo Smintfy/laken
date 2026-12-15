@@ -89,7 +89,7 @@ test("moving a node replaces only that node", () => {
 test("each node knows the ports its edges use, so only those are drawn", () => {
   const used = reduce(doc, { type: "edge/add", edge: usesEdge("c", "b") });
   assert.deepEqual(createFlowMapping().nodes(used, [], []).map((n) => [n.id, n.data.wired]), [["a", ["art"]], ["b", ["base", "uses"]], ["c", ["art"]]]);
-  assert.deepEqual(createFlowMapping().nodes(reduce(used, { type: "node/remove", id: id("a") }), [], []).map((n) => [n.id, n.data.wired]), [["c", []]]);
+  assert.deepEqual(createFlowMapping().nodes(reduce(used, { type: "node/remove", id: id("a") }), [], []).map((n) => [n.id, n.data.wired]), [["b", ["uses"]], ["c", ["art"]]]);
 });
 
 test("bringing a node into the prompt, or wiring it, replaces only that node", () => {
