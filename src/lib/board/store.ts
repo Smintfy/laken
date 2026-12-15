@@ -16,8 +16,8 @@ import { builtOn } from "./thread.ts";
 
 /**
  * Only an art node opens: the focus view is its studio. On the board any number of nodes are
- * selected, each once. `reveal` is what an action of several just made or moved, which the board
- * brings into sight along with a node selected alone.
+ * selected, each once. `reveal` is what an action of several just made or moved, or several nodes
+ * shown to the user, which the board brings into sight along with a node selected alone.
  */
 export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
@@ -209,6 +209,16 @@ export class BoardStore {
   select(ids: ReadonlyArray<NodeId>): void {
     const { nodes } = this.snapshot.doc;
     this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id] !== undefined) });
+  }
+
+  /**
+   * Selects `ids`, those on the board, and brings them all into sight, even when they are selected
+   * already: the board shows the user what someone points them at.
+   */
+  show(ids: ReadonlyArray<NodeId>): void {
+    const { nodes } = this.snapshot.doc;
+    const shown = [...new Set(ids)].filter((id) => nodes[id] !== undefined);
+    this.set({ view: { mode: "board", selected: shown, ...(shown.length > 1 && { reveal: shown }) } });
   }
 
   focus(id: NodeId): void {

@@ -5,13 +5,13 @@ import { ArtError, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
-import { ascii, packSheet, preview, previewScale } from "../core/render.ts";
+import { ascii, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
 import { loadSource } from "./load.ts";
 import type { ArtConsole } from "./load.ts";
 import { buildOutputs } from "./outputs.ts";
 import { encodePng } from "./png.ts";
-import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, PreviewImage, Rect, SheetInfo } from "./protocol.ts";
+import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, PreviewImage, PreviewOptions, Rect, SheetInfo } from "./protocol.ts";
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
@@ -21,15 +21,23 @@ const MAX_ANIM_FRAMES = 240;
 const PREVIEW_TARGET_SIDE = 1568;
 const PREVIEW_MAX_SIDE = 2000;
 const PREVIEW_MAX_FRAMES = 8;
+/** A preview of a region is a zoom, so it may go past previewScale's usual most to show single pixels large. */
+const ZOOM_MAX_SCALE = 32;
+
+/** The whole pixels of a w x h image that `region` covers. Throws when it covers none. */
+function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
+  const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(iw, x0 + Math.max(0, Math.floor(w))), y1 = Math.min(ih, y0 + Math.max(0, Math.floor(h)));
+  if (x1 <= x0 || y1 <= y0) { throw new ArtError(`region [${x}, ${y}, ${w}, ${h}] is outside the ${iw}x${ih} image`); }
+  return [x0, y0, x1 - x0, y1 - y0];
+}
 
 /**
  * Cut an ascii dump down to a region, keeping the real x/y of every pixel. A dump is one or two
  * ruler lines behind a 4-space margin, then a row per y behind its number.
  */
-function cropAscii(text: string, img: Img, [x, y, w, h]: Rect): string {
-  const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
-  const x1 = Math.min(img.w, x0 + Math.max(0, Math.floor(w))), y1 = Math.min(img.h, y0 + Math.max(0, Math.floor(h)));
-  if (x1 <= x0 || y1 <= y0) { throw new ArtError(`region [${x}, ${y}, ${w}, ${h}] is outside the ${img.w}x${img.h} image`); }
+function cropAscii(text: string, img: Img, region: Rect): string {
+  const [x0, y0, w, h] = clip(region, img.w, img.h), x1 = x0 + w, y1 = y0 + h;
   const lines = text.split("\n");
   const rulers = lines.length - img.h;
   const cut = (line: string, margin: number) => line.slice(0, margin) + line.slice(margin + x0, margin + x1);
@@ -160,21 +168,37 @@ export class Session {
     return `frame ${frame} (${f.ms}ms)\n${dump(f.img)}`;
   }
 
-  preview(name: string): PreviewImage {
+  preview(name: string, { rulers = false, region, frame }: PreviewOptions = {}): PreviewImage {
     const project = this.loaded();
     const b = project.build(name);
     const { w, h } = b.img;
-    if (Math.max(w, h) > PREVIEW_MAX_SIDE) {
-      throw new ArtError(`'${name}' is ${w}x${h}, too large to show as one image (the limit is ${PREVIEW_MAX_SIDE} pixels a side)`);
+    const cut = region ? clip(region, w, h) : undefined;
+    const [cx, cy, cw, ch] = cut ?? [0, 0, w, h];
+    if (Math.max(cw, ch) > PREVIEW_MAX_SIDE) {
+      throw new ArtError(`${cut ? `the region of '${name}'` : `'${name}'`} is ${cw}x${ch}, too large to show as one image (the limit is ${PREVIEW_MAX_SIDE} pixels a side)`);
     }
     const loop = b.anim ? project.frames(name) : [];
+    if (frame !== undefined && frame >= Math.max(1, loop.length)) {
+      throw new ArtError(loop.length > 0 ? `'${name}' has frames 0 to ${loop.length - 1}, not ${frame}` : `'${name}' is not an anim, so it has no frame ${frame}`);
+    }
     // An anim shows as a strip of frames, evenly sampled so the strip still fits at 1x.
-    const room = Math.floor((PREVIEW_TARGET_SIDE + 1) / (w + 1));
-    const count = project.assets.get(name)?.kind === "anim" ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
-    const picked = Array.from({ length: count }, (_, i) => loop[Math.floor((i * loop.length) / count)]?.img ?? b.img);
-    const shown = count > 1 ? packSheet(picked.map((img) => ({ name: "", img })), count, 1).sheet : picked[0];
-    const scale = Math.max(1, Math.min(previewScale(b.img), Math.floor(PREVIEW_TARGET_SIDE / Math.max(shown.w, shown.h))));
-    return { name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(preview(shown, scale)) };
+    const room = Math.floor((PREVIEW_TARGET_SIDE + 1) / (cw + 1));
+    const count = frame === undefined && project.assets.get(name)?.kind === "anim" ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
+    const picked = frame === undefined
+      ? Array.from({ length: count }, (_, i) => loop[Math.floor((i * loop.length) / count)]?.img ?? b.img)
+      : [loop[frame]?.img ?? b.img];
+    const frames = cut ? picked.map((img) => img.sub(cx, cy, cw, ch)) : picked;
+    const shown = count > 1 ? packSheet(frames.map((img) => ({ name: "", img })), count, 1).sheet : frames[0];
+    const most = cut ? previewScale(frames[0], 768, ZOOM_MAX_SCALE) : previewScale(b.img);
+    const scale = Math.max(1, Math.min(most, Math.floor(PREVIEW_TARGET_SIDE / Math.max(shown.w, shown.h))));
+    // Rulers count x from each frame's left edge, so the grid's darker columns do too.
+    const grid = preview(shown, scale, rulers ? cw + 1 : Infinity, [cx, cy]);
+    // A zoom numbers every pixel the numbers have room for; a whole asset only every 8th, where the grid's darker lines fall.
+    const img = rulers ? withRulers(grid, scale, cw, { frames: count, origin: [cx, cy], minStep: cut ? 1 : 8 }) : grid;
+    return {
+      name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(img),
+      ...(cut ? { region: cut } : null), ...(frame === undefined ? null : { frame }),
+    };
   }
 
   exportAsset(name: string, format: "png" | "gif", scale: number): ExportFile {

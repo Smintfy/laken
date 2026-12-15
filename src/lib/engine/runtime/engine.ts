@@ -1,7 +1,7 @@
 // The engine as the worker runs it: a function of source text with a small cache of built files.
 // Every call builds its source if the cache does not hold it, so an answer is the same whether the
 // cache is warm, evicted, or the worker was just restarted.
-import type { EngineApi, EngineBuild, EngineCall, EngineMethod, Rect } from "./protocol.ts";
+import type { EngineApi, EngineBuild, EngineCall, EngineMethod, PreviewOptions, Rect } from "./protocol.ts";
 import { Session } from "./session.ts";
 
 /** A built file holds its whole traced project, which is large. */
@@ -42,8 +42,8 @@ export class Engine implements EngineApi {
     return this.session(source).ascii(name, frame, region);
   }
 
-  preview(source: string, name: string) {
-    return this.session(source).preview(name);
+  preview(source: string, name: string, options?: PreviewOptions) {
+    return this.session(source).preview(name, options);
   }
 
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number) {

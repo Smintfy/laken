@@ -89,9 +89,10 @@ export class Runs {
   /**
    * Send a prompt from `from`: an art node to build on, a style to draw new pieces in, or nothing
    * for a new piece. The art and the style of the nodes it brings in go with it. Returns the nodes
-   * it makes.
+   * it makes. A node Claude is still working on cannot be prompted from: its turn is not written yet.
    */
   prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1 }: Prompt): Array<NodeId> {
+    if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
     const { doc } = this.store.getSnapshot();
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
@@ -159,6 +160,8 @@ export class Runs {
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
+    // The chat holds the prompt now. Written at once, so a page closed before Claude's first step does not lose it.
+    this.writeTurn(entry, id, chat.messages);
   }
 
   /** Stop Claude. The node keeps what the turn did so far. */

@@ -98,6 +98,15 @@ export interface AssetPayload {
   steps: Array<PaintStep>;
 }
 
+export interface PreviewOptions {
+  /** Number the art pixels along the top and left. */
+  rulers?: boolean;
+  /** Show only this part of the asset, zoomed in further than a whole asset would be. */
+  region?: Rect;
+  /** For an anim: show only this frame (0-based), instead of a strip of frames. */
+  frame?: number;
+}
+
 export interface PreviewImage {
   name: string;
   /** Size of the asset itself, in art pixels. */
@@ -109,6 +118,10 @@ export interface PreviewImage {
   frames: number;
   /** Frames in one loop of the asset; 1 when it is still. */
   totalFrames: number;
+  /** The part shown, when a region was asked for: clipped to the asset, in whole art pixels. */
+  region?: Rect;
+  /** The one frame shown, when a frame was asked for. */
+  frame?: number;
   png: Uint8Array;
 }
 
@@ -138,9 +151,10 @@ export interface EngineApi {
   ascii(source: string, name: string, frame?: number, region?: Rect): string;
   /**
    * Upscaled preview with a pixel grid and a checkerboard behind transparency, sized for a
-   * vision model: no side longer than 2000 screen pixels.
+   * vision model: no side longer than 2000 screen pixels. `rulers` numbers its art pixels along
+   * the top and left.
    */
-  preview(source: string, name: string): PreviewImage;
+  preview(source: string, name: string, options?: PreviewOptions): PreviewImage;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };

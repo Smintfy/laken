@@ -112,7 +112,7 @@ export class ArtStudio {
       if (this.file.read()?.source === source) { this.write({ unseen: false }); }
     },
     engine: {
-      preview: (name) => this.onLoaded((source) => this.client.preview(source, name)),
+      preview: (name, options) => this.onLoaded((source) => this.client.preview(source, name, options)),
       ascii: (name, frame, region) => this.onLoaded((source) => this.client.ascii(source, name, frame, region)),
     },
   };

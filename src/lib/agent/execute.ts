@@ -1,7 +1,7 @@
 // Runs Claude's tool calls in the browser, against the art file and the engine the user is
 // looking at.
 import { EngineCallError } from "../engine/runtime/client.ts";
-import type { BuildState, PreviewImage, Rect } from "../engine/runtime/protocol.ts";
+import type { BuildState, PreviewImage, PreviewOptions, Rect } from "../engine/runtime/protocol.ts";
 import { MAX_ASCII_CHARS, MAX_PREVIEWS, MAX_TRACE_PIXELS } from "./config.ts";
 import { base64 } from "./reference.ts";
 import { buildReport } from "./report.ts";
@@ -19,7 +19,7 @@ export interface StudioHost {
   markSeen(source: string): void;
   /** Questions about the art file as it was last built. */
   readonly engine: {
-    preview(name: string): Promise<PreviewImage>;
+    preview(name: string, options?: PreviewOptions): Promise<PreviewImage>;
     ascii(name: string, frame?: number, region?: Rect): Promise<string>;
   };
 }
@@ -58,12 +58,16 @@ export type ToolOutcome = {
 
 const messageOf = (e: unknown) => (e instanceof EngineCallError || e instanceof Error ? e.message : String(e));
 
-async function previews(host: StudioHost, names: Array<string>): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
+/** Upscaled previews of the named assets, as Claude is shown them, with a note for each that cannot be shown. */
+export async function previewAssets(host: StudioHost, names: ReadonlyArray<string>, options?: PreviewOptions): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
   const out: Array<PreviewOutput> = [], notes: Array<string> = [];
   for (const name of names.slice(0, MAX_PREVIEWS)) {
     try {
-      const p = await host.engine.preview(name);
-      out.push({ name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames, png: base64(p.png) });
+      const p = await host.engine.preview(name, options);
+      out.push({
+        name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames,
+        ...(p.region ? { region: p.region } : null), ...(p.frame === undefined ? null : { frame: p.frame }), png: base64(p.png),
+      });
     } catch (error) {
       notes.push(`Could not show '${name}': ${messageOf(error)}`);
     }
@@ -71,16 +75,31 @@ async function previews(host: StudioHost, names: Array<string>): Promise<{ previ
   return { previews: out, notes };
 }
 
+/** An asset printed as palette keys with x/y rulers, or why it was not: it failed, or it is too long to read at once. */
+export async function asciiDump(host: StudioHost, name: string, { frame, region }: { frame?: number; region?: Rect }): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  let text: string;
+  try {
+    text = await host.engine.ascii(name, frame, region);
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+  if (text.length > MAX_ASCII_CHARS) {
+    return { ok: false, error: `'${name}' prints as ${text.length} characters, too much to read at once (the limit is ${MAX_ASCII_CHARS}). Pass region [x, y, w, h] to print the part you need${frame === undefined ? ", and frame to print one frame of an anim" : ""}.` };
+  }
+  return { ok: true, text };
+}
+
 async function applyAndReport(host: StudioHost, source: string, view: Array<string> | undefined): Promise<ArtOutput> {
   const state = await host.applySource(source);
   // Not the file as it is now: the user may have typed while this built.
   host.markSeen(source);
   const { text, assets, errors } = buildReport(state, host.file);
-  const shown = state.status === "loaded" && view?.length ? await previews(host, view) : { previews: [], notes: [] };
+  const shown = state.status === "loaded" && view?.length ? await previewAssets(host, view) : { previews: [], notes: [] };
   return { report: [text, ...shown.notes].join("\n"), assets, errors, previews: shown.previews };
 }
 
-function numbered(source: string, file: string): string {
+/** The file with each line prefixed by its number and a tab, as Claude reads it. */
+export function numbered(source: string, file: string): string {
   if (source === "") { return `(${file} is empty)`; }
   return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
 }
@@ -102,19 +121,10 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
       return { ok: true, toolName: call.toolName, output: await applyAndReport(host, next, view) };
     }
     case "view_assets":
-      return { ok: true, toolName: call.toolName, output: await previews(host, call.input.names) };
+      return { ok: true, toolName: call.toolName, output: await previewAssets(host, call.input.names) };
     case "ascii_asset": {
-      const { name, frame, region } = call.input;
-      let text: string;
-      try {
-        text = await host.engine.ascii(name, frame, region);
-      } catch (error) {
-        return fail(messageOf(error));
-      }
-      if (text.length > MAX_ASCII_CHARS) {
-        return fail(`'${name}' prints as ${text.length} characters, too much to read at once (the limit is ${MAX_ASCII_CHARS}). Pass region [x, y, w, h] to print the part you need${frame === undefined ? ", and frame to print one frame of an anim" : ""}.`);
-      }
-      return { ok: true, toolName: call.toolName, output: text };
+      const dump = await asciiDump(host, call.input.name, call.input);
+      return dump.ok ? { ok: true, toolName: call.toolName, output: dump.text } : fail(dump.error);
     }
     case "read_art": {
       const source = host.getSource();

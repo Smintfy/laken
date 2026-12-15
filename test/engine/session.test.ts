@@ -102,6 +102,8 @@ test("ascii, preview and exports read the build", () => {
   const p = s.preview("a");
   assert.deepEqual([p.w, p.h, p.scale, p.frames, p.totalFrames], [2, 1, 16, 1, 1]);
   assert.deepEqual(pngSize(p.png), [32, 16]);
+  // Rulers add a margin on the left for the widest y number ("0" plus 2 on each side) and on top for a line of digits.
+  assert.deepEqual(pngSize(s.preview("a", { rulers: true }).png), [10 + 32, 14 + 16]);
   // An anim's preview lays its frames side by side with a 1px gap.
   assert.deepEqual([s.preview("spin").frames, ...pngSize(s.preview("spin").png)], [2, 48, 16]);
 
@@ -160,6 +162,30 @@ test("ascii can print one frame or a region with the image's real coordinates", 
   // Row numbers from 1000 on are a character wider; the pixels must not shift with them.
   const tall = new Session(`use("pico8")\nsprite("tall", { w: 12, h: 1003 }, px(11, 999, "8"), px(11, 1001, "7"))`);
   assert.equal(tall.ascii("tall", undefined, [9, 999, 3, 3]), "region x 9..11, y 999..1001\n     1 \n    901\n999 ..8\n1000 ...\n1001 ..7");
+});
+
+test("a preview can zoom into a region, even of an asset too large to show whole, or show one frame of an anim", () => {
+  const s = new Session([
+    `use("pico8")`,
+    `sprite("a", { w: 12, h: 3 }, px(11, 2, "8"), px(10, 1, "7"))`,
+    `anim("b", { w: 2, h: 1, frames: 2 }, (c) => c.px(c.frame, 0, "8"))`,
+    `scene("huge", { w: 2001, h: 10 })`,
+  ].join("\n"));
+  // The region is clipped to the asset, then zoomed past the 16x a whole asset stops at.
+  const zoom = s.preview("a", { region: [9, 1, 5, 2] });
+  assert.deepEqual([zoom.region, zoom.scale, ...pngSize(zoom.png)], [[9, 1, 3, 2], 32, 96, 64]);
+  assert.deepEqual(pngSize(s.preview("a", { region: [9, 1, 3, 2], rulers: true }).png), [10 + 96, 14 + 64]);
+  assert.throws(() => s.preview("a", { region: [20, 0, 2, 2] }), /region \[20, 0, 2, 2\] is outside the 12x3 image/);
+  const corner = s.preview("huge", { region: [1990, 0, 11, 10] });
+  assert.deepEqual([corner.region, corner.scale, ...pngSize(corner.png)], [[1990, 0, 11, 10], 32, 352, 320]);
+  assert.throws(() => s.preview("huge", { region: [0, 0, 2001, 1] }), /the region of 'huge' is 2001x1, too large/);
+  // An anim's region is cut from every frame of its strip.
+  const strip = s.preview("b", { region: [1, 0, 1, 1] });
+  assert.deepEqual([strip.frames, ...pngSize(strip.png)], [2, 96, 32]);
+  const one = s.preview("b", { frame: 1 });
+  assert.deepEqual([one.frame, one.frames, one.totalFrames, ...pngSize(one.png)], [1, 1, 2, 32, 16]);
+  assert.throws(() => s.preview("b", { frame: 2 }), /'b' has frames 0 to 1, not 2/);
+  assert.throws(() => s.preview("a", { frame: 1 }), /'a' is not an anim, so it has no frame 1/);
 });
 
 test("an error the file throws while running keeps its line, even when it is a SyntaxError", () => {

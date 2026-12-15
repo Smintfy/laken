@@ -1,0 +1,150 @@
+// What an outside agent can do on the board, and the wire between the server and the tab that
+// does it. The server registers these tools and relays each call whole; the tab runs it against
+// its board (steer.ts) and answers with what the agent reads. Both sides import this module.
+import { z } from "zod";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
+import { nodeIdSchema } from "../board/doc.ts";
+import { projectIdSchema } from "../board/projects.ts";
+
+/** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
+const MAX_WAIT_SECONDS = 240;
+
+const node = nodeIdSchema.describe("A node id, as read_board gives it.");
+const nodes = (max: number) => z.array(node).min(1).max(max);
+const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
+const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
+
+/** Every tool the outside agent sees. The server registers each one; steer.ts runs each one. */
+export const STEER_TOOLS = {
+  read_board: {
+    description:
+      "Read the user's Laken board: the user's projects, each a board of its own, and which one is open; then the open board's " +
+      "title, whether it is saved, what the user has selected or open, and one line per node with its id, kind, title, style, the " +
+      "nodes it uses, build counts and status. Art nodes are listed under the node they were made from. Call this first: the other " +
+      "tools take the ids it gives, and work on the open project.",
+    input: z.object({}),
+    annotations: { readOnlyHint: true },
+  },
+  open_project: {
+    description:
+      "Open another of the user's projects in the Laken tab, as the project menu does, so the other tools work on its board. " +
+      "Runs in the project left keep going. Returns the board opened, as read_board does.",
+    input: z.object({ id: projectIdSchema.describe("A project id, as read_board gives it.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  prompt: {
+    description:
+      "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
+      "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
+      "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
+      "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
+      "working then is reported as working: call look with wait_seconds to keep waiting for it.",
+    input: z.object({
+      from: node.nullable().describe("An art node to build on (its art and conversation carry over), a style node to draw a new piece in, or null for a new piece."),
+      text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes to bring in: art nodes for the model to use, and at most one style.`),
+      model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
+      effort: z.enum(EFFORTS).optional().describe(
+        "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
+        "model's default, and the answer says so. The model's default when left out.",
+      ),
+      variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own take on the prompt. 1 when left out."),
+      wait_seconds: wait(120).describe("How long to wait for the new nodes before answering."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  },
+  look: {
+    description:
+      "Look at nodes. For an art node: its status, the last reply and the model that gave it, every asset with its kind and size, build errors, and " +
+      "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
+      "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
+      "at each frame). With region, a preview shows only that part, zoomed in further. With as text, each asset comes as rows of " +
+      `palette keys instead of an image. With source, also ${ART_FILE} with line numbers. For a style ` +
+      "node: its title and text. With wait_seconds, it first waits up to that long for nodes still working.",
+    input: z.object({
+      nodes: nodes(8),
+      wait_seconds: wait(0).describe("How long to wait for nodes still working before answering."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of each node's main asset."),
+      region: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]).optional()
+        .describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
+      frame: z.number().int().min(0).optional().describe("For an anim: only this frame (0-based), instead of a strip of frames or, as text, every frame."),
+      as: z.enum(["image", "text"]).optional().describe(
+        `How to show each asset. image, the default: an upscaled preview. text: rows of ${ART_FILE}'s palette keys with x and y ` +
+        "rulers, '.' for transparent and '?' for a color outside the palette; exact and far cheaper than an image, but large art " +
+        "needs a region.",
+      ),
+      source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  write_style: {
+    description:
+      "Make a style node, or change one. A style is a look to draw in: a prompt sent from it, or that brings it in, carries its text " +
+      "to the model that draws. Without id it makes a new style, which needs text. With id it changes that style's title, text, or both. " +
+      "Returns the style's id.",
+    input: z.object({
+      id: node.optional().describe("The style to change. Leave it out to make a new style."),
+      title: z.string().max(MAX_STYLE_TITLE).optional().describe("A short name for the style."),
+      text: z.string().max(MAX_STYLE_TEXT).optional().describe("The look, as instructions for the model that draws: size, outline, palette, shading."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  duplicate: {
+    description:
+      "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
+      "carries on; a style copy keeps its title and text. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "Returns the copies' ids.",
+    input: z.object({ nodes: nodes(50) }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  remove: {
+    description: "Delete the nodes named, and only them: a node made from one of them stays, with the conversation it was built on. Returns the nodes removed.",
+    input: z.object({ nodes: nodes(50) }),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  show: {
+    description:
+      "Point the user at nodes: select them on the board and bring them into sight. With open and a single art node, open that node " +
+      "in its studio instead.",
+    input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+} as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
+
+export type SteerToolName = keyof typeof STEER_TOOLS;
+export const STEER_TOOL_NAMES = Object.keys(STEER_TOOLS).filter((name): name is SteerToolName => name in STEER_TOOLS);
+export type SteerInput<N extends SteerToolName> = z.output<(typeof STEER_TOOLS)[N]["input"]>;
+export type SteerCall = { [N in SteerToolName]: { tool: N; input: SteerInput<N> } }[SteerToolName];
+
+const callShape = z.object({ tool: z.enum(STEER_TOOL_NAMES), input: z.unknown() });
+
+/** A call read off the wire, parsed by its own tool's schema. Throws when it is not one. */
+export function parseCall(raw: unknown): SteerCall {
+  const { tool, input } = callShape.parse(raw);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate STEER_TOOLS[tool] to SteerInput of that tool; the input was just parsed by that very schema
+  return { tool, input: STEER_TOOLS[tool].input.parse(input) } as SteerCall;
+}
+
+/** What the agent reads: text, and PNG images in base64. The same blocks as an MCP tool result. */
+export const steerResultSchema = z.object({
+  content: z.array(z.discriminatedUnion("type", [
+    z.object({ type: z.literal("text"), text: z.string() }),
+    z.object({ type: z.literal("image"), mimeType: z.literal("image/png"), data: z.base64() }),
+  ])),
+  isError: z.boolean().optional(),
+});
+export type SteerResult = z.infer<typeof steerResultSchema>;
+
+export const callIdSchema = z.uuid().brand<"CallId">();
+export type CallId = z.infer<typeof callIdSchema>;
+export const newCallId = (): CallId => callIdSchema.parse(crypto.randomUUID());
+
+/** Server to tab, one SSE data frame each: a call to run. */
+export type ToTab = { id: CallId; call: SteerCall };
+/** The call is parsed on its own, so the tab can answer one it cannot read. */
+export const toTabSchema = z.object({ id: callIdSchema, call: z.unknown() });
+
+/** Tab to server, one POST each: what a call came to. */
+export const fromTabSchema = z.object({ id: callIdSchema, result: steerResultSchema });
+export type FromTab = z.infer<typeof fromTabSchema>;
