@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cellAt, geometry, viewReducer } from "../../src/components/studio/viewport.ts";
+import { cellAt, geometry, resolveView, viewReducer } from "../../src/components/studio/viewport.ts";
 import type { Stage, View } from "../../src/components/studio/viewport.ts";
 
 const art = { width: 320, height: 180 };
 const stageAt = (dpr: number): Stage => ({ width: 1280, height: 800, dpr });
-const at = (zoom: View["zoom"], pan = { x: 0, y: 0 }): View => ({ target: "a", zoom, pan });
+const at = (zoom: number | "fit", pan = { x: 0, y: 0 }): View => (zoom === "fit" ? { mode: "fit", target: "a" } : { mode: "zoomed", target: "a", zoom, pan });
 
 test("at any pixel ratio the image is drawn on whole device pixels", () => {
   for (const dpr of [1, 1.25, 1.5, 2, 2.2, 3]) {
@@ -47,4 +47,29 @@ test("zooming keeps the art pixel under the pointer in place", () => {
   const after = geometry(view, stage, art);
   assert.equal(after.level, 3);
   assert.deepEqual(cellAt(after, art, anchor), { x: 100, y: 40 });
+});
+
+test("a pan from fit keeps the fitted level and moves the image", () => {
+  const stage = stageAt(1);
+  const fitted = geometry(at("fit"), stage, art);
+  const view = viewReducer(at("fit"), { type: "pan", target: "a", delta: { x: 12, y: -5 }, stage, art });
+  const after = geometry(view, stage, art);
+  assert.equal(after.level, fitted.level);
+  assert.deepEqual(after.origin, { x: fitted.origin.x + 12, y: fitted.origin.y - 5 });
+});
+
+test("another asset shows fitted, and fit lets go of the zoom and the pan", () => {
+  const stage = stageAt(1);
+  const fitted = geometry(at("fit"), stage, art);
+  const zoomed = viewReducer(at(8, { x: 30, y: 30 }), { type: "pan", target: "a", delta: { x: 1, y: 1 }, stage, art });
+  assert.deepEqual(geometry(resolveView(zoomed, "b"), stage, art), fitted);
+  assert.deepEqual(geometry(viewReducer(zoomed, { type: "fit", target: "a" }), stage, art), fitted);
+  const other = viewReducer(zoomed, { type: "pan", target: "b", delta: { x: 3, y: 0 }, stage, art });
+  assert.deepEqual(geometry(other, stage, art).origin, { x: fitted.origin.x + 3, y: fitted.origin.y });
+});
+
+test("zoom past the largest level returns the view it was given", () => {
+  const stage = stageAt(1);
+  const largest = at(64);
+  assert.equal(viewReducer(largest, { type: "zoom", target: "a", direction: 1, stage, art }), largest);
 });

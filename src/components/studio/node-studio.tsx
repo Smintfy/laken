@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowLeft, History, PanelRight } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useMachineReducer } from "glimse/reducer";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Hint } from "@/components/editor/hint";
@@ -16,11 +17,12 @@ import { groupAssets, neighbor } from "./asset-groups";
 import { AssetPanel } from "./asset-panel";
 import { CanvasStage } from "./canvas-stage";
 import { CodeView } from "./code-view";
+import { exportArtMachine, exportNotice } from "./export-art";
+import type { ExportJob } from "./export-art";
 import { ExportMenu } from "./export-menu";
 import type { ExportTarget } from "./export-menu";
 import { NodeHistory } from "./node-history";
 import { Notice } from "./notice";
-import type { NoticeValue } from "./notice";
 import { StageEmpty } from "./stage-empty";
 import { StageStatus } from "./stage-status";
 import { Transport } from "./transport";
@@ -66,7 +68,8 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
   const [display, setDisplay] = useState<Display>({ animate: true, grid: true, highlight: true });
   const [filter, setFilter] = useState("");
   const [hover, setHover] = useState<Vec | null>(null);
-  const [notice, setNotice] = useState<NoticeValue | null>(null);
+  const [exported, dispatchExport] = useMachineReducer(exportArtMachine, { status: "idle" }, { input: { studio } });
+  const notice = exportNotice(exported);
 
   const assets = useMemo(() => (build?.status === "loaded" ? build.assets : []), [build]);
   const info = assets.find((a) => a.name === selected) ?? null;
@@ -81,7 +84,6 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
     const name = neighbor(groups, selected, direction);
     if (name !== null) { studio.select(name); }
   }
-  const dismissNotice = useCallback(() => setNotice(null), []);
 
   const toggleDisplay = (key: keyof Display) => setDisplay((d) => ({ ...d, [key]: !d[key] }));
   useShortcuts({
@@ -115,10 +117,10 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
         onHistoryOpenChange={onHistoryOpenChange}
         mode={mode}
         onModeChange={setMode}
-        studio={studio}
         exportTarget={exportTarget}
         canExportAll={assets.length > 0}
-        onNotice={setNotice}
+        exporting={exported.status === "exporting"}
+        onExport={(job) => dispatchExport({ type: "export", job })}
         panelOpen={panelOpen}
         onPanelOpenChange={setPanelOpen}
       />
@@ -145,7 +147,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
             ) : (
               <CodeView studio={studio} source={source} build={build} building={state.building} />
             )}
-            {notice !== null && <Notice notice={notice} onDismiss={dismissNotice} />}
+            {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
           </div>
           {/* Muted under the canvas, so the composer sits on the stage. */}
           <div className={cn("flex shrink-0 justify-center p-3", mode === "canvas" ? "bg-muted" : "border-t")}>
@@ -245,15 +247,15 @@ type OpenNodeHeaderProps = {
   onHistoryOpenChange: (open: boolean) => void;
   mode: Mode;
   onModeChange: (mode: Mode) => void;
-  studio: ArtStudio;
   exportTarget: ExportTarget | null;
   canExportAll: boolean;
-  onNotice: (notice: NoticeValue) => void;
+  exporting: boolean;
+  onExport: (job: ExportJob) => void;
   panelOpen: boolean;
   onPanelOpenChange: (open: boolean) => void;
 };
 
-function OpenNodeHeader({ title, historyOpen, onHistoryOpenChange, mode, onModeChange, studio, exportTarget, canExportAll, onNotice, panelOpen, onPanelOpenChange }: OpenNodeHeaderProps) {
+function OpenNodeHeader({ title, historyOpen, onHistoryOpenChange, mode, onModeChange, exportTarget, canExportAll, exporting, onExport, panelOpen, onPanelOpenChange }: OpenNodeHeaderProps) {
   const { store } = getBoard();
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
@@ -296,7 +298,7 @@ function OpenNodeHeader({ title, historyOpen, onHistoryOpenChange, mode, onModeC
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <ExportMenu studio={studio} target={exportTarget} canExportAll={canExportAll} onNotice={onNotice} />
+      <ExportMenu target={exportTarget} canExportAll={canExportAll} busy={exporting} onExport={onExport} />
       <Hint
         label={panelOpen ? "Hide assets" : "Show assets"}
         side="bottom"

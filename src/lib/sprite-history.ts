@@ -1,14 +1,18 @@
-import { emptyPixels, isBlank, paint } from "./sprite";
-import type { Pixels, Point } from "./sprite";
+import { defineReducerMachine } from "glimse/reducer";
+
+import { emptyPixels, isBlank, paint } from "./sprite.ts";
+import type { Pixels, Point } from "./sprite.ts";
 
 const HISTORY_LIMIT = 200;
 
-export type DocState = {
+type History = {
   pixels: Pixels;
   past: ReadonlyArray<Pixels>;
   future: ReadonlyArray<Pixels>;
-  strokeBase: Pixels | null;
 };
+
+/** While a stroke is drawn, `base` is the sprite as it was when the stroke started: undo goes back to it in one step. */
+export type DocState = (History & { status: "idle" }) | (History & { status: "stroking"; base: Pixels });
 
 export type DocAction =
   | { type: "strokeStart" }
@@ -19,56 +23,41 @@ export type DocAction =
   | { type: "clear" };
 
 export function createDoc(pixels: Pixels): DocState {
-  return { pixels, past: [], future: [], strokeBase: null };
+  return { status: "idle", pixels, past: [], future: [] };
 }
 
-function commit(state: DocState, previous: Pixels, pixels: Pixels): DocState {
-  return {
-    pixels,
-    past: [...state.past, previous].slice(-HISTORY_LIMIT),
-    future: [],
-    strokeBase: null,
-  };
+function commit(state: History, previous: Pixels, pixels: Pixels): DocState {
+  return { status: "idle", pixels, past: [...state.past, previous].slice(-HISTORY_LIMIT), future: [] };
 }
 
-export function docReducer(state: DocState, action: DocAction): DocState {
-  switch (action.type) {
-    case "strokeStart":
-      return state.strokeBase === null ? { ...state, strokeBase: state.pixels } : state;
-    case "paint": {
-      if (state.strokeBase === null) { return state; }
-      const pixels = paint(state.pixels, action.points, action.color);
-      return pixels === state.pixels ? state : { ...state, pixels };
-    }
-    case "strokeEnd":
-      if (state.strokeBase === null) { return state; }
-      if (state.strokeBase === state.pixels) { return { ...state, strokeBase: null }; }
-      return commit(state, state.strokeBase, state.pixels);
-    case "undo": {
-      const previous = state.past.at(-1);
-      if (state.strokeBase !== null || previous === undefined) { return state; }
-      return {
-        pixels: previous,
-        past: state.past.slice(0, -1),
-        future: [state.pixels, ...state.future],
-        strokeBase: null,
-      };
-    }
-    case "redo": {
-      if (state.strokeBase !== null || state.future.length === 0) { return state; }
-      return {
-        pixels: state.future[0],
-        past: [...state.past, state.pixels],
-        future: state.future.slice(1),
-        strokeBase: null,
-      };
-    }
-    case "clear":
-      if (state.strokeBase !== null || isBlank(state.pixels)) { return state; }
-      return commit(state, state.pixels, emptyPixels());
-    default: {
-      const exhaustive: never = action;
-      return exhaustive;
-    }
-  }
-}
+/** Undo, redo and clear wait until a stroke ends. */
+export const spriteMachine = defineReducerMachine<DocState, DocAction>()({
+  id: "sprite",
+  discriminant: "status",
+  states: {
+    idle: {
+      on: {
+        strokeStart: (state) => ({ ...state, status: "stroking", base: state.pixels }),
+        undo: (state) => {
+          const previous = state.past.at(-1);
+          if (previous === undefined) { return state; }
+          return { status: "idle", pixels: previous, past: state.past.slice(0, -1), future: [state.pixels, ...state.future] };
+        },
+        redo: (state) => {
+          if (state.future.length === 0) { return state; }
+          return { status: "idle", pixels: state.future[0], past: [...state.past, state.pixels], future: state.future.slice(1) };
+        },
+        clear: (state) => (isBlank(state.pixels) ? state : commit(state, state.pixels, emptyPixels())),
+      },
+    },
+    stroking: {
+      on: {
+        paint: (state, event) => {
+          const pixels = paint(state.pixels, event.points, event.color);
+          return pixels === state.pixels ? state : { ...state, pixels };
+        },
+        strokeEnd: ({ base, pixels, past, future }) => (base === pixels ? { status: "idle", pixels, past, future } : commit({ pixels, past, future }, base, pixels)),
+      },
+    },
+  },
+});

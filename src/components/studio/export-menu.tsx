@@ -13,51 +13,22 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ExportFile } from "@/lib/engine/runtime/protocol";
-import type { ArtStudio } from "@/lib/studio/art-studio";
+import type { ExportJob } from "./export-art";
 
 export type ExportTarget = { name: string; w: number; h: number; animated: boolean };
 
 type ExportMenuProps = {
-  studio: ArtStudio;
   target: ExportTarget | null;
   canExportAll: boolean;
-  onNotice: (notice: { tone: "error" | "info"; text: string }) => void;
+  /** While a file is made, the menu waits for it. */
+  busy: boolean;
+  onExport: (job: ExportJob) => void;
 };
 
 const PNG_SCALES = [1, 4, 8] as const;
 const GIF_SCALES = [1, 4] as const;
 
-function download(file: ExportFile) {
-  const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.mime }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
-}
-
-export function ExportMenu({ studio, target, canExportAll, onNotice }: ExportMenuProps) {
-  async function run(what: string, job: () => Promise<ExportFile>) {
-    try {
-      download(await job());
-    } catch (error) {
-      onNotice({ tone: "error", text: `Could not export ${what}. ${error instanceof Error ? error.message : String(error)}` });
-    }
-  }
-
-  async function exportAll() {
-    try {
-      const { file, errors } = await studio.exportAll();
-      download(file);
-      if (errors.length > 0) {
-        onNotice({ tone: "info", text: `Exported everything except ${errors.length} asset${errors.length === 1 ? "" : "s"} with errors.` });
-      }
-    } catch (error) {
-      onNotice({ tone: "error", text: `Could not export the zip. ${error instanceof Error ? error.message : String(error)}` });
-    }
-  }
-
+export function ExportMenu({ target, canExportAll, busy, onExport }: ExportMenuProps) {
   const size = (scale: number) => (target ? `${target.w * scale} × ${target.h * scale}` : "");
 
   return (
@@ -76,8 +47,8 @@ export function ExportMenu({ studio, target, canExportAll, onNotice }: ExportMen
             <DropdownMenuItem
               key={scale}
               data-testid={`export-png-${scale}`}
-              disabled={target === null}
-              onClick={() => target && void run(`${target.name}.png`, () => studio.exportAsset(target.name, "png", scale))}
+              disabled={target === null || busy}
+              onClick={() => target && onExport({ kind: "asset", name: target.name, format: "png", scale })}
             >
               {scale}×
               <DropdownMenuShortcut>{size(scale)}</DropdownMenuShortcut>
@@ -92,7 +63,8 @@ export function ExportMenu({ studio, target, canExportAll, onNotice }: ExportMen
               <DropdownMenuItem
                 key={scale}
                 data-testid={`export-gif-${scale}`}
-                onClick={() => void run(`${target.name}.gif`, () => studio.exportAsset(target.name, "gif", scale))}
+                disabled={busy}
+                onClick={() => onExport({ kind: "asset", name: target.name, format: "gif", scale })}
               >
                 {scale}×
                 <DropdownMenuShortcut>{size(scale)}</DropdownMenuShortcut>
@@ -101,7 +73,7 @@ export function ExportMenu({ studio, target, canExportAll, onNotice }: ExportMen
           </DropdownMenuGroup>
         )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem data-testid="export-all" disabled={!canExportAll} onClick={() => void exportAll()}>
+        <DropdownMenuItem data-testid="export-all" disabled={!canExportAll || busy} onClick={() => onExport({ kind: "all" })}>
           Everything
           <DropdownMenuShortcut>.zip</DropdownMenuShortcut>
         </DropdownMenuItem>
