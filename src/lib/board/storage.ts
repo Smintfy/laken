@@ -83,6 +83,11 @@ export function writesFor(board: StoredBoard): BoardWrites {
   return { nodes: [], turns: [], remove: [], ...writes, meta: { title: board.title, edges: board.edges, viewport: board.viewport } };
 }
 
+/** A board with nothing on it yet. */
+export function emptyBoard(title: string): StoredBoard {
+  return { title, edges: [], nodes: [], viewport: null };
+}
+
 export function boardState(stored: StoredBoard): BoardState {
   return {
     doc: { title: stored.title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges: stored.edges },
@@ -163,6 +168,11 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), viewport: meta.viewport };
+}
+
+/** The title a stored meta record gives its board, as parseBoard reads it. */
+export function metaTitle(meta: unknown): string {
+  return metaSchema.safeParse(meta ?? {}).data?.title ?? DEFAULT_BOARD_TITLE;
 }
 
 /** Where the single-file studio kept its document. */

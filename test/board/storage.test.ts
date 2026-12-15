@@ -112,6 +112,14 @@ test("a style and the edge into the piece drawn in it are written and read back;
   });
 });
 
+/** `records` as IndexedDB keeps them: each tagged with its project. */
+const tagged = <T extends object>(records: Array<T>) => records.map((record) => ({ ...record, project: "game-a" }));
+
+test("records tagged with the project they are kept under read back without the tag", () => {
+  const writes = writesFor({ title: "Cats", edges: [styleEdge("look", "chef")], viewport: null, nodes: [style("look"), art("chef", { turn: [say("user", "a chef")] })] });
+  assert.deepEqual(parseBoard({ meta: writes.meta, nodes: tagged(writes.nodes), turns: tagged(writes.turns) })?.nodes, [style("look"), art("chef", { turn: [say("user", "a chef")] })]);
+});
+
 test("art drawn in a style that is gone stays, without the edge; a style record that does not fit is dropped", () => {
   const board = parseBoard({
     meta: { title: "t", edges: [styleEdge("gone", "a"), styleEdge("bad", "b")], viewport: null },

@@ -32,7 +32,7 @@ import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, useBoardSnapshot } from "./use-board";
+import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
@@ -46,15 +46,24 @@ const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: 
 };
 
 export function BoardPage() {
+  const projects = useProjects();
+  if (projects.status === "loading") { return <BoardLoading />; }
+  // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
+  return <ProjectBoard key={projects.current} />;
+}
+
+function ProjectBoard() {
   const snapshot = useBoardSnapshot();
-  if (!snapshot.ready) {
-    return (
-      <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
-        <Spinner />
-      </div>
-    );
-  }
+  if (!snapshot.ready) { return <BoardLoading />; }
   return <LoadedBoard snapshot={snapshot} />;
+}
+
+function BoardLoading() {
+  return (
+    <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
+      <Spinner />
+    </div>
+  );
 }
 
 function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {

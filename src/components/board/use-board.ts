@@ -5,20 +5,40 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { createBoard } from "@/lib/board/board";
 import type { Board } from "@/lib/board/board";
 import type { NodeId } from "@/lib/board/doc";
+import { Projects } from "@/lib/board/projects";
+import type { ProjectsSnapshot } from "@/lib/board/projects";
 import type { Run } from "@/lib/board/runs";
-import { idbStorage } from "@/lib/board/storage-idb";
+import { idbProjects } from "@/lib/board/storage-idb";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { createEngineClient } from "@/lib/engine/runtime/spawn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
-let board: Board | undefined;
+let projects: Projects | undefined;
 
 /**
- * The page's board. It owns the engine worker and the open chats, so there is one for the
- * lifetime of the page. Client only: load the component that calls this with `ssr: false`.
+ * The page's projects. Their boards hold the open chats and share one engine worker, so there is
+ * one list for the lifetime of the page. Client only: load the component that calls this with
+ * `ssr: false`.
+ */
+export function getProjects(): Projects {
+  if (projects === undefined) {
+    const client = createEngineClient();
+    projects = new Projects(idbProjects(), (storage) => createBoard({ storage, client }));
+  }
+  return projects;
+}
+
+export function useProjects(): ProjectsSnapshot {
+  const list = getProjects();
+  return useSyncExternalStore(list.subscribe, list.getSnapshot, list.getSnapshot);
+}
+
+/**
+ * The open project's board. Throws while the projects load. The board UI is mounted afresh when
+ * another project opens, so each mount of it sees one board.
  */
 export function getBoard(): Board {
-  return (board ??= createBoard({ storage: idbStorage(), client: createEngineClient() }));
+  return getProjects().current();
 }
 
 export function useBoardSnapshot(): BoardSnapshot {
