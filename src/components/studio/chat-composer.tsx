@@ -242,7 +242,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                 {MODELS[model].label}
                 <ChevronDown />
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="end">
+              <DropdownMenuContent side="top" align="end" className="w-52">
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Model</DropdownMenuLabel>
                   <DropdownMenuRadioGroup
