@@ -38,14 +38,19 @@ interface Pending {
   settle(outcome: CallOutcome): void;
 }
 
+/** What the hub knows between requests. */
+interface HubState {
+  /** The open streams, oldest first. The last one steers. */
+  links: Array<Link>;
+  pending: Map<CallId, Pending>;
+}
+
+const freshState = (): HubState => ({ links: [], pending: new Map() });
+
 const encoder = new TextEncoder();
 const frame = (text: string) => encoder.encode(`${text}\n\n`);
 
-export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 15_000 }: Partial<HubTiming> = {}): Hub {
-  /** The open streams, oldest first. The last one steers. */
-  const links: Array<Link> = [];
-  const pending = new Map<CallId, Pending>();
-
+export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 15_000 }: Partial<HubTiming> = {}, { links, pending }: HubState = freshState()): Hub {
   function send(id: CallId, entry: Pending, link: Link): void {
     entry.sentTo = link;
     clearTimeout(entry.timer);
@@ -130,10 +135,16 @@ export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 1
   };
 }
 
-const KEY = Symbol.for("laken.steer");
+const STATE = Symbol.for("laken.steer.state");
 
-/** The process's hub. On globalThis: each route may load its own copy of this module, and a reload of the module must not drop the tab. */
+/**
+ * The process's hub. Its state is on globalThis, since each route may load its own copy of this
+ * module and the tab must stay connected when the module reloads. The code is this copy's, so an
+ * edit takes effect at once. Two kinds of edit wait: one to the shape of what the state holds
+ * (HubState, Pending, Link) needs a restart of the server, and an open stream runs the code it
+ * opened with until the tab connects again.
+ */
 export function steerHub(): Hub {
-  const holder: typeof globalThis & { [KEY]?: Hub } = globalThis;
-  return (holder[KEY] ??= createHub());
+  const holder: typeof globalThis & { [STATE]?: HubState } = globalThis;
+  return createHub({}, (holder[STATE] ??= freshState()));
 }

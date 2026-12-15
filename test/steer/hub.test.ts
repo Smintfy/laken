@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseCall, toTabSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
-import { createHub } from "../../src/lib/steer/hub.ts";
+import { createHub, steerHub } from "../../src/lib/steer/hub.ts";
 import type { Hub } from "../../src/lib/steer/hub.ts";
 import { sseData } from "./sse.ts";
 
@@ -62,6 +62,15 @@ test("the newest tab takes new calls while an older one answers those it holds, 
   answer(hub, id, BOARD);
   assert.deepEqual(await back, { ok: true, result: BOARD });
   await first.close();
+});
+
+test("the process's hub, got again as each request and each edit to its code gets it, reaches the tab that connected before", async () => {
+  const steering = tab(steerHub());
+  const outcome = steerHub().call(READ, live());
+  const { id } = await steering.next();
+  assert.equal(answer(steerHub(), id, BOARD), 204);
+  assert.deepEqual(await outcome, { ok: true, result: BOARD });
+  await steering.close();
 });
 
 test("a tab that closes loses the calls it held, and frees the slot", async () => {
