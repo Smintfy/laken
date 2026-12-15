@@ -4,7 +4,7 @@ import type { NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, baseEdge, id, say, style, styleEdge } from "./support.ts";
+import { art, artData, baseEdge, id, say, style, styleEdge, usesEdge } from "./support.ts";
 
 /** Resolves once the store has read the stored board, or failed to. */
 function loaded(store: BoardStore): Promise<void> {
@@ -311,4 +311,145 @@ test("a save that fails is reported, and the next change saves everything since 
   await store.flush();
   assert.equal(store.getSnapshot().storage, "ok");
   assert.deepEqual(writes.map((w) => [w.meta?.title, w.nodes.map((n) => n.id)]), [["Dogs", ["kid"]]]);
+});
+
+/** Where `ids` are on the board now. */
+const at = (store: BoardStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
+
+test("undo puts moved nodes back and redo moves them again; a drag of several nodes is one step, and a seal ends it", async () => {
+  const { store } = await ready(saved);
+  for (let x = 1; x <= 3; x++) {
+    store.dispatch({ type: "node/move", id: id("root"), position: { x, y: 0 } });
+    store.dispatch({ type: "node/move", id: id("kid"), position: { x: 304 + x, y: 0 } });
+  }
+  store.seal();
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 900, y: 0 } });
+  assert.deepEqual(at(store, id("root"), id("kid")), [{ x: 3, y: 0 }, { x: 900, y: 0 }]);
+  store.undo();
+  assert.deepEqual(at(store, id("root"), id("kid")), [{ x: 3, y: 0 }, { x: 307, y: 0 }]);
+  store.undo();
+  assert.deepEqual(at(store, id("root"), id("kid")), [{ x: 0, y: 0 }, { x: 304, y: 0 }]);
+  store.redo();
+  assert.deepEqual(at(store, id("root"), id("kid")), [{ x: 3, y: 0 }, { x: 307, y: 0 }]);
+  store.redo();
+  assert.deepEqual(at(store, id("root"), id("kid")), [{ x: 3, y: 0 }, { x: 900, y: 0 }]);
+});
+
+test("typing a style's name, down to the name it falls back to on blur, is one step", async () => {
+  const { store, node } = await ready(saved);
+  const look = store.addStyle();
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft" } });
+  store.seal();
+  for (const title of ["Kairo", "K", ""]) { store.dispatch({ type: "style/patch", id: look, patch: { title } }); }
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Style" } });
+  store.seal();
+  store.undo();
+  assert.equal(node(look).data.title, "Kairosoft");
+  store.undo();
+  assert.equal(node(look).data.title, "Style");
+  store.undo();
+  assert.equal(node(look), undefined);
+});
+
+// Game Dev styles the hat and the desk; the hat is made from the cat, and the desk uses the hat.
+const office: StoredBoard = {
+  title: "Office", viewport: null,
+  nodes: [
+    style("look", { title: "Game Dev" }),
+    art("cat", { source: "c" }),
+    art("hat", { source: "h", turn: [say("user", "a hat")] }, { x: 304, y: 0 }),
+    art("desk", { source: "d" }, { x: 608, y: 0 }),
+  ],
+  edges: [baseEdge("cat", "hat"), styleEdge("look", "desk"), usesEdge("hat", "desk"), styleEdge("look", "hat")],
+};
+
+test("undoing a delete brings back the nodes, the edges among them and to the rest in their order, and the selection", async () => {
+  const { store } = await ready(office);
+  store.select([id("cat")]);
+  store.remove([id("cat")]);
+  let { doc, view } = store.getSnapshot();
+  assert.deepEqual([Object.keys(doc.nodes), doc.edges.map((e) => e.id), view], [["look", "desk"], ["look~>desk"], { mode: "board", selected: [] }]);
+
+  store.undo();
+  ({ doc, view } = store.getSnapshot());
+  assert.deepEqual([Object.keys(doc.nodes), doc.edges.map((e) => e.id), view], [["look", "cat", "hat", "desk"], ["cat->hat", "look~>desk", "hat=>desk", "look~>hat"], { mode: "board", selected: ["cat"] }]);
+  assert.deepEqual([artData(doc, id("hat")).source, artData(doc, id("hat")).turn], ["h", [say("user", "a hat")]]);
+});
+
+test("undoing a move keeps the turn Claude wrote after it", async () => {
+  const { store } = await ready(saved);
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 9, y: 9 } });
+  store.dispatch({ type: "art/patch", id: id("kid"), patch: { turn: [say("user", "a hat")] } });
+  store.undo();
+  assert.deepEqual([at(store, id("kid")), artData(store.getSnapshot().doc, id("kid")).turn], [[{ x: 304, y: 0 }], [say("user", "a hat")]]);
+});
+
+test("undoing a prompt removes the node it made and shows its parent; redo brings the node back with the turn it had", async () => {
+  const { store, node } = await ready(saved);
+  store.select([id("root")]);
+  const [child] = store.branch(id("root"), "make it orange", 1);
+  const turn = [say("user", "make it orange"), say("assistant", "Orange.")];
+  store.dispatch({ type: "art/patch", id: child, patch: { turn } });
+  store.undo();
+  assert.deepEqual([node(child), store.getSnapshot().doc.edges, store.getSnapshot().view], [undefined, [baseEdge("root", "kid")], { mode: "board", selected: ["root"] }]);
+  store.redo();
+  assert.deepEqual([artData(store.getSnapshot().doc, child).turn, store.getSnapshot().view], [turn, { mode: "board", selected: [child] }]);
+});
+
+test("a change by the user leaves nothing to redo, even a move after undoing a move; Claude's art neither does that nor ends a drag", async () => {
+  const { store } = await ready(saved);
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 1, y: 0 } });
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { turn: [] } });
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 2, y: 0 } });
+  store.undo();
+  assert.deepEqual(at(store, id("kid")), [{ x: 304, y: 0 }]);
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { source: "s2" } });
+  store.redo();
+  assert.deepEqual([at(store, id("kid")), artData(store.getSnapshot().doc, id("root")).source], [[{ x: 2, y: 0 }], "s2"]);
+
+  store.undo();
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 5, y: 0 } });
+  store.redo();
+  assert.deepEqual(at(store, id("kid")), [{ x: 5, y: 0 }]);
+  store.undo();
+  assert.deepEqual(at(store, id("kid")), [{ x: 304, y: 0 }]);
+});
+
+test("undo and redo with nothing to go to tell no one; a change that changes nothing is no step", async () => {
+  const { store } = await ready(saved);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.undo();
+  store.redo();
+  store.dispatch({ type: "board/rename", title: "Cats" });
+  store.undo();
+  assert.equal(changes, 0);
+  store.dispatch({ type: "board/rename", title: "Dogs" });
+  store.undo();
+  store.redo();
+  store.redo();
+  assert.deepEqual([changes, store.getSnapshot().doc.title], [3, "Dogs"]);
+});
+
+test("undo and redo show the board, with what was selected then; a node that was open counts as selected", async () => {
+  const { store } = await ready(saved);
+  store.focus(id("root"));
+  const [hat] = store.branch(id("root"), "a hat", 1);
+  assert.deepEqual(store.getSnapshot().view, { mode: "focus", node: hat });
+  store.undo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().view], [["root", "kid"], { mode: "board", selected: ["root"] }]);
+  store.redo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().view], [["root", "kid", hat], { mode: "board", selected: [hat] }]);
+});
+
+test("only the last 100 steps can be undone", async () => {
+  const { store } = await ready(saved);
+  for (let n = 1; n <= 101; n++) {
+    store.dispatch({ type: "board/rename", title: `Cats ${n}` });
+    store.seal();
+  }
+  for (let n = 1; n <= 100; n++) { store.undo(); }
+  assert.equal(store.getSnapshot().doc.title, "Cats 1");
+  store.undo();
+  assert.equal(store.getSnapshot().doc.title, "Cats 1");
 });

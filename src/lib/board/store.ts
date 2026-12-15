@@ -1,10 +1,13 @@
-// The board the user works on: the document, what they are looking at, and keeping both in the
-// browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
+// The board the user works on: the document, what they are looking at, the history of the user's
+// changes, and keeping the board in the browser. The React layer subscribes to it. Every change to
+// the document goes through `reduce`; undo and redo go back to documents it made.
 import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, upstreamFirst } from "./graph.ts";
+import { History } from "./history.ts";
+import type { Entry } from "./history.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
@@ -62,6 +65,51 @@ function surviving(view: BoardView, doc: BoardDoc): BoardView {
   return { mode: "board", selected: view.selected.filter(on), ...(view.made && { made: view.made.filter(on) }) };
 }
 
+/** What the board showed at one time, kept for undo and redo to go back to. */
+type Moment = { doc: BoardDoc; view: BoardView };
+
+/**
+ * How an action enters the history. Art is written by Claude, by builds and in the code editor,
+ * which has an undo of its own; the board's undo takes back structure only, so art is never a step.
+ */
+function entryOf(action: BoardAction): Entry {
+  switch (action.type) {
+    case "board/rename":
+      return { join: "title" };
+    // A drag moves each of its nodes every frame.
+    case "node/move":
+      return { join: "move" };
+    case "style/patch":
+      return { join: `style:${action.id}` };
+    case "art/patch":
+      return "none";
+    case "node/add":
+    case "node/remove":
+    case "edge/add":
+    case "edge/remove":
+      return "step";
+  }
+}
+
+/** `doc` with the art its nodes have on `live`. A node not on `live` keeps the art it had when it went, as nothing can write to it while it is gone. */
+function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
+  const nodes: Record<NodeId, BoardNode> = {};
+  for (const node of Object.values(doc.nodes)) {
+    const now = live.nodes[node.id];
+    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: now.data } : node;
+  }
+  return { ...doc, nodes };
+}
+
+/**
+ * The view undo and redo leave the user on: the board, with what was selected then, a node that
+ * was open counting as selected. It has no `made`: going back is not making something new to bring
+ * into sight.
+ */
+function restoredView(then: BoardView): BoardView {
+  return { mode: "board", selected: then.mode === "focus" ? [then.node] : then.selected };
+}
+
 /** An edge into a prompt's node: the output it comes from and the input it goes into. */
 type Link = { from: PortRef; input: string };
 
@@ -102,6 +150,7 @@ export class BoardStore {
   private saved: BoardState | null = null;
   private saveTimer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
+  private readonly history = new History<Moment>();
   private readonly storage: BoardStorage;
 
   constructor(storage: BoardStorage) {
@@ -129,7 +178,22 @@ export class BoardStore {
   getSnapshot = (): BoardSnapshot => this.snapshot;
 
   dispatch(action: BoardAction): void {
-    this.commit([action]);
+    this.commit([action], entryOf(action));
+  }
+
+  /** Takes back the user's last change to the board. Art stays as it is now. */
+  undo(): void {
+    this.restore(this.history.undo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+  }
+
+  /** Makes again the change undo took back last. Art stays as it is now. */
+  redo(): void {
+    this.restore(this.history.redo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+  }
+
+  /** Ends a gesture, such as a drag or typing in a field: the next one is a step of its own. */
+  seal(): void {
+    this.history.seal();
   }
 
   /** Selects `ids` on the board: those on it, each once. */
@@ -162,14 +226,14 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
     const data: ArtData = { ...seed, turn: [], unseen: seed.source !== "", preview: null, built: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], activating(this.snapshot.view, id, "art"));
+    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", activating(this.snapshot.view, id, "art"));
     return id;
   }
 
   /** A new style made by hand, with no instructions yet. It becomes the selected node. */
   addStyle(): NodeId {
     const id = newNodeId();
-    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], activating(this.snapshot.view, id, "style"));
+    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], "step", activating(this.snapshot.view, id, "style"));
     return id;
   }
 
@@ -192,7 +256,7 @@ export class BoardStore {
       node: { id: ids[i], kind: "art", position, data },
       edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
-    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], made: ids });
+    this.commit(adds, "step", ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], made: ids });
     return ids;
   }
 
@@ -216,13 +280,13 @@ export class BoardStore {
       edges: doc.edges.filter((e) => e.to.node === id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
     }));
     const made = [...new Set(ids)].map(copied);
-    this.commit(adds, { mode: "board", selected: made, ...(made.length > 1 && { made }) });
+    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { made }) });
     return made;
   }
 
   /** Removes the nodes and everything made from them, in one change. */
   remove(ids: ReadonlyArray<NodeId>): void {
-    this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })));
+    this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step");
   }
 
   /** Write what has changed now, instead of after the delay. */
@@ -248,12 +312,22 @@ export class BoardStore {
     return this.writing;
   }
 
-  /** Applies `actions` as one change, which shows `view` without the nodes that are gone. */
-  private commit(actions: ReadonlyArray<BoardAction>, view: BoardView = this.snapshot.view): void {
-    if (!this.snapshot.ready) { throw new Error("the board is still loading"); }
-    const doc = actions.reduce((next, action) => reduce(next, action), this.snapshot.doc);
-    if (doc === this.snapshot.doc) { return; }
+  /** Applies `actions` as one change, which enters the history as `entry` and shows `view` without the nodes that are gone. */
+  private commit(actions: ReadonlyArray<BoardAction>, entry: Entry, view: BoardView = this.snapshot.view): void {
+    const before = this.snapshot;
+    if (!before.ready) { throw new Error("the board is still loading"); }
+    const doc = actions.reduce((next, action) => reduce(next, action), before.doc);
+    if (doc === before.doc) { return; }
+    this.history.record({ doc: before.doc, view: before.view }, entry);
     this.set({ doc, view: surviving(view, doc) });
+    this.scheduleSave();
+  }
+
+  /** Goes back or forward to `moment`, keeping the art the board holds now. Null is nowhere to go. */
+  private restore(moment: Moment | null): void {
+    if (moment === null) { return; }
+    const doc = withLiveArt(moment.doc, this.snapshot.doc);
+    this.set({ doc, view: surviving(restoredView(moment.view), doc) });
     this.scheduleSave();
   }
 

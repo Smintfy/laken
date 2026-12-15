@@ -247,6 +247,22 @@ test("removing the node mid-turn drops its run", async () => {
   assert.deepEqual([node(id), runs.getSnapshot().size, requests.length], [undefined, 0, 1]);
 });
 
+test("undoing a prompt mid-turn ends its run; redo brings the node back with what the turn had done, and no run", async () => {
+  const { runs, store, requests, aborted, node } = await setup(writeArt(SLIME), "hang");
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => requests.length === 2);
+  store.undo();
+  assert.deepEqual([node(id), runs.getSnapshot().size], [undefined, 0]);
+  await aborted;
+  store.redo();
+  assert.deepEqual([outline(node(id).data.turn), node(id).data.source, runs.getSnapshot().size, requests.length], [
+    [["user", ["text:draw a slime"]], ["assistant", ["step-start", "tool-write_art:output-available"]]],
+    SLIME,
+    0,
+    2,
+  ]);
+});
+
 test("a prompt from a node whose art Claude has not seen says so, until Claude reads it", async () => {
   const readArt: Array<UIMessageChunk> = [
     { type: "start" },
