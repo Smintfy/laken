@@ -11,10 +11,11 @@ import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
 
 /**
- * Only an art node opens: the focus view is its studio. `made` is what a prompt of several just
- * made, which the board brings into sight along with the selected node.
+ * Only an art node opens: the focus view is its studio. On the board any number of nodes are
+ * selected, each once. `made` is what an action of several just made, which the board brings into
+ * sight along with a node selected alone.
  */
-export type BoardView = { mode: "board"; selected: NodeId | null; made?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
+export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; made?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
 export interface BoardSnapshot {
   /** The stored board has been read. Nothing can change before then. */
@@ -31,14 +32,34 @@ export interface BoardSnapshot {
   storage: "ok" | "unreadable" | "failing";
 }
 
-/** The node a prompt builds on: the selected one on the board, or the open one. */
+/** The node a prompt builds on: the one node selected on the board, or the open one. None, and several, give null. */
 export function activeNode(view: BoardView): NodeId | null {
-  return view.mode === "board" ? view.selected : view.node;
+  if (view.mode === "focus") { return view.node; }
+  return view.selected.length === 1 ? view.selected[0] : null;
 }
 
 /** The view with `id` as the active node: an open art node gives way to it, and anything else is selected on the board. */
 function activating(view: BoardView, id: NodeId, kind: NodeKind): BoardView {
-  return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: id };
+  return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: [id] };
+}
+
+/** Whether two views show the same: the same open node, or the same nodes selected. What was made does not count. */
+function sameView(a: BoardView, b: BoardView): boolean {
+  if (a.mode === "focus") { return b.mode === "focus" && a.node === b.node; }
+  if (b.mode === "focus" || a.selected.length !== b.selected.length) { return false; }
+  const theirs = new Set(b.selected);
+  return a.selected.every((id) => theirs.has(id));
+}
+
+/**
+ * `view` without the nodes that are no longer on `doc`: the very same view when they all are, and
+ * the board when the open node is gone.
+ */
+function surviving(view: BoardView, doc: BoardDoc): BoardView {
+  const on = (id: NodeId) => doc.nodes[id] !== undefined;
+  if (view.mode === "focus") { return on(view.node) ? view : { mode: "board", selected: [] }; }
+  if (view.selected.every(on) && (view.made ?? []).every(on)) { return view; }
+  return { mode: "board", selected: view.selected.filter(on), ...(view.made && { made: view.made.filter(on) }) };
 }
 
 /** An edge into a prompt's node: the output it comes from and the input it goes into. */
@@ -68,6 +89,18 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
   }
 }
 
+/** A new root with the same art and no history, so a fresh conversation starts from it; or a style with the same title and text. */
+function copyOf(node: BoardNode, id: NodeId, position: Position): BoardNode {
+  switch (node.kind) {
+    case "art": {
+      const { title, source, preview, built } = node.data;
+      return { id, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } };
+    }
+    case "style":
+      return { id, kind: "style", position, data: node.data };
+  }
+}
+
 /** Until the board is measured, a new root goes at the origin. */
 const FIRST_SIGHT = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
 
@@ -75,7 +108,7 @@ const FIRST_SIGHT = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
 const SAVE_DELAY_MS = 300;
 
 export class BoardStore {
-  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: { mode: "board", selected: null }, storage: "ok" };
+  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: { mode: "board", selected: [] }, storage: "ok" };
   private listeners = new Set<() => void>();
   /** What storage holds: the state of the last save that went through. Null until loaded, and for good if loading failed. */
   private saved: BoardState | null = null;
@@ -111,8 +144,10 @@ export class BoardStore {
     this.commit([action]);
   }
 
-  select(id: NodeId | null): void {
-    this.setView({ mode: "board", selected: id !== null && this.snapshot.doc.nodes[id] ? id : null });
+  /** Selects `ids` on the board: those on it, each once. */
+  select(ids: ReadonlyArray<NodeId>): void {
+    const { nodes } = this.snapshot.doc;
+    this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id] !== undefined) });
   }
 
   focus(id: NodeId): void {
@@ -122,7 +157,7 @@ export class BoardStore {
   /** Back to the board, with the node that was open selected. */
   unfocus(): void {
     const { view } = this.snapshot;
-    if (view.mode === "focus") { this.setView({ mode: "board", selected: view.node }); }
+    if (view.mode === "focus") { this.setView({ mode: "board", selected: [view.node] }); }
   }
 
   setViewport(viewport: Viewport): void {
@@ -169,32 +204,32 @@ export class BoardStore {
       node: { id: ids[i], kind: "art", position, data },
       edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
-    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from, made: ids });
+    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], made: ids });
     return ids;
   }
 
-  /** A new root with the same art and no history, so a fresh conversation starts from it; or a copy of a style. */
-  duplicate(id: NodeId): NodeId {
-    const node = this.snapshot.doc.nodes[id];
-    if (!node) { throw new Error(`node ${id} is not on the board`); }
-    const copy = newNodeId();
-    const position = placeBeside(this.snapshot.doc, id);
-    switch (node.kind) {
-      case "art": {
-        const { title, source, preview, built } = node.data;
-        this.commit([{ type: "node/add", node: { id: copy, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } } }], activating(this.snapshot.view, copy, "art"));
-        break;
-      }
-      case "style":
-        this.commit([{ type: "node/add", node: { id: copy, kind: "style", position, data: node.data } }], activating(this.snapshot.view, copy, "style"));
-        break;
-    }
-    return copy;
+  /**
+   * A copy of each node, each beside its original, made in one change. The board shows the copies
+   * selected, and brings several into sight.
+   */
+  duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
+    let placed = this.snapshot.doc;
+    const copies = ids.map((id) => {
+      const node = placed.nodes[id];
+      if (!node) { throw new Error(`node ${id} is not on the board`); }
+      const copy = copyOf(node, newNodeId(), placeBeside(placed, id));
+      // Each copy is placed around the ones before it, so no two land on one spot.
+      placed = { ...placed, nodes: { ...placed.nodes, [copy.id]: copy } };
+      return copy;
+    });
+    const made = copies.map((copy) => copy.id);
+    this.commit(copies.map((node): BoardAction => ({ type: "node/add", node })), { mode: "board", selected: made, ...(made.length > 1 && { made }) });
+    return made;
   }
 
-  /** Removes the node and everything made from it. */
-  remove(id: NodeId): void {
-    this.dispatch({ type: "node/remove", id });
+  /** Removes the nodes and everything made from them, in one change. */
+  remove(ids: ReadonlyArray<NodeId>): void {
+    this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })));
   }
 
   /** Write what has changed now, instead of after the delay. */
@@ -220,19 +255,17 @@ export class BoardStore {
     return this.writing;
   }
 
-  /** Applies `actions` as one change, which shows `view`, or the board when the node it shows is gone. */
+  /** Applies `actions` as one change, which shows `view` without the nodes that are gone. */
   private commit(actions: ReadonlyArray<BoardAction>, view: BoardView = this.snapshot.view): void {
     if (!this.snapshot.ready) { throw new Error("the board is still loading"); }
     const doc = actions.reduce((next, action) => reduce(next, action), this.snapshot.doc);
     if (doc === this.snapshot.doc) { return; }
-    const shown = activeNode(view);
-    this.set({ doc, view: shown !== null && !doc.nodes[shown] ? { mode: "board", selected: null } : view });
+    this.set({ doc, view: surviving(view, doc) });
     this.scheduleSave();
   }
 
   private setView(view: BoardView): void {
-    const current = this.snapshot.view;
-    if (view.mode === current.mode && activeNode(view) === activeNode(current)) { return; }
+    if (sameView(view, this.snapshot.view)) { return; }
     this.set({ view });
   }
 

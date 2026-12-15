@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, NodeKind, Viewport } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
+import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
@@ -35,6 +36,7 @@ const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
 /** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
+const NONE: ReadonlyArray<NodeId> = [];
 
 function deleteWarning(kind: NodeKind, dependentCount: number): string {
   switch (kind) {
@@ -76,7 +78,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   // React Flow selects a clicked node before it reports the click, so a Shift-click is told apart as the gesture starts.
   const gesture = useRef({ shift: false, dragged: false });
 
-  const selected = view.mode === "board" ? view.selected : null;
+  const selected = view.mode === "board" ? view.selected : NONE;
   const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
@@ -86,7 +88,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
     const { doc: current } = store.getSnapshot();
     const node = current.nodes[id];
     if (!node) { return; }
-    setPendingDelete({ id, warning: deleteWarning(node.kind, dependents(current, id).length) });
+    setPendingDelete({ id, warning: deleteWarning(node.kind, dependents(current, [id]).length) });
     setAsking(true);
   }
 
@@ -102,9 +104,9 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           const current = store.getSnapshot().view;
           if (change.selected) {
             if (attached.includes(id)) { onToggleAttached(id); }
-            store.select(id);
+            store.select([id]);
           }
-          else if (current.mode === "board" && current.selected === id) { store.select(null); }
+          else if (current.mode === "board" && current.selected.includes(id)) { store.select(current.selected.filter((s) => s !== id)); }
           break;
         }
         case "remove":
@@ -136,7 +138,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   });
   useEffect(() => {
     // The board has no size until React Flow measures it, which can be after the first render.
-    if (view.mode === "board" && measured) { reveal([...(view.selected === null ? [] : [view.selected]), ...(view.made ?? [])]); }
+    if (view.mode === "board" && measured) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.made ?? [])]); }
   }, [view, measured]);
   const syncSight = useEffectEvent(() => store.setSight(sightAt(flow.getViewport())));
   useEffect(() => {
@@ -148,10 +150,11 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
     if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || handlesOwnKeys(event.target)) { return; }
     // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
     if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
-    const current = store.getSnapshot().view;
-    if (current.mode === "board" && current.selected !== null && store.getSnapshot().doc.nodes[current.selected]?.kind === "art") {
+    const { doc: current, view: shown } = store.getSnapshot();
+    const active = activeNode(shown);
+    if (shown.mode === "board" && active !== null && current.nodes[active]?.kind === "art") {
       event.preventDefault();
-      store.focus(current.selected);
+      store.focus(active);
     }
   });
   useEffect(() => {
@@ -232,7 +235,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
               variant="destructive"
               data-testid="delete-confirm"
               onClick={() => {
-                if (pendingDelete) { store.remove(pendingDelete.id); }
+                if (pendingDelete) { store.remove([pendingDelete.id]); }
                 setAsking(false);
               }}
             >

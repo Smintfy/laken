@@ -79,7 +79,7 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
 
     case "node/remove": {
       if (!doc.nodes[action.id]) { return doc; }
-      const gone = new Set([action.id, ...dependents(doc, action.id)]);
+      const gone = new Set([action.id, ...dependents(doc, [action.id])]);
       const nodes: Record<NodeId, BoardNode> = {};
       for (const node of Object.values(doc.nodes)) { if (!gone.has(node.id)) { nodes[node.id] = node; } }
       const edges = doc.edges.filter((e) => !gone.has(e.from.node) && !gone.has(e.to.node));

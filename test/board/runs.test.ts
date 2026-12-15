@@ -90,7 +90,7 @@ test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat g
   const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A red slime."), say("Now blue."));
   const [id] = runs.prompt(null, { text: "draw a slime" });
   assert.equal(runs.getSnapshot().get(id)?.state.status, "working");
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: id });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [id] });
 
   await until(() => runs.getSnapshot().size === 0);
   const turn = [
@@ -123,7 +123,7 @@ test("a prompt from a style draws a new piece wired from it, and carries the sty
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), doc.nodes[piece].position, view], [
     [[{ node: look, port: "style" }, { node: piece, port: "style" }]],
     { x: 304, y: 0 },
-    { mode: "board", selected: piece },
+    { mode: "board", selected: [piece] },
   ]);
 
   runs.prompt(piece, { text: "make him taller" });
@@ -150,7 +150,7 @@ test("a prompt of several from a style draws a piece wired from it for each, eve
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), pieces.map((p) => doc.nodes[p].position), view], [
     pieces.map((p) => [{ node: look, port: "style" }, { node: p, port: "style" }]),
     [{ x: 304, y: -148 }, { x: 304, y: 148 }],
-    { mode: "board", selected: look, made: pieces },
+    { mode: "board", selected: [look], made: pieces },
   ]);
 });
 
@@ -160,7 +160,7 @@ test("a prompt with variations makes a node for each, and each runs on its own f
   await until(() => runs.getSnapshot().size === 0);
 
   const takes = runs.prompt(slime, { text: "make it bigger", variations: 3 });
-  assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: slime, made: takes }]);
+  assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: [slime], made: takes }]);
   await until(() => runs.getSnapshot().size === 0);
   const thread = [["user", ["text:draw a slime"]], ["assistant", ["step-start", "text:A slime."]]];
   assert.deepEqual(requests.slice(1).map(outline), [1, 2, 3].map(() => [...thread, ["user", ["text:make it bigger"]]]));
@@ -241,7 +241,7 @@ test("removing the node mid-turn drops its run", async () => {
   const { runs, store, requests, aborted, node } = await setup("hang");
   const [id] = runs.prompt(null, { text: "draw a slime" });
   await until(() => requests.length === 1);
-  store.remove(id);
+  store.remove([id]);
   assert.equal(runs.getSnapshot().size, 0);
   await aborted;
   assert.deepEqual([node(id), runs.getSnapshot().size, requests.length], [undefined, 0, 1]);

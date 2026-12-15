@@ -32,15 +32,16 @@ export function lineage(doc: BoardDoc, id: NodeId): Array<BoardNode> {
   return chain;
 }
 
-/** Every node made from `id`, directly or not. They cannot outlive it. */
-export function dependents(doc: BoardDoc, id: NodeId): Array<NodeId> {
+/** Every node made from any of `ids`, directly or not, other than `ids` themselves. They cannot outlive them. */
+export function dependents(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<NodeId> {
+  const seen = new Set(ids);
+  const queue = [...seen];
   const found: Array<NodeId> = [];
-  const seen = new Set<NodeId>([id]);
-  for (let i = -1; i < found.length; i++) {
-    const from = i < 0 ? id : found[i];
+  for (const from of queue) {
     for (const edge of doc.edges) {
       if (edge.from.node !== from || seen.has(edge.to.node) || !intoFixed(doc, edge)) { continue; }
       seen.add(edge.to.node);
+      queue.push(edge.to.node);
       found.push(edge.to.node);
     }
   }

@@ -20,9 +20,15 @@ test("lineage runs from the root down to the node along base edges", () => {
 });
 
 test("dependents are every node made from a node, at any depth", () => {
-  assert.deepEqual(dependents(wired, id("root")), ["a", "b", "a1"]);
-  assert.deepEqual(dependents(wired, id("a")), ["a1"]);
-  assert.deepEqual(dependents(wired, id("a1")), []);
+  assert.deepEqual(dependents(wired, [id("root")]), ["a", "b", "a1"]);
+  assert.deepEqual(dependents(wired, [id("a")]), ["a1"]);
+  assert.deepEqual(dependents(wired, [id("a1")]), []);
+});
+
+test("the dependents of several nodes leave those nodes out and name each node once", () => {
+  assert.deepEqual(dependents(wired, [id("root"), id("a")]), ["b", "a1"]);
+  assert.deepEqual(dependents(wired, [id("a"), id("root"), id("a")]), ["a1", "b"]);
+  assert.deepEqual(dependents(wired, [id("b"), id("solo")]), []);
 });
 
 const refuse = (from: [string, string], to: [string, string]) => {
@@ -76,7 +82,7 @@ test("several children are a column centered on a parent that has none, and go b
 
 test("a style is no one's base: art drawn in it is a root that does not depend on it, and it gives no art", () => {
   const doc = styled();
-  assert.deepEqual([dependents(doc, id("look")), baseOf(doc, id("chef")), lineage(doc, id("chef")).map((n) => n.id), outputSource(doc, id("look"))], [[], null, ["chef"], null]);
+  assert.deepEqual([dependents(doc, [id("look")]), baseOf(doc, id("chef")), lineage(doc, id("chef")).map((n) => n.id), outputSource(doc, id("look"))], [[], null, ["chef"], null]);
 });
 
 test("a style's next piece goes right of it, below the pieces drawn in it, wherever they were moved", () => {

@@ -62,7 +62,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
             <Maximize2 data-icon="inline-start" />
             Open
           </Button>
-          <Button variant="outline" size="sm" data-testid="node-duplicate" onClick={() => store.duplicate(id)}>
+          <Button variant="outline" size="sm" data-testid="node-duplicate" onClick={() => store.duplicate([id])}>
             <Copy data-icon="inline-start" />
             Duplicate
           </Button>

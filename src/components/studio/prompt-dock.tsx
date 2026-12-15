@@ -32,7 +32,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
         target={target}
         attached={attached}
         // On the board the target is only a selection; an open node stays the target.
-        onClearTarget={view.mode === "board" ? () => store.select(null) : undefined}
+        onClearTarget={view.mode === "board" ? () => store.select([]) : undefined}
         busy={run?.state.status === "working"}
         onSend={(draft) => void runs.prompt(active, draft)}
         onStop={() => active !== null && runs.stop(active)}

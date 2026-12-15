@@ -8,7 +8,7 @@ const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }
 
 test("a board node becomes a fixed-size flow node with all its handles, inputs spaced down the left, and its edge a fixed one", () => {
   const mapping = createFlowMapping();
-  const [a] = mapping.nodes(doc, id("a"), []);
+  const [a] = mapping.nodes(doc, [id("a")], []);
   assert.deepEqual(a, {
     id: "a",
     type: "art",
@@ -34,7 +34,7 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
 test("a style becomes a style flow node with its one output, and its edge into a piece a fixed one", () => {
   const doc = styled({ text: "16x16" });
   const mapping = createFlowMapping();
-  const [look] = mapping.nodes(doc, null, []);
+  const [look] = mapping.nodes(doc, [], []);
   assert.deepEqual(look, {
     id: "look",
     type: "style",
@@ -54,41 +54,49 @@ test("a style becomes a style flow node with its one output, and its edge into a
 
 test("an unchanged board maps to the same flow nodes and edges", () => {
   const mapping = createFlowMapping();
-  const nodes = mapping.nodes(doc, id("a"), []);
+  const nodes = mapping.nodes(doc, [id("a")], []);
   const edges = mapping.edges(doc);
-  const again = mapping.nodes(doc, id("a"), []);
+  const again = mapping.nodes(doc, [id("a")], []);
   assert.deepEqual(again.map((n, i) => n === nodes[i]), [true, true, true]);
   assert.equal(mapping.edges(doc)[0], edges[0]);
 });
 
 test("changing the selection replaces only the two nodes involved", () => {
   const mapping = createFlowMapping();
-  const before = mapping.nodes(doc, id("a"), []);
-  const after = mapping.nodes(doc, id("b"), []);
+  const before = mapping.nodes(doc, [id("a")], []);
+  const after = mapping.nodes(doc, [id("b")], []);
   assert.deepEqual(after.map((n, i) => n === before[i]), [false, false, true]);
   assert.deepEqual(after.map((n) => [n.id, n.selected]), [["a", false], ["b", true], ["c", false]]);
 });
 
+test("a node joining the selection is the only one replaced", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(doc, [id("a")], []);
+  const after = mapping.nodes(doc, [id("c"), id("a")], []);
+  assert.deepEqual(after.map((n, i) => n === before[i]), [true, true, false]);
+  assert.deepEqual(after.map((n) => [n.id, n.selected]), [["a", true], ["b", false], ["c", true]]);
+});
+
 test("moving a node replaces only that node", () => {
   const mapping = createFlowMapping();
-  const before = mapping.nodes(doc, null, []);
+  const before = mapping.nodes(doc, [], []);
   const moved = reduce(doc, { type: "node/move", id: id("c"), position: { x: 10, y: 400 } });
-  const after = mapping.nodes(moved, null, []);
+  const after = mapping.nodes(moved, [], []);
   assert.deepEqual(after.map((n, i) => n === before[i]), [true, true, false]);
   assert.deepEqual(after[2].position, { x: 10, y: 400 });
 });
 
 test("each node knows the ports its edges use, so only those are drawn", () => {
   const used = reduce(doc, { type: "edge/add", edge: usesEdge("c", "b") });
-  assert.deepEqual(createFlowMapping().nodes(used, null, []).map((n) => [n.id, n.data.wired]), [["a", ["art"]], ["b", ["base", "uses"]], ["c", ["art"]]]);
-  assert.deepEqual(createFlowMapping().nodes(reduce(used, { type: "node/remove", id: id("a") }), null, []).map((n) => [n.id, n.data.wired]), [["c", []]]);
+  assert.deepEqual(createFlowMapping().nodes(used, [], []).map((n) => [n.id, n.data.wired]), [["a", ["art"]], ["b", ["base", "uses"]], ["c", ["art"]]]);
+  assert.deepEqual(createFlowMapping().nodes(reduce(used, { type: "node/remove", id: id("a") }), [], []).map((n) => [n.id, n.data.wired]), [["c", []]]);
 });
 
 test("bringing a node into the prompt, or wiring it, replaces only that node", () => {
   const mapping = createFlowMapping();
-  const before = mapping.nodes(doc, null, []);
-  const attached = mapping.nodes(doc, null, [id("c")]);
+  const before = mapping.nodes(doc, [], []);
+  const attached = mapping.nodes(doc, [], [id("c")]);
   assert.deepEqual([attached.map((n, i) => n === before[i]), attached.map((n) => n.data.attached)], [[true, true, false], [false, false, true]]);
-  const wired = mapping.nodes(reduce(doc, { type: "edge/add", edge: usesEdge("a", "b") }), null, [id("c")]);
+  const wired = mapping.nodes(reduce(doc, { type: "edge/add", edge: usesEdge("a", "b") }), [], [id("c")]);
   assert.deepEqual(wired.map((n, i) => n === attached[i]), [true, false, true]);
 });

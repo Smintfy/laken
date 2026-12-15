@@ -27,7 +27,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
     <>
       <NodeToolbar isVisible={selected} position={Position.Top}>
         <div className="flex gap-1">
-          <Button variant="outline" size="sm" data-testid="node-duplicate" onClick={() => store.duplicate(id)}>
+          <Button variant="outline" size="sm" data-testid="node-duplicate" onClick={() => store.duplicate([id])}>
             <Copy data-icon="inline-start" />
             Duplicate
           </Button>

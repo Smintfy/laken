@@ -87,10 +87,11 @@ export function createFlowMapping() {
   const nodes = new WeakMap<BoardNode, BoardFlowNode>();
   const edges = new WeakMap<Edge, FlowEdge>();
   return {
-    nodes(doc: BoardDoc, selected: NodeId | null, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
+    nodes(doc: BoardDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
       const wired = wiredPorts(doc);
+      const chosen = new Set(selected);
       return Object.values(doc.nodes).map((node) => {
-        const isSelected = node.id === selected;
+        const isSelected = chosen.has(node.id);
         const { inputs, outputs } = KINDS[node.kind];
         const card = { attached: attached.includes(node.id), wired: [...inputs, ...outputs].flatMap((p) => (wired.get(node.id)?.has(p.id) ? [p.id] : [])) };
         let flow = nodes.get(node);

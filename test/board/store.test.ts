@@ -48,7 +48,7 @@ test("loads the stored board; until then nothing can change it", async () => {
   assert.throws(() => store.dispatch({ type: "board/rename", title: "x" }), /the board is still loading/);
   await loaded(store);
   const snap = store.getSnapshot();
-  assert.deepEqual([snap.doc.title, Object.keys(snap.doc.nodes), snap.viewport, snap.view], ["Cats", ["root", "kid"], { x: 0, y: 0, zoom: 2 }, { mode: "board", selected: null }]);
+  assert.deepEqual([snap.doc.title, Object.keys(snap.doc.nodes), snap.viewport, snap.view], ["Cats", ["root", "kid"], { x: 0, y: 0, zoom: 2 }, { mode: "board", selected: [] }]);
   assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [] });
 });
 
@@ -61,7 +61,7 @@ test("branch copies the parent's art, links it, and makes it the active node", a
   });
   assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.from, { node: "root", port: "art" });
   assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.to, { node: child, port: "base" });
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: child });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [child] });
 
   store.focus(child);
   const [root] = store.branch(null, "a cat", 1);
@@ -72,19 +72,19 @@ test("branch copies the parent's art, links it, and makes it the active node", a
 
 test("a branch of several children is made in one change, below the parent's children, and the parent stays selected", async () => {
   const { store, node } = await ready(saved);
-  store.select(id("root"));
+  store.select([id("root")]);
   let changes = 0;
   store.subscribe(() => changes++);
   const kids = store.branch(id("root"), "make it orange", 3);
   const copy = { title: "make it orange", source: "s", preview, built: { assets: 1, errors: 0 }, unseen: true, turn: [] };
   assert.deepEqual(kids.map((k) => [node(k).position, node(k).data]), [[{ x: 304, y: 296 }, copy], [{ x: 304, y: 592 }, copy], [{ x: 304, y: 888 }, copy]]);
   assert.deepEqual(store.getSnapshot().doc.edges.slice(1).map((e) => [e.from, e.to]), kids.map((k) => [{ node: "root", port: "art" }, { node: k, port: "base" }]));
-  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: "root", made: kids }, 1]);
+  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: ["root"], made: kids }, 1]);
 
   store.focus(id("kid"));
   const hats = store.branch(id("kid"), "a hat", 2);
   assert.deepEqual(hats.map((h) => node(h).position), [{ x: 608, y: -148 }, { x: 608, y: 148 }]);
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "kid", made: hats });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["kid"], made: hats });
 });
 
 test("a branch of several new pieces is a column of unlinked roots, and nothing becomes selected", async () => {
@@ -92,7 +92,7 @@ test("a branch of several new pieces is a column of unlinked roots, and nothing 
   const cats = store.branch(null, "a cat", 2);
   const blank = { title: "a cat", source: "", turn: [], unseen: false, preview: null, built: null };
   assert.deepEqual(cats.map((c) => [node(c).position, node(c).data]), [[{ x: -304, y: -148 }, blank], [{ x: -304, y: 148 }, blank]]);
-  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: null, made: cats }]);
+  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: [], made: cats }]);
 });
 
 test("every node of a branch is wired from each node the prompt brings in: art into `uses`, a style into `style`", async () => {
@@ -107,7 +107,7 @@ test("every node of a branch is wired from each node the prompt brings in: art i
   ]));
   assert.deepEqual(kids.map((k) => store.getSnapshot().doc.nodes[k].position), [{ x: 304, y: 296 }, { x: 304, y: 592 }]);
 
-  store.remove(desk);
+  store.remove([desk]);
   assert.deepEqual([kids.every((k) => store.getSnapshot().doc.nodes[k] !== undefined), store.getSnapshot().doc.edges.filter((e) => e.to.port === "uses")], [true, []]);
 });
 
@@ -126,7 +126,7 @@ test("addArt and duplicate make roots; their art is unseen when there is any", a
   const { store, node } = await ready(saved);
   const blank = store.addArt({ title: "Blank", source: "" });
   assert.deepEqual([node(blank).data, node(blank).position, activeNode(store.getSnapshot().view)], [{ title: "Blank", source: "", turn: [], unseen: false, preview: null, built: null }, { x: 0, y: 296 }, blank]);
-  const copy = store.duplicate(id("root"));
+  const [copy] = store.duplicate([id("root")]);
   assert.deepEqual([node(copy).data, node(copy).position], [{ title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true }, { x: 0, y: -296 }]);
   assert.equal(store.getSnapshot().doc.edges.length, 1);
 });
@@ -134,8 +134,8 @@ test("addArt and duplicate make roots; their art is unseen when there is any", a
 test("a copy of a node moved far from the rest goes directly below it", async () => {
   const { store, node } = await ready(saved);
   store.dispatch({ type: "node/move", id: id("kid"), position: { x: 3000, y: 2000 } });
-  const copy = store.duplicate(id("kid"));
-  assert.deepEqual([node(copy).position, store.getSnapshot().view], [{ x: 3000, y: 2296 }, { mode: "board", selected: copy }]);
+  const [copy] = store.duplicate([id("kid")]);
+  assert.deepEqual([node(copy).position, store.getSnapshot().view], [{ x: 3000, y: 2296 }, { mode: "board", selected: [copy] }]);
 });
 
 test("a new root goes in the middle of what the user can see", async () => {
@@ -153,16 +153,16 @@ test("a new root goes in the middle of what the user can see", async () => {
 test("a new style is a selected root; a piece made from it starts empty, right of it, wired from its style output", async () => {
   const { store, node } = await ready(saved);
   const look = store.addStyle();
-  assert.deepEqual([node(look), store.getSnapshot().view], [{ id: look, kind: "style", position: { x: 0, y: 296 }, data: { title: "Style", text: "" } }, { mode: "board", selected: look }]);
+  assert.deepEqual([node(look), store.getSnapshot().view], [{ id: look, kind: "style", position: { x: 0, y: 296 }, data: { title: "Style", text: "" } }, { mode: "board", selected: [look] }]);
   const [piece] = store.branch(look, "a chef", 1);
   assert.deepEqual(node(piece), { id: piece, kind: "art", position: { x: 304, y: 296 }, data: { title: "a chef", source: "", turn: [], unseen: false, preview: null, built: null } });
   assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from, e.to]), [
     [{ node: "root", port: "art" }, { node: "kid", port: "base" }],
     [{ node: look, port: "style" }, { node: piece, port: "style" }],
   ]);
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: piece });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [piece] });
 
-  store.remove(look);
+  store.remove([look]);
   assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges], [["root", "kid", piece], [baseEdge("root", "kid")]]);
 });
 
@@ -170,34 +170,85 @@ test("a style never opens: added while a node is open, it is selected on the boa
   const { store, node } = await ready(saved);
   store.focus(id("root"));
   const look = store.addStyle();
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: look });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [look] });
   store.focus(look);
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: look });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [look] });
 
   store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16" } });
-  const copy = store.duplicate(look);
-  assert.deepEqual([node(copy).kind, node(copy).data, store.getSnapshot().view], ["style", { title: "Kairosoft", text: "16x16" }, { mode: "board", selected: copy }]);
+  const [copy] = store.duplicate([look]);
+  assert.deepEqual([node(copy).kind, node(copy).data, store.getSnapshot().view], ["style", { title: "Kairosoft", text: "16x16" }, { mode: "board", selected: [copy] }]);
 });
 
 test("remove takes the dependents, and a view on a removed node falls back to the board", async () => {
   const { store } = await ready(saved);
   store.focus(id("kid"));
-  store.remove(id("root"));
-  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges, store.getSnapshot().view], [[], [], { mode: "board", selected: null }]);
+  store.remove([id("root")]);
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges, store.getSnapshot().view], [[], [], { mode: "board", selected: [] }]);
+});
+
+test("removing several nodes is one change that takes what was made from them, and the selection keeps the rest", async () => {
+  const { store } = await ready(saved);
+  const look = store.addStyle();
+  const blank = store.addArt({ title: "Blank", source: "" });
+  store.select([id("kid"), look, blank]);
+  const shown = store.getSnapshot().view;
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 9, y: 9 } });
+  assert.equal(store.getSnapshot().view, shown);
+
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.remove([id("root"), look, id("kid")]);
+  const { doc, view } = store.getSnapshot();
+  assert.deepEqual([Object.keys(doc.nodes), doc.edges, view, changes], [[blank], [], { mode: "board", selected: [blank] }, 1]);
+});
+
+test("duplicating several nodes puts each copy beside its original in one change, and selects the copies and brings them into sight", async () => {
+  const { store, node } = await ready(saved);
+  const look = store.addStyle();
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16" } });
+  assert.throws(() => store.duplicate([id("root"), id("gone")]), /node gone is not on the board/);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  const copies = store.duplicate([id("root"), look]);
+  assert.deepEqual(copies.map((c) => node(c)), [
+    { id: copies[0], kind: "art", position: { x: 0, y: -296 }, data: { title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true } },
+    { id: copies[1], kind: "style", position: { x: 0, y: 592 }, data: { title: "Kairosoft", text: "16x16" } },
+  ]);
+  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view, changes], [1, { mode: "board", selected: copies, made: copies }, 1]);
+});
+
+test("copies of several nodes never land on one spot", async () => {
+  // Below b and right of it are taken, and above it is where a's copy goes.
+  const nodes = [art("a"), art("b", {}, { x: 0, y: 592 }), art("c", {}, { x: 0, y: 888 }), art("d", {}, { x: 304, y: 592 })];
+  const { store, node } = await ready({ title: "Stack", viewport: null, nodes, edges: [] });
+  const [a, b] = store.duplicate([id("a"), id("b")]);
+  assert.deepEqual([node(a).position, node(b).position], [{ x: 0, y: 296 }, { x: -304, y: 592 }]);
 });
 
 test("the view moves between the board and one open node", async () => {
   const { store } = await ready(saved);
-  store.select(id("kid"));
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "kid" });
+  store.select([id("kid")]);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["kid"] });
   store.focus(id("root"));
   assert.deepEqual(store.getSnapshot().view, { mode: "focus", node: "root" });
   store.unfocus();
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "root" });
-  store.select(id("gone"));
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: null });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["root"] });
+  store.select([id("gone")]);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [] });
   store.focus(id("gone"));
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: null });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [] });
+});
+
+test("select takes the nodes on the board once each; the same nodes again change nothing; several leave no active node", async () => {
+  const { store } = await ready(saved);
+  store.select([id("kid"), id("gone"), id("root"), id("kid")]);
+  assert.deepEqual([store.getSnapshot().view, activeNode(store.getSnapshot().view)], [{ mode: "board", selected: ["kid", "root"] }, null]);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.select([id("root"), id("kid")]);
+  assert.equal(changes, 0);
+  store.select([id("root")]);
+  assert.deepEqual([changes, activeNode(store.getSnapshot().view)], [1, "root"]);
 });
 
 test("a run of changes is saved once, after a short pause", async () => {
