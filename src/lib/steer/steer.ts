@@ -9,7 +9,6 @@ import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
 import type { ArtNode, BoardDoc, NodeId } from "../board/doc.ts";
-import { dependents } from "../board/graph.ts";
 import type { Runs } from "../board/runs.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import { mainAsset } from "../studio/selection.ts";
@@ -170,17 +169,18 @@ async function run(board: Board, call: SteerCall): Promise<SteerResult> {
       const { nodes } = call.input;
       const refused = missing(doc, nodes);
       if (refused) { return refused; }
-      const copies = store.duplicate(nodes);
+      const originals = [...new Set(nodes)];
+      const copies = store.duplicate(originals);
       await store.flush();
-      return answer(`Made ${plural(copies.length, "copy", "copies")}: ${copies.map((copy, i) => `${copy} of ${nodes[i]}`).join(", ")}.`);
+      return answer(`Made ${plural(copies.length, "copy", "copies")}: ${copies.map((copy, i) => `${copy} of ${originals[i]}`).join(", ")}.`);
     }
 
     case "remove": {
       const { nodes } = call.input;
       const refused = missing(doc, nodes);
       if (refused) { return refused; }
-      const gone = [...new Set([...nodes, ...dependents(doc, nodes)])];
-      store.remove(nodes);
+      const gone = [...new Set(nodes)];
+      store.remove(gone);
       await store.flush();
       return answer(`Removed ${plural(gone.length, "node")}: ${gone.map((id) => named(doc.nodes[id])).join(", ")}.`);
     }

@@ -76,13 +76,14 @@ export const STEER_TOOLS = {
   },
   duplicate: {
     description:
-      "Copy nodes. An art copy keeps the art but not the conversation, so a prompt from it starts fresh. A style copy keeps its title " +
-      "and text. Each copy goes beside its original. Returns the copies' ids.",
+      "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
+      "carries on; a style copy keeps its title and text. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "Returns the copies' ids.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   remove: {
-    description: "Delete nodes, and every node made from them. This cannot be undone. Returns every node removed.",
+    description: "Delete the nodes named, and only them: a node made from one of them stays, with the conversation it was built on. Returns the nodes removed.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: true },
   },

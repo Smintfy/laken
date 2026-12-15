@@ -81,13 +81,13 @@ test("write_style makes a style with its text, then changes it; a new one withou
   assert.deepEqual(read(await call(board, "write_style", { id: art, text: "x" })), { error: true, content: [`art ${art} "a desk" is not a style. Give the id of a style, or leave id out to make one.`] });
 });
 
-test("remove names every node it removed, the ones made from it included", async () => {
+test("remove takes only the nodes named; a node made from one stays", async () => {
   const board = await setup();
   const root = board.store.addArt({ title: "root", source: DESK });
   const [kid] = board.store.branch(root, "kid", 1);
   const other = board.store.addArt({ title: "other", source: DESK });
-  assert.deepEqual(read(await call(board, "remove", { nodes: [root] })), { error: false, content: [`Removed 2 nodes: art ${root} "root", art ${kid} "kid".`] });
-  assert.deepEqual(nodeIds(board), [other]);
+  assert.deepEqual(read(await call(board, "remove", { nodes: [root] })), { error: false, content: [`Removed 1 node: art ${root} "root".`] });
+  assert.deepEqual(nodeIds(board), [kid, other]);
 });
 
 test("look can zoom into a region, or give each asset as rows of palette keys", async () => {
