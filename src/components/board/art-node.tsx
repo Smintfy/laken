@@ -1,6 +1,6 @@
 "use client";
 
-import { Handle, NodeToolbar, Position, useReactFlow } from "@xyflow/react";
+import { NodeToolbar, Position, useReactFlow } from "@xyflow/react";
 import type { NodeProps } from "@xyflow/react";
 import { Copy, Maximize2, Trash2 } from "lucide-react";
 import { memo, useCallback } from "react";
@@ -13,6 +13,7 @@ import { toNodeId } from "@/lib/board/doc";
 import type { ArtData } from "@/lib/board/doc";
 import { cn } from "@/lib/utils";
 import type { ArtFlowNode } from "./flow";
+import { PortHandles } from "./port-handles";
 import { getBoard, useRuns } from "./use-board";
 
 /** Shows a PNG through an object URL that lives exactly as long as this picture is on screen. */
@@ -72,7 +73,6 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
           </Button>
         </div>
       </NodeToolbar>
-      <Handle type="target" position={Position.Left} id="base" isConnectable={false} />
       <Card size="sm" className={cn("size-full", selected && "ring-2 ring-ring")} data-testid="art-node" data-title={art.title} data-selected={selected || undefined}>
         <CardContent className="flex min-h-0 flex-1">
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted">
@@ -90,7 +90,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
           </CardDescription>
         </CardHeader>
       </Card>
-      <Handle type="source" position={Position.Right} id="art" isConnectable={false} />
+      <PortHandles kind="art" />
     </>
   );
 });

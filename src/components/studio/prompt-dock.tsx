@@ -18,7 +18,8 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const active = activeNode(view);
   const allRuns = useRuns();
   const run = active !== null ? allRuns.get(active) : undefined;
-  const target = active !== null ? (doc.nodes[active]?.data.title ?? null) : null;
+  const node = active !== null ? doc.nodes[active] : undefined;
+  const target = node ? { title: node.data.title, kind: node.kind } : null;
 
   return (
     <div className={cn("flex w-full max-w-xl flex-col gap-2", className)} data-testid="prompt-dock">

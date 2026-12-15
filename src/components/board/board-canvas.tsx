@@ -19,25 +19,32 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { NODE_SIZE, toNodeId } from "@/lib/board/doc";
-import type { NodeId } from "@/lib/board/doc";
+import type { NodeId, NodeKind } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
 import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode } from "./flow";
+import { StyleNodeCard } from "./style-node";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
-const nodeTypes = { art: ArtNodeCard };
+const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
 
 /** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
 
-function deleteWarning(dependentCount: number): string {
-  const lost = "Its art and conversation are deleted, and this cannot be undone.";
-  if (dependentCount === 0) { return lost; }
-  return `${dependentCount === 1 ? "1 node made from it is" : `${dependentCount} nodes made from it are`} deleted too. ${lost}`;
+function deleteWarning(kind: NodeKind, dependentCount: number): string {
+  switch (kind) {
+    case "style":
+      return "Its text is deleted, and this cannot be undone. Art made in this style stays.";
+    case "art": {
+      const lost = "Its art and conversation are deleted, and this cannot be undone.";
+      if (dependentCount === 0) { return lost; }
+      return `${dependentCount === 1 ? "1 node made from it is" : `${dependentCount} nodes made from it are`} deleted too. ${lost}`;
+    }
+  }
 }
 
 export function BoardCanvas() {
@@ -54,7 +61,7 @@ function Canvas() {
   const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
   const [initialViewport] = useState(viewport);
-  const [pendingDelete, setPendingDelete] = useState<{ id: NodeId; count: number } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: NodeId; warning: string } | null>(null);
   // Kept apart from what is pending, so the dialog's text stays put while it closes.
   const [asking, setAsking] = useState(false);
 
@@ -65,7 +72,10 @@ function Canvas() {
 
   /** Always asks: a deleted node takes its conversation with it, and there is no undo. */
   function requestDelete(id: NodeId) {
-    setPendingDelete({ id, count: dependents(store.getSnapshot().doc, id).length });
+    const { doc: current } = store.getSnapshot();
+    const node = current.nodes[id];
+    if (!node) { return; }
+    setPendingDelete({ id, warning: deleteWarning(node.kind, dependents(current, id).length) });
     setAsking(true);
   }
 
@@ -118,7 +128,7 @@ function Canvas() {
     // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
     if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
     const current = store.getSnapshot().view;
-    if (current.mode === "board" && current.selected !== null) {
+    if (current.mode === "board" && current.selected !== null && store.getSnapshot().doc.nodes[current.selected]?.kind === "art") {
       event.preventDefault();
       store.focus(current.selected);
     }
@@ -172,7 +182,7 @@ function Canvas() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this node?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteWarning(pendingDelete?.count ?? 0)}
+              {pendingDelete?.warning}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

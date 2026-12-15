@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Palette, Square, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Hint } from "@/components/editor/hint";
@@ -20,6 +21,7 @@ import { EFFORTS, MAX_ATTACHMENTS } from "@/lib/agent/config";
 import type { Effort } from "@/lib/agent/config";
 import { prepareReference } from "@/lib/agent/reference";
 import type { ReferenceImage } from "@/lib/agent/tools";
+import type { NodeKind } from "@/lib/board/doc";
 import { ReferenceThumb } from "./reference-thumb";
 
 /** A prompt being written: its text, the reference images attached to it, and how hard Claude thinks about it. */
@@ -27,11 +29,17 @@ export type PromptDraft = { text: string; references: Array<ReferenceImage>; eff
 
 const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
+/** How the composer shows the node a prompt is sent from, and what letting go of it does. */
+const TARGETS: Record<NodeKind, { Icon: LucideIcon; placeholder: string; clear: string }> = {
+  art: { Icon: CornerDownRight, placeholder: "Describe a change…", clear: "Start a new piece instead" },
+  style: { Icon: Palette, placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
+};
+
 type ChatComposerProps = {
   draft: PromptDraft;
   onDraftChange: Dispatch<SetStateAction<PromptDraft>>;
-  /** Title of the node a prompt builds on; null starts a new piece. */
-  target: string | null;
+  /** The node a prompt is sent from; null starts a new piece. */
+  target: { title: string; kind: NodeKind } | null;
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
   busy: boolean;
@@ -44,6 +52,7 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = (text.trim() !== "" || references.length > 0) && !busy;
+  const aim = target && { ...TARGETS[target.kind], title: target.title };
 
   function submit() {
     if (!ready) { return; }
@@ -108,19 +117,19 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
           }}
         />
         <InputGroup>
-          {target !== null && (
+          {aim && (
             <InputGroupAddon align="block-start">
-              <InputGroupText className="min-w-0" title={target} data-testid="composer-target">
-                <CornerDownRight />
-                <span className="truncate">{target}</span>
+              <InputGroupText className="min-w-0" title={aim.title} data-testid="composer-target">
+                <aim.Icon />
+                <span className="truncate">{aim.title}</span>
               </InputGroupText>
               {onClearTarget && (
                 <Hint
-                  label="Start a new piece instead"
+                  label={aim.clear}
                   render={
                     <InputGroupButton
                       size="icon-xs"
-                      aria-label="Start a new piece instead"
+                      aria-label={aim.clear}
                       data-testid="clear-target"
                       className="ml-auto"
                       onClick={onClearTarget}
@@ -155,7 +164,7 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
             value={text}
             aria-label="Message Claude"
             data-testid="composer"
-            placeholder={target !== null ? "Describe a change…" : "Describe a sprite, a scene or an animation…"}
+            placeholder={aim?.placeholder ?? "Describe a sprite, a scene or an animation…"}
             className="max-h-48"
             onChange={(event) => onDraftChange((d) => ({ ...d, text: event.target.value }))}
             onPaste={(event) => {

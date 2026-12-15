@@ -75,6 +75,9 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
                   <DropdownMenuItem data-testid="add-blank" onClick={() => store.addArt({ title: "Blank", source: "" })}>
                     Blank
                   </DropdownMenuItem>
+                  <DropdownMenuItem data-testid="add-style" onClick={() => store.addStyle()}>
+                    Style
+                  </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>

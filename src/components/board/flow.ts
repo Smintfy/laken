@@ -15,7 +15,10 @@ export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 /** Matches `.react-flow__handle` in the library's stylesheet. */
 const HANDLE = 6;
 
-/** Inputs on the left edge, outputs on the right, each side spaced evenly down the node. */
+/** How far down a side `length` long port `index` of `count` sits: each side spaces its ports evenly. */
+export const portOffset = (length: number, index: number, count: number) => (length * (index + 1)) / (count + 1);
+
+/** Inputs on the left edge, outputs on the right. */
 function handles(node: BoardNode): Array<NodeHandle> {
   const { inputs, outputs } = KINDS[node.kind];
   const side = (ports: ReadonlyArray<{ id: string }>, type: "target" | "source", x: number, position: Position) =>
@@ -24,7 +27,7 @@ function handles(node: BoardNode): Array<NodeHandle> {
       type,
       position,
       x,
-      y: (NODE_SIZE.height * (i + 1)) / (ports.length + 1) - HANDLE / 2,
+      y: portOffset(NODE_SIZE.height, i, ports.length) - HANDLE / 2,
       width: HANDLE,
       height: HANDLE,
     }));

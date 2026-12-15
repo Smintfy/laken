@@ -1,7 +1,8 @@
 "use client";
 
-import { ListTree } from "lucide-react";
+import { ListTree, Palette } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
@@ -68,9 +69,18 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
   if (message.role === "user") {
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     const references = message.parts.flatMap((part) => (part.type === "data-reference" ? [part.data] : []));
+    const [style] = message.parts.flatMap((part) => (part.type === "data-style" ? [part.data] : []));
     return (
       <Message align="end" data-testid="user-message">
         <MessageContent>
+          {style && (
+            <div className="flex justify-end">
+              <Badge variant="secondary" title={style.text} data-testid="user-style">
+                <Palette data-icon="inline-start" />
+                {style.title}
+              </Badge>
+            </div>
+          )}
           {references.length > 0 && (
             <div className="flex flex-wrap justify-end gap-2" data-testid="user-references">
               {references.map((reference, index) => (
