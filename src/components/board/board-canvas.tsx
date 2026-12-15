@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { NODE_SIZE, toNodeId } from "@/lib/board/doc";
-import type { NodeId, NodeKind } from "@/lib/board/doc";
+import type { NodeId, NodeKind, Viewport } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
@@ -124,6 +124,10 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
   const measured = width > 0 && height > 0;
+  /** How far down from its top the board is clear of what covers it. */
+  const clearHeight = () => Math.max(height / 2, height - (coveredBy?.current?.offsetHeight ?? 0));
+  /** The board point in the middle of what the user can see of the board at `viewport`. */
+  const sightAt = ({ x, y, zoom }: Viewport) => ({ x: (width / 2 - x) / zoom, y: (clearHeight() / 2 - y) / zoom });
   /** Pans until all of `ids` are on screen and clear of what covers the board, zooming out only as far as that takes. */
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
     const { nodes: all } = store.getSnapshot().doc;
@@ -131,7 +135,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
     if (at.length === 0) { return; }
     const left = Math.min(...at.map((p) => p.x)), top = Math.min(...at.map((p) => p.y));
     const right = Math.max(...at.map((p) => p.x)) + NODE_SIZE.width, bottom = Math.max(...at.map((p) => p.y)) + NODE_SIZE.height;
-    const clear = Math.max(height / 2, height - (coveredBy?.current?.offsetHeight ?? 0));
+    const clear = clearHeight();
     const { x, y, zoom } = flow.getViewport();
     if (left * zoom + x >= 0 && top * zoom + y >= 0 && right * zoom + x <= width && bottom * zoom + y <= clear) { return; }
     const fit = Math.min(zoom, width / (right - left + 2 * REVEAL_MARGIN), clear / (bottom - top + 2 * REVEAL_MARGIN));
@@ -142,6 +146,11 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
     // The board has no size until React Flow measures it, which can be after the first render.
     if (view.mode === "board" && measured) { reveal([...(view.selected === null ? [] : [view.selected]), ...(view.made ?? [])]); }
   }, [view, measured]);
+  const syncSight = useEffectEvent(() => store.setSight(sightAt(flow.getViewport())));
+  useEffect(() => {
+    // Pans and zooms, fitView and setCenter included, end in onMoveEnd. A resize, or the viewport the board opens at, does not.
+    if (measured) { syncSight(); }
+  }, [measured, width, height]);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || handlesOwnKeys(event.target)) { return; }
@@ -185,7 +194,10 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
             gesture.current.dragged = true;
           }}
           onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
-          onMoveEnd={(_, next) => store.setViewport(next)}
+          onMoveEnd={(_, next) => {
+            store.setViewport(next);
+            store.setSight(sightAt(next));
+          }}
           // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.
           nodesConnectable={false}
           deleteKeyCode={DELETE_KEYS}

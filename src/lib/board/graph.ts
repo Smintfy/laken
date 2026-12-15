@@ -124,8 +124,39 @@ export function placeChildren(doc: BoardDoc, parent: NodeId, count: number): Arr
   return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y }, count);
 }
 
-/** Where `count` new roots go: a column on the left, in the first spot with room for all of them. */
-export function placeRoots(doc: BoardDoc, count: number): Array<Position> {
-  const xs = Object.values(doc.nodes).map((n) => n.position.x);
-  return freeBelow(doc, { x: xs.length ? Math.min(...xs) : 0, y: 0 }, count);
+/** A move across the grid of columns and rows: `dx` columns right, `dy` rows down. */
+type Step = { dx: number; dy: number };
+
+/** How far round a step turns, starting straight down and going on to the right, up, then left. */
+const turn = ({ dx, dy }: Step) => (Math.atan2(dx, dy) + 2 * Math.PI) % (2 * Math.PI);
+
+/** The steps whose squared length is `d`, in turn order. */
+function shell(d: number): Array<Step> {
+  const steps: Array<Step> = [];
+  for (let dx = -Math.floor(Math.sqrt(d)); dx * dx <= d; dx++) {
+    const dy = Math.sqrt(d - dx * dx);
+    if (Number.isInteger(dy)) { steps.push({ dx, dy }, ...(dy > 0 ? [{ dx, dy: -dy }] : [])); }
+  }
+  return steps.sort((a, b) => turn(a) - turn(b));
+}
+
+/** A column of `count` nodes at the nearest spot to `start`, whole columns and rows away, with room for all of them. */
+function nearestFree(doc: BoardDoc, start: Position, count: number): Array<Position> {
+  // The board has finitely many nodes, so some spot is free.
+  for (let d = 0; ; d++) {
+    for (const { dx, dy } of shell(d)) {
+      const at = { x: start.x + dx * (NODE_SIZE.width + GAP.x), y: start.y + dy * ROW };
+      if (crowding(doc, at, count).length === 0) { return Array.from({ length: count }, (_, i) => ({ x: at.x, y: at.y + i * ROW })); }
+    }
+  }
+}
+
+/** Where `count` new roots go: a column centered on `center`, or the nearest spot to it with room for all of them. */
+export function placeInSight(doc: BoardDoc, center: Position, count: number): Array<Position> {
+  return nearestFree(doc, { x: center.x - NODE_SIZE.width / 2, y: center.y - (count * ROW - GAP.y) / 2 }, count);
+}
+
+/** Where a copy of `id` goes: directly below it, or the nearest free spot around it, trying below, right, above, then left. */
+export function placeBeside(doc: BoardDoc, id: NodeId): Position {
+  return nearestFree(doc, doc.nodes[id].position, 1)[0];
 }

@@ -91,7 +91,7 @@ test("a branch of several new pieces is a column of unlinked roots, and nothing 
   const { store, node } = await ready(saved);
   const cats = store.branch(null, "a cat", 2);
   const blank = { title: "a cat", source: "", turn: [], unseen: false, preview: null, built: null };
-  assert.deepEqual(cats.map((c) => [node(c).position, node(c).data]), [[{ x: 0, y: 296 }, blank], [{ x: 0, y: 592 }, blank]]);
+  assert.deepEqual(cats.map((c) => [node(c).position, node(c).data]), [[{ x: -304, y: -148 }, blank], [{ x: -304, y: 148 }, blank]]);
   assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: null, made: cats }]);
 });
 
@@ -127,8 +127,27 @@ test("addArt and duplicate make roots; their art is unseen when there is any", a
   const blank = store.addArt({ title: "Blank", source: "" });
   assert.deepEqual([node(blank).data, node(blank).position, activeNode(store.getSnapshot().view)], [{ title: "Blank", source: "", turn: [], unseen: false, preview: null, built: null }, { x: 0, y: 296 }, blank]);
   const copy = store.duplicate(id("root"));
-  assert.deepEqual(node(copy).data, { title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true });
+  assert.deepEqual([node(copy).data, node(copy).position], [{ title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true }, { x: 0, y: -296 }]);
   assert.equal(store.getSnapshot().doc.edges.length, 1);
+});
+
+test("a copy of a node moved far from the rest goes directly below it", async () => {
+  const { store, node } = await ready(saved);
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: 3000, y: 2000 } });
+  const copy = store.duplicate(id("kid"));
+  assert.deepEqual([node(copy).position, store.getSnapshot().view], [{ x: 3000, y: 2296 }, { mode: "board", selected: copy }]);
+});
+
+test("a new root goes in the middle of what the user can see", async () => {
+  const { store, node } = await ready(saved);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.setSight({ x: 1000, y: 500 });
+  store.setSight({ x: 1000, y: 500 });
+  assert.deepEqual([changes, store.getSnapshot().sight], [1, { x: 1000, y: 500 }]);
+  const blank = store.addArt({ title: "Blank", source: "" });
+  const look = store.addStyle();
+  assert.deepEqual([node(blank).position, node(look).position], [{ x: 880, y: 368 }, { x: 880, y: 664 }]);
 });
 
 test("a new style is a selected root; a piece made from it starts empty, right of it, wired from its style output", async () => {

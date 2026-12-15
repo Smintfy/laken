@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
-import type { BoardDoc, Edge } from "../../src/lib/board/doc.ts";
-import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeRoots } from "../../src/lib/board/graph.ts";
+import type { ArtNode, BoardDoc, Edge } from "../../src/lib/board/doc.ts";
+import { baseOf, canConnect, dependents, lineage, outputSource, placeBeside, placeChildren, placeInSight } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, board, id, styleEdge, styled, usesEdge } from "./support.ts";
 
@@ -83,13 +83,26 @@ test("a style's next piece goes right of it, below the pieces drawn in it, where
   assert.deepEqual(placeChildren(styled({}, { x: 304, y: 400 }), id("look"), 1), [{ x: 304, y: 696 }]);
 });
 
-test("a root goes in the left column, in the first free spot", () => {
-  assert.deepEqual(placeRoots(EMPTY_BOARD, 1), [{ x: 0, y: 0 }]);
-  assert.deepEqual(placeRoots(board([art("a", {}, { x: 40, y: 0 })]), 1), [{ x: 40, y: 296 }]);
+/** Art `o` at the origin, with other nodes taking `spots`. */
+const taken = (...spots: Array<{ x: number; y: number }>) => board([art("o")], ...spots.map((at, i): [ArtNode] => [art(`n${i}`, {}, at)]));
+
+test("a copy goes directly below the original, or else right of it, above it, then left of it", () => {
+  assert.deepEqual(placeBeside(taken(), id("o")), { x: 0, y: 296 });
+  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }), id("o")), { x: 304, y: 0 });
+  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }, { x: 304, y: 0 }), id("o")), { x: 0, y: -296 });
+  assert.deepEqual(placeBeside(taken({ x: 0, y: 296 }, { x: 304, y: 0 }, { x: 0, y: -296 }), id("o")), { x: -304, y: 0 });
 });
 
-test("a column of roots goes in the first gap with room for all of it", () => {
-  const gap = board([art("a")], [art("b", {}, { x: 0, y: 888 })]);
-  assert.deepEqual(placeRoots(gap, 2), [{ x: 0, y: 296 }, { x: 0, y: 592 }]);
-  assert.deepEqual(placeRoots(gap, 3), [{ x: 0, y: 1184 }, { x: 0, y: 1480 }, { x: 0, y: 1776 }]);
+test("new roots are a column centered on the point they are placed at", () => {
+  assert.deepEqual(placeInSight(EMPTY_BOARD, { x: 120, y: 132 }, 1), [{ x: 0, y: 0 }]);
+  assert.deepEqual(placeInSight(EMPTY_BOARD, { x: 1000, y: 500 }, 2), [{ x: 880, y: 220 }, { x: 880, y: 516 }]);
+  assert.deepEqual(placeInSight(EMPTY_BOARD, { x: 1000, y: 500 }, 3), [{ x: 880, y: 72 }, { x: 880, y: 368 }, { x: 880, y: 664 }]);
+});
+
+test("new roots that do not fit at that point go to the nearest spot with room for all of them", () => {
+  const one = board([art("a")]);
+  assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 1), [{ x: 0, y: 296 }]);
+  assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 2), [{ x: 304, y: -148 }, { x: 304, y: 148 }]);
+  // A node off the grid still blocks every spot it comes near.
+  assert.deepEqual(placeInSight(board([art("a", {}, { x: 100, y: 50 })]), { x: 120, y: 132 }, 1), [{ x: 0, y: -296 }]);
 });

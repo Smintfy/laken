@@ -2,9 +2,9 @@
 // browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
 import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
-import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Viewport } from "./doc.ts";
-import { placeChildren, placeRoots } from "./graph.ts";
+import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
+import { placeBeside, placeChildren, placeInSight } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
@@ -21,6 +21,8 @@ export interface BoardSnapshot {
   ready: boolean;
   doc: BoardDoc;
   viewport: Viewport | null;
+  /** The board point in the middle of what the user can see of the board, clear of what covers it. New roots go there. Not saved. */
+  sight: Position;
   view: BoardView;
   /**
    * Whether the board is being kept. "unreadable": the stored board could not be read, so nothing
@@ -66,11 +68,14 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
   }
 }
 
+/** Until the board is measured, a new root goes at the origin. */
+const FIRST_SIGHT = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
+
 /** A drag moves a node every frame; this collects the frames into one write. */
 const SAVE_DELAY_MS = 300;
 
 export class BoardStore {
-  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, view: { mode: "board", selected: null }, storage: "ok" };
+  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: { mode: "board", selected: null }, storage: "ok" };
   private listeners = new Set<() => void>();
   /** What storage holds: the state of the last save that went through. Null until loaded, and for good if loading failed. */
   private saved: BoardState | null = null;
@@ -125,18 +130,23 @@ export class BoardStore {
     this.scheduleSave();
   }
 
+  setSight(at: Position): void {
+    const { sight } = this.snapshot;
+    if (at.x !== sight.x || at.y !== sight.y) { this.set({ sight: at }); }
+  }
+
   /** A new root made by hand. It becomes the active node. */
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
     const data: ArtData = { ...seed, turn: [], unseen: seed.source !== "", preview: null, built: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeRoots(this.snapshot.doc, 1)[0], data } }], activating(this.snapshot.view, id, "art"));
+    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], activating(this.snapshot.view, id, "art"));
     return id;
   }
 
   /** A new style made by hand, with no instructions yet. It becomes the selected node. */
   addStyle(): NodeId {
     const id = newNodeId();
-    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeRoots(this.snapshot.doc, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], activating(this.snapshot.view, id, "style"));
+    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], activating(this.snapshot.view, id, "style"));
     return id;
   }
 
@@ -147,12 +157,12 @@ export class BoardStore {
    * several, none does: the view goes to the board with `from` selected, so all of them are in sight.
    */
   branch(from: NodeId | null, title: string, count: Variations, attached: ReadonlyArray<NodeId> = []): Array<NodeId> {
-    const { doc, view } = this.snapshot;
+    const { doc, view, sight } = this.snapshot;
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
     const parent = from === null ? null : doc.nodes[from];
     const { data, link } = seed(parent, title);
     const links = [...(link ? [link] : []), ...promptAttachments(doc, from, attached).map(broughtIn)];
-    const positions = parent === null ? placeRoots(doc, count) : placeChildren(doc, parent.id, count);
+    const positions = parent === null ? placeInSight(doc, sight, count) : placeChildren(doc, parent.id, count);
     const ids = positions.map(() => newNodeId());
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
@@ -168,7 +178,7 @@ export class BoardStore {
     const node = this.snapshot.doc.nodes[id];
     if (!node) { throw new Error(`node ${id} is not on the board`); }
     const copy = newNodeId();
-    const position = placeRoots(this.snapshot.doc, 1)[0];
+    const position = placeBeside(this.snapshot.doc, id);
     switch (node.kind) {
       case "art": {
         const { title, source, preview, built } = node.data;
