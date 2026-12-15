@@ -7,7 +7,7 @@ import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
 import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
-import { ART_FILE, EFFORTS, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, WEB_SEARCHES } from "./config.ts";
+import { ART_FILE, EFFORTS, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -39,6 +39,13 @@ const referenceImage = z.object({
   data: z.union([z.literal(""), z.base64().max(Math.ceil(MAX_REFERENCE_BYTES / 3) * 4)]),
 });
 export type ReferenceImage = z.infer<typeof referenceImage>;
+
+/** A style the user keeps on their board: the look a prompt sent from it asks for. */
+const styleNote = z.object({
+  title: z.string().max(MAX_STYLE_TITLE),
+  text: z.string().min(1).max(MAX_STYLE_TEXT),
+});
+export type StyleNote = z.infer<typeof styleNote>;
 
 const artOutput = z.object({
   /** Build report: what changed and every error, as Claude reads it. */
@@ -195,8 +202,8 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-/** Custom parts of a message: the reference images a user message carries. */
-export type StudioDataTypes = { reference: ReferenceImage };
-export const studioDataSchemas = { reference: referenceImage };
+/** Custom parts of a message: the reference images and the style a user message carries. */
+export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote };
+export const studioDataSchemas = { reference: referenceImage, style: styleNote };
 
 export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;

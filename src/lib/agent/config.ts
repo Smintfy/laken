@@ -42,6 +42,10 @@ export const IMAGE_SOURCE_HEADER = "x-image-source";
 /** Reference images one prompt may carry. */
 export const MAX_ATTACHMENTS = 4;
 
+/** Longest instructions a style holds, in characters, and its longest title. */
+export const MAX_STYLE_TEXT = 4000;
+export const MAX_STYLE_TITLE = 100;
+
 /** Largest sprite trace_reference makes, in art pixels: the grid goes into the art file, which Claude reads. */
 export const MAX_TRACE_PIXELS = 16_384;
 

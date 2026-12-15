@@ -10,7 +10,7 @@ import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
-  const headings = ["# How the studio works", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
+  const headings = ["# How the studio works", "# Styles", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting (Terraria-style)", "## Normal maps (relief)"];
   const at = headings.map((heading) => prompt.indexOf(`\n${heading}\n`));
   assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
@@ -250,6 +250,37 @@ test("reference images parse in user messages only, and only in the shape the st
   await assert.rejects(parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, mediaType: "image/svg+xml" } }])), /Type validation failed/);
   await assert.rejects(parseStudioMessages(userWith([{ type: "data-reference", data: { ...image, data: "A".repeat(200_004) } }])), /Type validation failed/);
   await assert.rejects(parseStudioMessages(userWith([{ type: "data-evil", data: {} }])), /No data schema found for data part evil/);
+});
+
+const KAIROSOFT = { title: "Kairosoft", text: "16x16, black outline, three tones per color" };
+
+test("a style parses in user messages only, and only with instructions in it", async () => {
+  const parsed = await parseStudioMessages(userWith([{ type: "data-style", data: KAIROSOFT }, { type: "text", text: "a chef" }]));
+  assert.deepEqual(parsed[0].parts, [{ type: "data-style", data: KAIROSOFT }, { type: "text", text: "a chef" }]);
+
+  await assert.rejects(
+    parseStudioMessages([...userWith([{ type: "text", text: "hi" }]), { id: "2", role: "assistant", parts: [{ type: "data-style", data: KAIROSOFT }] }]),
+    /assistant messages may not contain a 'data-style' part/,
+  );
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-style", data: { ...KAIROSOFT, text: "" } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-style", data: { ...KAIROSOFT, text: "x".repeat(4001) } }])), /Type validation failed/);
+});
+
+test("a style reaches the model as a note Claude reads, ahead of the prompt's images and text", async () => {
+  const messages: Array<StudioUIMessage> = [{
+    id: "1", role: "user",
+    parts: [{ type: "data-style", data: KAIROSOFT }, { type: "data-reference", data: reference("chef.png", "iVBORw0KGgo=") }, { type: "text", text: "a chef" }],
+  }];
+  const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(messages), { convertDataPart: referenceContent });
+  assert.deepEqual(model, [{
+    role: "user",
+    content: [
+      { type: "text", text: `[Style "Kairosoft" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n16x16, black outline, three tones per color]` },
+      { type: "text", text: "Reference image chef.png: 16x16, shown at 48x" },
+      { type: "file", mediaType: "image/png", data: { type: "data", data: "iVBORw0KGgo=" } },
+      { type: "text", text: "a chef" },
+    ],
+  }]);
 });
 
 test("a request recorded from the running studio parses and converts, image included", async () => {

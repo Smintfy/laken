@@ -3,13 +3,13 @@ import type { DataUIPart, FilePart } from "ai";
 import { AGENT, ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
 import type { Effort } from "./config.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
-import type { PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage } from "./tools.ts";
+import type { PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 /** What the studio itself puts in a message. Anything else did not come from it. */
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference"]),
+  user: new Set(["text", "data-reference", "data-style"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -127,20 +127,32 @@ export const ART_CHANGED_NOTE =
   `[Studio note: ${ART_FILE} has content you have not seen. The user wrote or edited it by hand, opened another file, ` +
   "or it is left from an earlier session. Call read_art before you change it, and keep their work unless they ask to start over.]";
 
+const styleNoteText = ({ title, text }: StyleNote) =>
+  `[Style "${title}" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n${text}]`;
+
 /**
- * Spell out for Claude what the studio put on a user message: a caption before each reference
- * image, and a note when the art changed. The notes are derived from the stored message every
- * time, so the history Claude sees stays identical from request to request.
+ * Spell out for Claude what the studio put on a user message: the style it was sent with, a
+ * caption before each reference image, and a note when the art changed. The notes are derived
+ * from the stored message every time, so the history Claude sees stays identical from request to request.
  */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
   return messages.map((m) => {
     if (m.role !== "user") { return m; }
-    const parts = m.parts.flatMap((part): Array<Part> => (part.type === "data-reference" ? [{ type: "text", text: referenceCaption(part.data) }, part] : [part]));
+    const parts = m.parts.flatMap((part): Array<Part> => {
+      switch (part.type) {
+        case "data-style":
+          return [{ type: "text", text: styleNoteText(part.data) }];
+        case "data-reference":
+          return [{ type: "text", text: referenceCaption(part.data) }, part];
+        default:
+          return [part];
+      }
+    });
     return { ...m, parts: m.metadata?.artChanged ? [...parts, { type: "text", text: ART_CHANGED_NOTE }] : parts };
   });
 }
 
 /** A reference image in a user message, for `convertToModelMessages`. One that was dropped leaves only its caption. */
 export function referenceContent(part: DataUIPart<StudioDataTypes>): FilePart | undefined {
-  return part.data.data === "" ? undefined : referenceFile(part.data);
+  return part.type === "data-reference" && part.data.data !== "" ? referenceFile(part.data) : undefined;
 }
