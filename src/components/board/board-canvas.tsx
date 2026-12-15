@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
-import type { NodeId, NodeKind, Viewport } from "@/lib/board/doc";
+import type { BoardNode, NodeId, NodeKind, Viewport } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
 import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
@@ -28,6 +28,7 @@ import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode } from "./flow";
 import { revealViewport } from "./reveal";
+import { SelectionToolbar } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
@@ -38,16 +39,28 @@ const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
 const NONE: ReadonlyArray<NodeId> = [];
 
-function deleteWarning(kind: NodeKind, dependentCount: number): string {
-  switch (kind) {
-    case "style":
-      return "Its text is deleted, and this cannot be undone. Art made in this style stays.";
-    case "art": {
-      const lost = "Its art and conversation are deleted, and this cannot be undone.";
-      if (dependentCount === 0) { return lost; }
-      return `${dependentCount === 1 ? "1 node made from it is" : `${dependentCount} nodes made from it are`} deleted too. ${lost}`;
-    }
-  }
+/** What a delete loses for good, said of one node of a kind and of several. */
+const LOST: Record<NodeKind, { one: string; several: string }> = {
+  art: {
+    one: "Its art and conversation are deleted, and this cannot be undone.",
+    several: "Their art and conversations are deleted, and this cannot be undone.",
+  },
+  style: {
+    one: "Its text is deleted, and this cannot be undone. Art made in this style stays.",
+    several: "Their text is deleted, and this cannot be undone. Art made in these styles stays.",
+  },
+};
+const LOST_MIXED = "Their art, conversations and text are deleted, and this cannot be undone.";
+
+type DeleteQuestion = { ids: ReadonlyArray<NodeId>; title: string; text: string };
+
+/** Asks before `nodes` go, along with the `dependentCount` nodes made from them. */
+function deleteQuestion(nodes: ReadonlyArray<BoardNode>, dependentCount: number): DeleteQuestion {
+  const one = nodes.length === 1;
+  const kind = nodes.every((n) => n.kind === nodes[0].kind) ? nodes[0].kind : null;
+  const lost = kind === null ? LOST_MIXED : LOST[kind][one ? "one" : "several"];
+  const made = dependentCount === 0 ? "" : `${dependentCount === 1 ? "1 node" : `${dependentCount} nodes`} made from ${one ? "it" : "them"} ${dependentCount === 1 ? "is" : "are"} deleted too. `;
+  return { ids: nodes.map((n) => n.id), title: one ? "Delete this node?" : `Delete ${nodes.length} nodes?`, text: made + lost };
 }
 
 /**
@@ -71,7 +84,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
   const [initialViewport] = useState(viewport);
-  const [pendingDelete, setPendingDelete] = useState<{ id: NodeId; warning: string } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DeleteQuestion | null>(null);
   // Kept apart from what is pending, so the dialog's text stays put while it closes.
   const [asking, setAsking] = useState(false);
 
@@ -84,15 +97,16 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   const empty = nodes.length === 0;
 
   /** Always asks: a deleted node takes its conversation with it, and there is no undo. */
-  function requestDelete(id: NodeId) {
+  function requestDelete(ids: ReadonlyArray<NodeId>) {
     const { doc: current } = store.getSnapshot();
-    const node = current.nodes[id];
-    if (!node) { return; }
-    setPendingDelete({ id, warning: deleteWarning(node.kind, dependents(current, [id]).length) });
+    const nodes = ids.flatMap((id) => (current.nodes[id] ? [current.nodes[id]] : []));
+    if (nodes.length === 0) { return; }
+    setPendingDelete(deleteQuestion(nodes, dependents(current, nodes.map((n) => n.id)).length));
     setAsking(true);
   }
 
   function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
+    const removed: Array<NodeId> = [];
     for (const change of changes) {
       const id = toNodeId(change.id);
       switch (change.type) {
@@ -110,7 +124,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           break;
         }
         case "remove":
-          requestDelete(id);
+          removed.push(id);
           break;
         case "add":
         case "data":
@@ -120,6 +134,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           break;
       }
     }
+    if (removed.length > 0) { requestDelete(removed); }
   }
 
   const width = useViewportStore((s) => s.width);
@@ -218,15 +233,16 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
               </Hint>
             </div>
           </Panel>
+          <SelectionToolbar onDelete={requestDelete} />
         </ReactFlow>
         {empty && <BoardEmpty />}
       </div>
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent data-testid="delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this node?</AlertDialogTitle>
+            <AlertDialogTitle>{pendingDelete?.title}</AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingDelete?.warning}
+              {pendingDelete?.text}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -235,7 +251,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
               variant="destructive"
               data-testid="delete-confirm"
               onClick={() => {
-                if (pendingDelete) { store.remove([pendingDelete.id]); }
+                if (pendingDelete) { store.remove(pendingDelete.ids); }
                 setAsking(false);
               }}
             >

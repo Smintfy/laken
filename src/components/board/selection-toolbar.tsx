@@ -1,0 +1,43 @@
+"use client";
+
+import { NodeToolbar, Position } from "@xyflow/react";
+import { Copy, Maximize2, Trash2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import type { NodeId } from "@/lib/board/doc";
+import { activeNode } from "@/lib/board/store";
+import { getBoard, useBoardSnapshot } from "./use-board";
+
+/**
+ * What can be done with the selected nodes, over all of them. Only one art node opens. `onDelete`
+ * asks before anything is deleted. It has to be rendered inside React Flow.
+ */
+export function SelectionToolbar({ onDelete }: { onDelete: (ids: ReadonlyArray<NodeId>) => void }) {
+  const { store } = getBoard();
+  const { doc, view } = useBoardSnapshot();
+  if (view.mode !== "board" || view.selected.length === 0) { return null; }
+  const { selected } = view;
+  const active = activeNode(view);
+  const opens = active !== null && doc.nodes[active]?.kind === "art" ? active : null;
+
+  return (
+    <NodeToolbar nodeId={[...selected]} isVisible position={Position.Top}>
+      <div className="flex gap-1">
+        {opens !== null && (
+          <Button variant="outline" size="sm" data-testid="node-open" onClick={() => store.focus(opens)}>
+            <Maximize2 data-icon="inline-start" />
+            Open
+          </Button>
+        )}
+        <Button variant="outline" size="sm" data-testid="node-duplicate" onClick={() => store.duplicate(selected)}>
+          <Copy data-icon="inline-start" />
+          Duplicate
+        </Button>
+        <Button variant="outline" size="sm" data-testid="node-delete" onClick={() => onDelete(selected)}>
+          <Trash2 data-icon="inline-start" />
+          Delete
+        </Button>
+      </div>
+    </NodeToolbar>
+  );
+}
