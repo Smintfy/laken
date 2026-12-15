@@ -23,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
+import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import type { NodeId } from "@/lib/board/doc";
@@ -63,7 +64,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
   const dock = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], effort: AGENT.effort, variations: 1 });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
   // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
   const { doc, view, storage } = snapshot;

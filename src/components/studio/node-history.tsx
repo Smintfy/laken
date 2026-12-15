@@ -12,6 +12,8 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
+import { promptModel } from "@/lib/agent/messages";
+import { MODELS } from "@/lib/agent/models";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import type { NodeId } from "@/lib/board/doc";
 import type { Run } from "@/lib/board/runs";
@@ -44,7 +46,7 @@ function Messages({ messages, reading, working, className }: MessagesProps) {
               <MessageScrollerItem messageId="pending">
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner />
-                  Claude is reading…
+                  {MODELS[promptModel(messages)].label} is reading…
                 </span>
               </MessageScrollerItem>
             )}

@@ -75,6 +75,14 @@ export function catalogFrom(body: unknown): ModelCatalog {
   return catalog;
 }
 
+const effort = z.enum(EFFORTS);
+const catalogBody = z.record(z.enum(MODEL_IDS), z.object({ efforts: z.tuple([effort], effort), default: effort }).nullable());
+
+/** The catalog as the models route sent it. Throws when it does not name every model. */
+export function parseCatalog(body: unknown): ModelCatalog {
+  return catalogBody.parse(body);
+}
+
 /**
  * The effort a prompt runs at: the one wanted when the model offers it, else the model's default.
  * The draft keeps the wanted one, so a pick comes back after a switch to a model that lacks it and back.

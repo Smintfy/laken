@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { catalogFrom, effortFor } from "../../src/lib/agent/models.ts";
+import { catalogFrom, effortFor, parseCatalog } from "../../src/lib/agent/models.ts";
 import type { EffortChoice } from "../../src/lib/agent/models.ts";
 
 const CLAUDE = { efforts: ["low", "medium", "high", "xhigh", "max"], default: "medium" };
@@ -45,14 +45,24 @@ const LISTING = {
   ],
 };
 
+const CATALOG = {
+  claude: CLAUDE,
+  "deepseek/deepseek-v4.1-flash-1017": { efforts: ["low", "high", "max"], default: "high" },
+  "z-ai/glm-5.3-flash": { efforts: ["low", "high", "max"], default: "max" },
+  "openai/gpt-6-luna": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "medium" },
+  "minimax/minimax-m3.1-flash": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "max" },
+};
+
 test("OpenRouter's listing gives each model the efforts it lists, least to most, without none, at its default", () => {
-  assert.deepEqual(catalogFrom(LISTING), {
-    claude: CLAUDE,
-    "deepseek/deepseek-v4.1-flash-1017": { efforts: ["low", "high", "max"], default: "high" },
-    "z-ai/glm-5.3-flash": { efforts: ["low", "high", "max"], default: "max" },
-    "openai/gpt-6-luna": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "medium" },
-    "minimax/minimax-m3.1-flash": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "max" },
-  });
+  assert.deepEqual(catalogFrom(LISTING), CATALOG);
+});
+
+test("the catalog the models route sends parses back in the browser, and one that leaves out a model, or lists an unknown effort or none, is refused", async () => {
+  assert.deepEqual(parseCatalog(await Response.json(catalogFrom(LISTING)).json()), CATALOG);
+  const { claude: _, ...withoutClaude } = CATALOG;
+  assert.throws(() => parseCatalog(withoutClaude), /"claude"[\s\S]*Invalid input: expected object, received undefined/);
+  assert.throws(() => parseCatalog({ ...CATALOG, "z-ai/glm-5.3-flash": { efforts: ["turbo"], default: "turbo" } }), /"efforts",\s+0\s+\],\s+"message": "Invalid option/);
+  assert.throws(() => parseCatalog({ ...CATALOG, "z-ai/glm-5.3-flash": { efforts: [], default: "low" } }), /"efforts",\s+0\s+\],\s+"message": "Invalid option/);
 });
 
 const luna = (reasoning: unknown) => catalogFrom({ data: [{ id: "openai/gpt-6-luna", reasoning }] })["openai/gpt-6-luna"];
