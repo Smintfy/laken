@@ -15,6 +15,7 @@
     "@ai-sdk/anthropic": "^4.0.119",
     "@ai-sdk/react": "^4.0.200",
     "@base-ui/react": "^1.9.0",
+    "@modelcontextprotocol/server": "2.4.0",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@shadcn/react": "^0.3.1",
     "@xyflow/react": "^13.1.0",

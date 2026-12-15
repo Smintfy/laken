@@ -4,6 +4,7 @@ import { parseCall, toTabSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
 import { createHub } from "../../src/lib/steer/hub.ts";
 import type { Hub } from "../../src/lib/steer/hub.ts";
+import { sseData } from "./sse.ts";
 
 const READ = parseCall({ tool: "read_board", input: {} });
 const LOOK = parseCall({ tool: "look", input: { nodes: ["slime"], wait_seconds: 0 } });
@@ -15,24 +16,13 @@ const live = () => new AbortController().signal;
 function tab(hub: Hub) {
   const response = hub.connect(new Request("http://localhost:3001/api/steer"));
   if (!response.body) { throw new Error("the stream has no body"); }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  async function next() {
-    for (;;) {
-      const end = buffered.indexOf("\n\n");
-      if (end >= 0) {
-        const frame = buffered.slice(0, end);
-        buffered = buffered.slice(end + 2);
-        if (frame.startsWith("data: ")) { return toTabSchema.parse(JSON.parse(frame.slice("data: ".length))); }
-        continue;
-      }
-      const { value, done } = await reader.read();
-      if (done) { throw new Error("the stream ended"); }
-      buffered += decoder.decode(value, { stream: true });
-    }
-  }
-  return { response, next, close: () => reader.cancel() };
+  const frames = sseData(response.body);
+  const next = async () => {
+    const { value, done } = await frames.next();
+    if (done) { throw new Error("the stream ended"); }
+    return toTabSchema.parse(JSON.parse(value));
+  };
+  return { response, next, close: () => frames.return(undefined) };
 }
 
 const answer = (hub: Hub, id: string, result: SteerResult) => hub.receive(JSON.stringify({ id, result })).status;

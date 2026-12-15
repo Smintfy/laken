@@ -1,0 +1,42 @@
+// The MCP server an outside agent talks to. It holds no board: it lists the tools and relays each
+// call to the tab that steers the board, then reads back what the tab answered. Server only.
+import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpHttpHandler, ServerContext } from "@modelcontextprotocol/server";
+import { STEER_TOOLS, STEER_TOOL_NAMES, parseCall } from "./contract.ts";
+import type { CallOutcome, Hub } from "./hub.ts";
+
+const INSTRUCTIONS = [
+  "Laken is a pixel-art studio on a node board, open in the user's browser.",
+  "Every prompt makes new art nodes, and Laken's own Claude draws them by writing an art file: you steer it, you do not draw.",
+  "Each prompt spends the user's Anthropic credits.",
+  "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
+  "Use the ids that read_board, prompt and duplicate give.",
+  "The user sees every change on their board as it happens, and show points them at nodes.",
+].join(" ");
+
+/** What the agent reads when the tab did not answer, by why. */
+const UNANSWERED: Record<Exclude<CallOutcome, { ok: true }>["reason"], (app: string) => string> = {
+  "no-tab": (app) => `Laken is not open. Open ${app} in a browser and call this again.`,
+  "tab-lost": () => "The Laken tab closed or reloaded before it answered. Call read_board to see what changed.",
+  timeout: () => "The Laken tab did not answer in time. Call read_board to see what changed.",
+  cancelled: () => "The call was cancelled before the Laken tab answered.",
+};
+
+function toolResult(outcome: CallOutcome, app: string): CallToolResult {
+  if (outcome.ok) { return outcome.result; }
+  return { content: [{ type: "text", text: UNANSWERED[outcome.reason](app) }], isError: true };
+}
+
+/** The MCP endpoint over `hub`: a fresh server per request, with every tool of the contract. */
+export function steerMcpHandler(hub: Hub): McpHttpHandler {
+  return createMcpHandler(({ requestInfo }) => {
+    const app = requestInfo ? new URL(requestInfo.url).origin : "Laken";
+    const server = new McpServer({ name: "laken", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+    for (const tool of STEER_TOOL_NAMES) {
+      const { description, input, annotations } = STEER_TOOLS[tool];
+      // The SDK has parsed `args` with this tool's schema; parseCall parses it again to pair it with its tool.
+      server.registerTool(tool, { description, inputSchema: input, annotations }, async (args: unknown, ctx: ServerContext) => toolResult(await hub.call(parseCall({ tool, input: args }), ctx.mcpReq.signal), app));
+    }
+    return server;
+  }, { responseMode: "sse" });
+}
