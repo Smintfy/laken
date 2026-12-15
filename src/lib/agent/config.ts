@@ -5,6 +5,10 @@ export const ART_FILE = "art.js";
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
+/** How many nodes one prompt may make, each its own run of the same prompt. */
+export const VARIATIONS = [1, 2, 3, 4] as const;
+export type Variations = (typeof VARIATIONS)[number];
+
 export const AGENT = {
   /** Override with the LAKEN_MODEL environment variable. */
   model: "claude-opus-5-5",

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, referenceContent, shownReferences, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, referenceContent, shownReferences, variationNote, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import { systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
 import type { Effort } from "../../src/lib/agent/config.ts";
@@ -24,6 +24,25 @@ const user = (id: string, text: string, artChanged?: boolean): StudioUIMessage =
 test("studio notes are added to flagged user messages only", () => {
   const noted = withStudioNotes([user("1", "hi"), user("2", "make it red", true)]);
   assert.deepEqual(noted.map((m) => m.parts.map((p) => (p.type === "text" ? p.text : ""))), [["hi"], ["make it red", ART_CHANGED_NOTE]]);
+});
+
+const variation = (id: string, index: number, artChanged?: boolean): StudioUIMessage =>
+  ({ id, role: "user", metadata: { artChanged, variation: { index, of: 3 } }, parts: [{ type: "text", text: "a knight" }] });
+
+test("a variation's note follows the art-changed note, and only the first variation takes the most direct reading", () => {
+  const [first, third] = withStudioNotes([variation("1", 1, true), variation("2", 3)]).map((m) => m.parts.map((p) => (p.type === "text" ? p.text : "")));
+  assert.deepEqual(first, ["a knight", ART_CHANGED_NOTE, variationNote(1, 3)]);
+  assert.deepEqual(third, ["a knight", variationNote(3, 3)]);
+  assert.match(first[2], /This is variation 1 of 3: give the most direct reading of the request\.\]$/);
+  assert.match(third[1], /This is variation 3 of 3: keep everything the user asked for, but take a different reading/);
+});
+
+const sentAs = (value: unknown) => [{ id: "1", role: "user", metadata: { variation: value }, parts: [{ type: "text", text: "a knight" }] }];
+
+test("a variation's index and count are checked where the browser's messages come in", async () => {
+  assert.deepEqual((await parseStudioMessages(sentAs({ index: 2, of: 4 })))[0].metadata, { variation: { index: 2, of: 4 } });
+  await assert.rejects(parseStudioMessages(sentAs({ index: 3, of: 2 })), /a variation's index is at most its count/);
+  await assert.rejects(parseStudioMessages(sentAs({ index: 1, of: 5 })), /Too big: expected number to be <=4/);
 });
 
 test("a preview in a tool output reaches the model as an image", async () => {

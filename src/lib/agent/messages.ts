@@ -130,10 +130,21 @@ export const ART_CHANGED_NOTE =
 const styleNoteText = ({ title, text }: StyleNote) =>
   `[Style "${title}" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n${text}]`;
 
+/** The note on a prompt sent as run `index` of `of`. The runs cannot see each other, so it is what makes them differ. */
+export function variationNote(index: number, of: number): string {
+  const reading = index === 1
+    ? "give the most direct reading of the request."
+    : "keep everything the user asked for, but take a different reading from the most direct one in at least one major choice " +
+      "the request leaves open, such as the composition, pose, palette, proportions or mood.";
+  return `[Studio note: The user asked for ${of} variations of this request. Each is worked on in its own conversation from the same ` +
+    `starting point, and none can see the others. This is variation ${index} of ${of}: ${reading}]`;
+}
+
 /**
  * Spell out for Claude what the studio put on a user message: the style it was sent with, a
- * caption before each reference image, and a note when the art changed. The notes are derived
- * from the stored message every time, so the history Claude sees stays identical from request to request.
+ * caption before each reference image, a note when the art changed, and one when the prompt is a
+ * variation. The notes are derived from the stored message every time, so the history Claude sees
+ * stays identical from request to request.
  */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
   return messages.map((m) => {
@@ -148,7 +159,9 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
           return [part];
       }
     });
-    return { ...m, parts: m.metadata?.artChanged ? [...parts, { type: "text", text: ART_CHANGED_NOTE }] : parts };
+    const { artChanged, variation } = m.metadata ?? {};
+    const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of)] : [])];
+    return { ...m, parts: [...parts, ...notes.map((text): Part => ({ type: "text", text }))] };
   });
 }
 

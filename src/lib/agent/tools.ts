@@ -7,7 +7,7 @@ import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
 import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
-import { ART_FILE, EFFORTS, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, WEB_SEARCHES } from "./config.ts";
+import { ART_FILE, EFFORTS, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -197,6 +197,9 @@ export const studioMetadata = z.object({
   artChanged: z.boolean().optional(),
   /** On user messages: the reasoning effort the prompt was sent with. */
   effort: z.enum(EFFORTS).optional(),
+  /** On user messages: the prompt was sent as `of` runs, and this is run `index`, counted from 1. */
+  variation: z.object({ index: z.number().int().min(1), of: z.number().int().min(2).max(Math.max(...VARIATIONS)) })
+    .refine((v) => v.index <= v.of, "a variation's index is at most its count").optional(),
   /** On assistant messages: tokens of the latest step. A cacheRead of 0 on a later step means prompt caching broke. */
   usage: z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() }).optional(),
 });
