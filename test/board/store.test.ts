@@ -134,7 +134,6 @@ test("a copy of a node moved far from the rest goes directly below it", async ()
   store.dispatch({ type: "node/move", id: id("kid"), position: { x: 3000, y: 2000 } });
   const [copy] = store.duplicate([id("kid")]);
   assert.deepEqual([node(copy).position, store.getSnapshot().view], [{ x: 3000, y: 2360 }, { mode: "board", selected: [copy] }]);
-  assert.deepEqual(store.getSnapshot().doc.edges.at(-1), { ...store.getSnapshot().doc.edges.at(-1), from: { node: "root", port: "art" }, to: { node: copy, port: "base" } });
 });
 
 test("a new root goes in the middle of what the user can see", async () => {
@@ -255,14 +254,19 @@ test("a duplicate of a whole flow is an exact copy, wired among the copies and l
   assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: [small, look, floor], reveal: [small, look, floor] }, 1]);
 });
 
-test("a copy keeps its inputs from the nodes left out, so a lone copy is a sibling with the same history and style", async () => {
+test("a copy of part of a flow is linked only among the copies, and each copy keeps the thread of its original", async () => {
+  const { store } = await ready(flow);
+  const [floor, small] = store.duplicate([id("floor"), id("small")]);
+  const { doc } = store.getSnapshot();
+  assert.deepEqual([into(store, floor), into(store, small)], [[], [[{ node: floor, port: "art" }, "base"]]]);
+  assert.deepEqual([artData(doc, small).inherited, thread(doc, floor), thread(doc, small)], [[], [say("user", "a floor")], [say("user", "a floor"), say("user", "make it 6x6")]]);
+});
+
+test("a lone copy has no edges, and keeps the conversation its original was built on", async () => {
   const { store } = await ready(flow);
   const [small] = store.duplicate([id("small")]);
-  assert.deepEqual(into(store, small), [[{ node: "floor", port: "art" }, "base"]]);
-  assert.deepEqual(thread(store.getSnapshot().doc, small), [say("user", "a floor"), say("user", "make it 6x6")]);
-
-  const [floor, small2] = store.duplicate([id("floor"), id("small")]);
-  assert.deepEqual([into(store, floor), into(store, small2)], [[[{ node: "look", port: "style" }, "style"]], [[{ node: floor, port: "art" }, "base"]]]);
+  const { doc } = store.getSnapshot();
+  assert.deepEqual([into(store, small), artData(doc, small).inherited, thread(doc, small)], [[], [say("user", "a floor")], [say("user", "a floor"), say("user", "make it 6x6")]]);
 });
 
 test("tidying nodes moves them in one change, keeps them selected and brings them into sight; tidied again, nothing changes; one undo puts them back", async () => {
@@ -405,6 +409,12 @@ const office: StoredBoard = {
   ],
   edges: [baseEdge("cat", "hat"), styleEdge("look", "desk"), usesEdge("hat", "desk"), styleEdge("look", "hat")],
 };
+
+test("a copy made without the style it was drawn in and the art it brought in has neither edge", async () => {
+  const { store } = await ready(office);
+  const [desk] = store.duplicate([id("desk")]);
+  assert.deepEqual([into(store, desk), into(store, id("desk"))], [[], [[{ node: "look", port: "style" }, "style"], [{ node: "hat", port: "art" }, "uses"]]]);
+});
 
 test("undoing a delete brings back the nodes, the edges among them and to the rest in their order, and the selection", async () => {
   const { store } = await ready(office);

@@ -5,13 +5,14 @@ import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
-import { placeChildren, placeCopies, placeInSight, tidied, upstreamFirst } from "./graph.ts";
+import { baseOf, placeChildren, placeCopies, placeInSight, tidied, upstreamFirst } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
+import { builtOn } from "./thread.ts";
 
 /**
  * Only an art node opens: the focus view is its studio. On the board any number of nodes are
@@ -267,9 +268,10 @@ export class BoardStore {
   }
 
   /**
-   * An exact copy of each node, history included, with the same inputs, made in one change. An input
-   * from a node that is copied too comes from its copy instead. The copies keep the originals'
-   * layout. The board shows them selected, and brings several into sight.
+   * An exact copy of each node, history included, made in one change. The copies are linked only
+   * among themselves: an edge into a copy comes from the copy of its node, and an edge from a node
+   * left out is dropped. A copy whose parent is left out keeps the conversation it was built on. The
+   * copies keep the originals' layout. The board shows them selected, and brings several into sight.
    */
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
     const { doc } = this.snapshot;
@@ -280,11 +282,15 @@ export class BoardStore {
     const positions = placeCopies(doc, order);
     const copies = new Map(order.map((id) => [id, newNodeId()]));
     const copied = (id: NodeId) => copies.get(id) ?? id;
-    const adds = order.map((id, i): BoardAction => ({
-      type: "node/add",
-      node: { ...doc.nodes[id], id: copied(id), position: positions[i] },
-      edges: doc.edges.filter((e) => e.to.node === id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
-    }));
+    const adds = order.map((id, i): BoardAction => {
+      const copy = { ...doc.nodes[id], id: copied(id), position: positions[i] };
+      const parent = baseOf(doc, id);
+      return {
+        type: "node/add",
+        node: copy.kind === "art" && parent !== null && !copies.has(parent) ? { ...copy, data: { ...copy.data, inherited: builtOn(doc, id) } } : copy,
+        edges: doc.edges.filter((e) => e.to.node === id && copies.has(e.from.node)).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
+      };
+    });
     const made = [...new Set(ids)].map(copied);
     this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { reveal: made }) });
     return made;
