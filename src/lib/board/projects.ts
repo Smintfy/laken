@@ -1,6 +1,7 @@
 // The projects kept in this browser, each with a board of its own, and the one that is open. A
 // board opened in the page lives as long as the page, with its runs and its undo history, so Claude
-// keeps working in a project the user switched away from. storage-idb.ts keeps them.
+// keeps working in a project the user switched away from. Other tabs change the list too: this one
+// reads it again when told, or when a save finds its project gone. storage-idb.ts keeps them.
 import { z } from "zod";
 import type { Board } from "./board.ts";
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
@@ -18,6 +19,14 @@ export interface ProjectEntry {
   title: string;
 }
 
+/** A save refused because the project is no longer stored: a tab removed it. */
+export class ProjectGoneError extends Error {
+  constructor(id: ProjectId) {
+    super(`project ${id} is no longer stored`);
+    this.name = "ProjectGoneError";
+  }
+}
+
 export interface ProjectsStorage {
   /** Every project, at least one: when there is none, the first is made, from the single-file studio's document when one is kept (legacyBoard). */
   open(): Promise<Array<ProjectEntry>>;
@@ -25,7 +34,10 @@ export interface ProjectsStorage {
   create(entry: ProjectEntry): Promise<void>;
   /** The project and everything on its board, all or nothing. */
   remove(id: ProjectId): Promise<void>;
+  /** The board of project `id`. Once the project is removed, in any tab, a write to it is refused with ProjectGoneError and writes nothing. */
   board(id: ProjectId): BoardStorage;
+  /** Calls `listener` when another tab has made or removed a project, or renamed one. Returns how to stop. */
+  watch(listener: () => void): () => void;
   /** The project open last in this browser, as stored; it may name one that is gone. */
   lastOpen(): string | null;
   setLastOpen(id: ProjectId): void;
@@ -79,6 +91,10 @@ export class Projects {
   private state: Opened | null = null;
   /** Each board made so far, and how to stop following it. */
   private readonly boards = new Map<ProjectId, { board: Board; unsubscribe: () => void }>();
+  /** The projects this tab removed. A list read from storage before a removal landed still has them, and ids are never used again. */
+  private readonly removed = new Set<ProjectId>();
+  /** Whether the list is being read again, and whether it is to be read once more after that. */
+  private reconciling: "idle" | "running" | "again" = "idle";
   private readonly storage: ProjectsStorage;
   private readonly makeBoard: (storage: BoardStorage) => Board;
 
@@ -90,6 +106,7 @@ export class Projects {
         const last = storage.lastOpen();
         const current = projects.find((p) => p.id === last) ?? listOrder(projects)[0];
         this.state = { listed: new Map(projects.map((p) => [p.id, p.title])), current: current.id, storage: "ok", boardStorage: (id) => storage.board(id) };
+        storage.watch(() => this.reconcile());
         this.publish();
       },
       (error: unknown) => {
@@ -116,7 +133,17 @@ export class Projects {
     const { listed, boardStorage } = this.opened();
     if (!listed.has(id)) { throw new Error(`project ${id} is not listed`); }
     const board = this.makeBoard(boardStorage(id));
-    const stops = [board.store.subscribe(() => this.publish()), board.runs.subscribe(() => this.publish())];
+    let saving = board.store.getSnapshot().storage;
+    const stops = [
+      board.store.subscribe(() => {
+        const was = saving;
+        saving = board.store.getSnapshot().storage;
+        // A save refused because another tab removed the project shows here, even when that tab's message never came.
+        if (saving === "failing" && was !== "failing") { this.reconcile(); }
+        this.publish();
+      }),
+      board.runs.subscribe(() => this.publish()),
+    ];
     this.boards.set(id, { board, unsubscribe: () => { for (const stop of stops) { stop(); } } });
     return board;
   }
@@ -152,30 +179,85 @@ export class Projects {
    * opens. The only project cannot be removed.
    */
   async remove(id: ProjectId): Promise<void> {
-    const state = this.opened();
-    if (!state.listed.has(id)) { return; }
-    if (state.listed.size === 1) { throw new Error("the only project cannot be removed"); }
-    if (state.current === id) {
-      const [next] = this.list().filter((p) => p.id !== id);
-      this.switchTo(next.id);
-    }
-    const kept = this.boards.get(id);
-    kept?.unsubscribe();
-    this.boards.delete(id);
-    state.listed.delete(id);
-    this.publish();
-    if (kept) {
-      const { runs, store } = kept.board;
-      for (const node of runs.getSnapshot().keys()) { runs.stop(node); }
-      // Its records go only after the last write to them.
-      await store.close();
-    }
+    const { listed } = this.opened();
+    if (!listed.has(id)) { return; }
+    if (listed.size === 1) { throw new Error("the only project cannot be removed"); }
+    this.removed.add(id);
+    // Its records go only after the last write to them.
+    await this.drop([id]);
     try {
       await this.storage.remove(id);
     } catch (error) {
       // oxlint-disable-next-line no-console -- the project is gone from the list either way; the console keeps why its records are still stored
       console.error("[projects] removing the project from storage failed", error);
     }
+  }
+
+  /**
+   * Reads the list again and follows it, after another tab changed it or a save failed: a project
+   * no longer stored leaves the list as a removed one does, a new one is listed, and titles are
+   * updated. One read at a time; asked again meanwhile, it reads once more after.
+   */
+  private reconcile(): void {
+    if (this.reconciling === "idle") {
+      this.reconciling = "running";
+      void this.readAgain();
+    } else {
+      this.reconciling = "again";
+    }
+  }
+
+  private async readAgain(): Promise<void> {
+    try {
+      await this.follow(await this.storage.open());
+    } catch (error) {
+      // oxlint-disable-next-line no-console -- the list stays as it was until the next change; the console keeps why
+      console.error("[projects] reading the projects again failed", error);
+    }
+    if (this.reconciling === "again") {
+      this.reconciling = "running";
+      await this.readAgain();
+    } else {
+      this.reconciling = "idle";
+    }
+  }
+
+  /** Makes the list the `stored` one, less the projects this tab removed. */
+  private follow(stored: ReadonlyArray<ProjectEntry>): Promise<void> {
+    const kept = stored.filter((p) => !this.removed.has(p.id));
+    // Read before this tab's own removals landed, and nothing else is stored yet: a later read settles the list.
+    if (kept.length === 0) { return Promise.resolve(); }
+    const { listed } = this.opened();
+    const gone = [...listed.keys()].filter((id) => !kept.some((p) => p.id === id));
+    for (const { id, title } of kept) { listed.set(id, title); }
+    return this.drop(gone);
+  }
+
+  /**
+   * Takes projects `ids` out of the list: Claude stops working there, and their boards save
+   * nothing more. When the open one goes, the first in the list opens. Resolves once the last
+   * write to their boards is done. Storage is left as it is.
+   */
+  private async drop(ids: ReadonlyArray<ProjectId>): Promise<void> {
+    const state = this.opened();
+    const dropped: Array<Board> = [];
+    for (const id of ids) {
+      state.listed.delete(id);
+      const kept = this.boards.get(id);
+      if (kept === undefined) { continue; }
+      kept.unsubscribe();
+      this.boards.delete(id);
+      dropped.push(kept.board);
+    }
+    if (!state.listed.has(state.current)) {
+      state.current = this.list()[0].id;
+      this.storage.setLastOpen(state.current);
+    }
+    this.publish();
+    await Promise.all(dropped.map(({ runs, store }) => {
+      for (const node of runs.getSnapshot().keys()) { runs.stop(node); }
+      return store.close();
+    }));
   }
 
   /** Every project in list order, under the title its board has once that is ready. */

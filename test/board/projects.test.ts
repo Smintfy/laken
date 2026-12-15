@@ -4,7 +4,7 @@ import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import type { Board } from "../../src/lib/board/board.ts";
-import { Projects, storedProjects, toProjectId } from "../../src/lib/board/projects.ts";
+import { ProjectGoneError, Projects, storedProjects, toProjectId } from "../../src/lib/board/projects.ts";
 import type { OpenProjects, ProjectEntry, ProjectId, ProjectsStorage } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
 import type { BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
@@ -12,24 +12,65 @@ import { inProcessClient } from "../engine/support/in-process.ts";
 
 const id = toProjectId;
 
-/** Projects kept in memory: each board as stored, every write as [project, writes], and what was made and removed. */
+/**
+ * Projects kept in memory: each board as stored, every write that went through as [project, writes],
+ * and what was made and removed. `others` changes storage as another tab would, and `tell` is its
+ * message. `hold` makes the next reads answer only when released, with what was stored when asked.
+ */
 function memory(entries: Array<ProjectEntry>, last: string | null = null) {
   const boards = new Map<ProjectId, StoredBoard>(entries.map((e) => [e.id, emptyBoard(e.title)]));
   const writes: Array<[ProjectId, BoardWrites]> = [];
   const created: Array<ProjectEntry> = [];
   const removed: Array<ProjectId> = [];
+  const watchers = new Set<() => void>();
+  let reads = 0;
+  let held = Promise.resolve();
   const storage: ProjectsStorage = {
-    open: async () => entries,
+    open: async () => {
+      reads++;
+      const listed = [...boards].map(([id, board]) => ({ id, title: board.title }));
+      await held;
+      return listed;
+    },
     create: async (entry) => {
       created.push(entry);
       boards.set(entry.id, emptyBoard(entry.title));
     },
-    remove: async (project) => { removed.push(project); },
-    board: (project) => ({ load: async () => boards.get(project) ?? null, write: async (w) => { writes.push([project, w]); } }),
+    remove: async (project) => {
+      removed.push(project);
+      boards.delete(project);
+    },
+    board: (project) => ({
+      load: async () => boards.get(project) ?? null,
+      write: async (w) => {
+        const board = boards.get(project);
+        if (board === undefined) { throw new ProjectGoneError(project); }
+        writes.push([project, w]);
+        if (w.meta) { boards.set(project, { ...board, title: w.meta.title }); }
+      },
+    }),
+    watch: (listener) => {
+      watchers.add(listener);
+      return () => watchers.delete(listener);
+    },
     lastOpen: () => last,
     setLastOpen: (project) => { last = project; },
   };
-  return { storage, writes, created, removed, lastOpen: () => last };
+  const others = {
+    create: (entry: ProjectEntry) => { boards.set(entry.id, emptyBoard(entry.title)); },
+    rename: (project: ProjectId, title: string) => {
+      const board = boards.get(project);
+      if (board) { boards.set(project, { ...board, title }); }
+    },
+    remove: (project: ProjectId) => { boards.delete(project); },
+    tell: () => { for (const watcher of watchers) { watcher(); } },
+  };
+  const hold = () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    held = promise;
+    return resolve;
+  };
+  return { storage, writes, created, removed, lastOpen: () => last, others, hold, reads: () => reads };
 }
 
 /** A chat route that never answers, so a run stays at work until it is stopped. */
@@ -61,6 +102,9 @@ async function opened(storage: ProjectsStorage): Promise<Projects> {
 }
 
 const ready = (board: Board) => when(board.store.subscribe, () => board.store.getSnapshot().ready);
+
+/** Resolves once every promise already settling has settled: the memory storage answers within one turn. */
+const settled = () => new Promise((resolve) => { setImmediate(resolve); });
 
 /** What `projects` shows. Throws while they load. */
 function shown(projects: Projects): OpenProjects {
@@ -135,13 +179,98 @@ test("removing the open project opens the first other in the list, stops Claude 
   b.store.dispatch({ type: "board/rename", title: "Gone" });
   await b.store.flush();
   assert.deepEqual(
-    [shown(projects).projects.map((p) => p.id), shown(projects).current, kept.lastOpen(), shown(projects).working, b.runs.getSnapshot().size, kept.writes.map(([p]) => p), kept.removed],
-    [["a", "c"], "a", "a", new Set(), 0, ["b"], ["b"]],
+    [shown(projects).projects.map((p) => p.id), shown(projects).current, kept.lastOpen(), shown(projects).working, b.runs.getSnapshot().size, b.store.getSnapshot().storage, kept.writes.map(([p]) => p), kept.removed],
+    [["a", "c"], "a", "a", new Set(), 0, "ok", ["b"], ["b"]],
   );
 
   await projects.remove(id("c"));
   await assert.rejects(projects.remove(id("a")), /the only project cannot be removed/);
   assert.deepEqual([shown(projects).projects.map((p) => p.id), kept.removed], [["a"], ["b", "c"]]);
+});
+
+test("a save to a project another tab removed is refused as gone, and writes nothing", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const kept = memory(games, "b");
+  const projects = await opened(kept.storage);
+  const b = projects.current();
+  await ready(b);
+  kept.others.remove(id("b"));
+  b.store.dispatch({ type: "board/rename", title: "Still here?" });
+  await b.store.flush();
+  const [message, error] = logged.mock.calls[0].arguments;
+  assert.deepEqual([message, error instanceof ProjectGoneError, String(error), kept.writes], ["[board] saving the board failed", true, "ProjectGoneError: project b is no longer stored", []]);
+});
+
+test("another tab removes the open project: told, this tab drops it, stops Claude there, saves nothing more to it, and opens the first other", async () => {
+  const kept = memory(games, "b");
+  const projects = await opened(kept.storage);
+  const b = projects.current();
+  await ready(b);
+  const [cat] = b.runs.prompt(null, { text: "draw a cat" });
+  await b.store.flush();
+  const working = shown(projects).working;
+
+  kept.others.remove(id("b"));
+  kept.others.tell();
+  await settled();
+  b.store.dispatch({ type: "board/rename", title: "Gone" });
+  await b.store.flush();
+  assert.deepEqual(
+    [working, shown(projects).projects.map((p) => p.id), shown(projects).current, kept.lastOpen(), shown(projects).working, b.runs.getSnapshot().has(cat), b.store.getSnapshot().storage, kept.writes.map(([p]) => p), kept.removed],
+    [new Set(["b"]), ["a", "c"], "a", "a", new Set(), false, "ok", ["b"], []],
+  );
+});
+
+test("another tab makes and renames projects: told, this tab lists them under their stored titles, and a ready board names its own project", async () => {
+  const kept = memory(games.slice(0, 2), "a");
+  const projects = await opened(kept.storage);
+  await ready(projects.current());
+  kept.others.create({ id: id("c"), title: "Game C" });
+  kept.others.rename(id("b"), "Bee");
+  kept.others.rename(id("a"), "Theirs");
+  kept.others.tell();
+  await settled();
+  assert.deepEqual(shown(projects).projects, [{ id: "b", title: "Bee" }, { id: "a", title: "Game A" }, { id: "c", title: "Game C" }]);
+});
+
+test("a save refused because the project is gone drops it from the list, with no word from the tab that removed it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const kept = memory(games, "b");
+  const projects = await opened(kept.storage);
+  const b = projects.current();
+  await ready(b);
+  kept.others.remove(id("b"));
+  b.store.dispatch({ type: "board/rename", title: "Still here?" });
+  await b.store.flush();
+  await settled();
+  assert.deepEqual([shown(projects).projects.map((p) => p.id), shown(projects).current], [["a", "c"], "a"]);
+});
+
+test("a list read before this tab's own removal landed does not bring the project back", async () => {
+  const kept = memory(games, "a");
+  const projects = await opened(kept.storage);
+  const release = kept.hold();
+  kept.others.tell();
+  await projects.remove(id("b"));
+  release();
+  await settled();
+  assert.deepEqual([shown(projects).projects.map((p) => p.id), kept.removed, kept.reads()], [["a", "c"], ["b"], 2]);
+});
+
+test("word from other tabs while the list is read again reads it once more after, not once each", async () => {
+  const kept = memory(games);
+  const projects = await opened(kept.storage);
+  const before = kept.reads();
+  const release = kept.hold();
+  kept.others.tell();
+  kept.others.create({ id: id("d"), title: "Game D" });
+  kept.others.tell();
+  kept.others.tell();
+  kept.others.tell();
+  const during = kept.reads();
+  release();
+  await settled();
+  assert.deepEqual([before, during, kept.reads(), shown(projects).projects.map((p) => p.id)], [1, 2, 3, ["a", "b", "c", "d"]]);
 });
 
 test("a drag on the open board publishes no new list; a new title does", async () => {

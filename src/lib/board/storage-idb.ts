@@ -1,11 +1,12 @@
 // The projects in IndexedDB: database `laken`, a meta record for each project under its id, and
 // the nodes and their turns apart from them, each tagged with its project and found by it. Which
-// project was open last is in localStorage. Every decision about what to write or trust is in
-// storage.ts and projects.ts; this file only moves records.
+// project was open last is in localStorage. The tabs tell each other of a change to the list over a
+// BroadcastChannel. Every decision about what to write or trust is in storage.ts and projects.ts;
+// this file only moves records.
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
-import { newProjectId, storedProjects } from "./projects.ts";
+import { ProjectGoneError, newProjectId, storedProjects } from "./projects.ts";
 import type { ProjectId, ProjectsStorage } from "./projects.ts";
-import { LEGACY_KEY, emptyBoard, legacyBoard, parseBoard, writesFor } from "./storage.ts";
+import { LEGACY_KEY, emptyBoard, legacyBoard, metaTitle, parseBoard, writesFor } from "./storage.ts";
 import type { BoardWrites } from "./storage.ts";
 
 const DB = "laken";
@@ -13,6 +14,7 @@ const STORES = ["meta", "nodes", "turns"];
 /** Where version 1, which kept one board, kept its meta record. */
 const BOARD_KEY = "board";
 const LAST_OPEN_KEY = "laken:project";
+const CHANNEL = "laken:projects";
 
 function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -105,6 +107,9 @@ function open(): Promise<IDBDatabase> {
 
 export function idbProjects(): ProjectsStorage {
   const db = open();
+  const channel = new BroadcastChannel(CHANNEL);
+  // Heard by every other tab, never by this one.
+  const changed = () => channel.postMessage(null);
   return {
     async open() {
       // One transaction to read and write, so two tabs opening an empty database make one first project.
@@ -112,7 +117,8 @@ export function idbProjects(): ProjectsStorage {
       const meta = tx.objectStore("meta");
       const [keys, records] = await Promise.all([result(meta.getAllKeys()), result<Array<unknown>>(meta.getAll())]);
       const projects = storedProjects(keys.map((key, i) => ({ key, meta: records[i] })));
-      if (projects.length === 0) {
+      const made = projects.length === 0;
+      if (made) {
         const board = legacyBoard(localStorage.getItem(LEGACY_KEY)) ?? emptyBoard(DEFAULT_BOARD_TITLE);
         const id = newProjectId();
         // Written at once: a later save writes only what changed, and an imported node would never be written.
@@ -120,12 +126,14 @@ export function idbProjects(): ProjectsStorage {
         projects.push({ id, title: board.title });
       }
       await committed(tx);
+      if (made) { changed(); }
       return projects;
     },
     async create({ id, title }) {
       const tx = (await db).transaction(STORES, "readwrite");
       put(tx, id, writesFor(emptyBoard(title)));
       await committed(tx);
+      changed();
     },
     async remove(id) {
       const tx = (await db).transaction(STORES, "readwrite");
@@ -136,6 +144,7 @@ export function idbProjects(): ProjectsStorage {
       for (const key of nodeKeys) { nodes.delete(key); }
       for (const key of turnKeys) { turns.delete(key); }
       await committed(tx);
+      changed();
     },
     board: (id) => ({
       async load() {
@@ -149,10 +158,21 @@ export function idbProjects(): ProjectsStorage {
       },
       async write(writes) {
         const tx = (await db).transaction(STORES, "readwrite");
+        // Every project has a meta record from the start. Read in the transaction that writes, so a removal cannot land in between.
+        const stored = await result<unknown>(tx.objectStore("meta").get(id));
+        if (stored === undefined) {
+          tx.abort();
+          throw new ProjectGoneError(id);
+        }
         put(tx, id, writes);
         await committed(tx);
+        if (writes.meta && writes.meta.title !== metaTitle(stored)) { changed(); }
       },
     }),
+    watch(listener) {
+      channel.addEventListener("message", listener);
+      return () => channel.removeEventListener("message", listener);
+    },
     lastOpen: () => localStorage.getItem(LAST_OPEN_KEY),
     setLastOpen: (id) => localStorage.setItem(LAST_OPEN_KEY, id),
   };
