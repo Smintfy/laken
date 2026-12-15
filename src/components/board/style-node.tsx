@@ -42,6 +42,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
             onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { title: event.target.value } })}
             onBlur={() => {
               if (style.title.trim() === "") { store.dispatch({ type: "style/patch", id, patch: { title: DEFAULT_STYLE_TITLE } }); }
+              store.seal();
             }}
           />
         </CardHeader>
@@ -54,6 +55,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
             maxLength={MAX_STYLE_TEXT}
             className="nodrag nowheel min-h-0 flex-1 resize-none"
             onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { text: event.target.value } })}
+            onBlur={() => store.seal()}
           />
         </CardContent>
       </Card>

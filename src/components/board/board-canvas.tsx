@@ -66,18 +66,18 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
   return target.matches(".react-flow__pane") ? "board" : "other";
 }
 
-/** What a delete loses for good, said of one node of a kind and of several. */
+/** What a delete loses, said of one node of a kind and of several. */
 const LOST: Record<NodeKind, { one: string; several: string }> = {
   art: {
-    one: "Its art and conversation are deleted, and this cannot be undone.",
-    several: "Their art and conversations are deleted, and this cannot be undone.",
+    one: "Its art and conversation are deleted. Undo brings them back until you reload the page.",
+    several: "Their art and conversations are deleted. Undo brings them back until you reload the page.",
   },
   style: {
-    one: "Its text is deleted, and this cannot be undone. Art made in this style stays.",
-    several: "Their text is deleted, and this cannot be undone. Art made in these styles stays.",
+    one: "Its text is deleted. Art made in this style stays. Undo brings it back until you reload the page.",
+    several: "Their text is deleted. Art made in these styles stays. Undo brings it back until you reload the page.",
   },
 };
-const LOST_MIXED = "Their art, conversations and text are deleted, and this cannot be undone.";
+const LOST_MIXED = "Their art, conversations and text are deleted. Undo brings them back until you reload the page.";
 
 type DeleteQuestion = { ids: ReadonlyArray<NodeId>; title: string; text: string };
 
@@ -130,7 +130,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
 
-  /** Always asks: a deleted node takes its conversation with it, and there is no undo. */
+  /** Always asks: a deleted node takes its conversation with it, and undo lasts only until a reload. */
   function requestDelete(ids: ReadonlyArray<NodeId>) {
     const { doc: current } = store.getSnapshot();
     const nodes = ids.flatMap((id) => (current.nodes[id] ? [current.nodes[id]] : []));
@@ -208,9 +208,14 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
     if (event.altKey || handlesOwnKeys(event.target)) { return; }
     const { doc: current, view: shown } = store.getSnapshot();
     if (event.metaKey || event.ctrlKey) {
-      if (event.key.toLowerCase() === "a") {
+      const key = event.key.toLowerCase();
+      if (key === "a") {
         event.preventDefault();
         store.select(Object.values(current.nodes).map((n) => n.id));
+      } else if (key === "z" || (key === "y" && event.ctrlKey)) {
+        event.preventDefault();
+        if (key === "y" || event.shiftKey) { store.redo(); }
+        else { store.undo(); }
       }
       return;
     }
@@ -258,6 +263,8 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         onKeyDownCapture={(event) => {
           // A key can select a focused node too, and that is never a click. A held modifier repeats.
           if (!MODIFIER_KEYS.has(event.key)) { gesture.current = PLAIN; }
+          // React Flow moves the selected nodes with the arrow keys, and no drag ends those moves. A held key is one step.
+          if (event.key.startsWith("Arrow") && !event.repeat && !handlesOwnKeys(event.target)) { store.seal(); }
         }}
       >
         <ReactFlow<BoardFlowNode>
@@ -275,7 +282,9 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
           }}
           onNodeDragStart={() => {
             gesture.current = { ...gesture.current, dragged: true };
+            store.seal();
           }}
+          onNodeDragStop={() => store.seal()}
           {...DRAG[tool]}
           selectionMode={SelectionMode.Partial}
           onSelectionStart={() => {

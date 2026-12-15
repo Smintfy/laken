@@ -143,6 +143,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
             onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
             onBlur={() => {
               if (doc.title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
+              store.seal();
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
