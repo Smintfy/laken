@@ -3,7 +3,7 @@ import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream } from "ai";
 
 import { AGENT, MAX_REQUEST_BYTES } from "@/lib/agent/config";
-import { dropOldImages, parseStudioMessages, referenceContent, withStudioNotes } from "@/lib/agent/messages";
+import { dropOldImages, parseStudioMessages, promptEffort, referenceContent, withStudioNotes } from "@/lib/agent/messages";
 import { systemPrompt } from "@/lib/agent/prompt";
 import { studioTools } from "@/lib/agent/tools";
 import type { StudioMetadata, StudioUIMessage } from "@/lib/agent/tools";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     maxOutputTokens: AGENT.maxOutputTokens,
     providerOptions: {
       anthropic: {
-        effort: AGENT.effort,
+        effort: promptEffort(messages),
         // A summary gives the chat something to show while Claude plans. drop_block keeps an old
         // conversation usable after the prompt or tools change, at the cost of rethinking.
         thinking: { type: "adaptive", display: "summarized", blockBinding: { prefixMismatchBehavior: "drop_block" } },

@@ -7,7 +7,7 @@ import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
 import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
-import { ART_FILE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, WEB_SEARCHES } from "./config.ts";
+import { ART_FILE, EFFORTS, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -188,6 +188,8 @@ export type ClientToolName = { [N in StudioToolName]: (typeof studioTools)[N] ex
 export const studioMetadata = z.object({
   /** On user messages: the art file has content the assistant has not seen (hand edits, another file, an earlier session). */
   artChanged: z.boolean().optional(),
+  /** On user messages: the reasoning effort the prompt was sent with. */
+  effort: z.enum(EFFORTS).optional(),
   /** On assistant messages: tokens of the latest step. A cacheRead of 0 on a later step means prompt caching broke. */
   usage: z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() }).optional(),
 });

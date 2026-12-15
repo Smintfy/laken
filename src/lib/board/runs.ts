@@ -4,6 +4,7 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
+import type { Effort } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { dropOldImages, shownReferences } from "../agent/messages.ts";
@@ -75,9 +76,10 @@ export class Runs {
 
   /**
    * Send `text` and the reference images from `from` (or from nothing, for a new piece). Either
-   * may be empty, not both. Returns the node the turn makes.
+   * may be empty, not both. Claude thinks at `effort`, or at the route's default when it is not
+   * given. Returns the node the turn makes.
    */
-  prompt(text: string, from: NodeId | null, references: ReadonlyArray<ReferenceImage> = []): NodeId {
+  prompt(text: string, from: NodeId | null, references: ReadonlyArray<ReferenceImage> = [], effort?: Effort): NodeId {
     const { doc } = this.store.getSnapshot();
     const history = from ? thread(doc, from) : [];
     const unseen = from ? (doc.nodes[from]?.data.unseen ?? false) : false;
@@ -119,7 +121,7 @@ export class Runs {
     void chat.sendMessage({
       // Images before the text: Claude reads a prompt best that way.
       parts: [...references.map((data) => ({ type: "data-reference" as const, data })), ...(text ? [{ type: "text" as const, text }] : [])],
-      metadata: unseen ? { artChanged: true } : undefined,
+      metadata: unseen || effort ? { ...(unseen && { artChanged: true }), ...(effort && { effort }) } : undefined,
     });
     return id;
   }

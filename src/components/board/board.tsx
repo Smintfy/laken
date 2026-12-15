@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { EXAMPLES } from "@/lib/engine/examples";
@@ -54,7 +55,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   // Held here, so it outlasts the open node: a prompt from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [] });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], effort: AGENT.effort });
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
 

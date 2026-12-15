@@ -21,7 +21,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const target = active !== null ? (doc.nodes[active]?.data.title ?? null) : null;
 
   return (
-    <div className={cn("flex w-full max-w-2xl flex-col gap-2", className)} data-testid="prompt-dock">
+    <div className={cn("flex w-full max-w-xl flex-col gap-2", className)} data-testid="prompt-dock">
       {run?.state.status === "failed" && active !== null && <ChatError text={run.state.error} onDismiss={() => runs.dismiss(active)} />}
       <ChatComposer
         draft={draft}
@@ -30,7 +30,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
         // On the board the target is only a selection; an open node stays the target.
         onClearTarget={view.mode === "board" ? () => store.select(null) : undefined}
         busy={run?.state.status === "working"}
-        onSend={(text, references) => void runs.prompt(text, active, references)}
+        onSend={({ text, references, effort }) => void runs.prompt(text, active, references, effort)}
         onStop={() => active !== null && runs.stop(active)}
       />
     </div>

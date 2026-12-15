@@ -1,6 +1,7 @@
 import { validateUIMessages } from "ai";
 import type { DataUIPart, FilePart } from "ai";
-import { ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
+import { AGENT, ART_FILE, KEEP_PREVIEWS, KEEP_REFERENCES, MAX_MESSAGES, PREVIEW_DROP_STEP, REFERENCE_DROP_STEP } from "./config.ts";
+import type { Effort } from "./config.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
 import type { PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage } from "./tools.ts";
 
@@ -45,6 +46,14 @@ export async function parseStudioMessages(messages: unknown): Promise<Array<Stud
     if (stray) { throw new Error(`${message.role} messages may not contain a '${stray.type === "custom" ? stray.kind : stray.type}' part`); }
   }
   return parsed;
+}
+
+/**
+ * The reasoning effort the latest prompt was sent with. Every step of a turn resends the history
+ * with that prompt as its latest user message, so the whole turn thinks at the same effort.
+ */
+export function promptEffort(messages: ReadonlyArray<StudioUIMessage>): Effort {
+  return messages.findLast((m) => m.role === "user")?.metadata?.effort ?? AGENT.effort;
 }
 
 type ImageKind = "preview" | "reference";

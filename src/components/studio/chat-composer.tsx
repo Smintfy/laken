@@ -1,19 +1,31 @@
 "use client";
 
-import { ArrowUp, CircleAlert, CornerDownRight, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Square, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Hint } from "@/components/editor/hint";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
-import { MAX_ATTACHMENTS } from "@/lib/agent/config";
+import { EFFORTS, MAX_ATTACHMENTS } from "@/lib/agent/config";
+import type { Effort } from "@/lib/agent/config";
 import { prepareReference } from "@/lib/agent/reference";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import { ReferenceThumb } from "./reference-thumb";
 
-/** A prompt being written: its text and the reference images attached to it. */
-export type PromptDraft = { text: string; references: Array<ReferenceImage> };
+/** A prompt being written: its text, the reference images attached to it, and how hard Claude thinks about it. */
+export type PromptDraft = { text: string; references: Array<ReferenceImage>; effort: Effort };
+
+const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
 type ChatComposerProps = {
   draft: PromptDraft;
@@ -23,20 +35,20 @@ type ChatComposerProps = {
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
   busy: boolean;
-  onSend: (text: string, references: Array<ReferenceImage>) => void;
+  onSend: (prompt: PromptDraft) => void;
   onStop: () => void;
 };
 
 export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
-  const { text, references } = draft;
+  const { text, references, effort } = draft;
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = (text.trim() !== "" || references.length > 0) && !busy;
 
   function submit() {
     if (!ready) { return; }
-    onSend(text.trim(), references);
-    onDraftChange({ text: "", references: [] });
+    onSend({ text: text.trim(), references, effort });
+    onDraftChange((d) => ({ ...d, text: "", references: [] }));
     setAttachError(null);
   }
 
@@ -174,8 +186,35 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
             >
               <ImagePlus />
             </Hint>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<InputGroupButton size="xs" className="ml-auto" aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
+              >
+                <Brain />
+                {EFFORT_LABELS[effort]}
+                <ChevronDown />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Reasoning</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={effort}
+                    onValueChange={(value) => {
+                      const level = EFFORTS.find((e) => e === value);
+                      if (level) { onDraftChange((d) => ({ ...d, effort: level })); }
+                    }}
+                  >
+                    {EFFORTS.map((level) => (
+                      <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
+                        {EFFORT_LABELS[level]}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {busy ? (
-              <InputGroupButton variant="default" size="icon-xs" aria-label="Stop" data-testid="stop" className="ml-auto" onClick={onStop}>
+              <InputGroupButton variant="default" size="icon-xs" aria-label="Stop" data-testid="stop" onClick={onStop}>
                 <Square />
               </InputGroupButton>
             ) : (
@@ -185,7 +224,6 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
                 size="icon-xs"
                 aria-label="Send"
                 data-testid="send"
-                className="ml-auto"
               >
                 <ArrowUp />
               </InputGroupButton>

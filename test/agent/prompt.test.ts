@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, referenceContent, shownReferences, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, referenceContent, shownReferences, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import { systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
+import type { Effort } from "../../src/lib/agent/config.ts";
 import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
@@ -80,6 +81,23 @@ test("requests from the chat parse: messages with and without metadata, and a fu
   await assert.rejects(parseStudioMessages(badOutput), /Type validation failed/);
   await assert.rejects(parseStudioMessages([{ id: "1", role: "user", metadata: { artChanged: "yes" }, parts: [] }]), /Type validation failed|must contain at least one part/);
   await assert.rejects(parseStudioMessages(undefined), /./);
+});
+
+const promptAt = (id: string, effort?: Effort): StudioUIMessage =>
+  ({ id, role: "user", metadata: effort && { effort }, parts: [{ type: "text", text: "draw" }] });
+const reply = (id: string): StudioUIMessage => ({ id, role: "assistant", parts: [{ type: "text", text: "drawn" }] });
+
+test("a request thinks at the effort of its latest prompt, or at medium when that prompt has none", () => {
+  assert.equal(promptEffort([promptAt("1", "max"), reply("2"), promptAt("3", "low")]), "low");
+  assert.equal(promptEffort([promptAt("1", "max"), reply("2"), promptAt("3", "low"), reply("4")]), "low");
+  assert.equal(promptEffort([promptAt("1", "high"), reply("2"), promptAt("3")]), "medium");
+});
+
+test("a prompt's effort parses as one of the levels and nothing else", async () => {
+  const sent = { id: "1", role: "user", metadata: { effort: "high" }, parts: [{ type: "text", text: "think hard" }] };
+  const parsed = await parseStudioMessages([sent]);
+  assert.deepEqual([parsed[0].metadata, promptEffort(parsed)], [{ effort: "high" }, "high"]);
+  await assert.rejects(parseStudioMessages([{ ...sent, metadata: { effort: "turbo" } }]), /Type validation failed/);
 });
 
 const userWith = (parts: Array<unknown>) => [{ id: "1", role: "user", parts }];

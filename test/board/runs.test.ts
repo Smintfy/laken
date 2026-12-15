@@ -161,6 +161,19 @@ test("a prompt from a node whose art Claude has not seen says so, until Claude r
   assert.deepEqual(requests[3].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }, undefined, undefined]);
 });
 
+test("a prompt's effort rides on its message through every step of the turn, next to the unseen-art flag", async () => {
+  const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A slime."), say("Fine."));
+  const id = runs.prompt("think hard", null, [], "max");
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests.map((request) => request.map((m) => m.metadata)), [[{ effort: "max" }], [{ effort: "max" }, undefined]]);
+  assert.deepEqual(node(id).data.turn[0].metadata, { effort: "max" });
+
+  const hand = store.addArt({ title: "mine", source: SLIME });
+  runs.prompt("a quick look", hand, [], "low");
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[2].map((m) => m.metadata), [{ artChanged: true, effort: "low" }]);
+});
+
 test("reference images go after the prompt's text; a prompt of images alone is named for them", async () => {
   const { runs, requests, node } = await setup(say("A cat."), say("Another cat."));
   const id = runs.prompt("draw this", null, [CAT]);
