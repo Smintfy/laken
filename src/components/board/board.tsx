@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Plus, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
@@ -55,6 +55,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
+  const dock = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], effort: AGENT.effort, variations: 1 });
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
@@ -128,8 +129,8 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
             />
           ) : (
             <main className="relative min-w-0 flex-1">
-              <BoardCanvas />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+              <BoardCanvas coveredBy={dock} />
+              <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
                 <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
               </div>
             </main>

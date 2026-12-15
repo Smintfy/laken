@@ -4,6 +4,7 @@ import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } f
 import type { NodeChangeset } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import type { RefObject } from "react";
 
 import { Hint } from "@/components/editor/hint";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
@@ -48,15 +49,18 @@ function deleteWarning(kind: NodeKind, dependentCount: number): string {
   }
 }
 
-export function BoardCanvas() {
+/** `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it. */
+type BoardCanvasProps = { coveredBy?: RefObject<HTMLElement | null> };
+
+export function BoardCanvas({ coveredBy }: BoardCanvasProps) {
   return (
     <ReactFlowProvider>
-      <Canvas />
+      <Canvas coveredBy={coveredBy} />
     </ReactFlowProvider>
   );
 }
 
-function Canvas() {
+function Canvas({ coveredBy }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc, view, viewport } = useBoardSnapshot();
   const flow = useReactFlow<BoardFlowNode>();
@@ -109,17 +113,19 @@ function Canvas() {
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
   const measured = width > 0 && height > 0;
-  /** Pans until all of `ids` are on screen, zooming out only as far as that takes. */
+  /** Pans until all of `ids` are on screen and clear of what covers the board, zooming out only as far as that takes. */
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
     const { nodes: all } = store.getSnapshot().doc;
     const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
     if (at.length === 0) { return; }
     const left = Math.min(...at.map((p) => p.x)), top = Math.min(...at.map((p) => p.y));
     const right = Math.max(...at.map((p) => p.x)) + NODE_SIZE.width, bottom = Math.max(...at.map((p) => p.y)) + NODE_SIZE.height;
+    const clear = Math.max(height / 2, height - (coveredBy?.current?.offsetHeight ?? 0));
     const { x, y, zoom } = flow.getViewport();
-    if (left * zoom + x >= 0 && top * zoom + y >= 0 && right * zoom + x <= width && bottom * zoom + y <= height) { return; }
-    const fit = Math.min(zoom, width / (right - left + 2 * REVEAL_MARGIN), height / (bottom - top + 2 * REVEAL_MARGIN));
-    void flow.setCenter((left + right) / 2, (top + bottom) / 2, { zoom: fit, duration: 300 });
+    if (left * zoom + x >= 0 && top * zoom + y >= 0 && right * zoom + x <= width && bottom * zoom + y <= clear) { return; }
+    const fit = Math.min(zoom, width / (right - left + 2 * REVEAL_MARGIN), clear / (bottom - top + 2 * REVEAL_MARGIN));
+    // setCenter centers on the whole board; the offset centers the nodes on the part left clear instead.
+    void flow.setCenter((left + right) / 2, (top + bottom) / 2 + (height - clear) / 2 / fit, { zoom: fit, duration: 300 });
   });
   useEffect(() => {
     // The board has no size until React Flow measures it, which can be after the first render.
