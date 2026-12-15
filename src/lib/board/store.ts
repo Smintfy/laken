@@ -5,7 +5,7 @@ import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
-import { placeChildren, placeCopies, placeInSight, upstreamFirst } from "./graph.ts";
+import { placeChildren, placeCopies, placeInSight, tidied, upstreamFirst } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { reduce } from "./reduce.ts";
@@ -287,6 +287,12 @@ export class BoardStore {
   /** Removes the nodes and everything made from them, in one change. */
   remove(ids: ReadonlyArray<NodeId>): void {
     this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step");
+  }
+
+  /** Tidies the nodes up in one change, keeps them selected, and brings them all into sight. No other node moves. */
+  tidy(ids: ReadonlyArray<NodeId>): void {
+    const moves = [...tidied(this.snapshot.doc, ids)].map(([id, position]): BoardAction => ({ type: "node/move", id, position }));
+    this.commit(moves, "step", { mode: "board", selected: ids, reveal: ids });
   }
 
   /** Write what has changed now, instead of after the delay. */

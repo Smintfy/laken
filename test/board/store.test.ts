@@ -237,6 +237,21 @@ test("a copy keeps its inputs from the nodes left out, so a lone copy is a sibli
   assert.deepEqual([into(store, floor), into(store, small2)], [[[{ node: "look", port: "style" }, "style"]], [[{ node: floor, port: "art" }, "base"]]]);
 });
 
+test("tidying nodes moves them in one change, keeps them selected and brings them into sight; tidied again, nothing changes; one undo puts them back", async () => {
+  const { store, node } = await ready(saved);
+  store.dispatch({ type: "node/move", id: id("kid"), position: { x: -200, y: 500 } });
+  store.select([id("root"), id("kid")]);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.tidy([id("root"), id("kid")]);
+  const tidy = store.getSnapshot();
+  assert.deepEqual([node(id("root")).position, node(id("kid")).position, tidy.view, changes], [{ x: -200, y: 0 }, { x: 104, y: 0 }, { mode: "board", selected: ["root", "kid"], reveal: ["root", "kid"] }, 1]);
+  store.tidy([id("root"), id("kid")]);
+  assert.deepEqual([store.getSnapshot() === tidy, changes], [true, 1]);
+  store.undo();
+  assert.deepEqual([node(id("root")).position, node(id("kid")).position, store.getSnapshot().view], [{ x: 0, y: 0 }, { x: -200, y: 500 }, { mode: "board", selected: ["root", "kid"] }]);
+});
+
 test("the view moves between the board and one open node", async () => {
   const { store } = await ready(saved);
   store.select([id("kid")]);
