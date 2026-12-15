@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Plus, TriangleAlert } from "lucide-react";
+import { ChevronDown, Lock, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
@@ -18,6 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -47,9 +48,17 @@ const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: 
 
 export function BoardPage() {
   const projects = useProjects();
-  if (projects.status === "loading") { return <BoardLoading />; }
-  // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
-  return <ProjectBoard key={projects.current} projects={projects} />;
+  switch (projects.status) {
+    case "loading":
+      return <BoardLoading />;
+    case "blocked":
+      return <ProjectsBlocked />;
+    case "outdated":
+      return <ProjectsOutdated />;
+    case "open":
+      // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
+      return <ProjectBoard key={projects.current} projects={projects} />;
+  }
 }
 
 function ProjectBoard({ projects }: { projects: OpenProjects }) {
@@ -62,6 +71,43 @@ function BoardLoading() {
   return (
     <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
       <Spinner />
+    </div>
+  );
+}
+
+function ProjectsBlocked() {
+  return (
+    <div className="flex h-dvh" data-testid="projects-blocked">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Lock />
+          </EmptyMedia>
+          <EmptyTitle>Close Laken&apos;s other tabs</EmptyTitle>
+          <EmptyDescription>Laken was updated. A tab that still runs the older version keeps your projects locked. Reload or close it, and this page goes on by itself.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </div>
+  );
+}
+
+function ProjectsOutdated() {
+  return (
+    <div className="flex h-dvh" data-testid="projects-outdated">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <RefreshCw />
+          </EmptyMedia>
+          <EmptyTitle>Laken was updated in another tab</EmptyTitle>
+          <EmptyDescription>Reload this tab to keep working. Your saved work is kept.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button data-testid="projects-reload" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        </EmptyContent>
+      </Empty>
     </div>
   );
 }

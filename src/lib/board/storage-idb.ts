@@ -5,7 +5,7 @@
 // this file only moves records.
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
 import { ProjectGoneError, newProjectId, storedProjects } from "./projects.ts";
-import type { ProjectId, ProjectsStorage } from "./projects.ts";
+import type { ProjectId, ProjectsEvents, ProjectsStorage } from "./projects.ts";
 import { LEGACY_KEY, emptyBoard, legacyBoard, metaTitle, parseBoard, writesFor } from "./storage.ts";
 import type { BoardWrites } from "./storage.ts";
 
@@ -80,7 +80,7 @@ function boardToProject(transaction: IDBTransaction): void {
   });
 }
 
-function open(): Promise<IDBDatabase> {
+function connect(events: ProjectsEvents): Promise<IDBDatabase> {
   const request = indexedDB.open(DB, 2);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
@@ -94,26 +94,27 @@ function open(): Promise<IDBDatabase> {
     if (request.transaction === null) { throw new Error("the upgrade has no transaction"); }
     boardToProject(request.transaction);
   };
-  request.onblocked = () => {
-    // oxlint-disable-next-line no-console -- the page waits on its spinner meanwhile; the console says why
-    console.warn("[projects] another tab has the database open at an older version; close it to go on");
-  };
+  // A tab on an older version keeps the database open at it. The upgrade goes on once that tab reloads or closes.
+  request.onblocked = () => events.blocked();
   return result(request).then((db) => {
-    // Closed for an upgrade in another tab, so that tab is not blocked by this one. Saves fail from then on, and the board says so.
-    db.onversionchange = () => db.close();
+    // Another tab upgrades the database, and waits until this one lets go. A connection still runs transactions until it is closed, so what is unsaved is saved first.
+    db.onversionchange = () => void events.outdated().finally(() => db.close());
     return db;
   });
 }
 
 export function idbProjects(): ProjectsStorage {
-  const db = open();
+  // Connected by the first open, so its events hear of a blocked upgrade from the start.
+  let connection: Promise<IDBDatabase> | undefined;
+  const db = () => connection ?? Promise.reject(new Error("the projects are not open yet"));
   const channel = new BroadcastChannel(CHANNEL);
   // Heard by every other tab, never by this one.
   const changed = () => channel.postMessage(null);
   return {
-    async open() {
+    async open(events) {
+      connection ??= connect(events);
       // One transaction to read and write, so two tabs opening an empty database make one first project.
-      const tx = (await db).transaction(STORES, "readwrite");
+      const tx = (await connection).transaction(STORES, "readwrite");
       const meta = tx.objectStore("meta");
       const [keys, records] = await Promise.all([result(meta.getAllKeys()), result<Array<unknown>>(meta.getAll())]);
       const projects = storedProjects(keys.map((key, i) => ({ key, meta: records[i] })));
@@ -130,13 +131,13 @@ export function idbProjects(): ProjectsStorage {
       return projects;
     },
     async create({ id, title }) {
-      const tx = (await db).transaction(STORES, "readwrite");
+      const tx = (await db()).transaction(STORES, "readwrite");
       put(tx, id, writesFor(emptyBoard(title)));
       await committed(tx);
       changed();
     },
     async remove(id) {
-      const tx = (await db).transaction(STORES, "readwrite");
+      const tx = (await db()).transaction(STORES, "readwrite");
       const nodes = tx.objectStore("nodes");
       const turns = tx.objectStore("turns");
       tx.objectStore("meta").delete(id);
@@ -148,7 +149,7 @@ export function idbProjects(): ProjectsStorage {
     },
     board: (id) => ({
       async load() {
-        const tx = (await db).transaction(STORES, "readonly");
+        const tx = (await db()).transaction(STORES, "readonly");
         const [meta, nodes, turns] = await Promise.all([
           result<unknown>(tx.objectStore("meta").get(id)),
           result<Array<unknown>>(tx.objectStore("nodes").index("project").getAll(id)),
@@ -157,7 +158,7 @@ export function idbProjects(): ProjectsStorage {
         return parseBoard({ meta, nodes, turns });
       },
       async write(writes) {
-        const tx = (await db).transaction(STORES, "readwrite");
+        const tx = (await db()).transaction(STORES, "readwrite");
         // Every project has a meta record from the start. Read in the transaction that writes, so a removal cannot land in between.
         const stored = await result<unknown>(tx.objectStore("meta").get(id));
         if (stored === undefined) {

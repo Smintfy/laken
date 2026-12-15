@@ -5,7 +5,7 @@ import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import type { Board } from "../../src/lib/board/board.ts";
 import { ProjectGoneError, Projects, storedProjects, toProjectId } from "../../src/lib/board/projects.ts";
-import type { OpenProjects, ProjectEntry, ProjectId, ProjectsStorage } from "../../src/lib/board/projects.ts";
+import type { OpenProjects, ProjectEntry, ProjectId, ProjectsEvents, ProjectsStorage } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
 import type { BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -16,6 +16,7 @@ const id = toProjectId;
  * Projects kept in memory: each board as stored, every write that went through as [project, writes],
  * and what was made and removed. `others` changes storage as another tab would, and `tell` is its
  * message. `hold` makes the next reads answer only when released, with what was stored when asked.
+ * `events` is what the first read was given to tell of the connection.
  */
 function memory(entries: Array<ProjectEntry>, last: string | null = null) {
   const boards = new Map<ProjectId, StoredBoard>(entries.map((e) => [e.id, emptyBoard(e.title)]));
@@ -25,8 +26,10 @@ function memory(entries: Array<ProjectEntry>, last: string | null = null) {
   const watchers = new Set<() => void>();
   let reads = 0;
   let held = Promise.resolve();
+  let given: ProjectsEvents | undefined;
   const storage: ProjectsStorage = {
-    open: async () => {
+    open: async (events) => {
+      given ??= events;
       reads++;
       const listed = [...boards].map(([id, board]) => ({ id, title: board.title }));
       await held;
@@ -70,7 +73,11 @@ function memory(entries: Array<ProjectEntry>, last: string | null = null) {
     held = promise;
     return resolve;
   };
-  return { storage, writes, created, removed, lastOpen: () => last, others, hold, reads: () => reads };
+  const events = () => {
+    if (given === undefined) { throw new Error("the projects were never opened"); }
+    return given;
+  };
+  return { storage, writes, created, removed, lastOpen: () => last, others, hold, reads: () => reads, events };
 }
 
 /** A chat route that never answers, so a run stays at work until it is stopped. */
@@ -93,10 +100,15 @@ function when(subscribe: (listener: () => void) => () => void, check: () => bool
   });
 }
 
-/** The projects over `storage`, once storage has answered. Every board shares one engine client. */
-async function opened(storage: ProjectsStorage): Promise<Projects> {
+/** The projects over `storage`. Every board shares one engine client. */
+function over(storage: ProjectsStorage): Projects {
   const { client } = inProcessClient();
-  const projects = new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }));
+  return new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }));
+}
+
+/** The projects over `storage`, once storage has answered. */
+async function opened(storage: ProjectsStorage): Promise<Projects> {
+  const projects = over(storage);
   await when(projects.subscribe, () => projects.getSnapshot().status === "open");
   return projects;
 }
@@ -106,10 +118,10 @@ const ready = (board: Board) => when(board.store.subscribe, () => board.store.ge
 /** Resolves once every promise already settling has settled: the memory storage answers within one turn. */
 const settled = () => new Promise((resolve) => { setImmediate(resolve); });
 
-/** What `projects` shows. Throws while they load. */
+/** What `projects` shows. Throws until they are open. */
 function shown(projects: Projects): OpenProjects {
   const snapshot = projects.getSnapshot();
-  if (snapshot.status !== "open") { throw new Error("the projects are still loading"); }
+  if (snapshot.status !== "open") { throw new Error(`the projects are ${snapshot.status}`); }
   return snapshot;
 }
 
@@ -271,6 +283,43 @@ test("word from other tabs while the list is read again reads it once more after
   release();
   await settled();
   assert.deepEqual([before, during, kept.reads(), shown(projects).projects.map((p) => p.id)], [1, 2, 3, ["a", "b", "c", "d"]]);
+});
+
+test("a tab on an older version holding storage shows the projects as blocked, and they open once storage answers", async () => {
+  const kept = memory(games, "b");
+  const release = kept.hold();
+  const projects = over(kept.storage);
+  kept.events().blocked();
+  const blocked = projects.getSnapshot();
+  release();
+  await when(projects.subscribe, () => projects.getSnapshot().status === "open");
+  assert.deepEqual([blocked, shown(projects).current], [{ status: "blocked" }, "b"]);
+});
+
+test("an upgrade in another tab stops Claude and saves every board before the projects show as outdated and storage may close", async () => {
+  const kept = memory(games.slice(0, 2), "a");
+  const projects = await opened(kept.storage);
+  const a = projects.current();
+  await ready(a);
+  projects.switchTo(id("b"));
+  const b = projects.current();
+  await ready(b);
+  a.store.dispatch({ type: "board/rename", title: "Alpha" });
+  const [cat] = b.runs.prompt(null, { text: "draw a cat" });
+  // Each write as its project, the title it saved, and how many messages each turn it saved holds.
+  let savedWhenOutdated: Array<[ProjectId, string | null, Array<number>]> = [];
+  projects.subscribe(() => {
+    if (projects.getSnapshot().status === "outdated") { savedWhenOutdated = kept.writes.map(([p, w]) => [p, w.meta?.title ?? null, w.turns.map((t) => t.turn.length)]); }
+  });
+
+  await kept.events().outdated();
+  const statusWhenClosing = projects.getSnapshot().status;
+  b.store.dispatch({ type: "board/rename", title: "Too late" });
+  await b.store.flush();
+  assert.deepEqual(
+    [savedWhenOutdated, statusWhenClosing, b.runs.getSnapshot().has(cat), kept.writes.length],
+    [[["a", "Alpha", []], ["b", null, [1]]], "outdated", false, 2],
+  );
 });
 
 test("a drag on the open board publishes no new list; a new title does", async () => {

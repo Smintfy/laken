@@ -27,9 +27,21 @@ export class ProjectGoneError extends Error {
   }
 }
 
+/** What becomes of the connection to storage, which other tabs share. */
+export interface ProjectsEvents {
+  /** A tab that still runs an older version holds storage at that version, so it cannot answer until that tab reloads or closes. */
+  blocked(): void;
+  /** Another tab is upgrading storage. Once this resolves, the connection closes: nothing is read or saved after. */
+  outdated(): Promise<void>;
+}
+
 export interface ProjectsStorage {
-  /** Every project, at least one: when there is none, the first is made, from the single-file studio's document when one is kept (legacyBoard). */
-  open(): Promise<Array<ProjectEntry>>;
+  /**
+   * Every project, at least one: when there is none, the first is made, from the single-file
+   * studio's document when one is kept (legacyBoard). The first call connects, and `events` hears
+   * from then on what becomes of the connection. Every other call goes through it.
+   */
+  open(events: ProjectsEvents): Promise<Array<ProjectEntry>>;
   /** A new project with an empty board. */
   create(entry: ProjectEntry): Promise<void>;
   /** The project and everything on its board, all or nothing. */
@@ -54,7 +66,12 @@ export interface OpenProjects {
   storage: "ok" | "unreadable";
 }
 
-export type ProjectsSnapshot = { status: "loading" } | OpenProjects;
+/**
+ * "loading": storage has not answered yet. "blocked": a tab on an older version keeps it from
+ * answering. "outdated": another tab upgraded storage, so this one reads and saves nothing more
+ * until it reloads.
+ */
+export type ProjectsSnapshot = { status: "loading" | "blocked" | "outdated" } | OpenProjects;
 
 /** The projects storage holds, from each meta record and the key it is under. A key that is no project id is skipped. */
 export function storedProjects(records: ReadonlyArray<{ key: unknown; meta: unknown }>): Array<ProjectEntry> {
@@ -69,8 +86,9 @@ function listOrder(projects: Array<ProjectEntry>): Array<ProjectEntry> {
   return projects.toSorted((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) || a.id.localeCompare(b.id));
 }
 
-/** Whether two snapshots show the same: projects, titles and order, the open one, where Claude works, and the storage. */
-function sameProjects(a: OpenProjects, b: OpenProjects): boolean {
+/** Whether two snapshots show the same: the status, and once open the projects, titles and order, the open one, where Claude works, and the storage. */
+function sameSnapshot(a: ProjectsSnapshot, b: ProjectsSnapshot): boolean {
+  if (a.status !== "open" || b.status !== "open") { return a.status === b.status; }
   return a.current === b.current && a.storage === b.storage
     && a.projects.length === b.projects.length && a.projects.every((p, i) => p.id === b.projects[i].id && p.title === b.projects[i].title)
     && a.working.size === b.working.size && [...a.working].every((id) => b.working.has(id));
@@ -78,6 +96,7 @@ function sameProjects(a: OpenProjects, b: OpenProjects): boolean {
 
 /** The list once storage has answered. */
 interface Opened {
+  status: "open";
   /** Every project, with the title storage gave it or it was made with. A board that is ready names its project instead. */
   listed: Map<ProjectId, string>;
   current: ProjectId;
@@ -85,10 +104,13 @@ interface Opened {
   boardStorage: (id: ProjectId) => BoardStorage;
 }
 
+/** Where the projects are: as the snapshot says, holding the list once open. */
+type Phase = Exclude<ProjectsSnapshot, OpenProjects> | Opened;
+
 export class Projects {
   private snapshot: ProjectsSnapshot = { status: "loading" };
   private listeners = new Set<() => void>();
-  private state: Opened | null = null;
+  private phase: Phase = { status: "loading" };
   /** Each board made so far, and how to stop following it. */
   private readonly boards = new Map<ProjectId, { board: Board; unsubscribe: () => void }>();
   /** The projects this tab removed. A list read from storage before a removal landed still has them, and ids are never used again. */
@@ -98,22 +120,33 @@ export class Projects {
   private readonly storage: ProjectsStorage;
   private readonly makeBoard: (storage: BoardStorage) => Board;
 
+  private readonly events: ProjectsEvents = {
+    blocked: () => {
+      if (this.phase.status !== "loading") { return; }
+      this.phase = { status: "blocked" };
+      this.publish();
+    },
+    outdated: () => this.giveUp(),
+  };
+
   constructor(storage: ProjectsStorage, makeBoard: (storage: BoardStorage) => Board) {
     this.storage = storage;
     this.makeBoard = makeBoard;
-    storage.open().then(
+    storage.open(this.events).then(
       (projects) => {
+        if (this.phase.status === "outdated") { return; }
         const last = storage.lastOpen();
         const current = projects.find((p) => p.id === last) ?? listOrder(projects)[0];
-        this.state = { listed: new Map(projects.map((p) => [p.id, p.title])), current: current.id, storage: "ok", boardStorage: (id) => storage.board(id) };
+        this.phase = { status: "open", listed: new Map(projects.map((p) => [p.id, p.title])), current: current.id, storage: "ok", boardStorage: (id) => storage.board(id) };
         storage.watch(() => this.reconcile());
         this.publish();
       },
       (error: unknown) => {
+        if (this.phase.status === "outdated") { return; }
         // The board fails to load with the same error, so it shows that nothing is saved, and the console keeps the cause.
         const unreadable: BoardStorage = { load: () => Promise.reject(error), write: () => Promise.reject(error) };
         const id = newProjectId();
-        this.state = { listed: new Map([[id, DEFAULT_BOARD_TITLE]]), current: id, storage: "unreadable", boardStorage: () => unreadable };
+        this.phase = { status: "open", listed: new Map([[id, DEFAULT_BOARD_TITLE]]), current: id, storage: "unreadable", boardStorage: () => unreadable };
         this.publish();
       },
     );
@@ -199,6 +232,8 @@ export class Projects {
    * updated. One read at a time; asked again meanwhile, it reads once more after.
    */
   private reconcile(): void {
+    // Given up to an upgrade in another tab: storage cannot be read any more.
+    if (this.phase.status !== "open") { return; }
     if (this.reconciling === "idle") {
       this.reconciling = "running";
       void this.readAgain();
@@ -209,7 +244,7 @@ export class Projects {
 
   private async readAgain(): Promise<void> {
     try {
-      await this.follow(await this.storage.open());
+      await this.follow(await this.storage.open(this.events));
     } catch (error) {
       // oxlint-disable-next-line no-console -- the list stays as it was until the next change; the console keeps why
       console.error("[projects] reading the projects again failed", error);
@@ -224,10 +259,11 @@ export class Projects {
 
   /** Makes the list the `stored` one, less the projects this tab removed. */
   private follow(stored: ReadonlyArray<ProjectEntry>): Promise<void> {
+    if (this.phase.status !== "open") { return Promise.resolve(); }
     const kept = stored.filter((p) => !this.removed.has(p.id));
     // Read before this tab's own removals landed, and nothing else is stored yet: a later read settles the list.
     if (kept.length === 0) { return Promise.resolve(); }
-    const { listed } = this.opened();
+    const { listed } = this.phase;
     const gone = [...listed.keys()].filter((id) => !kept.some((p) => p.id === id));
     for (const { id, title } of kept) { listed.set(id, title); }
     return this.drop(gone);
@@ -260,6 +296,25 @@ export class Projects {
     }));
   }
 
+  /**
+   * Another tab upgrades storage, and waits for this one to let go: Claude stops, each board saves
+   * what it has not yet and then nothing more, and the page asks for a reload. The connection
+   * closes once this resolves.
+   */
+  private async giveUp(): Promise<void> {
+    const boards = [...this.boards.values()].map(({ board }) => board);
+    // The node keeps what Claude did so far, which the flush saves; anything after would be lost with the page.
+    for (const { runs } of boards) {
+      for (const node of runs.getSnapshot().keys()) { runs.stop(node); }
+    }
+    await Promise.all(boards.map(async ({ store }) => {
+      await store.flush();
+      await store.close();
+    }));
+    this.phase = { status: "outdated" };
+    this.publish();
+  }
+
   /** Every project in list order, under the title its board has once that is ready. */
   private list(): Array<ProjectEntry> {
     return listOrder([...this.opened().listed].map(([id, stored]) => {
@@ -270,19 +325,22 @@ export class Projects {
 
   /** Tells the listeners, when what the list shows has changed. A drag changes the board every frame, and nothing here. */
   private publish(): void {
-    if (this.state === null) { return; }
-    const working = new Set<ProjectId>();
-    for (const [id, { board }] of this.boards) {
-      if ([...board.runs.getSnapshot().values()].some((run) => run.state.status === "working")) { working.add(id); }
-    }
-    const next: OpenProjects = { status: "open", projects: this.list(), current: this.state.current, working, storage: this.state.storage };
-    if (this.snapshot.status === "open" && sameProjects(this.snapshot, next)) { return; }
+    const next = this.phase.status === "open" ? this.shown(this.phase) : { status: this.phase.status };
+    if (sameSnapshot(this.snapshot, next)) { return; }
     this.snapshot = next;
     for (const listener of this.listeners) { listener(); }
   }
 
+  private shown({ current, storage }: Opened): OpenProjects {
+    const working = new Set<ProjectId>();
+    for (const [id, { board }] of this.boards) {
+      if ([...board.runs.getSnapshot().values()].some((run) => run.state.status === "working")) { working.add(id); }
+    }
+    return { status: "open", projects: this.list(), current, working, storage };
+  }
+
   private opened(): Opened {
-    if (this.state === null) { throw new Error("the projects are still loading"); }
-    return this.state;
+    if (this.phase.status !== "open") { throw new Error(`the projects are ${this.phase.status}`); }
+    return this.phase;
   }
 }
