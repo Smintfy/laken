@@ -19,7 +19,7 @@ const UNANSWERED: Record<Exclude<CallOutcome, { ok: true }>["reason"], (app: str
   "no-tab": (app) => `Laken is not open. Open ${app} in a browser and call this again.`,
   "tab-lost": () => "The Laken tab closed or reloaded before it answered. Call read_board to see what changed.",
   timeout: () => "The Laken tab did not answer in time. Call read_board to see what changed.",
-  cancelled: () => "The call was cancelled before the Laken tab answered.",
+  cancelled: () => "The call was cancelled before the Laken tab answered, but a prompt already sent still runs. Call read_board to see what changed.",
 };
 
 function toolResult(outcome: CallOutcome, app: string): CallToolResult {
