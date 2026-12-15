@@ -17,7 +17,7 @@ export type Provider = (typeof PROVIDERS)[number]["id"];
  */
 export const MODELS = {
   claude: { label: "Claude Opus 5.5", provider: "anthropic" },
-  "deepseek/deepseek-v4.1-flash-1017": { label: "DeepSeek V4.1 Flash", provider: "openrouter" },
+  "deepseek/deepseek-v4.1-flash-1214": { label: "DeepSeek V4.1 Flash", provider: "openrouter" },
   "z-ai/glm-5.3-flash": { label: "GLM 5.3 Flash", provider: "openrouter" },
   "openai/gpt-6-luna": { label: "GPT-6 Luna", provider: "openrouter" },
   "minimax/minimax-m3.1-flash": { label: "MiniMax M3.1 Flash", provider: "openrouter" },
@@ -43,7 +43,7 @@ export type ModelCatalog = Record<ModelId, EffortChoice>;
 /** What is known before OpenRouter's listing loads: Claude's efforts are fixed; the others offer none yet. */
 export const STATIC_CATALOG: ModelCatalog = {
   claude: { efforts: AGENT.efforts, default: AGENT.effort },
-  "deepseek/deepseek-v4.1-flash-1017": null,
+  "deepseek/deepseek-v4.1-flash-1214": null,
   "z-ai/glm-5.3-flash": null,
   "openai/gpt-6-luna": null,
   "minimax/minimax-m3.1-flash": null,

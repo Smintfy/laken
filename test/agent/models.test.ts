@@ -9,7 +9,7 @@ const CLAUDE = { efforts: ["low", "medium", "high", "xhigh", "max"], default: "m
 const LISTING = {
   data: [
     {
-      id: "deepseek/deepseek-v4.1-flash-1017",
+      id: "deepseek/deepseek-v4.1-flash-1214",
       name: "DeepSeek: DeepSeek V4.1 Flash 1017",
       architecture: { input_modalities: ["text", "image"] },
       supported_parameters: ["reasoning", "reasoning_effort", "tools"],
@@ -47,7 +47,7 @@ const LISTING = {
 
 const CATALOG = {
   claude: CLAUDE,
-  "deepseek/deepseek-v4.1-flash-1017": { efforts: ["low", "high", "max"], default: "high" },
+  "deepseek/deepseek-v4.1-flash-1214": { efforts: ["low", "high", "max"], default: "high" },
   "z-ai/glm-5.3-flash": { efforts: ["low", "high", "max"], default: "max" },
   "openai/gpt-6-luna": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "medium" },
   "minimax/minimax-m3.1-flash": { efforts: ["low", "medium", "high", "xhigh", "max"], default: "max" },
@@ -83,7 +83,7 @@ test("a default the model does not offer falls to its least effort", () => {
 test("a model missing from the listing offers no choice, Claude keeps its own, and a body that is not a listing throws", () => {
   assert.deepEqual(catalogFrom({ data: [LISTING.data[0]] }), {
     claude: CLAUDE,
-    "deepseek/deepseek-v4.1-flash-1017": { efforts: ["low", "high", "max"], default: "high" },
+    "deepseek/deepseek-v4.1-flash-1214": { efforts: ["low", "high", "max"], default: "high" },
     "z-ai/glm-5.3-flash": null,
     "openai/gpt-6-luna": null,
     "minimax/minimax-m3.1-flash": null,
