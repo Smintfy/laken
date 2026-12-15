@@ -3,7 +3,7 @@
 import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { Hint } from "@/components/editor/hint";
@@ -49,18 +49,22 @@ function deleteWarning(kind: NodeKind, dependentCount: number): string {
   }
 }
 
-/** `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it. */
-type BoardCanvasProps = { coveredBy?: RefObject<HTMLElement | null> };
+/**
+ * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
+ * `attached` are the nodes the next prompt brings in; a Shift-click on a node asks to bring it in or
+ * let it go, through `onToggleAttached`.
+ */
+type BoardCanvasProps = { coveredBy?: RefObject<HTMLElement | null>; attached: ReadonlyArray<NodeId>; onToggleAttached: (id: NodeId) => void };
 
-export function BoardCanvas({ coveredBy }: BoardCanvasProps) {
+export function BoardCanvas(props: BoardCanvasProps) {
   return (
     <ReactFlowProvider>
-      <Canvas coveredBy={coveredBy} />
+      <Canvas {...props} />
     </ReactFlowProvider>
   );
 }
 
-function Canvas({ coveredBy }: BoardCanvasProps) {
+function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc, view, viewport } = useBoardSnapshot();
   const flow = useReactFlow<BoardFlowNode>();
@@ -70,8 +74,11 @@ function Canvas({ coveredBy }: BoardCanvasProps) {
   // Kept apart from what is pending, so the dialog's text stays put while it closes.
   const [asking, setAsking] = useState(false);
 
+  // React Flow selects a clicked node before it reports the click, so a Shift-click is told apart as the gesture starts.
+  const gesture = useRef({ shift: false, dragged: false });
+
   const selected = view.mode === "board" ? view.selected : null;
-  const nodes = useMemo(() => mapping.nodes(doc, selected), [mapping, doc, selected]);
+  const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
 
@@ -92,8 +99,12 @@ function Canvas({ coveredBy }: BoardCanvasProps) {
           if (change.position) { store.dispatch({ type: "node/move", id, position: change.position }); }
           break;
         case "select": {
+          if (gesture.current.shift) { break; }
           const current = store.getSnapshot().view;
-          if (change.selected) { store.select(id); }
+          if (change.selected) {
+            if (attached.includes(id)) { onToggleAttached(id); }
+            store.select(id);
+          }
           else if (current.mode === "board" && current.selected === id) { store.select(null); }
           break;
         }
@@ -150,12 +161,29 @@ function Canvas({ coveredBy }: BoardCanvasProps) {
 
   return (
     <>
-      <div className="absolute inset-0" data-testid="board-canvas">
+      <div
+        className="absolute inset-0"
+        data-testid="board-canvas"
+        onPointerDownCapture={(event) => {
+          // A Shift-click in a text field of a card belongs to the field.
+          gesture.current = { shift: event.shiftKey && !handlesOwnKeys(event.target), dragged: false };
+        }}
+        onKeyDownCapture={(event) => {
+          // A key can select a focused node too, and that is never a Shift-click. Shift itself repeats while held.
+          if (event.key !== "Shift") { gesture.current = { shift: false, dragged: false }; }
+        }}
+      >
         <ReactFlow<BoardFlowNode>
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
+          onNodeClick={(_, node) => {
+            if (gesture.current.shift && !gesture.current.dragged) { onToggleAttached(toNodeId(node.id)); }
+          }}
+          onNodeDragStart={() => {
+            gesture.current.dragged = true;
+          }}
           onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
           onMoveEnd={(_, next) => store.setViewport(next)}
           // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.

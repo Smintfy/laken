@@ -73,7 +73,14 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
           </Button>
         </div>
       </NodeToolbar>
-      <Card size="sm" className={cn("size-full", selected && "ring-2 ring-ring")} data-testid="art-node" data-title={art.title} data-selected={selected || undefined}>
+      <Card
+        size="sm"
+        className={cn("size-full", selected && "ring-2 ring-ring", data.attached && "outline-2 outline-offset-2 outline-ring outline-dashed")}
+        data-testid="art-node"
+        data-title={art.title}
+        data-selected={selected || undefined}
+        data-attached={data.attached || undefined}
+      >
         <CardContent className="flex min-h-0 flex-1">
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-muted">
             {png && (
@@ -90,7 +97,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
           </CardDescription>
         </CardHeader>
       </Card>
-      <PortHandles kind="art" />
+      <PortHandles kind="art" wired={data.wired} />
     </>
   );
 });

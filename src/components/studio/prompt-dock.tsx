@@ -3,6 +3,7 @@
 import type { Dispatch, SetStateAction } from "react";
 
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
+import { promptAttachments } from "@/lib/board/attach";
 import { activeNode } from "@/lib/board/store";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
@@ -20,6 +21,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const run = active !== null ? allRuns.get(active) : undefined;
   const node = active !== null ? doc.nodes[active] : undefined;
   const target = node ? { title: node.data.title, kind: node.kind } : null;
+  const attached = promptAttachments(doc, active, draft.attached).map((n) => ({ id: n.id, title: n.data.title, kind: n.kind }));
 
   return (
     <div className={cn("flex w-full max-w-xl flex-col gap-2", className)} data-testid="prompt-dock">
@@ -28,6 +30,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
         draft={draft}
         onDraftChange={onDraftChange}
         target={target}
+        attached={attached}
         // On the board the target is only a selection; an open node stays the target.
         onClearTarget={view.mode === "board" ? () => store.select(null) : undefined}
         busy={run?.state.status === "working"}

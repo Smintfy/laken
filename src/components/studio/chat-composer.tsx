@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Square, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -21,11 +21,14 @@ import { EFFORTS, MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
 import type { Effort, Variations } from "@/lib/agent/config";
 import { prepareReference } from "@/lib/agent/reference";
 import type { ReferenceImage } from "@/lib/agent/tools";
-import type { NodeKind } from "@/lib/board/doc";
+import type { NodeId, NodeKind } from "@/lib/board/doc";
 import { ReferenceThumb } from "./reference-thumb";
 
-/** A prompt being written: its text, the reference images attached to it, how hard Claude thinks about it, and how many nodes it makes. */
-export type PromptDraft = { text: string; references: Array<ReferenceImage>; effort: Effort; variations: Variations };
+/**
+ * A prompt being written: its text, the reference images attached to it, the other nodes of the
+ * board it brings in, how hard Claude thinks about it, and how many nodes it makes.
+ */
+export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; effort: Effort; variations: Variations };
 
 const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
@@ -35,11 +38,15 @@ const TARGETS: Record<NodeKind, { Icon: LucideIcon; placeholder: string; clear: 
   style: { Icon: Palette, placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
 };
 
+const ATTACHED_ICONS: Record<NodeKind, LucideIcon> = { art: Shapes, style: Palette };
+
 type ChatComposerProps = {
   draft: PromptDraft;
   onDraftChange: Dispatch<SetStateAction<PromptDraft>>;
   /** The node a prompt is sent from; null starts a new piece. */
   target: { title: string; kind: NodeKind } | null;
+  /** The nodes of `draft.attached` the prompt brings in; the prompt is sent with these. */
+  attached: ReadonlyArray<{ id: NodeId; title: string; kind: NodeKind }>;
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
   busy: boolean;
@@ -47,7 +54,7 @@ type ChatComposerProps = {
   onStop: () => void;
 };
 
-export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
+export function ChatComposer({ draft, onDraftChange, target, attached, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
   const { text, references, effort, variations } = draft;
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -56,8 +63,8 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
 
   function submit() {
     if (!ready) { return; }
-    onSend({ text: text.trim(), references, effort, variations });
-    onDraftChange((d) => ({ ...d, text: "", references: [] }));
+    onSend({ text: text.trim(), references, attached: attached.map((node) => node.id), effort, variations });
+    onDraftChange((d) => ({ ...d, text: "", references: [], attached: [] }));
     setAttachError(null);
   }
 
@@ -139,6 +146,29 @@ export function ChatComposer({ draft, onDraftChange, target, onClearTarget, busy
                   <X />
                 </Hint>
               )}
+            </InputGroupAddon>
+          )}
+          {attached.length > 0 && (
+            <InputGroupAddon align="block-start" className="flex-wrap gap-x-3 gap-y-1" data-testid="composer-attached">
+              {attached.map((node) => {
+                const Icon = ATTACHED_ICONS[node.kind];
+                return (
+                  <div key={node.id} className="flex max-w-48 min-w-0 items-center gap-0.5" data-testid="attached-chip" data-title={node.title}>
+                    <InputGroupText className="min-w-0" title={node.title}>
+                      <Icon />
+                      <span className="truncate">{node.title}</span>
+                    </InputGroupText>
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label={`Leave ${node.title} out of this prompt`}
+                      data-testid="remove-attached"
+                      onClick={() => onDraftChange((d) => ({ ...d, attached: d.attached.filter((id) => id !== node.id) }))}
+                    >
+                      <X />
+                    </InputGroupButton>
+                  </div>
+                );
+              })}
             </InputGroupAddon>
           )}
           {references.length > 0 && (

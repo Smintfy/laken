@@ -1,6 +1,6 @@
 "use client";
 
-import { ListTree, Palette } from "lucide-react";
+import { ListTree, Palette, Shapes } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
@@ -70,15 +70,25 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     const references = message.parts.flatMap((part) => (part.type === "data-reference" ? [part.data] : []));
     const [style] = message.parts.flatMap((part) => (part.type === "data-style" ? [part.data] : []));
+    // The art itself is for Claude; the user sees which nodes it came from.
+    const arts = message.parts.flatMap((part) => (part.type === "data-art" ? [part.data.title] : []));
     return (
       <Message align="end" data-testid="user-message">
         <MessageContent>
-          {style && (
-            <div className="flex justify-end">
-              <Badge variant="secondary" title={style.text} data-testid="user-style">
-                <Palette data-icon="inline-start" />
-                {style.title}
-              </Badge>
+          {(style || arts.length > 0) && (
+            <div className="flex flex-wrap justify-end gap-1">
+              {style && (
+                <Badge variant="secondary" title={style.text} data-testid="user-style">
+                  <Palette data-icon="inline-start" />
+                  {style.title}
+                </Badge>
+              )}
+              {arts.map((title, index) => (
+                <Badge key={index} variant="secondary" title={title} className="max-w-full" data-testid="user-art">
+                  <Shapes data-icon="inline-start" />
+                  <span className="truncate">{title}</span>
+                </Badge>
+              ))}
             </div>
           )}
           {references.length > 0 && (

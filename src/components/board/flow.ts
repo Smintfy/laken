@@ -8,8 +8,11 @@ import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/rea
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
 import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, StyleData } from "../../lib/board/doc.ts";
 
-export type ArtFlowNode = FlowNode<{ art: ArtData }, "art">;
-export type StyleFlowNode = FlowNode<{ style: StyleData }, "style">;
+/** What every card shows besides its node: whether the next prompt brings it in, and the ports an edge uses, which are the only ones drawn. */
+type CardData = { attached: boolean; wired: ReadonlyArray<string> };
+
+export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
+export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 
 /** Matches `.react-flow__handle` in the library's stylesheet. */
@@ -34,7 +37,7 @@ function handles(node: BoardNode): Array<NodeHandle> {
   return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode, selected: boolean): BoardFlowNode {
+function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFlowNode {
   const shared = {
     id: node.id,
     position: node.position,
@@ -48,9 +51,9 @@ function toFlowNode(node: BoardNode, selected: boolean): BoardFlowNode {
   };
   switch (node.kind) {
     case "art":
-      return { ...shared, type: "art", data: { art: node.data } };
+      return { ...shared, type: "art", data: { art: node.data, ...card } };
     case "style":
-      return { ...shared, type: "style", data: { style: node.data } };
+      return { ...shared, type: "style", data: { style: node.data, ...card } };
   }
 }
 
@@ -67,17 +70,32 @@ function toFlowEdge(edge: Edge): FlowEdge {
   };
 }
 
+function wiredPorts(doc: BoardDoc): Map<NodeId, Set<string>> {
+  const wired = new Map<NodeId, Set<string>>();
+  const mark = (node: NodeId, port: string) => wired.set(node, (wired.get(node) ?? new Set<string>()).add(port));
+  for (const edge of doc.edges) {
+    mark(edge.from.node, edge.from.port);
+    mark(edge.to.node, edge.to.port);
+  }
+  return wired;
+}
+
+const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 /** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
 export function createFlowMapping() {
   const nodes = new WeakMap<BoardNode, BoardFlowNode>();
   const edges = new WeakMap<Edge, FlowEdge>();
   return {
-    nodes(doc: BoardDoc, selected: NodeId | null): Array<BoardFlowNode> {
+    nodes(doc: BoardDoc, selected: NodeId | null, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
+      const wired = wiredPorts(doc);
       return Object.values(doc.nodes).map((node) => {
         const isSelected = node.id === selected;
+        const { inputs, outputs } = KINDS[node.kind];
+        const card = { attached: attached.includes(node.id), wired: [...inputs, ...outputs].flatMap((p) => (wired.get(node.id)?.has(p.id) ? [p.id] : [])) };
         let flow = nodes.get(node);
-        if (flow?.selected !== isSelected) {
-          flow = toFlowNode(node, isSelected);
+        if (flow?.selected !== isSelected || flow.data.attached !== card.attached || !sameList(flow.data.wired, card.wired)) {
+          flow = toFlowNode(node, isSelected, card);
           nodes.set(node, flow);
         }
         return flow;

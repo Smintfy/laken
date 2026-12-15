@@ -38,7 +38,14 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
           </Button>
         </div>
       </NodeToolbar>
-      <Card size="sm" className={cn("size-full", selected && "ring-2 ring-ring")} data-testid="style-node" data-title={style.title} data-selected={selected || undefined}>
+      <Card
+        size="sm"
+        className={cn("size-full", selected && "ring-2 ring-ring", data.attached && "outline-2 outline-offset-2 outline-ring outline-dashed")}
+        data-testid="style-node"
+        data-title={style.title}
+        data-selected={selected || undefined}
+        data-attached={data.attached || undefined}
+      >
         <CardHeader>
           <Input
             value={style.title}
@@ -67,7 +74,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
           />
         </CardContent>
       </Card>
-      <PortHandles kind="style" />
+      <PortHandles kind="style" wired={data.wired} />
     </>
   );
 });

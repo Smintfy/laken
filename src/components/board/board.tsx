@@ -21,7 +21,10 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
+import { toggleAttached } from "@/lib/board/attach";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
+import type { NodeId } from "@/lib/board/doc";
+import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
@@ -56,9 +59,14 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
   const dock = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], effort: AGENT.effort, variations: 1 });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], effort: AGENT.effort, variations: 1 });
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
+
+  function toggleInPrompt(id: NodeId) {
+    const current = store.getSnapshot();
+    setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, activeNode(current.view), d.attached, id) }));
+  }
 
   return (
     <TooltipProvider delay={400}>
@@ -129,7 +137,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
             />
           ) : (
             <main className="relative min-w-0 flex-1">
-              <BoardCanvas coveredBy={dock} />
+              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} />
               <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
                 <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
               </div>
