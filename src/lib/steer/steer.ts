@@ -1,6 +1,6 @@
 // Runs an outside agent's calls on the board in this tab, through the same methods the board's UI
 // calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
-// Laken's own Claude.
+// Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
 import { asciiDump, numbered, previewAssets } from "../agent/execute.ts";
 import type { StudioHost } from "../agent/execute.ts";
@@ -40,7 +40,7 @@ function missing(doc: BoardDoc, ids: ReadonlyArray<NodeId>): SteerResult | null 
   return refuse(`${gone.length === 1 ? "Node" : "Nodes"} ${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not on the board. Call read_board for the nodes it has.`);
 }
 
-/** Resolves once none of `ids` has Claude working on it, or after `seconds`. */
+/** Resolves once none of `ids` has a model working on it, or after `seconds`. */
 function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promise<void> {
   const working = () => ids.some((id) => runs.getSnapshot().get(id)?.state.status === "working");
   if (seconds === 0 || !working()) { return Promise.resolve(); }
@@ -84,7 +84,7 @@ function buildLines(build: BuildState | null): Array<string> {
   return [`Assets: ${assets.length > 0 ? assets.join("; ") : "none"}.`, ...errors];
 }
 
-/** One art node for the agent to review: where it stands, Claude's answer, its build, and its previews. */
+/** One art node for the agent to review: where it stands, the model's answer, its build, and its previews. */
 async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
   const status = artStatus(node, board.runs.getSnapshot().get(node.id));
   if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
@@ -95,7 +95,7 @@ async function artReport(board: Board, node: ArtNode, want: Want): Promise<Conte
     const names = want.assets ?? (main ? [main.name] : []);
     const shown = names.length === 0 ? { blocks: [], notes: [] } : want.as === "text" ? await dumps(host, names, want) : await images(host, names, want);
     return [
-      text([header, ...(status.kind === "done" ? [`Claude: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
+      text([header, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
       ...shown.blocks,
       ...(want.source ? [text([`${ART_FILE}:`, numbered(host.getSource(), ART_FILE)])] : []),
     ];

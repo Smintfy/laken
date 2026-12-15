@@ -38,12 +38,12 @@ export const STEER_TOOLS = {
       "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
       "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
-      "waits up to wait_seconds for Laken's Claude, then names the nodes it made and reports each one as look does. A node still " +
+      "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it.",
     input: z.object({
       from: node.nullable().describe("An art node to build on (its art and conversation carry over), a style node to draw a new piece in, or null for a new piece."),
       text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
-      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes to bring in: art nodes for Claude to use, and at most one style.`),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes to bring in: art nodes for the model to use, and at most one style.`),
       model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
       effort: z.enum(EFFORTS).optional().describe(
         "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
@@ -56,7 +56,7 @@ export const STEER_TOOLS = {
   },
   look: {
     description:
-      "Look at nodes. For an art node: its status, Claude's last reply, every asset with its kind and size, build errors, and " +
+      "Look at nodes. For an art node: its status, the last reply and the model that gave it, every asset with its kind and size, build errors, and " +
       "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
       "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
       "at each frame). With region, a preview shows only that part, zoomed in further. With as text, each asset comes as rows of " +
@@ -81,12 +81,12 @@ export const STEER_TOOLS = {
   write_style: {
     description:
       "Make a style node, or change one. A style is a look to draw in: a prompt sent from it, or that brings it in, carries its text " +
-      "to Laken's Claude. Without id it makes a new style, which needs text. With id it changes that style's title, text, or both. " +
+      "to the model that draws. Without id it makes a new style, which needs text. With id it changes that style's title, text, or both. " +
       "Returns the style's id.",
     input: z.object({
       id: node.optional().describe("The style to change. Leave it out to make a new style."),
       title: z.string().max(MAX_STYLE_TITLE).optional().describe("A short name for the style."),
-      text: z.string().max(MAX_STYLE_TEXT).optional().describe("The look, as instructions for Laken's Claude: size, outline, palette, shading."),
+      text: z.string().max(MAX_STYLE_TEXT).optional().describe("The look, as instructions for the model that draws: size, outline, palette, shading."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },

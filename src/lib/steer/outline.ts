@@ -1,5 +1,6 @@
 // The board as an outside agent reads it: plain lines of text, one per node. Pure functions of the
 // board's snapshot and its runs.
+import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtNode, BoardDoc, BoardNode, NodeId, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
@@ -10,13 +11,23 @@ import type { BoardSnapshot } from "../board/store.ts";
 export type ArtStatus =
   | { kind: "working" }
   | { kind: "failed"; error: string }
-  | { kind: "done"; reply: string }
-  /** No run, and the turn has no answer at its end: Claude was stopped, or the tab reloaded mid-run. */
-  | { kind: "unfinished" }
+  /** `model` names the model that answered, as the composer's menu does. */
+  | { kind: "done"; model: string; reply: string }
+  /** No run, and the turn has no answer at its end: the model was stopped, or the tab reloaded mid-run. */
+  | { kind: "unfinished"; model: string }
   /** Made by hand, or a copy: no prompt made it. */
   | { kind: "unprompted" };
 
-/** The text Claude ends its turn on: the text parts after its last tool call or other step. Null when there are none. */
+/**
+ * The model a turn was sent to, by its menu label; by the id it was stored under when Laken no
+ * longer offers that model. A prompt from before Laken offered a choice went to Claude.
+ */
+function turnModel(turn: ReadonlyArray<StudioUIMessage>): string {
+  const model = turn.findLast((m) => m.role === "user")?.metadata?.model ?? DEFAULT_MODEL;
+  return isModelId(model) ? MODELS[model].label : model;
+}
+
+/** The text the model ends its turn on: the text parts after its last tool call or other step. Null when there are none. */
 function finalReply(turn: ReadonlyArray<StudioUIMessage>): string | null {
   const parts = turn.findLast((m) => m.role === "assistant")?.parts ?? [];
   const reply = parts.slice(parts.findLastIndex((p) => p.type !== "text") + 1).map((p) => (p.type === "text" ? p.text : "")).join("").trim();
@@ -27,7 +38,8 @@ export function artStatus(node: ArtNode, run: Run | undefined): ArtStatus {
   if (run) { return run.state.status === "working" ? { kind: "working" } : { kind: "failed", error: run.state.error }; }
   if (node.data.turn.length === 0) { return { kind: "unprompted" }; }
   const reply = finalReply(node.data.turn);
-  return reply === null ? { kind: "unfinished" } : { kind: "done", reply };
+  const model = turnModel(node.data.turn);
+  return reply === null ? { kind: "unfinished", model } : { kind: "done", model, reply };
 }
 
 function statusText(status: ArtStatus): string {
@@ -39,7 +51,7 @@ function statusText(status: ArtStatus): string {
     case "done":
       return "done";
     case "unfinished":
-      return "unfinished (Claude stopped before its answer)";
+      return `unfinished (${status.model} stopped before its answer)`;
     case "unprompted":
       return "made without a prompt";
   }

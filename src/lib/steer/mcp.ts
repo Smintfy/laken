@@ -7,8 +7,8 @@ import type { CallOutcome, Hub } from "./hub.ts";
 
 const INSTRUCTIONS = [
   "Laken is a pixel-art studio on a node board, open in the user's browser.",
-  "Every prompt makes new art nodes, and Laken's own Claude draws them by writing an art file: you steer it, you do not draw.",
-  "Each prompt spends the user's Anthropic credits.",
+  "Every prompt makes new art nodes, and Laken's own model (Claude Opus unless you name another) draws them by writing an art file: you steer it, you do not draw.",
+  "Each prompt spends the user's credits with the model's provider: Anthropic for Claude, OpenRouter for the others.",
   "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
   "Use the ids that read_board, prompt and duplicate give.",
   "The user sees every change on their board as it happens, and show points them at nodes.",
