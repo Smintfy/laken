@@ -157,6 +157,8 @@ export class BoardStore {
   private saved: BoardState | null = null;
   private saveTimer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
+  /** The board is no longer kept: nothing is saved again, even when a write that was under way goes through. */
+  private closed = false;
   private readonly history = new History<Moment>();
   private readonly storage: BoardStorage;
 
@@ -313,7 +315,7 @@ export class BoardStore {
     this.saveTimer = undefined;
     // One save at a time, each diffed against the last that went through, so a failed one is retried whole.
     this.writing = this.writing.then(async () => {
-      if (!this.saved) { return; }
+      if (this.closed || !this.saved) { return; }
       const next: BoardState = { doc: this.snapshot.doc, viewport: this.snapshot.viewport };
       const writes = diffBoards(this.saved, next);
       if (!writes) { return; }
@@ -327,6 +329,17 @@ export class BoardStore {
         if (this.snapshot.storage !== "failing") { this.set({ storage: "failing" }); }
       }
     });
+    return this.writing;
+  }
+
+  /**
+   * Stops keeping the board for good, as when its project is deleted: no change is saved after
+   * this. Resolves when the write under way, if any, is done.
+   */
+  close(): Promise<void> {
+    this.closed = true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
     return this.writing;
   }
 
@@ -355,7 +368,7 @@ export class BoardStore {
   }
 
   private scheduleSave(): void {
-    if (this.saved && this.saveTimer === undefined) { this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS); }
+    if (!this.closed && this.saved && this.saveTimer === undefined) { this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS); }
   }
 
   private set(change: Partial<BoardSnapshot>): void {

@@ -360,6 +360,33 @@ test("a save that fails is reported, and the next change saves everything since 
   assert.deepEqual(writes.map((w) => [w.meta?.title, w.nodes.map((n) => n.id)]), [["Dogs", ["kid"]]]);
 });
 
+test("closing waits for the write under way, and nothing is saved after it, even once that write went through", async () => {
+  const events: Array<string> = [];
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  const store = new BoardStore({
+    load: async () => saved,
+    write: async (w) => {
+      events.push(`write ${w.meta?.title}`);
+      started.resolve();
+      await held.promise;
+      events.push("written");
+    },
+  });
+  await loaded(store);
+  store.dispatch({ type: "board/rename", title: "Dogs" });
+  void store.flush();
+  await started.promise;
+
+  const closing = store.close().then(() => { events.push("closed"); });
+  store.dispatch({ type: "board/rename", title: "Birds" });
+  held.resolve();
+  await closing;
+  store.dispatch({ type: "board/rename", title: "Fish" });
+  await store.flush();
+  assert.deepEqual(events, ["write Dogs", "written", "closed"]);
+});
+
 /** Where `ids` are on the board now. */
 const at = (store: BoardStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
 
