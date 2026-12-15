@@ -18,6 +18,34 @@ export function previewScale(img: Img, max = 768): number {
 export function preview(img: Img, scale = previewScale(img)): Img {
   const s = scale;
   const o = new Img(img.w * s, img.h * s);
+  if (!Number.isInteger(s) || s < 1) { return previewAnyScale(img, s, o); }
+  // An art pixel covers s x s screen pixels. With a grid, its top row and its left column are
+  // darker; every other row of the block repeats the one below the top.
+  const grid = s >= 6, { w, data } = img, out = o.data, ow = o.w;
+  for (let sy = 0; sy < img.h; sy++) {
+    const top = sy * s * ow, body = top + ow;
+    for (let sx = 0; sx < w; sx++) {
+      let c: Color = data[sy * w + sx];
+      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + sy) % 2 === 0 ? LIGHT : DARK; }
+      const x = sx * s;
+      if (!grid) {
+        out.fill(c, top + x, top + x + s);
+        continue;
+      }
+      const eighthRow = sy % 8 === 0, eighthCol = sx % 8 === 0;
+      out.fill(darken(c, eighthRow ? 0.45 : 0.18), top + x, top + x + s);
+      out[top + x] = darken(c, eighthRow || eighthCol ? 0.45 : 0.18);
+      out.fill(c, body + x, body + x + s);
+      out[body + x] = darken(c, eighthCol ? 0.45 : 0.18);
+    }
+    const first = grid ? body : top;
+    for (let row = first + ow, end = top + s * ow; row < end; row += ow) { out.copyWithin(row, first, first + ow); }
+  }
+  return o;
+}
+
+/** preview() for a scale that is not a whole number, pixel by pixel. */
+function previewAnyScale(img: Img, s: number, o: Img): Img {
   for (let y = 0; y < o.h; y++) {
     const sy = Math.floor(y / s);
     for (let x = 0; x < o.w; x++) {

@@ -1,0 +1,91 @@
+// Every drawing op, with the argument forms that take a different path through the engine.
+use("sweetie16")
+pal({ k: 0, p: 1, r: 2, o: 3, y: 4, G: 5, g: 6, t: 7, n: 8, b: 9, B: 10, c: 11, w: 12, l: 13, s: 14, d: 15, X: "#12345680", H: "#f0f" })
+ramps("ktgG", "kproy", "knbBc", "kdslw")
+
+sprite("shapes", { w: 48, h: 40 },
+  rect(0, 0, 48, 40, "n"),
+  px(1, 1, "w"), px(-3, 2, "w"), px(47.6, 39.2, "r"), px(60, 60, "r"),
+  rect(3, 3, 6, 4, "r"), rect(44, 36, 10, 10, "o"), rect(-2, 10, 5, 3, "y"), rect(5.5, 9.5, 3.2, 2.7, "g"),
+  box(10, 2, 9, 7, "w"), box(20, 2, 1, 1, "y"), box(22, 2, 2, 5, "o"),
+  line(0, 39, 47, 20, "c"), line(2, 12, 20, 30, "B", 3), line(30, 5, 30, 5, "y", 4), line(46, 0, 25, 14, "p", 2), line(-5, 20, 8, 26, "l", 5),
+  hline(1, 38, 20, "s"), vline(46, 10, 15, "d"), hline(5, 37, -3, "r"),
+  ellipse(14, 22, 6, 3, "G"), ellipse(34, 26, 5, 8, "g", true), circ(40, 8, 4, "o"), ring(40, 8, 6, "y"), circ(0, 0, 3, "t"), ring(24, 34, 0, "w"),
+  poly([20, 16, 30, 16, 34, 24, 18, 24], "r"), poly([2.5, 28.5, 9, 26, 11, 35.5], "y"),
+  fill(21, 4, "b"), fill(0, 39, "k"), fill(100, 100, "r"), fill(24, 20, "."), fill(12, 5, "_"),
+  px(6, 4, "_"), rect(4, 5, 2, 1, "."), px(7, 4, "X"), px(8, 4, "#0f08"), px(8, 5, "#abc"),
+  text(1, 30, "Hi!", "w"))
+
+sprite("texture", { w: 40, h: 32 },
+  dither(0, 0, 20, 16, "k", "w"), dither(20, 0, 20, 16, "r", "y", 0.25), dither(-3, 14, 10, 6, "g", ".", 0.8),
+  grad(0, 16, 20, 16, "kpro"), grad(20, 16, 20, 16, ["n", "b", "B", "c"], "h", 0.2), grad(8, 20, 9, 5, "wk", "v", 0), grad(30, 2, 6, 6, "y"),
+  grad(1, 1, 1, 5, "ro"),
+  noise(0, 0, 40, 32, "wy", 0.15, 7), noise(0, 0, 40, 32, ["#f00", "_"], 0.05, 3, "kw"), noise(10, 10, 12, 12, "G", 0.5, 2, "*"),
+  recolor({ k: "p", w: "l" }, [10, 8, 6]), recolor({ r: "B" }, [22, 2, 10, 8], 0.5), recolor({ y: "g" }),
+  shade([0, 16, 12, 8]), shade([30, 24, 5], 2), shade(undefined, 1, 0.3),
+  light([20, 0, 30, 0, 36, 12, 24, 10], 1), light((x, y) => (x + y) % 5 === 0, 2, 0.75))
+
+sprite("_leaf", `
+  .g.
+  gGg
+  .t.`, lamp(1, 1, { r: 10, color: "y" }))
+sprite("_rock", { outline: "k" }, `
+  .ss
+  sld`)
+sprite("_brick", `
+  rrro
+  pppp`, bump("bevel", { on: "ro", w: 1 }))
+sprite("_dot", "w")
+anim("_blink", { fps: 4 }, `
+  yy
+  yy`, frame(), frame({ hold: 2 }, px(0, 0, "o")), frame({ ms: 100 }, px(1, 1, "r")))
+group("bits", ["_leaf", "_rock", "_rock", "_dot"])
+group("all", ["bits", "_br*"])
+
+sprite("place", { w: 64, h: 48 },
+  rect(0, 0, 64, 48, "k"),
+  stamp("_leaf"), stamp("_leaf", 5, 1, { flip: "x" }), stamp("_rock", 10, 0, { rot: 90 }), stamp("_rock", 16, 0, { rot: 180, swap: { s: "r" } }),
+  stamp("_rock", 22, 0, { rot: 270, flip: "y" }), stamp("_brick", 28, 1, { flip: "xy" }), stamp("_brick", 34, 1, { rot: 90 }),
+  stamp("bits", 40, 0, { seed: 3 }), stamp("_r*", 46, 0), stamp("_leaf", 62, 46), stamp("_leaf", -1, -1),
+  stamp("_leaf", 52, 0, { rswap: [{ g: "r" }, {}, { G: "y", g: "o" }], rflip: "xy", seed: 5 }),
+  tile("_brick", 0, 8, 5, 2), tile("bits", 22, 8, 6, 2, { rflip: "x", seed: 2 }), tile("_leaf", 44, 8, 3, 1, { reseed: true }),
+  pattern("_brick", 0, 14, 30, 7), pattern("all", 32, 14, 31, 9, { seed: 9, rflip: "xy" }),
+  tilemap(`
+    lr.b
+    .dlr
+    bb.l`, { map: { l: "_leaf", r: "_rock", b: "_brick", d: "_dot" }, size: 5, x: 1, y: 24 }),
+  tilemap("ll\nll", { map: { l: "bits" }, w: 6, h: 5, x: 24, y: 24, seed: 4 }),
+  tilemap("bbb", { map: { b: "_brick" }, x: 40, y: 24 }),
+  scatter("_dot", 0, 40, 64, 8, 30), scatter("bits", 0, 0, 64, 48, 12, { on: "k", seed: 8 }),
+  scatter("_leaf", 20, 30, 30, 15, 10, { on: "rp", clip: true }), scatter("_rock", 0, 0, 10, 10, 5, { on: "H" }),
+  grid(40, 36, `
+    wr.
+    _y`), grid(-1, 46, "ggg\nGGG\nttt"),
+  wire(2, 38, 30, 36, 4, "l"), wire(34, 30, 62, 34, 6, "c", { hang: "_leaf", every: 5, start: 2 }), wire(50, 40, 40, 44, -2, "w", { hang: "bits", rflip: "x" }),
+  wire(5, 5, 5, 20, 3, "y", { hang: "_dot" }),
+  text(1, 41, "ab\nC d", "w", { shadow: "p" }), text(32, 2, "x2", "y", { scale: 2, gap: 2 }), text(63, 30, "r!", "o", { align: "r" }), text(32, 44, "mid?", "c", { align: "c", lead: 0 }),
+  stamp("_blink", 60, 20, { frame: 1 }), stamp("_blink", 57, 20, { frame: 7 }), stamp("_blink", 54, 20, { frame: -1 }),
+  clip([32, 24, 12], rect(0, 0, 64, 48, "."), dither(20, 12, 24, 24, "p", ".", 0.5), clip([30, 20, 8, 20], stamp("_brick", 30, 22), line(20, 20, 44, 40, "w", 3))),
+  clip((x, y) => x > y, px(50, 45, "w"), px(45, 46, "r")))
+
+anim("flame", { w: 5, h: 6, fps: 10, frames: 4 }, (c) => {
+  const k = c.phase * Math.PI * 2
+  c.poly([0, 6, 2.5, 6 - Math.round(4 + Math.sin(k) * 1.5), 5, 6], "o")
+  c.px(2, 4 + (c.frame % 2), "y")
+  c.lamp(2, 3, { r: 12 + c.frame, color: "#ffb35c", power: 1 + c.frame * 0.1 })
+})
+anim("once", { loop: false, fps: 5 }, "rr", frame(), frame(px(0, 0, "y")), frame(px(1, 0, "y")))
+anim("layered", { w: 6, h: 4, fps: 4 },
+  rect(0, 0, 6, 4, "n"),
+  layer("a", frame(px(0, 0, "w")), frame({ hold: 3 }, px(1, 1, "w"))),
+  layer("b", { x: 3 }, frame({ ms: 250 }, px(0, 0, "r")), frame(px(1, 1, "r")), frame(px(2, 2, "y"))),
+  frame(px(5, 3, "g")))
+sprite("lit_place", { w: 40, h: 20 },
+  rect(0, 0, 40, 20, "s"),
+  stamp("flame", 2, 10), stamp("flame", 12, 10, { delay: 100 }), stamp("flame", 22, 10, { rdelay: true, seed: 2 }), stamp("flame", 32, 10, { frame: 2 }),
+  stamp("_blink", 0, 0), stamp("once", 10, 0), tile("_blink", 20, 0, 3, 1, { rdelay: true }),
+  lighting({ cell: 2, ambient: 0.2 }))
+scene("nested", { w: 50, h: 24, bg: "k" }, stamp("lit_place", 5, 2), stamp("layered", 0, 0), stamp("place", 20, 0, { flip: "x" }))
+sheet("parts", ["_bl*", "flame", "bits", "shapes"], { cols: 3, pad: 1 })
+sheet("everything", ["*"])
+sheet("none", ["zzz*"])

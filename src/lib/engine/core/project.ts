@@ -4,6 +4,7 @@ import type { BuildCtx, BuildOut } from "./build.ts";
 import { OPS } from "./canvas.ts";
 import { ArtError, didYouMean, wrap } from "./errors.ts";
 import type { Img } from "./image.ts";
+import { LightFields } from "./light.ts";
 import { isItem, isLayer, isOp } from "./model.ts";
 import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, SheetDef, SheetOpts, Timeline } from "./model.ts";
 import { Palette } from "./palette.ts";
@@ -127,6 +128,19 @@ export interface ProjectOptions {
   trace?: boolean;
 }
 
+/** A stack frame as V8 hands it to Error.prepareStackTrace. */
+interface CallSite {
+  getScriptNameOrSourceURL(): string | null | undefined;
+  getLineNumber(): number | null;
+  getColumnNumber(): number | null;
+  toString(): string;
+}
+const callSites = (_: Error, sites: unknown) => sites;
+/** What `callSites` makes of `new Error().stack` under V8. */
+const isCallSites = (stack: unknown): stack is Array<CallSite> => Array.isArray(stack);
+/** Frames callerLoc() looks at first: itself, the DSL function or op hook, and the art file's own. */
+const NEAR_FRAMES = 8;
+
 export class Project implements BuildCtx {
   readonly assets = new Map<string, AssetDef>();
   readonly order: Array<string> = [];
@@ -137,7 +151,10 @@ export class Project implements BuildCtx {
   pal: Palette = Palette.builtin("pico8");
   /** Set by a loader to support include(). */
   includeHook?: (path: string) => void;
+  /** Set by a loader that wraps the source: how far right line 1 starts inside the wrapper. */
+  shift = 0;
 
+  readonly lightFields = new LightFields();
   private cache = new Map<string, BuildOut>();
   /** Timelines gathered from animated assets placed by the builds in progress (innermost last). */
   /** Timing of what each asset being built places: lcm of loops and gcd of steps; 0 until something animated is placed. */
@@ -157,24 +174,52 @@ export class Project implements BuildCtx {
     if (!this.files.includes(file)) { this.files.push(file); }
   }
 
+  private at(file: string, line: string, col: string): string {
+    return `${shortName(file)}:${line}:${line === "1" ? Math.max(1, Number(col) - this.shift) : col}`;
+  }
+
+  /** The art-file position a line of a stack trace names, if it names one. */
+  private locInLine(line: string): string | undefined {
+    for (const f of this.files) {
+      const i = line.indexOf(f + ":");
+      if (i < 0) { continue; }
+      const m = /^:(\d+):(\d+)/.exec(line.slice(i + f.length));
+      if (m) { return this.at(f, m[1], m[2]); }
+    }
+    return undefined;
+  }
+
   locFromStack(stack: string): string | undefined {
     for (const line of stack.split("\n")) {
-      for (const f of this.files) {
-        const i = line.indexOf(f + ":");
-        if (i < 0) { continue; }
-        const m = /^:(\d+):(\d+)/.exec(line.slice(i + f.length));
-        if (m) { return `${shortName(f)}:${m[1]}:${m[2]}`; }
-      }
+      const loc = this.locInLine(line);
+      if (loc) { return loc; }
     }
     return undefined;
   }
 
   callerLoc(): string | undefined {
-    const limit = Error.stackTraceLimit;
-    Error.stackTraceLimit = 60;
-    const stack = new Error().stack ?? "";
+    // The art file is almost always among the nearest frames, and a capture costs by the frame.
+    return this.locInFrames(NEAR_FRAMES) ?? this.locInFrames(60);
+  }
+
+  /** The innermost art-file position among the `depth` nearest stack frames. */
+  private locInFrames(depth: number): string | undefined {
+    // oxlint-disable-next-line typescript/unbound-method -- kept only to be put back as it was, never called here
+    const limit = Error.stackTraceLimit, prepare = Error.prepareStackTrace;
+    Error.stackTraceLimit = depth;
+    // V8 hands over the frames themselves, which saves writing them all out as text and
+    // searching it. Other engines ignore this and give the text.
+    Error.prepareStackTrace = callSites;
+    const stack: unknown = new Error().stack;
+    Error.prepareStackTrace = prepare;
     Error.stackTraceLimit = limit;
-    return this.locFromStack(stack);
+    if (!isCallSites(stack)) { return this.locFromStack(typeof stack === "string" ? stack : ""); }
+    for (const site of stack) {
+      const file = site.getScriptNameOrSourceURL(), line = site.getLineNumber(), col = site.getColumnNumber();
+      const loc = file && line !== null && col !== null && this.files.includes(file) ? this.at(file, String(line), String(col)) : this.locInLine(site.toString());
+      if (loc) { return loc; }
+    }
+    return undefined;
   }
 
   // ---------------------------------------------------------------- DSL

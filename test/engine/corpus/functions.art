@@ -1,0 +1,53 @@
+// Function items: canvas helpers, writes that bypass ops, raw image access, the step limit.
+use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, b: 12, y: 10 })
+ramps("kbw")
+const N = 6
+sprite("_tile", { w: 4, h: 4 }, rect(0, 0, 4, 4, "g"), px(1, 1, "w"))
+sprite("fn", { w: 24, h: 16 }, rect(0, 0, 24, 16, "k"), (c) => {
+  const r = c.rng(5)
+  for (let i = 0; i < N; i++) c.px(Math.floor(r() * c.w), Math.floor(r() * c.h), "w")
+  c.plot(0, 0, c.color("r"))
+  if (c.is(0, 0, "r") && c.key(0, 0) === "r" && c.get(0, 0) !== 0) c.hline(2, 2, 5, "y")
+  c.stamp("_tile", 10, 6)
+  c.put(c.asset("_tile", { rot: 90 }), 15, 6)
+  c.clip([12, 8, 5], () => c.rect(0, 0, 24, 16, "b"))
+  c.plot(23, 15, c.color("g"))
+}, px(5, 5, "r"), (c) => { c.plot(1, 1, c.color("y")) })
+
+sprite("raw", { w: 8, h: 6 }, rect(0, 0, 8, 6, "k"), (c) => {
+  c.px(1, 1, "w")
+  c.img.set(3, 3, c.color("r"))
+  c.px(2, 1, "w")
+  c.img.data[5] = c.color("y")
+  c.px(3, 1, "w")
+}, px(7, 5, "g"), layer("l", (c) => {
+  c.px(0, 0, "b")
+  c.below.set(6, 0, c.color("w"))
+  c.px(1, 0, "b")
+  c.img.fill(c.color("g"))
+  c.px(2, 0, "r")
+}), px(0, 5, "y"))
+let held
+sprite("held", { w: 6, h: 4 }, (c) => { held = c; c.px(0, 0, "r") },
+  layer("l", (c) => { c.px(1, 1, "w"); held.px(5, 3, "y"); held.rect(0, 2, 2, 2, "g"); c.px(2, 1, "w") }),
+  layer("h", { hidden: true }, (c) => { held.px(3, 0, "b"); c.rect(0, 0, 6, 4, "r") }),
+  px(4, 0, "w"))
+let kept
+sprite("kept", { w: 6, h: 4 }, rect(0, 0, 6, 4, "k"), (c) => { kept = c.img.data; c.px(0, 0, "r") }, px(1, 0, "w"),
+  layer("l", (c) => { c.px(2, 2, "g"); kept[9] = c.color("y"); c.px(3, 2, "g") }), px(5, 3, "b"))
+
+sprite("many", { w: 40, h: 30 }, (c) => {
+  for (let i = 0; i < 4200; i++) c.px(i % 40, Math.floor(i / 40) % 30, "8bca7"[i % 5])
+  c.plot(39, 29, c.color("k"))
+})
+sprite("many_layer", { w: 30, h: 30, mx: true }, rect(0, 0, 30, 30, "b"), layer("l", { shade: true }, (c) => {
+  for (let i = 0; i < 4100; i++) c.px((i * 7) % 30, (i * 3) % 30, "k")
+}))
+sprite("many_hidden", { w: 20, h: 20 }, rect(0, 0, 20, 20, "w"), layer("l", { hidden: true }, (c) => {
+  for (let i = 0; i < 4050; i++) c.px(i % 20, (i * 11) % 20, "r")
+}))
+sprite("many_then_light", { w: 12, h: 12 }, (c) => { for (let i = 0; i < 4010; i++) c.px(i % 12, (i * 5) % 12, "8b"[i % 2]) }, lamp(6, 6, { r: 10 }), bump("dome"), lighting())
+sprite("exact", { w: 10, h: 10 }, (c) => { for (let i = 0; i < 3999; i++) c.px(i % 10, (i * 3) % 10, "8b"[i % 2]) })
+sprite("exact1", { w: 10, h: 10 }, (c) => { for (let i = 0; i < 4000; i++) c.px(i % 10, (i * 3) % 10, "8b"[i % 2]) })
+sprite("passes", { w: 20, h: 14 }, rect(0, 0, 20, 14, "b"), px(3, 3, "y"), lamp(10, 7, { r: 14 }), bump("dome"),
+  lighting({ ambient: 0.1 }), px(5, 5, "w"), layer("l", rect(8, 8, 4, 4, "r")), glow("y", { r: 4 }), px(6, 6, "g"), lighting({ ambient: 0.5 }), px(0, 0, "r"))

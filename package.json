@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next typegen && oxlint",
     "test": "node --experimental-import-text --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "bench": "node --expose-gc --disable-warning=MODULE_TYPELESS_PACKAGE_JSON bench/engine.bench.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.119",

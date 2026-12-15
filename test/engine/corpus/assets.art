@@ -1,0 +1,21 @@
+// Asset options and post-processing, in every order they combine.
+use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, b: 12, y: 10 })
+ramps("kbw")
+sprite("half", { mx: true, outline: "k" }, `
+  ..rr
+  .rww
+  rwwg`, lamp(1, 1))
+sprite("center", { mx: "c", my: "c", w: 7, h: 5 }, rect(0, 0, 4, 3, "b"), px(3, 2, "y"), (c) => c.normals(0, 0, "79\n13"))
+sprite("tall", { my: true }, "rg\nwb", bump("dome"))
+sprite("variant", { base: "half", swap: { r: "b", w: "y" }, flip: "y" }, px(0, 0, "g"))
+sprite("spun", { base: "variant", rot: 270, outline8: "w", crop: true })
+sprite("cropped", { w: 20, h: 20, crop: true }, rect(5, 7, 3, 2, "r"), lamp(6, 8), lamp(0, 0))
+sprite("blank", { w: 3, h: 2, crop: true })
+sprite("one", "r")
+sprite("fromlayers", layer("a", { x: 2, y: 1 }, "rr\nww"), layer("b", "g"))
+scene("bg", { w: 9, h: 5, bg: "b", outline: "y", rot: 180 }, stamp("one", 4, 2), stamp("half", 0, 0))
+scene("nobg", { w: 4, h: 4, bg: "." }, px(1, 1, "w"))
+sprite("_hidden_part", "g")
+group("pair", ["one", "_hidden_part"])
+sheet("s", ["pair", "half", "sp*"], { cols: 2 })
+console.log("loaded", { n: 3 }, [1, 2])

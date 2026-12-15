@@ -1,0 +1,173 @@
+// Art that changes, between the frames of an asset, what a layer is drawn from. An engine that
+// kept part of a drawing from one frame to the next would repeat an earlier frame on these: each
+// case is one that a review found against such an engine.
+use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, b: 12, y: 10 }); ramps("kbw")
+sprite("_s", "7")
+sprite("_blade", "g\ng\n3")
+
+// A list, an options object and a color map that code rewrites before the layer reads them.
+{
+  const pts = [0, 0, 4, 0, 0, 4]
+  anim("points", { w: 8, h: 8, frames: 4, fps: 8 }, (c) => { pts[2] = 3 + c.frame }, layer("l", poly(pts, "8")))
+  const sway = { seed: 0 }
+  anim("sway", { w: 16, h: 16, frames: 4, fps: 6 }, (c) => { sway.seed = c.frame }, layer("blades", rect(0, 14, 16, 2, "4"), scatter("_blade", 0, 0, 16, 14, 8, sway)))
+  const cols = ["8"], m = { 8: "9" }
+  anim("colors", { w: 4, h: 2, frames: 3, fps: 8 }, (c) => { cols[0] = String(8 + c.frame); m[8] = String(9 + c.frame) }, layer("l", noise(0, 0, 4, 1, cols, 1), rect(0, 1, 4, 1, "8"), recolor(m)))
+  const deep = { rswap: [{ 7: "8" }] }
+  anim("nested", { w: 4, h: 1, frames: 3, fps: 8 }, (c) => { deep.rswap[0][7] = c.frame ? "9" : "8" }, layer("l", stamp("_s", 1, 0, deep)))
+}
+
+// Layer options that move the layer.
+{
+  const at = { x: 0 }
+  anim("shift", { w: 8, h: 2, frames: 4, fps: 8 }, (c) => { at.x = c.frame }, layer("l", at, px(0, 0, "8")))
+  const at2 = { x: 0 }
+  anim("shift2", { w: 8, h: 2, frames: 3, fps: 8 }, (c) => { at2.x = c.frame }, layer("l", at2, px(0, 0, "8"), (c) => c.px(0, 1, "9")))
+}
+
+// The change comes from the code of another asset.
+{
+  const pts = [0, 0, 2, 0, 0, 2]
+  scene("other_first", { w: 6, h: 6 }, stamp("_tick", 5, 5), layer("l", poly(pts, "8")))
+  anim("_tick", { w: 1, h: 1, frames: 3, fps: 8 }, (c) => { pts[2] = 2 + c.frame }, px(0, 0, "7"))
+  const pts2 = [0, 0, 2, 0, 0, 2]
+  sprite("_still", { w: 4, h: 4 }, poly(pts2, "8"))
+  anim("still_stamp", { w: 4, h: 4, frames: 3, fps: 8 }, (c) => { pts2[2] = 2 + c.frame }, layer("l", stamp("_still")))
+}
+
+// Values that run code when they are read: a getter, a valueOf, a Proxy, a swapped prototype.
+{
+  let n = 0, fr = 0
+  const counted = { get seed() { return n++ } }
+  anim("getter", { w: 8, h: 8, frames: 3, fps: 8 }, rect(0, 0, 1, 1, "7"), layer("l", noise(0, 0, 8, 8, ["8", "9"], 0.5, 1), scatter("_s", 0, 0, 8, 8, 3, counted)))
+  const logged = { get seed() { console.log("read seed"); return 0 } }
+  anim("logged", { w: 2, h: 2, frames: 3, fps: 8 }, layer("l", stamp("_s", 0, 0, logged)), (c) => {})
+  class W { valueOf() { return 1 + fr } }
+  anim("valueof", { w: 4, h: 2, frames: 3, fps: 8 }, (c) => { fr = c.frame }, layer("l", clip([0, 0, new W(), 2], rect(0, 0, 4, 2, "8"))))
+  const proxied = new Proxy({}, { get: (_, k) => (k === "seed" ? fr : undefined) })
+  anim("proxy", { w: 8, h: 8, frames: 4, fps: 8 }, (c) => { fr = c.frame }, layer("l", scatter("_s", 0, 0, 8, 8, 3, proxied)))
+  const inner = { rswap: [new Proxy({}, { get: (_, k) => (k === "7" ? String(8 + fr) : undefined), ownKeys: () => ["7"], getOwnPropertyDescriptor: () => ({ value: "8", enumerable: true, configurable: true }) })] }
+  anim("proxy_inside", { w: 4, h: 1, frames: 3, fps: 8 }, (c) => { fr = c.frame }, layer("l", stamp("_s", 1, 0, inner)))
+  const late = {}
+  anim("late_getter", { w: 8, h: 8, frames: 4, fps: 8 }, (c) => { if (c.frame === 2) Object.defineProperty(late, "seed", { get: () => 5, enumerable: true }) }, layer("l", scatter("_s", 0, 0, 8, 8, 3, late)))
+  const based = {}
+  anim("proto", { w: 8, h: 8, frames: 4, fps: 8 }, (c) => { if (c.frame >= 2) Object.setPrototypeOf(based, { seed: c.frame }) }, layer("l", scatter("_s", 0, 0, 8, 8, 3, based)))
+}
+
+// Code that sets the canvas itself up differently for the items after it.
+{
+  anim("clipped", { w: 4, h: 1, frames: 3, fps: 8 }, layer("l", (c) => { c.clipPred = (x) => x !== c.frame }, rect(0, 0, 4, 1, "8"), (c) => { c.clipPred = undefined }))
+  anim("override", { w: 4, h: 1, frames: 3, fps: 8 }, layer("l", (c) => { const f = c.frame; c.rect = function (x, y, w, h, col) { this.px(f, 0, col) } }, rect(0, 0, 1, 1, "8")))
+  anim("redirect", { w: 4, h: 2, frames: 4, fps: 8 }, layer("l", (c) => { c.img = c.below }, rect(0, 0, 2, 1, "8")))
+  let held
+  anim("held", { w: 4, h: 2, frames: 3, fps: 8 }, layer("one", (c) => { held = c.img }, rect(0, 0, 1, 1, "8")), layer("two", (c) => { held.data[1] = held.data[0] }, px(3, 1, "9")))
+  anim("reseeded", { w: 8, h: 8, frames: 3, fps: 8 }, layer("l", (c) => { c.seed = c.frame }, noise(0, 0, 8, 8, "8", 0.5)))
+  anim("getter_ox", { w: 4, h: 1, frames: 3, fps: 8 }, layer("l", (c) => { const f = c.frame; Object.defineProperty(c, "ox", { get: () => f }) }, px(0, 0, "8")))
+  anim("hidden_rect", { w: 4, h: 1, frames: 3, fps: 8 }, layer("l", (c) => { const f = c.frame; Object.defineProperty(c, "rect", { value(x, y, w, h, col) { this.px(f, 0, col) } }) }, rect(0, 0, 1, 1, "8")))
+  anim("classed", { w: 4, h: 1, frames: 3, fps: 8 }, layer("l", (c) => { const f = c.frame; Object.setPrototypeOf(c, Object.create(Object.getPrototypeOf(c), { rect: { value(x, y, w, h, col) { this.px(f, 0, col) } } })) }, rect(0, 0, 1, 1, "8")))
+}
+
+// Lamps whose numbers have no spelling in JSON, and lamps and normals that code adds to.
+{
+  sprite("_bump", { w: 3, h: 3 }, rect(0, 0, 3, 3, "g"), bump("dome"), lamp(1, 1, { r: 6 }))
+  anim("_blink", { fps: 4, w: 3, h: 1 }, rect(0, 0, 3, 1, "r"), frame(), frame(px(1, 0, "w")))
+  scene("lamp_nan", { w: 12, h: 6, bg: "k" }, stamp("_blink", 0, 0, { delay: 125 }), layer("l", (c) => c.stamp("_bump", NaN, 2), (c) => c.stamp("_bump", 8, NaN), rect(0, 4, 1, 1, "b")), lighting())
+  anim("lamp_inf", { w: 8, h: 8, frames: 4, fps: 8 }, rect(0, 0, 8, 8, "5"), layer("l", lamp(4, 4, { r: Infinity }), (c) => {}), lighting({ cell: 1 }))
+  anim("lamp_power", { w: 8, h: 8, frames: 4, fps: 8 }, rect(0, 0, 8, 8, "5"), layer("l", lamp(4, 4, { r: 3, power: NaN }), lamp(2, 2, { r: 3, z: Infinity }), (c) => {}), lighting({ cell: 1 }))
+  anim("lamp_exact", { w: 8, h: 8, frames: 4, fps: 8 }, rect(0, 0, 8, 8, "5"), layer("l", (c) => c.lamp(4, 4, { r: 3, power: c.frame === 2 ? Infinity : NaN }), rect(0, 0, 1, 1, "8")), lighting({ cell: 1 }))
+  anim("lamps_added", { w: 8, h: 8, frames: 4, fps: 8 }, rect(0, 0, 8, 8, "5"), layer("l", lamp(1, 1, { r: 3 }), (c) => c.lamp(2 + c.frame, 2, { r: 3 })), lighting({ cell: 1 }))
+  anim("normals_added", { w: 4, h: 2, frames: 4, fps: 8 }, layer("l", rect(0, 0, 4, 2, "8"), bump("dome"), (c) => c.normals(c.frame, 0, "6")))
+  anim("normals_only", { w: 4, h: 2, frames: 4, fps: 8 }, layer("l", rect(0, 0, 4, 2, "8"), (c) => c.normals(0, 0, c.frame === 2 ? "66" : "44"), px(3, 1, "9")))
+}
+
+// The records the DSL makes are changed in place: the arguments and name of an op, the items of a layer.
+{
+  const r = rect(0, 0, 1, 1, "8")
+  anim("op_args", { w: 4, h: 1, frames: 3, fps: 8 }, (c) => { r.args[0] = c.frame }, layer("l", r))
+  const named = rect(0, 0, 3, 3, "8")
+  anim("op_name", { w: 4, h: 4, frames: 3, fps: 8 }, (c) => { named.name = c.frame === 1 ? "box" : "rect" }, layer("l", named))
+  const grown = layer("l", px(0, 0, "8")), extra = px(1, 0, "9")
+  anim("pushed", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { if (c.frame === 2) grown.items.push(extra) }, grown)
+  const cut = layer("l", px(0, 0, "8"), px(1, 0, "9"), px(2, 0, "7"))
+  anim("deleted", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { if (c.frame === 2) delete cut.items[1] }, cut)
+  const swapped = layer("l", px(0, 0, "8"), px(1, 0, "9")), other = px(3, 0, "7")
+  anim("replaced", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { if (c.frame === 2) swapped.items[1] = other }, swapped)
+  const one = px(0, 0, "8"), two = px(1, 0, "9")
+  let reads = 0
+  const flip = layer("l", one, px(3, 0, "7"))
+  Object.defineProperty(flip.items, 0, { get: () => (reads++ % 2 ? one : two), enumerable: true })
+  anim("alternating", { w: 4, h: 1, frames: 5, fps: 8 }, flip, (c) => {})
+  const watched = layer("l", px(0, 0, "8"), px(1, 0, "9"))
+  watched.items = new Proxy(watched.items, { get(t, k) { console.log("get", String(k)); return t[k] }, has(t, k) { console.log("has", String(k)); return k in t } })
+  anim("watched", { w: 4, h: 1, frames: 3, fps: 8 }, watched, (c) => {})
+  const holed = layer("l", px(0, 0, "8"), px(1, 0, "9"), px(2, 0, "7"))
+  delete holed.items[1]
+  anim("holed", { w: 4, h: 1, frames: 3, fps: 8 }, holed, (c) => {})
+  const backwards = function (f) { for (let i = this.length - 1; i >= 0; i--) f(this[i], i) }
+  const own = layer("l", px(0, 0, "8"), px(0, 0, "9"))
+  own.items.forEach = backwards
+  anim("own_foreach", { w: 2, h: 1, frames: 4, fps: 8 }, own, (c) => {})
+  class Backwards extends Array {}
+  Backwards.prototype.forEach = backwards
+  const classed = layer("l", px(0, 0, "8"), px(0, 0, "9"))
+  Object.setPrototypeOf(classed.items, Backwards.prototype)
+  anim("list_class", { w: 2, h: 1, frames: 4, fps: 8 }, classed, (c) => {})
+}
+
+// One layer in two places, and more stretches than the engine keeps.
+{
+  let f = 0
+  const shared = layer("l", (c) => c.px(f, 0, "8"), rect(0, 1, 4, 1, "9"))
+  anim("twice", { w: 4, h: 2, frames: 3, fps: 8 }, (c) => { f = c.frame }, shared, shared)
+  scene("again", { w: 4, h: 2 }, stamp("twice", 0, 0), shared)
+  anim("many", { w: 12, h: 2, frames: 3, fps: 8 }, layer("l", ...Array.from({ length: 12 }, (_, i) => [px(i, 0, "8"), (c) => c.px(i, 1, c.frame ? "9" : "7")]).flat()))
+}
+
+// The asset changes size under its layers.
+{
+  const size = { w: 4, h: 2, frames: 4, fps: 8 }
+  anim("resized", size, (c) => { size.w = 4 + (c.frame % 2) }, layer("l", rect(0, 0, 9, 1, "8")))
+}
+
+// Code that reaches past what the reference names: it puts the same function or object on the
+// canvas on every frame, with an answer that follows the frame, or keeps a part of the image.
+{
+  let fr = 0
+  const tint = {}, tinted = function (k) { return this.pal.resolve(tint[k] ?? k) }
+  anim("own_color", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { tint["8"] = ["9", "a", "b", "c"][c.frame] }, layer("l", (c) => { c.color = tinted }, rect(0, 0, 4, 1, "8")))
+  const base = { resolve: (k) => inner.resolve(k === "8" ? ["9", "a", "b", "c"][fr] : k) }
+  let inner
+  anim("own_pal", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { fr = c.frame; inner = c.pal }, layer("l", (c) => { c.pal = base }, rect(0, 0, 4, 1, "8")))
+  const only = (x) => x !== fr
+  anim("own_clip", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { fr = c.frame }, layer("l", (c) => { c.clipPred = only }, rect(0, 0, 4, 1, "8")))
+  const told = (name) => console.log("op", name)
+  anim("own_hook", { w: 4, h: 1, frames: 4, fps: 8 }, layer("l", (c) => { c.onOp = told }, rect(0, 0, 4, 1, "8")))
+  let kept
+  anim("kept_normals", { w: 4, h: 1, frames: 4, fps: 8 }, layer("l", rect(0, 0, 4, 1, "8"), (c) => { kept = c.img.normals() }, normals(0, 0, "8888"), (c) => { kept[c.frame * 3] = 50 }))
+  let lit
+  anim("kept_lamp", { w: 8, h: 8, frames: 4, fps: 8 }, layer("l", rect(0, 0, 8, 8, "6"), (c) => { c.lamp(1, 1, { r: 3 }); lit = c.img.lamps[0] }, lamp(5, 5, { r: 4 }), (c) => { lit.r = 2 + c.frame }), lighting())
+  const nines = function (k) { return this.pal.resolve(k === "8" ? "9" : k) }
+  sprite("color_then_not", { w: 4, h: 1 }, layer("l", (c) => { c.color = nines }, rect(0, 0, 4, 1, "9"), noise(0, 0, 0, 0, "c", 1, 1, "8"), (c) => { delete c.color }, noise(0, 0, 4, 1, "a", 1, 1, "8")))
+}
+
+// A still asset is built for the first time in the middle of a layer, and its code changes what
+// that layer is being drawn from. A list of items gets one of them through its prototype.
+{
+  const found = { on: "8" }
+  anim("first_build", { w: 2, h: 1, frames: 4, fps: 8 }, layer("l", (c) => { if (c.frame >= 1) c.rect(0, 0, 2, 1, "8") }, scatter("_late", 0, 0, 2, 1, 2, found), (c) => { delete found.swap }))
+  sprite("_late", (c) => { found.swap = { 1: "2" } }, "1")
+  const how = {}, placed = stamp("_plain", 0, 0, how)
+  anim("renamed", { w: 1, h: 1, frames: 4, fps: 8 }, layer("l", (c) => { if (c.frame >= 1) placed.args[0] = "_late2" }, placed, (c) => { delete how.swap }))
+  sprite("_plain", "1")
+  sprite("_late2", (c) => { how.swap = { 1: "2" } }, "1")
+  let saved
+  sprite("_drawer", (c) => { saved.rect(2, 0, 1, 1, "9") }, "1")
+  anim("saved_canvas", { w: 4, h: 1, frames: 4, fps: 8 }, layer("l", (c) => { saved = c; if (c.frame >= 1) c.px(0, 0, "8") }, scatter("_drawer", 0, 0, 1, 1, 1, { on: "8" }), rect(3, 0, 1, 1, "c")))
+  const sparse = layer("l", rect(0, 0, 1, 1, "8"), (c) => {
+    if (c.frame >= 1 && Object.getPrototypeOf(sparse.items) === Array.prototype) {
+      const p = Object.create(Array.prototype); p[3] = px(3, 0, "9"); Object.setPrototypeOf(sparse.items, p)
+    }
+  }, rect(1, 0, 1, 1, "a"))
+  sparse.items.length = 5
+  anim("proto_hole", { w: 5, h: 1, frames: 4, fps: 8 }, sparse)
+}

@@ -52,6 +52,74 @@ scene("s", { w: 2, h: 1 }, stamp("a", 0, 0), stamp("b", 1, 0))`, "t.js");
   assert.deepEqual(p.timeline("s"), { loop: 600, step: 100 });
 });
 
+/** Load art that logs a line each time code in one of its layers runs, and count the lines. */
+function logged(body: string) {
+  const lines: Array<string> = [];
+  const log = (line: string) => lines.push(line);
+  const p = loadSource(PAL + BLINK + "\n" + body, "t.js", { console: { log, info: log, warn: log, error: log, debug: log } });
+  return { p, count: (line: string) => lines.filter((l) => l === line).length };
+}
+
+test("anim: code in a layer runs on every frame, and what follows it is drawn from its result", () => {
+  // The dot is in the same place on the first two frames, then moves; recolor() follows it.
+  const { p, count } = logged(`anim("a", { frames: 4, fps: 8, w: 4, h: 1 },
+  layer("l", rect(0, 0, 4, 1, "r"), (c) => { console.log("code"); c.px(c.frame >> 1, 0, "w") }, recolor({ w: "g" })))
+scene("s", { w: 5, h: 2 }, layer("ground", rect(0, 1, 5, 1, "g")), layer("code", (c) => { console.log("s"); c.px(4, 0, "w") }), stamp("blink", 0, 0))
+anim("moved", { frames: 3, fps: 8, w: 3, h: 1 }, layer("l", (c) => { c.ox = c.frame }, px(0, 0, "w")))`);
+  assert.deepEqual(frameKeys(p, "a"), ["grrr", "grrr", "rgrr", "rgrr"]);
+  assert.deepEqual(frameKeys(p, "s"), ["rrr.w\nggggg", "rwr.w\nggggg", "rgr.w\nggggg", "rgr.w\nggggg"]);
+  assert.deepEqual([count("code"), count("s")], [4, 4]);
+  // The code moved the canvas itself, so the px() after it lands somewhere else.
+  assert.deepEqual(frameKeys(p, "moved"), ["w..", ".w.", "..w"]);
+});
+
+test("anim: what follows code is drawn again when the code changed normals or lamps only", () => {
+  // In each layer the pixels after the code are the same on every frame; the third differs in the rest.
+  const p = load(`anim("turned", { frames: 4, fps: 8, w: 2, h: 1 }, layer("l", rect(0, 0, 2, 1, "r"), (c) => c.normals(0, 0, c.frame === 2 ? "6" : "4"), px(1, 0, "w")))
+anim("lamp", { frames: 4, fps: 8, w: 2, h: 1 }, layer("l", (c) => c.lamp(c.frame === 2 ? 1 : 0, 0), px(0, 0, "w")))`);
+  // Numpad 4 faces left and 6 faces right: x of the normal, of 127.
+  assert.deepEqual(p.frames("turned").map((f) => f.img.norm![0]), [-90, -90, 90, -90]);
+  assert.deepEqual(p.frames("lamp").map((f) => f.img.lamps!.map((l) => l.x)), [[0], [0], [1], [0]]);
+});
+
+test("anim: code in a layer sees what other code of the art file left behind", () => {
+  const p = load(`let n = 0
+scene("count", { w: 7, h: 1 }, layer("l", (c) => c.px(n++ % 4, 0, "w")), stamp("blink", 4, 0))
+let bob = 0
+anim("hero", { w: 1, h: 2, frames: 4, fps: 8 }, (c) => { bob = c.frame === 2 ? 1 : 0 }, layer("body", (c) => c.px(0, bob, "w")))
+let x = 0
+anim("late", { w: 3, h: 1, frames: 4, fps: 8 }, layer("dot", (c) => c.px(x, 0, "w")), (c) => { x = c.frame === 1 ? 2 : 0 })
+let seen = 0
+scene("rare", { w: 7, h: 1 }, layer("dot", (c) => c.px(seen, 0, "w")), stamp("blink", 4, 0), (c) => { if (c.is(5, 0, "w")) seen = c.t ? 2 : 1 })
+scene("timed", { w: 4, h: 1 }, layer("l", (c) => c.px(3, 0, c.t >= 500 ? "w" : "r")), stamp("blink", 0, 0))`);
+  assert.deepEqual(frameKeys(p, "count"), ["w...rrr", ".w..rwr", "..w.rgr", "...wrgr"]);
+  // The frame read on the main canvas reaches the layer through a variable.
+  assert.deepEqual(frameKeys(p, "hero"), ["w\n.", "w\n.", ".\nw", "w\n."]);
+  // Read after the layer was drawn, it reaches the layer of the next frame built: the third.
+  assert.deepEqual(p.frames("late").map((f) => f.img.data.findIndex((c) => c !== TRANSPARENT)), [0, 0, 2, 0]);
+  // Read for the first time on the second frame, after "dot" was drawn the same twice.
+  assert.deepEqual(frameKeys(p, "rare"), ["w...rrr", "w...rwr", "..w.rgr", "..w.rgr"]);
+  assert.deepEqual(frameKeys(p, "timed"), ["rrrr", "rwrr", "rgrw", "rgrw"]);
+});
+
+test("anim: items that place an anim, read what is below or count frames are drawn on every frame", () => {
+  // "dots" lands on the green pixel blink shows below it, which with the delay is there on the
+  // second and third frame only. "mark" takes the image below it in hand.
+  const p = load(`sprite("_dot", "k")
+scene("placed", { w: 5, h: 1 }, layer("l", (c) => c.px(4, 0, "w"), stamp("blink", 0, 0)))
+scene("under", { w: 3, h: 1 }, stamp("blink", 0, 0, { delay: 250 }), layer("dots", scatter("_dot", 0, 0, 3, 1, 3, { on: "g", below: true })))
+scene("under2", { w: 3, h: 1 }, stamp("blink", 0, 0, { delay: 250 }), layer("dots", (c) => {}, scatter("_dot", 0, 0, 3, 1, 3, { on: "g", below: true })))
+scene("peek", { w: 3, h: 2 }, stamp("blink", 0, 0), layer("mark", (c) => { if (c.below.get(1, 0) === c.color("g")) c.px(1, 1, "w") }))
+anim("frames", { fps: 10, w: 2, h: 1 }, layer("l", frame(px(0, 0, "w")), frame(px(0, 0, "w")), frame(px(1, 0, "w"))))
+anim("framed", { fps: 8, w: 2, h: 1 }, layer("l", frame(px(0, 0, "w")), (c) => {}, frame(px(1, 0, "w"))))`);
+  assert.deepEqual(frameKeys(p, "placed"), ["rrr.w", "rwr.w", "rgr.w", "rgr.w"]);
+  assert.deepEqual(frameKeys(p, "under"), ["rwr", "rkr", "rkr", "rrr"]);
+  assert.deepEqual(frameKeys(p, "under2"), ["rwr", "rkr", "rkr", "rrr"]);
+  assert.deepEqual(frameKeys(p, "peek"), ["rrr\n...", "rwr\n...", "rgr\n.w.", "rgr\n.w."]);
+  assert.deepEqual(frameKeys(p, "frames"), ["w.", "w.", ".w"]);
+  assert.deepEqual(frameKeys(p, "framed"), ["w.", ".w"]);
+});
+
 test("anim: frame() is only for anims; options are validated", () => {
   assert.match(failure(PAL + 'sprite("s", { w: 2, h: 2 }, frame(px(0, 0, "r")))', "s").message, /only goes inside an anim/);
   assert.match(failure(PAL + 'anim("a", { w: 2, h: 2 }, frame({ msec: 3 }))').message, /unknown option 'msec'/);

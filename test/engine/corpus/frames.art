@@ -1,0 +1,30 @@
+// Animated assets whose layers mix code and plain items, and code that passes things between frames.
+use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, b: 12, y: 10 })
+ramps("kbw")
+anim("blink", { fps: 4, w: 3, h: 1 }, rect(0, 0, 3, 1, "r"), frame(), frame(px(1, 0, "w")), frame({ hold: 2 }, px(1, 0, "g")))
+sprite("_dot", "k")
+sprite("_bumped", { w: 3, h: 3 }, rect(0, 0, 3, 3, "g"), bump("dome"), lamp(1, 1, { r: 6 }))
+
+scene("still_parts", { w: 24, h: 12, bg: "k", layers: true },
+  layer("ground", { solid: true }, rect(0, 9, 24, 3, "b"), pattern("_bumped", 0, 6, 24, 3)),
+  layer("rock", poly([2, 9, 6, 3, 11, 9], "w"), (c) => { for (let x = 0; x < c.w; x++) if (c.is(x, 8, "w")) c.px(x, 8, "y") }, bump("bevel", { on: "w" }), scatter("_dot", 0, 0, 24, 9, 6, { on: "w" })),
+  layer("moving", (c) => c.px(4 + c.frame % 3, 1, "r"), recolor({ r: "y" }, [0, 0, 6, 2]), noise(0, 0, 24, 4, "g", 0.2, 3)),
+  layer("anim", stamp("blink", 18, 2), stamp("_bumped", 14, 1)),
+  lighting({ ambient: 0.3, cell: 2 }),
+  glow("y", { r: 3 }))
+
+let bob = 0
+anim("hero", { w: 4, h: 4, frames: 4, fps: 8 }, (c) => { bob = c.frame === 2 ? 1 : 0 }, layer("body", (c) => c.rect(0, bob, 2, 2, "r")), layer("hat", px(3, 0, "y")))
+let x = 0
+anim("late", { w: 4, h: 2, frames: 4, fps: 8 }, layer("dot", rect(0, 1, 4, 1, "b"), (c) => c.px(x, 0, "w"), shade([0, 0, 4, 2])), (c) => { x = c.frame === 1 ? 2 : 0 })
+let n = 0
+scene("count", { w: 8, h: 2 }, layer("l", (c) => c.px(n++ % 4, 0, "w"), rect(0, 1, 8, 1, "g")), stamp("blink", 4, 0))
+scene("under", { w: 3, h: 1 }, stamp("blink", 0, 0, { delay: 250 }), layer("dots", (c) => {}, scatter("_dot", 0, 0, 3, 1, 3, { on: "g", below: true })))
+anim("turned", { frames: 4, fps: 8, w: 4, h: 2 }, layer("l", rect(0, 0, 4, 2, "r"), (c) => c.normals(0, 0, c.frame === 2 ? "66\n66" : "44\n44"), px(3, 1, "w")), lamp(0, 0, { r: 8, z: 2 }), lighting())
+anim("lamps", { frames: 3, fps: 8, w: 6, h: 3 }, rect(0, 0, 6, 3, "b"), layer("l", (c) => c.lamp(c.frame * 2, 1, { r: 4 }), px(0, 0, "w")), lighting({ cell: 1 }))
+anim("moved", { frames: 3, fps: 8, w: 3, h: 1 }, layer("l", (c) => { c.ox = c.frame }, px(0, 0, "w")))
+anim("framed", { fps: 8, w: 2, h: 1 }, layer("l", frame(px(0, 0, "w")), (c) => {}, frame(px(1, 0, "w"))))
+sprite("keys", { w: 6, h: 2 }, rect(0, 0, 3, 1, "r"), rect(3, 0, 3, 1, "w"), (c) => { for (let i = 0; i < 6; i++) if (c.is(i, 0, ["r", "w"]) && !c.is(i, 0, ["w"])) c.px(i, 1, "g") })
+sprite("nowhere", { w: 8, h: 8 }, rect(0, 0, 8, 8, "k"), (c) => { c.stamp("_bumped", 2, NaN); c.stamp("_bumped", NaN, 2); c.stamp("_bumped", 50, NaN) }, lamp(4, 4), lighting())
+sprite("nowhere2", { w: 8, h: 8 }, rect(0, 0, 8, 8, "k"), (c) => { c.stamp("_bumped", 50, NaN) }, lamp(4, 4), lighting())
+sprite("nowhere3", { w: 8, h: 8 }, rect(0, 0, 8, 8, "k"), (c) => { c.stamp("_bumped", NaN, NaN) }, lamp(4, 4), lighting())

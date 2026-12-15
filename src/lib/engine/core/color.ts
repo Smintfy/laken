@@ -36,3 +36,26 @@ export function darken(c: Color, k: number): Color {
   const [r, g, b] = channels(c);
   return pack(r * (1 - k), g * (1 - k), b * (1 - k));
 }
+
+/**
+ * A few colors to test many pixels against. A pixel like the one before it reuses that answer.
+ * Most others are none of the colors, and one table read says so; only the rest go on to the Set.
+ */
+export class ColorSet {
+  private readonly colors = new Set<Color>();
+  private readonly maybe = new Uint8Array(256);
+  private last = -1;
+  private hit = false;
+
+  add(c: Color): void {
+    this.colors.add(c);
+    this.maybe[Math.imul(c, 0x9e_37_79_b1) >>> 24] = 1;
+    this.last = -1;
+  }
+
+  has(c: Color): boolean {
+    if (c === this.last) { return this.hit; }
+    this.last = c;
+    return (this.hit = this.maybe[Math.imul(c, 0x9e_37_79_b1) >>> 24] === 1 && this.colors.has(c));
+  }
+}

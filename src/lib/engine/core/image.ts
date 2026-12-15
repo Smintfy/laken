@@ -92,22 +92,54 @@ export class Img {
     return this;
   }
 
-  /** Draw src at (dx, dy); transparent source pixels are skipped. */
-  blit(src: Img, dx: number, dy: number): void {
+  /**
+   * Draw src at (dx, dy); transparent source pixels are skipped. The last four arguments limit
+   * it to a window of src: columns x0 up to x1, rows y0 up to y1, the ends not included.
+   */
+  blit(src: Img, dx: number, dy: number, x0 = 0, y0 = 0, x1 = src.w, y1 = src.h): void {
     dx = Math.floor(dx);
     dy = Math.floor(dy);
-    for (let y = 0; y < src.h; y++) {
-      const ty = dy + y;
-      if (ty < 0 || ty >= this.h) { continue; }
-      for (let x = 0; x < src.w; x++) {
-        const c = src.data[y * src.w + x];
-        const tx = dx + x;
-        if (c === TRANSPARENT || tx < 0 || tx >= this.w) { continue; }
-        const i = ty * this.w + tx;
-        this.data[i] = c;
+    const s = src.data, d = this.data, sn = src.norm, sw = src.w, w = this.w;
+    if (Number.isNaN(dx) || Number.isNaN(dy)) {
+      // No pixel lands anywhere. A source with normals still gives this image a normal channel,
+      // if one of its opaque pixels is inside along the axis that does have a position.
+      if (!sn || this.norm) { return; }
+      for (let y = 0; y < src.h; y++) {
+        if (dy + y < 0 || dy + y >= this.h) { continue; }
+        for (let x = 0; x < sw; x++) {
+          if (s[y * sw + x] === TRANSPARENT || dx + x < 0 || dx + x >= w) { continue; }
+          this.normals();
+          return;
+        }
+      }
+      return;
+    }
+    x0 = Math.max(x0, -dx);
+    y0 = Math.max(y0, -dy);
+    x1 = Math.min(x1, w - dx);
+    y1 = Math.min(y1, this.h - dy);
+    if (!sn && !this.norm) {
+      for (let y = y0; y < y1; y++) {
+        for (let j = y * sw + x0, i = (dy + y) * w + dx + x0, end = y * sw + x1; j < end; j++, i++) {
+          const c = s[j];
+          if (c !== TRANSPARENT) { d[i] = c; }
+        }
+      }
+      return;
+    }
+    let dn = this.norm;
+    for (let y = y0; y < y1; y++) {
+      for (let j = y * sw + x0, i = (dy + y) * w + dx + x0, end = y * sw + x1; j < end; j++, i++) {
+        const c = s[j];
+        if (c === TRANSPARENT) { continue; }
+        d[i] = c;
         // Normals come along; flat art drawn over a bumped surface clears it.
-        if (src.norm) { Img.moveNorm(src.norm, y * src.w + x, this.normals(), i); }
-        else if (this.norm) { this.norm[i * 3 + 2] = 0; }
+        if (sn) {
+          dn ??= this.normals();
+          dn[i * 3] = sn[j * 3];
+          dn[i * 3 + 1] = sn[j * 3 + 1];
+          dn[i * 3 + 2] = sn[j * 3 + 2];
+        } else if (dn) { dn[i * 3 + 2] = 0; }
       }
     }
   }
@@ -115,11 +147,18 @@ export class Img {
   flip(axis: Axis): Img {
     const o = new Img(this.w, this.h);
     const fx = axis.includes("x"), fy = axis.includes("y");
-    for (let y = 0; y < this.h; y++) {
-      for (let x = 0; x < this.w; x++) {
-        const j = (fy ? this.h - 1 - y : y) * this.w + (fx ? this.w - 1 - x : x);
-        o.data[y * this.w + x] = this.data[j];
-        if (this.norm) { Img.moveNorm(this.norm, j, o.normals(), y * this.w + x, fx ? -1 : 1, fy ? -1 : 1); }
+    const { w, h, data, norm } = this, od = o.data, on = norm ? o.normals() : undefined;
+    const sx = fx ? -1 : 1, sy = fy ? -1 : 1;
+    for (let y = 0, i = 0; y < h; y++) {
+      const row = (fy ? h - 1 - y : y) * w;
+      for (let x = 0; x < w; x++, i++) {
+        const j = row + (fx ? w - 1 - x : x);
+        od[i] = data[j];
+        if (norm && on) {
+          on[i * 3] = norm[j * 3] * sx;
+          on[i * 3 + 1] = norm[j * 3 + 1] * sy;
+          on[i * 3 + 2] = norm[j * 3 + 2];
+        }
       }
     }
     return this.moveLamps(o, (x, y) => [fx ? this.w - 1 - x : x, fy ? this.h - 1 - y : y]);
@@ -132,12 +171,12 @@ export class Img {
     if (d === 180) { return this.flip("xy"); }
     if (d !== 90 && d !== 270) { throw new Error(`rot must be a multiple of 90, got ${deg}`); }
     const o = new Img(this.h, this.w);
-    for (let y = 0; y < this.h; y++) {
-      for (let x = 0; x < this.w; x++) {
-        const c = this.data[y * this.w + x];
-        const [tx, ty] = d === 90 ? [this.h - 1 - y, x] : [y, this.w - 1 - x];
-        o.set(tx, ty, c);
-        if (this.norm) { Img.moveNorm(this.norm, y * this.w + x, o.normals(), ty * o.w + tx, 1, 1, d); }
+    const { w, h, data, norm } = this, od = o.data, on = norm ? o.normals() : undefined;
+    for (let y = 0, j = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, j++) {
+        const i = d === 90 ? x * h + h - 1 - y : (w - 1 - x) * h + y;
+        od[i] = data[j];
+        if (norm && on) { Img.moveNorm(norm, j, on, i, 1, 1, d); }
       }
     }
     return this.moveLamps(o, (x, y) => (d === 90 ? [this.h - 1 - y, x] : [y, this.w - 1 - x]));

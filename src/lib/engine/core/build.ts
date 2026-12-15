@@ -6,8 +6,9 @@ import { TRANSPARENT } from "./color.ts";
 import type { Color } from "./color.ts";
 import { ArtError, wrap } from "./errors.ts";
 import { Img } from "./image.ts";
-import { applyGlow } from "./glow.ts";
+import { glowPixels } from "./glow.ts";
 import { applyLighting } from "./light.ts";
+import type { LightFields } from "./light.ts";
 import { normalImage } from "./normals.ts";
 import { isItem, isLayer, isOp } from "./model.ts";
 import type { AnimTimeline, AssetDef, FrameOpts, Item, Layer, LayerOpts, LightingOpts, Op, Timeline } from "./model.ts";
@@ -20,6 +21,16 @@ export interface BuildCtx extends Resolver {
   locFromStack(stack: string): string | undefined;
   /** Art-file location of the current call site. */
   callerLoc(): string | undefined;
+  /** Light fields shared by every lighting() pass of the project. */
+  readonly lightFields?: LightFields;
+}
+
+/** A rectangle of pixels, bounds included; empty when x1 < x0. */
+interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
 export interface LayerOut {
@@ -116,21 +127,38 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     base = new Img(w, h);
   }
 
+  const main = new Canvas(base, pal, ctx, 0, 0, seed);
   // Current layer being painted, so traced frames show the composite in progress.
-  let cur: { img: Img; opts: LayerOpts } | undefined;
+  let cur: { c: Canvas; img: Img; opts: LayerOpts; blend?: Blend; span: Rect } | undefined;
+  // The last traced step showed this build's picture, so the next one differs from it only
+  // where the canvases wrote since.
+  let follows = false;
+  let composite: Uint32Array | undefined;
+  /** A traced step. `all`: pixels changed without going through a canvas. */
   const snap = trace
-    ? (label: string, loc?: string) => {
-        if (!cur) { return trace.record(label, loc, base); }
-        const o = base.copy();
-        blend(o, cur.img, cur.opts, pal);
-        trace.record(label, loc, o);
+    ? (label: string, loc?: string, all = false) => {
+        const { w, h } = base;
+        let x0 = main._x0, y0 = main._y0, x1 = main._x1, y1 = main._y1;
+        main._clean();
+        if (cur) {
+          const lc = cur.c;
+          grow(cur.span, lc);
+          x0 = Math.min(x0, lc._x0); y0 = Math.min(y0, lc._y0); x1 = Math.max(x1, lc._x1); y1 = Math.max(y1, lc._y1);
+          lc._clean();
+        }
+        if (all || !follows || main._raw.on) { x0 = y0 = 0; x1 = w - 1; y1 = h - 1; }
+        follows = true;
+        if (!cur) { return trace.step(label, loc, w, h, base.data, true, x0, y0, x1, y1); }
+        compose((composite ??= new Uint32Array(w * h)), base.data, cur.img.data, w, (cur.blend ??= blendOf(cur.opts, pal)), x0, y0, x1, y1);
+        trace.step(label, loc, w, h, composite, false, x0, y0, x1, y1);
       }
     : undefined;
   if (snap && def.kind === "scene") { snap("background", def.loc); }
 
   const hook = (c: Canvas) => {
     if (!snap) { return; }
-    c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, c.loc ?? ctx.callerLoc());
+    // A step past the frame limit only counts, so where it was written is not looked up.
+    c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, trace?.dropping ? undefined : c.loc ?? ctx.callerLoc());
   };
 
   const layers: Array<LayerOut> = [];
@@ -141,9 +169,10 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     c.frame = frame;
     c.frames = frames;
     c.inAnim = !!tl;
+    c._raw = main._raw;
     return c;
   };
-  const main = timed(new Canvas(base, pal, ctx, 0, 0, seed));
+  timed(main);
   hook(main);
   // After lighting(), pixels it changed still count as their palette color for glow().
   let preLight: { before: Uint32Array; after: Uint32Array } | undefined;
@@ -157,27 +186,28 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     if (name === "glow") {
       const keys = args[0];
       if (typeof keys !== "string" && !isStringArray(keys)) { throw new ArtError('glow: keys must be colors like "abc" or ["a", "b"]', loc); }
-      base.data.set(applyGlow(base, keys, args[1] ?? {}, pal, keyed()).data);
-      snap?.("glow", loc);
+      glowPixels(base.data, base.w, base.h, keys, args[1] ?? {}, pal, keyed());
+      snap?.("glow", loc, true);
       return;
     }
     const lo = (args[0] ?? {}) as LightingOpts;
-    const none = () => new Uint8Array(base.data.length);
-    const lit = applyLighting(base, { solid: solid ?? none(), wall: wall ?? none(), unlit }, base.lamps ?? [], lo, pal);
+    const lit = applyLighting(base, { solid, wall, unlit }, base.lamps ?? [], lo, pal, !!trace, ctx.lightFields);
     if (base.norm) { trace?.record("normal map", loc, normalImage(base)); }
-    trace?.record("light map", loc, lit.map);
+    if (trace && lit.map) { trace.record("light map", loc, lit.map); }
     const before = preLight ? keyed() : base.data.slice();
     base.data.set(lit.img.data);
     preLight = { before, after: base.data.slice() };
     base.lamps = undefined; // consumed: stamping this lit asset elsewhere doesn't light twice
-    snap?.("lighting", loc);
+    snap?.("lighting", loc, true);
   };
   runItems(ctx, def.items, main, def.loc, onPass, (l) => {
     const limg = new Img(base.w, base.h);
+    // Where the layer has pixels: only there can it change the image or a mask.
+    let span: Rect = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
     const lc = timed(new Canvas(limg, pal, ctx, l.opts.x ?? 0, l.opts.y ?? 0, seed));
     lc.below = base;
     hook(lc);
-    cur = { img: limg, opts: l.opts };
+    cur = { c: lc, img: limg, opts: l.opts, span };
     try {
       runItems(ctx, l.items, lc, l.loc);
     } catch (error) {
@@ -185,21 +215,26 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     } finally {
       cur = undefined;
     }
+    grow(span, lc);
+    // Art code that held the image itself may have written anywhere in it.
+    if (lc._raw.on) { span = all(limg); }
     if (!l.opts.hidden) {
-      blend(base, limg, l.opts, pal);
+      const { x0, y0, x1, y1 } = span, w = base.w, over = limg.data;
+      blendInto(base, limg, blendOf(l.opts, pal), span);
       if (l.opts.solid || l.opts.wall) {
         const m = l.opts.solid ? (solid ??= new Uint8Array(base.data.length)) : (wall ??= new Uint8Array(base.data.length));
-        for (let i = 0; i < m.length; i++) { if (limg.data[i] !== TRANSPARENT) { m[i] = 1; } }
+        for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { m[i] = 1; } } }
       }
       // Track which visible pixels came from unlit layers (later layers cover them again).
       if (l.opts.unlit || unlit) {
         unlit ??= new Uint8Array(base.data.length);
         const v = l.opts.unlit ? 1 : 0;
-        for (let i = 0; i < unlit.length; i++) { if (limg.data[i] !== TRANSPARENT) { unlit[i] = v; } }
+        for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { unlit[i] = v; } } }
       }
     }
     layers.push({ name: l.name, img: limg });
-    snap?.(`layer '${l.name}'${l.opts.hidden ? " (hidden)" : ""}`, l.loc);
+    // Blending it in, or leaving a hidden one out, can change any pixel the layer was shown on.
+    snap?.(`layer '${l.name}'${l.opts.hidden ? " (hidden)" : ""}`, l.loc, true);
   });
 
   const img = finish(base, def, pal, trace);
@@ -313,22 +348,19 @@ function solid(pal: Palette, spec: string): Color {
   return c;
 }
 
-/** Composite a layer onto img: draw it, or (shade/light) step what's below where it's opaque. */
-export function blend(img: Img, limg: Img, l: LayerOpts, pal: Palette): void {
-  if (limg.lamps?.length) { (img.lamps ??= []).push(...limg.lamps); }
+/** How a layer combines with what is below it. */
+interface Blend {
+  /** Fraction of the layer's pixels that apply (ordered dither). */
+  density: number;
+  /** shade / light layers: what a color below turns into where the layer is opaque, per step. */
+  map?: Map<Color, Color>;
+  steps: number;
+}
+
+function blendOf(l: LayerOpts, pal: Palette): Blend {
   const density = l.density ?? 1;
   const mode = l.shade ?? l.light;
-  if (mode === undefined || mode === false) {
-    if (density >= 1) { return img.blit(limg, 0, 0); }
-    for (let i = 0; i < img.data.length; i++) {
-      const c = limg.data[i];
-      if (c === TRANSPARENT || bayer(i % img.w, Math.floor(i / img.w)) >= density) { continue; }
-      img.data[i] = c;
-      if (limg.norm) { img.normals().set(limg.norm.subarray(i * 3, i * 3 + 3), i * 3); }
-      else if (img.norm) { img.norm[i * 3 + 2] = 0; }
-    }
-    return;
-  }
+  if (mode === undefined || mode === false) { return { density, steps: 1 }; }
   let map: Map<Color, Color>, steps = 1;
   if (typeof mode === "object") {
     map = new Map();
@@ -340,11 +372,65 @@ export function blend(img: Img, limg: Img, l: LayerOpts, pal: Palette): void {
     map = pal.stepMap(l.shade !== undefined && l.shade !== false ? -1 : 1);
     if (typeof mode === "number") { steps = mode; }
   }
-  for (let i = 0; i < img.data.length; i++) {
-    if (limg.data[i] === TRANSPARENT) { continue; }
-    if (density < 1 && bayer(i % img.w, Math.floor(i / img.w)) >= density) { continue; }
-    let c = img.data[i];
-    for (let s = 0; s < steps; s++) { c = map.get(c) ?? c; }
-    img.data[i] = c;
+  return { density, map, steps };
+}
+
+/** Composite a layer onto img: draw it, or (shade/light) step what's below where it's opaque. */
+export function blend(img: Img, limg: Img, l: LayerOpts, pal: Palette): void {
+  blendInto(img, limg, blendOf(l, pal), all(img));
+}
+
+/** The rectangle of a whole image. */
+function all(img: Img): Rect {
+  return { x0: 0, y0: 0, x1: img.w - 1, y1: img.h - 1 };
+}
+
+/** blend() for a layer that has no pixels outside a rectangle. */
+function blendInto(img: Img, limg: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: Rect): void {
+  if (limg.lamps?.length) { (img.lamps ??= []).push(...limg.lamps); }
+  if (!map && density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
+  const w = img.w, under = img.data, over = limg.data;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
+      const c = over[i];
+      if (c === TRANSPARENT) { continue; }
+      if (!map) {
+        if (bayer(x, y) >= density) { continue; }
+        under[i] = c;
+        if (limg.norm) { img.normals().set(limg.norm.subarray(i * 3, i * 3 + 3), i * 3); }
+        else if (img.norm) { img.norm[i * 3 + 2] = 0; }
+      } else {
+        if (density < 1 && bayer(x, y) >= density) { continue; }
+        let v = under[i];
+        for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; }
+        under[i] = v;
+      }
+    }
+  }
+}
+
+/** Widen a rectangle by what a canvas wrote since it was last cleaned. */
+function grow(r: Rect, c: Canvas): void {
+  if (c._x0 < r.x0) { r.x0 = c._x0; }
+  if (c._y0 < r.y0) { r.y0 = c._y0; }
+  if (c._x1 > r.x1) { r.x1 = c._x1; }
+  if (c._y1 > r.y1) { r.y1 = c._y1; }
+}
+
+/**
+ * The colors blend() would give, written to `out` for the pixels of a rectangle (inclusive
+ * bounds) and leaving `below` as it is: what a layer looks like while it is being painted.
+ */
+function compose(out: Uint32Array, below: Uint32Array, over: Uint32Array, w: number, { density, map, steps }: Blend, x0: number, y0: number, x1: number, y1: number): void {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
+      const c = over[i];
+      let v = below[i];
+      if (c !== TRANSPARENT && (density >= 1 || !(bayer(x, y) >= density))) {
+        if (!map) { v = c; }
+        else { for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; } }
+      }
+      out[i] = v;
+    }
   }
 }

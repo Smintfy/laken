@@ -23,21 +23,9 @@ const HIDDEN = [
   "process", "require", "module", "setTimeout", "setInterval", "queueMicrotask",
 ];
 
-/** A Project whose art source was compiled inside a one-line wrapper. */
-class SandboxProject extends Project {
-  /** Columns on line 1 are shifted right by the wrapper's opening text. */
-  shift = 0;
-
-  override locFromStack(stack: string): string | undefined {
-    const loc = super.locFromStack(stack);
-    const first = loc === undefined ? null : /^(.*):1:(\d+)$/.exec(loc);
-    return first ? `${first[1]}:1:${Math.max(1, Number(first[2]) - this.shift)}` : loc;
-  }
-}
-
 /** Load art source from a string. `name` appears in error locations. */
 export function loadSource(src: string, name = "art.js", opts: LoadOptions = {}): Project {
-  const p = new SandboxProject(opts);
+  const p = new Project(opts);
   p.addFile(name);
   const env: Record<string, DslBinding | ArtConsole | undefined> = { ...p.env(), console: opts.console ?? console };
   for (const hidden of HIDDEN) { if (!(hidden in env)) { env[hidden] = undefined; } }

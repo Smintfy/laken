@@ -4,6 +4,12 @@ import { zlibSync } from "fflate";
 import { TRANSPARENT } from "../core/color.ts";
 import type { Img } from "../core/image.ts";
 
+/**
+ * On the engine's own images, level 9 takes nearly twice as long as 6 and makes files 0.4%
+ * smaller (previews: 2.6%).
+ */
+const ZLIB_LEVEL = 6;
+
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k++) { c = c & 1 ? 0xed_b8_83_20 ^ (c >>> 1) : c >>> 1; }
@@ -12,7 +18,7 @@ const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
 
 function crc32(bytes: Uint8Array): number {
   let c = 0xff_ff_ff_ff;
-  for (const b of bytes) { c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8); }
+  for (let i = 0; i < bytes.length; i++) { c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8); }
   return (c ^ 0xff_ff_ff_ff) >>> 0;
 }
 
@@ -36,27 +42,30 @@ function concat(parts: Array<Uint8Array>): Uint8Array {
 /** PNG bytes: indexed (with tRNS) when the image has <= 256 colors, RGBA otherwise. */
 export function encodePng(img: Img): Uint8Array {
   const { w, h, data } = img;
-  // Each pixel's palette index, while there are at most 256 colors.
-  const index = new Map<number, number>(), indices = new Uint8Array(data.length);
-  let indexed = true;
-  for (let i = 0; i < data.length; i++) {
-    let k = index.get(data[i]);
-    if (k === undefined) {
-      if (index.size === 256) { indexed = false; break; }
-      k = index.size;
-      index.set(data[i], k);
-    }
-    indices[i] = k;
+  // A pixel like the one before it needs no lookup: upscaled images are mostly such runs.
+  const index = new Map<number, number>();
+  for (let i = 0, last = -1; i < data.length && index.size <= 256; i++) {
+    const c = data[i];
+    if (c === last) { continue; }
+    last = c;
+    if (!index.has(c)) { index.set(c, index.size); }
   }
+  const indexed = index.size <= 256;
 
   const rowLen = indexed ? w + 1 : w * 4 + 1;
   const raw = new Uint8Array(rowLen * h);
-  for (let y = 0; y < h; y++) {
+  for (let y = 0, i = 0, last = -1, k = 0; y < h; y++) {
     let o = y * rowLen + 1; // filter byte 0
-    for (let x = 0; x < w; x++) {
-      const c = data[y * w + x];
-      if (indexed) { raw[o++] = indices[y * w + x]; }
-      else { raw[o++] = c >>> 24; raw[o++] = (c >>> 16) & 255; raw[o++] = (c >>> 8) & 255; raw[o++] = c & 255; }
+    for (let x = 0; x < w; x++, i++) {
+      const c = data[i];
+      if (!indexed) { raw[o++] = c >>> 24; raw[o++] = (c >>> 16) & 255; raw[o++] = (c >>> 8) & 255; raw[o++] = c & 255; }
+      else {
+        if (c !== last) {
+          last = c;
+          k = index.get(c) ?? 0;
+        }
+        raw[o++] = k;
+      }
     }
   }
 
@@ -79,6 +88,6 @@ export function encodePng(img: Img): Uint8Array {
     parts.push(chunk("PLTE", plte));
     if (lastAlpha >= 0) { parts.push(chunk("tRNS", trns.subarray(0, lastAlpha + 1))); }
   }
-  parts.push(chunk("IDAT", zlibSync(raw, { level: 9 })), chunk("IEND", new Uint8Array(0)));
+  parts.push(chunk("IDAT", zlibSync(raw, { level: ZLIB_LEVEL })), chunk("IEND", new Uint8Array(0)));
   return concat(parts);
 }

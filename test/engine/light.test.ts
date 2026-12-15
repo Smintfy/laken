@@ -62,3 +62,11 @@ test("lighting: emit keys ignore it; options are validated", () => {
   assert.match(failure(PAL + 'lamp(1, 1, { radius: 3 })').message, /unknown option 'radius'/);
   assert.match(failure(PAL + 'sprite("a", { w: 2, h: 2 }, layer("l", lighting()))', "a").message, /lighting\(\) goes directly/);
 });
+
+const cellFailure = (value: string) => failure(PAL + `scene("s", { w: 8, h: 8, bg: "w" }, lamp(2, 2), lighting({ cell: ${value} }))`, "s").message;
+
+test("lighting: a cell size that is not a finite number is an error", () => {
+  assert.match(cellFailure('"wide"'), /scene 's' > lighting: lighting: cell must be a number of pixels, got wide$/);
+  assert.match(cellFailure("Infinity"), /scene 's' > lighting: lighting: cell must be a number of pixels, got Infinity$/);
+  assert.equal(loadSource(PAL + 'scene("s", { w: 8, h: 8, bg: "w" }, lamp(2, 2), lighting({ cell: "2" }))', "t.js").image("s").get(2, 2), 0xff_f1_e8_ff);
+});

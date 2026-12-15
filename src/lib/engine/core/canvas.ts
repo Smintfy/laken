@@ -1,4 +1,4 @@
-import { TRANSPARENT } from "./color.ts";
+import { ColorSet, TRANSPARENT } from "./color.ts";
 import type { Color } from "./color.ts";
 import type { Img } from "./image.ts";
 import type { Palette, Resolved } from "./palette.ts";
@@ -23,13 +23,15 @@ export interface Resolver {
 }
 
 type Pred = (x: number, y: number) => boolean;
-
+const opaque = (c: Color) => c !== TRANSPARENT;
+/** Color tests one canvas keeps before it starts over. */
+const MAX_TESTS = 64;
 /**
  * Drawing surface over an image. Coordinates are relative to (ox, oy); colors are palette
  * keys, "#hex", "." (skip) or "_" (erase). All writes go through plot(), which honours clip().
  */
 export class Canvas {
-  img: Img;
+  private im: Img;
   pal: Palette;
   res: Resolver;
   ox: number;
@@ -43,19 +45,34 @@ export class Canvas {
   frames = 1;
   /** Building an anim (frame() items allowed). */
   inAnim = false;
-  /** Composite below the current layer (absolute coords), for `below` masks. */
-  below?: Img;
+  private under?: Img;
+  /**
+   * Bounds, in image pixels, of what was written since `_clean()`. Every write goes through
+   * plot() or put(), which keep them.
+   */
+  _x0 = Infinity;
+  _y0 = Infinity;
+  _x1 = -1;
+  _y1 = -1;
+  /**
+   * `on` once art code has read `img` or `below`: it can then change pixels without the canvas
+   * knowing, so the bounds above no longer cover every write. Shared by the canvases of a build.
+   */
+  _raw = { on: false };
   /** Called after each top-level (non-nested) op call; used for tracing. */
   onOp?: (name: string, args: Array<unknown>) => void;
   /** Art-file location of the op item currently running (set by the builder). */
   loc?: string;
   private clipPred?: Pred;
+  /** Color tests by key list ("ab"), for the palette they were made under. */
+  private tests = new Map<string, (c: Color) => boolean>();
+  private testsPal?: Palette;
   /** Nesting depth of op calls (internal). */
   _depth = 0;
   private rev?: Map<Color, string>;
 
   constructor(img: Img, pal: Palette, res: Resolver, ox = 0, oy = 0, seed = 0) {
-    this.img = img;
+    this.im = img;
     this.pal = pal;
     this.res = res;
     this.ox = ox;
@@ -66,8 +83,30 @@ export class Canvas {
   /** Inside an anim: frame / frames, 0 (first frame) up to just below 1. */
   get phase(): number { return this.frame / this.frames; }
 
-  get w(): number { return this.img.w; }
-  get h(): number { return this.img.h; }
+  /** The image being drawn. */
+  get img(): Img {
+    this._raw.on = true;
+    return this.im;
+  }
+  set img(img: Img) {
+    this._raw.on = true;
+    this.im = img;
+  }
+
+  /** Composite below the current layer (absolute coords), for `below` masks. */
+  get below(): Img | undefined {
+    this._raw.on = true;
+    return this.under;
+  }
+  set below(img: Img | undefined) { this.under = img; }
+
+  _clean(): void {
+    this._x0 = this._y0 = Infinity;
+    this._x1 = this._y1 = -1;
+  }
+
+  get w(): number { return this.im.w; }
+  get h(): number { return this.im.h; }
 
   color(c: unknown): Resolved {
     return this.pal.resolve(c);
@@ -79,13 +118,19 @@ export class Canvas {
     x = Math.floor(x);
     y = Math.floor(y);
     if (this.clipPred && !this.clipPred(x, y)) { return false; }
-    if (!this.img.inside(this.ox + x, this.oy + y)) { return false; }
-    this.img.set(this.ox + x, this.oy + y, c);
+    const im = this.im, fx = this.ox + x, fy = this.oy + y;
+    if (!im.inside(fx, fy)) { return false; }
+    const ix = Math.floor(fx), iy = Math.floor(fy);
+    im.data[iy * im.w + ix] = c;
+    if (ix < this._x0) { this._x0 = ix; }
+    if (ix > this._x1) { this._x1 = ix; }
+    if (iy < this._y0) { this._y0 = iy; }
+    if (iy > this._y1) { this._y1 = iy; }
     return true;
   }
 
   get(x: number, y: number): Color {
-    return this.img.get(this.ox + Math.floor(x), this.oy + Math.floor(y));
+    return this.im.get(this.ox + Math.floor(x), this.oy + Math.floor(y));
   }
 
   /** Palette key at (x, y): "." when transparent, "?" when not in the palette. */
@@ -108,13 +153,28 @@ export class Canvas {
   }
 
   private colorTest(on: string): (c: Color) => boolean {
-    if (on === "*") { return (c) => c !== TRANSPARENT; }
-    const set = new Set<Color>();
-    for (const k of colorList(on)) {
-      const c = this.color(k);
-      if (c !== null) { set.add(c); }
+    if (on === "*") { return opaque; }
+    // Only a string can be told from the next one: an array of keys is a new list on every call.
+    // A canvas that art code gave its own color() resolves keys in a way no kept test knows.
+    const kept = typeof on === "string" && this.color === Canvas.prototype.color;
+    if (kept && this.testsPal !== this.pal) {
+      this.testsPal = this.pal;
+      this.tests.clear();
     }
-    return (c) => set.has(c);
+    let test = kept ? this.tests.get(on) : undefined;
+    if (!test) {
+      const set = new ColorSet();
+      for (const k of colorList(on)) {
+        const c = this.color(k);
+        if (c !== null) { set.add(c); }
+      }
+      test = (c) => set.has(c);
+      if (kept) {
+        if (this.tests.size >= MAX_TESTS) { this.tests.clear(); }
+        this.tests.set(on, test);
+      }
+    }
+    return test;
   }
 
   /** Mask predicate over canvas coords; `below` reads the composite under this layer. */
@@ -122,7 +182,7 @@ export class Canvas {
     if (on === undefined) { return () => true; }
     const test = this.colorTest(on);
     if (below) {
-      const b = this.below;
+      const b = this.under;
       if (!b) { return (x, y) => test(this.get(x, y)); }
       return (x, y) => {
         const own = this.get(x, y);
@@ -213,7 +273,7 @@ export class Canvas {
   fill(x: number, y: number, c: string): void {
     const col = this.color(c);
     if (col === null) { return; }
-    const img = this.img;
+    const img = this.im;
     const sx = this.ox + Math.floor(x), sy = this.oy + Math.floor(y);
     if (!img.inside(sx, sy)) { return; }
     const target = img.get(sx, sy);
@@ -282,8 +342,8 @@ export class Canvas {
   /** Apply a color map inside a region `steps` times; density < 1 dithers it. */
   remap(map: Map<Color, Color>, where?: Region, steps = 1, density = 1): void {
     const ok = regionPred(where);
-    for (let y = -this.oy; y < this.img.h - this.oy; y++) {
-      for (let x = -this.ox; x < this.img.w - this.ox; x++) {
+    for (let y = -this.oy; y < this.im.h - this.oy; y++) {
+      for (let x = -this.ox; x < this.im.w - this.ox; x++) {
         if (!ok(x, y) || (density < 1 && bayer(x, y) >= density)) { continue; }
         let c = this.get(x, y);
         for (let i = 0; i < steps; i++) { c = map.get(c) ?? c; }
@@ -361,21 +421,29 @@ export class Canvas {
   put(src: Img, x: number, y: number, ok?: Pred): void {
     if (src.lamps?.length) {
       const dx = this.ox + Math.floor(x), dy = this.oy + Math.floor(y);
-      (this.img.lamps ??= []).push(...src.lamps.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })));
+      (this.im.lamps ??= []).push(...src.lamps.map((l) => ({ ...l, x: l.x + dx, y: l.y + dy })));
     }
     if (!ok && !this.clipPred) {
-      this.img.blit(src, this.ox + x, this.oy + y);
+      const dx = Math.floor(this.ox + x), dy = Math.floor(this.oy + y);
+      this.im.blit(src, dx, dy);
+      const x0 = Math.max(0, dx), y0 = Math.max(0, dy), x1 = Math.min(this.im.w, dx + src.w) - 1, y1 = Math.min(this.im.h, dy + src.h) - 1;
+      if (x1 >= x0 && y1 >= y0) {
+        if (x0 < this._x0) { this._x0 = x0; }
+        if (x1 > this._x1) { this._x1 = x1; }
+        if (y0 < this._y0) { this._y0 = y0; }
+        if (y1 > this._y1) { this._y1 = y1; }
+      }
       return;
     }
     for (let yy = 0; yy < src.h; yy++) {
       for (let xx = 0; xx < src.w; xx++) {
         const c = src.data[yy * src.w + xx];
         if (c === TRANSPARENT || (ok && !ok(x + xx, y + yy)) || !this.plot(x + xx, y + yy, c)) { continue; }
-        const i = (this.oy + Math.floor(y) + yy) * this.img.w + this.ox + Math.floor(x) + xx, j = yy * src.w + xx;
+        const i = (this.oy + Math.floor(y) + yy) * this.im.w + this.ox + Math.floor(x) + xx, j = yy * src.w + xx;
         if (src.norm) {
-          const n = this.img.normals();
+          const n = this.im.normals();
           n.set(src.norm.subarray(j * 3, j * 3 + 3), i * 3);
-        } else if (this.img.norm) { this.img.norm[i * 3 + 2] = 0; }
+        } else if (this.im.norm) { this.im.norm[i * 3 + 2] = 0; }
       }
     }
   }
@@ -481,12 +549,12 @@ export class Canvas {
     if (c === null || c === TRANSPARENT) { throw new ArtError(`lamp color must be a visible color, got '${opts.color}'`); }
     const r = opts.r ?? 32;
     if (!(r > 0)) { throw new ArtError(`lamp r must be > 0, got ${r}`); }
-    (this.img.lamps ??= []).push({ x: this.ox + Math.floor(x), y: this.oy + Math.floor(y), r, color: c, power: opts.power ?? 1, z: opts.z ?? 8 });
+    (this.im.lamps ??= []).push({ x: this.ox + Math.floor(x), y: this.oy + Math.floor(y), r, color: c, power: opts.power ?? 1, z: opts.z ?? 8 });
   }
 
   /** Generate surface normals for this canvas's opaque pixels (see normals.ts). */
   bump(shape: BumpOpts["shape"] = "dome", opts: BumpOpts = {}): void {
-    const { w, h } = this.img, mask = new Uint8Array(w * h);
+    const { w, h } = this.im, mask = new Uint8Array(w * h);
     const keys = this.maskAt(opts.on ?? "*"), inside = opts.where === undefined ? undefined : regionPred(opts.where);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -494,7 +562,7 @@ export class Canvas {
         if (keys(cx, cy) && (!inside || inside(cx, cy)) && (!this.clipPred || this.clipPred(cx, cy))) { mask[y * w + x] = 1; }
       }
     }
-    bump(this.img, mask, { ...opts, shape });
+    bump(this.im, mask, { ...opts, shape });
   }
 
   /** Paint normals with a numpad grid: 8 faces up, 3 down-right, 5 the viewer; qweasdzxc are softer. */
@@ -504,10 +572,10 @@ export class Canvas {
         let d;
         try { d = dirOf(ch); } catch (error) { throw new ArtError(`${messageOf(error)} at row ${r}, col ${i}`); }
         const px = Math.floor(x) + i, py = Math.floor(y) + r;
-        if (d === null || (this.clipPred && !this.clipPred(px, py)) || !this.img.inside(this.ox + px, this.oy + py)) { return; }
-        const k = (this.oy + py) * this.img.w + this.ox + px;
-        if (d === "none") { if (this.img.norm) { this.img.norm[k * 3 + 2] = 0; } }
-        else { setNormal(this.img.normals(), k, d[0], d[1], d[2]); }
+        if (d === null || (this.clipPred && !this.clipPred(px, py)) || !this.im.inside(this.ox + px, this.oy + py)) { return; }
+        const k = (this.oy + py) * this.im.w + this.ox + px;
+        if (d === "none") { if (this.im.norm) { this.im.norm[k * 3 + 2] = 0; } }
+        else { setNormal(this.im.normals(), k, d[0], d[1], d[2]); }
       });
     });
   }
