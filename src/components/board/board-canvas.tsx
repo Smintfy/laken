@@ -50,13 +50,13 @@ const DRAG: Record<BoardTool, { selectionOnDrag: boolean; panOnDrag: boolean | A
 };
 
 /**
- * What the pointer that went down last does to the selection. React Flow selects a clicked node
- * before it reports the click, so a Cmd- or Ctrl-click that brings a node into the prompt is told
- * apart as it starts, and leaves the selection alone. React Flow's box always starts from nothing,
- * so a Shift-drag on empty board keeps the selection it started from.
+ * What the pointer that went down last does to the selection, and whether it dragged a node. React
+ * Flow selects a clicked node before it reports the click, so a Cmd- or Ctrl-click that brings a
+ * node into the prompt is told apart as it starts, and leaves the selection alone. React Flow's box
+ * always starts from nothing, so a Shift-drag on empty board keeps the selection it started from.
  */
-type Gesture = { kind: "select"; kept: ReadonlyArray<NodeId> } | { kind: "attach"; dragged: boolean };
-const PLAIN: Gesture = { kind: "select", kept: NONE };
+type Gesture = ({ kind: "select"; kept: ReadonlyArray<NodeId> } | { kind: "attach" }) & { dragged: boolean };
+const PLAIN: Gesture = { kind: "select", kept: NONE, dragged: false };
 
 /** Where a pointer went down: on a node's card, on empty board, or on something else, such as a toolbar. */
 function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
@@ -139,6 +139,13 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
     setAsking(true);
   }
 
+  /** Selects `ids`. A node cannot be both the one a prompt is sent from and one it brings in. */
+  function choose(ids: ReadonlyArray<NodeId>) {
+    store.select(ids);
+    const active = activeNode(store.getSnapshot().view);
+    if (active !== null && attached.includes(active)) { onToggleAttached(active); }
+  }
+
   /** React Flow reports each node a gesture selects, lets go of, moves or deletes; each kind becomes one change to the board. */
   function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
     const started = gesture.current;
@@ -169,12 +176,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
           break;
       }
     }
-    if (selection !== null && started.kind === "select") {
-      store.select([...started.kept, ...selection]);
-      // A node cannot be both the one a prompt is sent from and one it brings in.
-      const active = activeNode(store.getSnapshot().view);
-      if (active !== null && attached.includes(active)) { onToggleAttached(active); }
-    }
+    if (selection !== null && started.kind === "select") { choose([...started.kept, ...selection]); }
     if (removed.length > 0) { requestDelete(removed); }
   }
 
@@ -250,7 +252,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
           const { view: shown } = store.getSnapshot();
           // A Cmd- or Ctrl-click in a text field of a card belongs to the field.
           if (at === "node" && (event.metaKey || event.ctrlKey) && !handlesOwnKeys(event.target)) { gesture.current = { kind: "attach", dragged: false }; }
-          else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected }; }
+          else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected, dragged: false }; }
           else { gesture.current = PLAIN; }
         }}
         onKeyDownCapture={(event) => {
@@ -263,11 +265,16 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
-          onNodeClick={(_, node) => {
-            if (gesture.current.kind === "attach" && !gesture.current.dragged) { onToggleAttached(toNodeId(node.id)); }
+          onNodeClick={(event, node) => {
+            const { kind, dragged } = gesture.current;
+            if (dragged) { return; }
+            const id = toNodeId(node.id);
+            if (kind === "attach") { onToggleAttached(id); }
+            // React Flow keeps several selected when one of them is clicked, so they drag together. A click that moves nothing picks that one, as Figma does.
+            else if (!event.shiftKey) { choose([id]); }
           }}
           onNodeDragStart={() => {
-            if (gesture.current.kind === "attach") { gesture.current = { kind: "attach", dragged: true }; }
+            gesture.current = { ...gesture.current, dragged: true };
           }}
           {...DRAG[tool]}
           selectionMode={SelectionMode.Partial}
