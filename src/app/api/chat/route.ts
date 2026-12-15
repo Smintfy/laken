@@ -52,7 +52,8 @@ export async function POST(request: Request) {
     maxOutputTokens: AGENT.maxOutputTokens,
     providerOptions: {
       anthropic: {
-        effort: promptEffort(messages),
+        // Claude takes no "minimal".
+        effort: AGENT.efforts.find((effort) => effort === promptEffort(messages)) ?? AGENT.effort,
         // A summary gives the chat something to show while Claude plans. drop_block keeps an old
         // conversation usable after the prompt or tools change, at the cost of rethinking.
         thinking: { type: "adaptive", display: "summarized", blockBinding: { prefixMismatchBehavior: "drop_block" } },

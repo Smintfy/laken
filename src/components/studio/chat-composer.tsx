@@ -31,7 +31,7 @@ import { ReferenceThumb } from "./reference-thumb";
  */
 export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; effort: Effort; variations: Variations };
 
-const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
 /**
  * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
