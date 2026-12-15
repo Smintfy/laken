@@ -25,7 +25,7 @@ import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
-import type { ArtFlowNode } from "./flow";
+import type { BoardFlowNode } from "./flow";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
 const nodeTypes = { art: ArtNodeCard };
@@ -51,7 +51,7 @@ export function BoardCanvas() {
 function Canvas() {
   const { store } = getBoard();
   const { doc, view, viewport } = useBoardSnapshot();
-  const flow = useReactFlow<ArtFlowNode>();
+  const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
   const [initialViewport] = useState(viewport);
   const [pendingDelete, setPendingDelete] = useState<{ id: NodeId; count: number } | null>(null);
@@ -69,7 +69,7 @@ function Canvas() {
     setAsking(true);
   }
 
-  function onNodesChange(changes: NodeChangeset<ArtFlowNode>) {
+  function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
     for (const change of changes) {
       const id = toNodeId(change.id);
       switch (change.type) {
@@ -132,14 +132,14 @@ function Canvas() {
   return (
     <>
       <div className="absolute inset-0" data-testid="board-canvas">
-        <ReactFlow<ArtFlowNode>
+        <ReactFlow<BoardFlowNode>
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
           onMoveEnd={(_, next) => store.setViewport(next)}
-          // Every input is fixed today. When a kind with a free input arrives, wire onConnect through `canConnect` from graph.ts.
+          // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.
           nodesConnectable={false}
           deleteKeyCode={DELETE_KEYS}
           edgesFocusable={false}

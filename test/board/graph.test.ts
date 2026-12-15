@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import { baseOf, canConnect, dependents, lineage, outputSource, placeChild, placeRoot } from "../../src/lib/board/graph.ts";
-import { art, board, id } from "./support.ts";
+import { art, board, id, styled } from "./support.ts";
 
 // root -> a -> a1, root -> b, and a separate root `solo`.
 const doc = board([art("root", { source: "r" })], [art("a")], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
@@ -46,6 +46,15 @@ test("a child goes right of its parent, below the children it has, and never on 
   assert.deepEqual(placeChild(one, id("p")), { x: 304, y: 296 });
   const blocked = board([art("p")], [art("c1", {}, { x: 304, y: 0 }), "p"], [art("other", {}, { x: 304, y: 296 })]);
   assert.deepEqual(placeChild(blocked, id("p")), { x: 304, y: 592 });
+});
+
+test("a style is no one's base: art drawn in it is a root that does not depend on it, and it gives no art", () => {
+  const doc = styled();
+  assert.deepEqual([dependents(doc, id("look")), baseOf(doc, id("chef")), lineage(doc, id("chef")).map((n) => n.id), outputSource(doc, id("look"))], [[], null, ["chef"], null]);
+});
+
+test("a style's next piece goes right of it, below the pieces drawn in it, wherever they were moved", () => {
+  assert.deepEqual(placeChild(styled({}, { x: 304, y: 400 }), id("look")), { x: 304, y: 696 });
 });
 
 test("a root goes in the left column, in the first free spot", () => {

@@ -71,7 +71,8 @@ function LiveTurn({ run, className }: { run: Run; className?: string }) {
 /** The turn that made a node: its prompt and Claude's reply, live while Claude works on it. `className` sizes and pads the history's box. */
 export function NodeHistory({ id, className }: { id: NodeId; className?: string }) {
   const run = useRuns().get(id);
-  const turn = useBoardSnapshot().doc.nodes[id]?.data.turn ?? [];
+  const node = useBoardSnapshot().doc.nodes[id];
+  const turn = node?.kind === "art" ? node.data.turn : [];
 
   if (run) { return <LiveTurn run={run} className={className} />; }
   if (turn.length === 0) {

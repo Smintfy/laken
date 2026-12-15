@@ -73,10 +73,39 @@ test("branch copies the parent's art, links it, and makes it the active node", a
 test("addArt and duplicate make roots; their art is unseen when there is any", async () => {
   const { store, node } = await ready(saved);
   const blank = store.addArt({ title: "Blank", source: "" });
-  assert.deepEqual([node(blank).data.unseen, node(blank).position, activeNode(store.getSnapshot().view)], [false, { x: 0, y: 296 }, blank]);
+  assert.deepEqual([node(blank).data, node(blank).position, activeNode(store.getSnapshot().view)], [{ title: "Blank", source: "", turn: [], unseen: false, preview: null, built: null }, { x: 0, y: 296 }, blank]);
   const copy = store.duplicate(id("root"));
   assert.deepEqual(node(copy).data, { title: "root", source: "s", preview, built: { assets: 1, errors: 0 }, turn: [], unseen: true });
   assert.equal(store.getSnapshot().doc.edges.length, 1);
+});
+
+test("a new style is a selected root; a piece made from it starts empty, right of it, wired from its style output", async () => {
+  const { store, node } = await ready(saved);
+  const look = store.addStyle();
+  assert.deepEqual([node(look), store.getSnapshot().view], [{ id: look, kind: "style", position: { x: 0, y: 296 }, data: { title: "Style", text: "" } }, { mode: "board", selected: look }]);
+  const piece = store.branch(look, "a chef");
+  assert.deepEqual(node(piece), { id: piece, kind: "art", position: { x: 304, y: 296 }, data: { title: "a chef", source: "", turn: [], unseen: false, preview: null, built: null } });
+  assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from, e.to]), [
+    [{ node: "root", port: "art" }, { node: "kid", port: "base" }],
+    [{ node: look, port: "style" }, { node: piece, port: "style" }],
+  ]);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: piece });
+
+  store.remove(look);
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges], [["root", "kid", piece], [baseEdge("root", "kid")]]);
+});
+
+test("a style never opens: added while a node is open, it is selected on the board; its duplicate keeps its title and text", async () => {
+  const { store, node } = await ready(saved);
+  store.focus(id("root"));
+  const look = store.addStyle();
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: look });
+  store.focus(look);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: look });
+
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "16x16" } });
+  const copy = store.duplicate(look);
+  assert.deepEqual([node(copy).kind, node(copy).data, store.getSnapshot().view], ["style", { title: "Kairosoft", text: "16x16" }, { mode: "board", selected: copy }]);
 });
 
 test("remove takes the dependents, and a view on a removed node falls back to the board", async () => {

@@ -77,13 +77,15 @@ export function canConnect(doc: BoardDoc, from: PortRef, to: PortRef): { ok: tru
   return { ok: true };
 }
 
-/** The art file at a node's output. Null when the node is not on the board. */
+/** The art file at a node's output. Null when the node is not on the board or gives no art. */
 export function outputSource(doc: BoardDoc, id: NodeId): string | null {
   const node = doc.nodes[id];
   if (!node) { return null; }
   switch (node.kind) {
     case "art":
       return node.data.source;
+    case "style":
+      return null;
   }
 }
 
@@ -105,7 +107,7 @@ function freeBelow(doc: BoardDoc, start: Position): Position {
 /** Where a node made from `parent` goes: to its right, below the children it already has. */
 export function placeChild(doc: BoardDoc, parent: NodeId): Position {
   const { position } = doc.nodes[parent];
-  const children = doc.edges.filter((e) => e.from.node === parent && intoFixed(doc, e)).map((e) => doc.nodes[e.to.node].position.y);
+  const children = doc.edges.filter((e) => e.from.node === parent).map((e) => doc.nodes[e.to.node].position.y);
   const y = children.length ? Math.max(...children) + NODE_SIZE.height + GAP.y : position.y;
   return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y });
 }

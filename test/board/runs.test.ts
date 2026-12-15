@@ -73,7 +73,12 @@ async function setup(...replies: Array<Reply>) {
   };
   const board = createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 });
   await until(() => board.store.getSnapshot().ready);
-  const node = (id: NodeId) => board.store.getSnapshot().doc.nodes[id];
+  /** The art node `id` as the board holds it now; undefined once removed. */
+  const node = (id: NodeId) => {
+    const found = board.store.getSnapshot().doc.nodes[id];
+    if (found?.kind === "style") { throw new Error(`node ${id} is a style node`); }
+    return found;
+  };
   return { ...board, requests, aborted, node, fetched };
 }
 
@@ -104,6 +109,33 @@ test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat g
   assert.deepEqual(outline(requests[2]), [...turn, ["user", ["text:make it blue"]]]);
   assert.deepEqual(outline(node(next).data.turn), [["user", ["text:make it blue"]], ["assistant", ["step-start", "text:Now blue."]]]);
   assert.deepEqual([node(next).data.source, store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node])], [SLIME, [[id, next]]]);
+});
+
+test("a prompt from a style draws a new piece wired from it, and carries the style ahead of the text into every later version", async () => {
+  const { runs, store, requests } = await setup(say("A chef."), say("Taller."), say("A knight."));
+  const look = store.addStyle();
+  store.dispatch({ type: "style/patch", id: look, patch: { title: "Kairosoft", text: "  16x16, black outline\n" } });
+  const piece = runs.prompt("a chef", look);
+  await until(() => runs.getSnapshot().size === 0);
+  const style = { type: "data-style", data: { title: "Kairosoft", text: "16x16, black outline" } };
+  assert.deepEqual(requests[0].map((m) => [m.role, m.parts]), [["user", [style, { type: "text", text: "a chef" }]]]);
+  const { doc, view } = store.getSnapshot();
+  assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), doc.nodes[piece].position, view], [
+    [[{ node: look, port: "style" }, { node: piece, port: "style" }]],
+    { x: 304, y: 0 },
+    { mode: "board", selected: piece },
+  ]);
+
+  runs.prompt("make him taller", piece);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[1][0].parts, [style, { type: "text", text: "a chef" }]);
+
+  store.dispatch({ type: "style/patch", id: look, patch: { text: " \n" } });
+  const blank = runs.prompt("a knight", look);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[2].map((m) => [m.role, m.parts]), [["user", [{ type: "text", text: "a knight" }]]]);
+  assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.from, { node: look, port: "style" });
+  assert.deepEqual(store.getSnapshot().doc.edges.at(-1)?.to, { node: blank, port: "style" });
 });
 
 test("a request that fails leaves a failed run, and the node keeps the prompt", async () => {

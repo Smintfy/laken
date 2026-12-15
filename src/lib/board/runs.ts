@@ -1,6 +1,7 @@
 // Claude at work on the board: one chat per node a prompt made. The prompt's node starts as a copy
-// of the node it was sent from; Claude's tools act on its studio, and the turn is written into the
-// node after every step, so the document always holds the conversation so far.
+// of the art node it was sent from, or empty with the style it was sent from; Claude's tools act on
+// its studio, and the turn is written into the node after every step, so the document always holds
+// the conversation so far.
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
@@ -75,14 +76,17 @@ export class Runs {
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
   /**
-   * Send `text` and the reference images from `from` (or from nothing, for a new piece). Either
-   * may be empty, not both. Claude thinks at `effort`, or at the route's default when it is not
-   * given. Returns the node the turn makes.
+   * Send `text` and the reference images from `from`: an art node to build on, a style to draw a
+   * new piece in, or nothing for a new piece. Either may be empty, not both. Claude thinks at
+   * `effort`, or at the route's default when it is not given. Returns the node the turn makes.
    */
   prompt(text: string, from: NodeId | null, references: ReadonlyArray<ReferenceImage> = [], effort?: Effort): NodeId {
     const { doc } = this.store.getSnapshot();
-    const history = from ? thread(doc, from) : [];
-    const unseen = from ? (doc.nodes[from]?.data.unseen ?? false) : false;
+    const parent = from === null ? undefined : doc.nodes[from];
+    const art = parent?.kind === "art" ? parent : undefined;
+    const history = art ? thread(doc, art.id) : [];
+    const unseen = art?.data.unseen ?? false;
+    const style = parent?.kind === "style" && parent.data.text.trim() !== "" ? { title: parent.data.title, text: parent.data.text.trim() } : null;
     const id = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`));
     const lease = this.studios.acquire(id);
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
@@ -119,8 +123,12 @@ export class Runs {
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage({
-      // Images before the text: Claude reads a prompt best that way.
-      parts: [...references.map((data) => ({ type: "data-reference" as const, data })), ...(text ? [{ type: "text" as const, text }] : [])],
+      // The style, then images, then the text: Claude reads a prompt best that way.
+      parts: [
+        ...(style ? [{ type: "data-style" as const, data: style }] : []),
+        ...references.map((data) => ({ type: "data-reference" as const, data })),
+        ...(text ? [{ type: "text" as const, text }] : []),
+      ],
       metadata: unseen || effort ? { ...(unseen && { artChanged: true }), ...(effort && { effort }) } : undefined,
     });
     return id;

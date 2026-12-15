@@ -4,11 +4,11 @@
 import { z } from "zod";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, newNodeId, nodeIdSchema } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Viewport } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, StyleNode, Viewport } from "./doc.ts";
 import { reduce } from "./reduce.ts";
 
-/** A node as stored: its turn lives in a store of its own, because it can be megabytes. */
-export type StoredNode = Omit<ArtNode, "data"> & { data: Omit<ArtData, "turn"> };
+/** A node as stored: an art node's turn lives in a store of its own, because it can be megabytes. */
+export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, "turn"> }) | StyleNode;
 
 export interface BoardMeta {
   title: string;
@@ -45,9 +45,15 @@ export interface BoardState {
   viewport: Viewport | null;
 }
 
-function storedNode({ data, ...node }: BoardNode): StoredNode {
-  const { title, source, unseen, preview, built } = data;
-  return { ...node, data: { title, source, unseen, preview, built } };
+function storedNode(node: BoardNode): StoredNode {
+  switch (node.kind) {
+    case "art": {
+      const { title, source, unseen, preview, built } = node.data;
+      return { ...node, data: { title, source, unseen, preview, built } };
+    }
+    case "style":
+      return node;
+  }
 }
 
 /** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
@@ -60,7 +66,7 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
     const before = saved.doc.nodes[node.id];
     if (before === node) { continue; }
     writes.nodes.push(storedNode(node));
-    if (before?.data.turn !== node.data.turn) { writes.turns.push({ id: node.id, turn: node.data.turn }); }
+    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn)) { writes.turns.push({ id: node.id, turn: node.data.turn }); }
   }
   for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
   return meta || writes.nodes.length || writes.remove.length ? writes : null;
@@ -87,18 +93,21 @@ const metaSchema = z.object({
   edges: z.array(z.unknown()).catch([]),
   viewport: position.extend({ zoom: z.number().positive() }).nullable().catch(null),
 });
-const nodeSchema = z.object({
-  id: nodeIdSchema,
-  kind: z.literal("art"),
-  position,
-  data: z.object({
-    title: z.string(),
-    source: z.string(),
-    unseen: z.boolean(),
-    preview: z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) }).nullable(),
-    built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
+const nodeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    id: nodeIdSchema,
+    kind: z.literal("art"),
+    position,
+    data: z.object({
+      title: z.string(),
+      source: z.string(),
+      unseen: z.boolean(),
+      preview: z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) }).nullable(),
+      built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
+    }),
   }),
-});
+  z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
+]);
 const turnSchema = z.object({
   id: nodeIdSchema,
   turn: z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) })),
@@ -124,7 +133,8 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
   for (const record of raw.nodes) {
     const parsed = nodeSchema.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
-    const node: BoardNode = { ...parsed.data, data: { ...parsed.data.data, turn: turns.get(parsed.data.id) ?? [] } };
+    const stored = parsed.data;
+    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, turn: turns.get(stored.id) ?? [] } } : stored;
     doc = reduce(doc, { type: "node/add", node });
   }
 

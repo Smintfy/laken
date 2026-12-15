@@ -26,8 +26,11 @@ export interface Viewport extends Position {
 /** Every node is drawn at this size, so layout can place nodes without measuring them. */
 export const NODE_SIZE = { width: 240, height: 264 } as const;
 
-/** What can flow along an edge. `art` is an art file: source text the engine builds into assets. */
-export type PortType = "art";
+/**
+ * What can flow along an edge. `art` is an art file: source text the engine builds into assets.
+ * `style` is a look for art to follow, which a prompt carries to Claude.
+ */
+export type PortType = "art" | "style";
 
 export interface PortSpec {
   id: string;
@@ -68,6 +71,13 @@ export interface ArtData {
   built: { assets: number; errors: number } | null;
 }
 
+export interface StyleData {
+  /** Names the style on its node and in the composer. */
+  title: string;
+  /** The instructions Claude gets with a prompt sent from the node. */
+  text: string;
+}
+
 interface NodeOf<K extends string, D> {
   id: NodeId;
   kind: K;
@@ -78,17 +88,24 @@ interface NodeOf<K extends string, D> {
 /** One version of a piece of art. A prompt makes a new one from its `base`. */
 export type ArtNode = NodeOf<"art", ArtData>;
 
+/** A look to draw in. A prompt sent from it makes a new piece that follows it. */
+export type StyleNode = NodeOf<"style", StyleData>;
+
 /** Grows by one member per node kind. */
-export type BoardNode = ArtNode;
+export type BoardNode = ArtNode | StyleNode;
 
 export type NodeKind = BoardNode["kind"];
 
-export const KINDS = {
+export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
-    inputs: [{ id: "base", type: "art", fixed: true }],
+    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }],
     outputs: [{ id: "art", type: "art" }],
   },
-} as const satisfies Record<NodeKind, KindSpec>;
+  style: {
+    inputs: [],
+    outputs: [{ id: "style", type: "style" }],
+  },
+};
 
 export interface PortRef {
   node: NodeId;
@@ -109,5 +126,6 @@ export interface BoardDoc {
 }
 
 export const DEFAULT_BOARD_TITLE = "Untitled";
+export const DEFAULT_STYLE_TITLE = "Style";
 
 export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, nodes: {}, edges: [] };

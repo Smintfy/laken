@@ -6,9 +6,11 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId } from "../../lib/board/doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, StyleData } from "../../lib/board/doc.ts";
 
 export type ArtFlowNode = FlowNode<{ art: ArtData }, "art">;
+export type StyleFlowNode = FlowNode<{ style: StyleData }, "style">;
+export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 
 /** Matches `.react-flow__handle` in the library's stylesheet. */
 const HANDLE = 6;
@@ -29,12 +31,10 @@ function handles(node: BoardNode): Array<NodeHandle> {
   return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode, selected: boolean): ArtFlowNode {
-  return {
+function toFlowNode(node: BoardNode, selected: boolean): BoardFlowNode {
+  const shared = {
     id: node.id,
-    type: node.kind,
     position: node.position,
-    data: { art: node.data },
     width: NODE_SIZE.width,
     height: NODE_SIZE.height,
     // Dragging reads `measured`, and a rebuilt node is never measured again: its element keeps its size.
@@ -43,6 +43,12 @@ function toFlowNode(node: BoardNode, selected: boolean): ArtFlowNode {
     selected,
     ariaLabel: node.data.title,
   };
+  switch (node.kind) {
+    case "art":
+      return { ...shared, type: "art", data: { art: node.data } };
+    case "style":
+      return { ...shared, type: "style", data: { style: node.data } };
+  }
 }
 
 function toFlowEdge(edge: Edge): FlowEdge {
@@ -60,10 +66,10 @@ function toFlowEdge(edge: Edge): FlowEdge {
 
 /** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
 export function createFlowMapping() {
-  const nodes = new WeakMap<BoardNode, ArtFlowNode>();
+  const nodes = new WeakMap<BoardNode, BoardFlowNode>();
   const edges = new WeakMap<Edge, FlowEdge>();
   return {
-    nodes(doc: BoardDoc, selected: NodeId | null): Array<ArtFlowNode> {
+    nodes(doc: BoardDoc, selected: NodeId | null): Array<BoardFlowNode> {
       return Object.values(doc.nodes).map((node) => {
         const isSelected = node.id === selected;
         let flow = nodes.get(node);

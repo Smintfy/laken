@@ -1,6 +1,6 @@
 // The board the user works on: the document, what they are looking at, and keeping both in the
 // browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
-import { EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
+import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, NodeId, Viewport } from "./doc.ts";
 import { placeChild, placeRoot } from "./graph.ts";
 import { reduce } from "./reduce.ts";
@@ -8,6 +8,7 @@ import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
 
+/** Only an art node opens: the focus view is its studio. */
 export type BoardView = { mode: "board"; selected: NodeId | null } | { mode: "focus"; node: NodeId };
 
 export interface BoardSnapshot {
@@ -73,7 +74,7 @@ export class BoardStore {
   }
 
   focus(id: NodeId): void {
-    if (this.snapshot.doc.nodes[id]) { this.setView({ mode: "focus", node: id }); }
+    if (this.snapshot.doc.nodes[id]?.kind === "art") { this.setView({ mode: "focus", node: id }); }
   }
 
   /** Back to the board, with the node that was open selected. */
@@ -95,36 +96,64 @@ export class BoardStore {
     return id;
   }
 
-  /**
-   * The node a prompt makes, and the active one from now on: a child of `from` that starts as a
-   * copy of its art with no turn of its own, or an empty root.
-   */
-  branch(from: NodeId | null, title: string): NodeId {
-    if (from === null) {
-      const id = newNodeId();
-      this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoot(this.snapshot.doc), data: { title, source: "", turn: [], unseen: false, preview: null, built: null } } }, id);
-      return id;
-    }
-    const { doc } = this.snapshot;
-    const parent = doc.nodes[from];
-    if (!parent) { throw new Error(`node ${from} is not on the board`); }
+  /** A new style made by hand, with no instructions yet. It becomes the selected node. */
+  addStyle(): NodeId {
     const id = newNodeId();
-    const { source, preview, built, unseen } = parent.data;
-    this.commit({
-      type: "node/add",
-      node: { id, kind: "art", position: placeChild(doc, from), data: { title, source, preview, built, unseen, turn: [] } },
-      edge: { id: newEdgeId(), from: { node: from, port: "art" }, to: { node: id, port: "base" } },
-    }, id);
+    this.commit({ type: "node/add", node: { id, kind: "style", position: placeRoot(this.snapshot.doc), data: { title: DEFAULT_STYLE_TITLE, text: "" } } }, id);
     return id;
   }
 
-  /** A new root with the same art and no history: a fresh conversation starts from it. */
+  /**
+   * The node a prompt makes, and the active one from now on: a child of art `from` that starts as
+   * a copy of its art with no turn of its own, an empty root wired from style `from`, or an empty root.
+   */
+  branch(from: NodeId | null, title: string): NodeId {
+    const { doc } = this.snapshot;
+    const id = newNodeId();
+    const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
+    if (from === null) {
+      this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoot(doc), data: empty } }, id);
+      return id;
+    }
+    const parent = doc.nodes[from];
+    if (!parent) { throw new Error(`node ${from} is not on the board`); }
+    switch (parent.kind) {
+      case "art": {
+        const { source, preview, built, unseen } = parent.data;
+        this.commit({
+          type: "node/add",
+          node: { id, kind: "art", position: placeChild(doc, from), data: { title, source, preview, built, unseen, turn: [] } },
+          edge: { id: newEdgeId(), from: { node: from, port: "art" }, to: { node: id, port: "base" } },
+        }, id);
+        break;
+      }
+      case "style":
+        this.commit({
+          type: "node/add",
+          node: { id, kind: "art", position: placeChild(doc, from), data: empty },
+          edge: { id: newEdgeId(), from: { node: from, port: "style" }, to: { node: id, port: "style" } },
+        }, id);
+        break;
+    }
+    return id;
+  }
+
+  /** A new root with the same art and no history, so a fresh conversation starts from it; or a copy of a style. */
   duplicate(id: NodeId): NodeId {
     const node = this.snapshot.doc.nodes[id];
     if (!node) { throw new Error(`node ${id} is not on the board`); }
     const copy = newNodeId();
-    const { title, source, preview, built } = node.data;
-    this.commit({ type: "node/add", node: { id: copy, kind: "art", position: placeRoot(this.snapshot.doc), data: { title, source, preview, built, turn: [], unseen: source !== "" } } }, copy);
+    const position = placeRoot(this.snapshot.doc);
+    switch (node.kind) {
+      case "art": {
+        const { title, source, preview, built } = node.data;
+        this.commit({ type: "node/add", node: { id: copy, kind: "art", position, data: { title, source, preview, built, turn: [], unseen: source !== "" } } }, copy);
+        break;
+      }
+      case "style":
+        this.commit({ type: "node/add", node: { id: copy, kind: "style", position, data: node.data } }, copy);
+        break;
+    }
     return copy;
   }
 
@@ -161,7 +190,7 @@ export class BoardStore {
     const doc = reduce(this.snapshot.doc, action);
     if (doc === this.snapshot.doc) { return; }
     let { view } = this.snapshot;
-    if (activate !== null) { view = view.mode === "board" ? { mode: "board", selected: activate } : { mode: "focus", node: activate }; }
+    if (activate !== null) { view = view.mode === "focus" && doc.nodes[activate]?.kind === "art" ? { mode: "focus", node: activate } : { mode: "board", selected: activate }; }
     const shown = activeNode(view);
     if (shown !== null && !doc.nodes[shown]) { view = { mode: "board", selected: null }; }
     this.set({ doc, view });

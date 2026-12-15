@@ -68,7 +68,7 @@ export class Studios {
     return {
       read: () => {
         const node = this.store.getSnapshot().doc.nodes[id];
-        return node ? { source: node.data.source } : null;
+        return node?.kind === "art" ? { source: node.data.source } : null;
       },
       write: (patch) => this.store.dispatch({ type: "art/patch", id, patch }),
     };
@@ -78,10 +78,11 @@ export class Studios {
     const { ready, doc } = this.store.getSnapshot();
     if (!ready) { return; }
     for (const node of Object.values(doc.nodes)) {
-      if (node.data.built === null && !this.building.has(node.id)) { this.building.set(node.id, this.acquire(node.id)); }
+      if (node.kind === "art" && node.data.built === null && !this.building.has(node.id)) { this.building.set(node.id, this.acquire(node.id)); }
     }
     for (const [id, lease] of this.building) {
-      if (doc.nodes[id]?.data.built === null) { continue; }
+      const node = doc.nodes[id];
+      if (node?.kind === "art" && node.data.built === null) { continue; }
       this.building.delete(id);
       lease.release();
     }

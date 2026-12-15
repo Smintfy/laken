@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { toEdgeId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, baseEdge, board, id, say } from "./support.ts";
+import { art, baseEdge, board, id, say, style, styleEdge, styled } from "./support.ts";
 
 const doc = board([art("root")], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -18,7 +18,7 @@ test("rename, move and patch change what they name, and return the same board wh
   assert.equal(reduce(doc, { type: "node/move", id: id("a"), position: { x: 0, y: 0 } }), doc);
 
   const patched = reduce(doc, { type: "art/patch", id: id("a"), patch: { source: "x", unseen: true } });
-  assert.deepEqual([patched.nodes[id("a")].data.source, patched.nodes[id("a")].data.unseen, patched.nodes[id("a")].data.title], ["x", true, "a"]);
+  assert.deepEqual(patched.nodes[id("a")], art("a", { source: "x", unseen: true }));
   assert.equal(reduce(doc, { type: "art/patch", id: id("a"), patch: { source: "", unseen: false } }), doc);
 });
 
@@ -27,6 +27,23 @@ test("moving or patching a node that is gone does nothing, because async work ca
   assert.equal(reduce(doc, { type: "art/patch", id: id("gone"), patch: { source: "x" } }), doc);
   assert.equal(reduce(doc, { type: "node/remove", id: id("gone") }), doc);
   assert.equal(reduce(doc, { type: "edge/remove", id: toEdgeId("nope") }), doc);
+});
+
+test("style/patch changes a style, and returns the same board for an art node, a missing one, or equal values", () => {
+  const doc = styled({ text: "16x16" });
+  const patched = reduce(doc, { type: "style/patch", id: id("look"), patch: { title: "Kairosoft", text: "32x32, no outline" } });
+  assert.deepEqual(patched.nodes[id("look")], style("look", { title: "Kairosoft", text: "32x32, no outline" }));
+  assert.equal(reduce(doc, { type: "style/patch", id: id("look"), patch: { title: "look", text: "16x16" } }), doc);
+  assert.equal(reduce(doc, { type: "style/patch", id: id("chef"), patch: { text: "x" } }), doc);
+  assert.equal(reduce(doc, { type: "style/patch", id: id("gone"), patch: { text: "x" } }), doc);
+  assert.equal(reduce(doc, { type: "art/patch", id: id("look"), patch: { source: "x" } }), doc);
+});
+
+test("removing a style keeps the art drawn in it and drops the edge between them", () => {
+  const doc = styled();
+  assert.deepEqual(doc.edges, [styleEdge("look", "chef")]);
+  const next = reduce(doc, { type: "node/remove", id: id("look") });
+  assert.deepEqual([Object.keys(next.nodes), next.edges], [["chef"], []]);
 });
 
 test("node/add wires the new node's base input together with the node", () => {

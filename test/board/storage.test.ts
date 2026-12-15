@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, legacyBoard, parseBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardState } from "../../src/lib/board/storage.ts";
-import { art, baseEdge, board, id, say } from "./support.ts";
+import { art, baseEdge, board, id, say, style, styleEdge, styled } from "./support.ts";
 
 const saved: BoardState = { doc: board([art("a", { turn: [say("user", "hi")] })], [art("b"), "a"]), viewport: null };
 
@@ -73,6 +74,35 @@ test("a node whose lineage points at a missing node is dropped, with everything 
     turns: [],
   });
   assert.deepEqual([board?.nodes.map((n) => n.id), board?.edges], [["a", "d"], [baseEdge("a", "d")]]);
+});
+
+test("a style and the edge into the piece drawn in it are written and read back; a style has no turn", () => {
+  const look = { title: "Kairosoft", text: "16x16, black outline" };
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc: styled(look), viewport: null });
+  assert.deepEqual(writes, {
+    meta: { title: "Untitled", edges: [styleEdge("look", "chef")], viewport: null },
+    nodes: [
+      { id: "look", kind: "style", position: { x: 0, y: 0 }, data: look },
+      { id: "chef", kind: "art", position: { x: 304, y: 0 }, data: { title: "chef", source: "", unseen: false, preview: null, built: null } },
+    ],
+    turns: [{ id: "chef", turn: [] }],
+    remove: [],
+  });
+  assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [] }), {
+    title: "Untitled",
+    edges: [styleEdge("look", "chef")],
+    viewport: null,
+    nodes: [style("look", look), art("chef", {}, { x: 304, y: 0 })],
+  });
+});
+
+test("art drawn in a style that is gone stays, without the edge; a style record that does not fit is dropped", () => {
+  const board = parseBoard({
+    meta: { title: "t", edges: [styleEdge("gone", "a"), styleEdge("bad", "b")], viewport: null },
+    nodes: [stored("a"), stored("b"), { id: "bad", kind: "style", position: { x: 0, y: 0 }, data: { title: "bad", text: 7 } }],
+    turns: [],
+  });
+  assert.deepEqual([board?.nodes.map((n) => n.id), board?.edges], [["a", "b"], []]);
 });
 
 test("no records is no board; a damaged meta record still gives the nodes", () => {

@@ -59,7 +59,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
   const node = useBoardSnapshot().doc.nodes[id];
   const state = useStudioSnapshot(studio);
   const { build, selected, version } = state;
-  const source = node?.data.source ?? "";
+  const source = node?.kind === "art" ? node.data.source : "";
 
   const [mode, setMode] = useState<Mode>("canvas");
   const [panelOpen, setPanelOpen] = useState(true);

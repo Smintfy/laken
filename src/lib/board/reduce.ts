@@ -2,7 +2,7 @@
 // may finish after its node was removed, so moving or patching a missing node does nothing.
 // Anything that would corrupt the document throws.
 import { KINDS } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position, StyleData } from "./doc.ts";
 import { canConnect, dependents } from "./graph.ts";
 
 export type BoardAction =
@@ -11,6 +11,7 @@ export type BoardAction =
   | { type: "node/add"; node: BoardNode; edge?: Edge }
   | { type: "node/move"; id: NodeId; position: Position }
   | { type: "art/patch"; id: NodeId; patch: Partial<ArtData> }
+  | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   /** Takes every dependent with it. */
   | { type: "node/remove"; id: NodeId }
   | { type: "edge/add"; edge: Edge }
@@ -28,6 +29,12 @@ function checkNewEdge(doc: BoardDoc, edge: Edge): void {
 
 function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
   return { ...doc, nodes: { ...doc.nodes, [node.id]: node } };
+}
+
+/** `data` with `patch` applied, or null when the patch changes nothing. */
+function patched<D extends object>(data: D, patch: Partial<D>): D | null {
+  const before = new Map(Object.entries(data));
+  return Object.entries(patch).every(([key, value]) => before.get(key) === value) ? null : { ...data, ...patch };
 }
 
 export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
@@ -53,10 +60,16 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
 
     case "art/patch": {
       const node = doc.nodes[action.id];
-      if (!node || node.kind !== "art") { return doc; }
-      const before = new Map(Object.entries(node.data));
-      if (Object.entries(action.patch).every(([key, value]) => before.get(key) === value)) { return doc; }
-      return withNode(doc, { ...node, data: { ...node.data, ...action.patch } });
+      if (node?.kind !== "art") { return doc; }
+      const data = patched(node.data, action.patch);
+      return data ? withNode(doc, { ...node, data }) : doc;
+    }
+
+    case "style/patch": {
+      const node = doc.nodes[action.id];
+      if (node?.kind !== "style") { return doc; }
+      const data = patched(node.data, action.patch);
+      return data ? withNode(doc, { ...node, data }) : doc;
     }
 
     case "node/remove": {

@@ -1,6 +1,6 @@
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { EMPTY_BOARD, toEdgeId, toNodeId } from "../../src/lib/board/doc.ts";
-import type { ArtData, ArtNode, BoardDoc, Edge } from "../../src/lib/board/doc.ts";
+import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 
 export const id = toNodeId;
@@ -9,8 +9,23 @@ export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0
   return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], unseen: false, preview: null, built: null, ...data } };
 }
 
+export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }): StyleNode {
+  return { id: id(name), kind: "style", position, data: { title: name, text: "", ...data } };
+}
+
+/** The data of art node `nid` on `doc`. Throws for a node of another kind. */
+export function artData(doc: BoardDoc, nid: NodeId): ArtData {
+  const node = doc.nodes[nid];
+  if (node.kind !== "art") { throw new Error(`node ${nid} is a ${node.kind} node`); }
+  return node.data;
+}
+
 export function baseEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}->${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "base" } };
+}
+
+export function styleEdge(from: string, to: string): Edge {
+  return { id: toEdgeId(`${from}~>${to}`), from: { node: id(from), port: "style" }, to: { node: id(to), port: "style" } };
 }
 
 /** A board from `[node, parent?]` pairs, in order. */
@@ -19,6 +34,12 @@ export function board(...entries: Array<[ArtNode, string?]>): BoardDoc {
     (doc, [node, parent]) => reduce(doc, { type: "node/add", node, edge: parent ? baseEdge(parent, node.id) : undefined }),
     EMPTY_BOARD,
   );
+}
+
+/** Style `look` and the piece `chef` drawn in it. */
+export function styled(look: Partial<StyleData> = {}, chef = { x: 304, y: 0 }): BoardDoc {
+  const doc = reduce(EMPTY_BOARD, { type: "node/add", node: style("look", look) });
+  return reduce(doc, { type: "node/add", node: art("chef", {}, chef), edge: styleEdge("look", "chef") });
 }
 
 export const say = (role: "user" | "assistant", text: string, n = text): StudioUIMessage => ({ id: n, role, parts: [{ type: "text", text }] });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFlowMapping } from "../../src/components/board/flow.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
-import { art, board, id } from "./support.ts";
+import { art, board, id, styled } from "./support.ts";
 
 const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
 
@@ -18,7 +18,8 @@ test("a board node becomes a fixed-size flow node with its handles, and its edge
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -3, y: 129, width: 6, height: 6 },
+      { id: "base", type: "target", position: "left", x: -3, y: 85, width: 6, height: 6 },
+      { id: "style", type: "target", position: "left", x: -3, y: 173, width: 6, height: 6 },
       { id: "art", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 },
     ],
     selected: true,
@@ -26,6 +27,27 @@ test("a board node becomes a fixed-size flow node with its handles, and its edge
   });
   assert.deepEqual(mapping.edges(doc), [
     { id: "a->b", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", selectable: false, deletable: false, focusable: false },
+  ]);
+});
+
+test("a style becomes a style flow node with its one output, and its edge into a piece a fixed one", () => {
+  const doc = styled({ text: "16x16" });
+  const mapping = createFlowMapping();
+  const [look] = mapping.nodes(doc, null);
+  assert.deepEqual(look, {
+    id: "look",
+    type: "style",
+    position: { x: 0, y: 0 },
+    data: { style: { title: "look", text: "16x16" } },
+    width: 240,
+    height: 264,
+    measured: { width: 240, height: 264 },
+    handles: [{ id: "style", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 }],
+    selected: false,
+    ariaLabel: "look",
+  });
+  assert.deepEqual(mapping.edges(doc), [
+    { id: "look~>chef", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", selectable: false, deletable: false, focusable: false },
   ]);
 });
 
