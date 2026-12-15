@@ -3,7 +3,7 @@
 import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Hint } from "@/components/editor/hint";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -15,12 +15,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
 import { MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
 import type { Effort, Variations } from "@/lib/agent/config";
-import { MODELS, MODEL_IDS, effortFor } from "@/lib/agent/models";
+import { MODELS, MODEL_IDS, PROVIDERS, effortFor } from "@/lib/agent/models";
 import type { ModelCatalog, ModelId } from "@/lib/agent/models";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
@@ -243,22 +244,27 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                 <ChevronDown />
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="end" className="w-52">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Model</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={model}
-                    onValueChange={(value) => {
-                      const picked = MODEL_IDS.find((id) => id === value);
-                      if (picked) { onDraftChange((d) => ({ ...d, model: picked })); }
-                    }}
-                  >
-                    {MODEL_IDS.map((id) => (
-                      <DropdownMenuRadioItem key={id} value={id} closeOnClick data-testid="model-option" data-model={id}>
-                        {MODELS[id].label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuGroup>
+                <DropdownMenuRadioGroup
+                  value={model}
+                  onValueChange={(value) => {
+                    const picked = MODEL_IDS.find((id) => id === value);
+                    if (picked) { onDraftChange((d) => ({ ...d, model: picked })); }
+                  }}
+                >
+                  {PROVIDERS.map((provider, index) => (
+                    <Fragment key={provider.id}>
+                      {index > 0 && <DropdownMenuSeparator />}
+                      <DropdownMenuGroup data-testid="model-group" data-provider={provider.id}>
+                        <DropdownMenuLabel>{provider.label}</DropdownMenuLabel>
+                        {MODEL_IDS.filter((id) => MODELS[id].provider === provider.id).map((id) => (
+                          <DropdownMenuRadioItem key={id} value={id} closeOnClick data-testid="model-option" data-model={id}>
+                            {MODELS[id].label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    </Fragment>
+                  ))}
+                </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
             {choice !== null && effort !== undefined && (

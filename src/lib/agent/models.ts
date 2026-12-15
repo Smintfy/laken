@@ -4,7 +4,12 @@ import { z } from "zod";
 import { AGENT, EFFORTS } from "./config.ts";
 import type { Effort } from "./config.ts";
 
-export type Provider = "anthropic" | "openrouter";
+/** In the order the model menu groups them, with the name it gives each. */
+export const PROVIDERS = [
+  { id: "anthropic", label: "Anthropic" },
+  { id: "openrouter", label: "OpenRouter" },
+] as const;
+export type Provider = (typeof PROVIDERS)[number]["id"];
 
 /**
  * Claude's key stays "claude" whatever model LAKEN_MODEL names, so moving to a newer Claude never
