@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Lock, Plus, RefreshCw, TriangleAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
 import type { PromptDraft } from "@/components/studio/chat-composer";
@@ -33,7 +33,7 @@ import { BoardCanvas } from "./board-canvas";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
+import { getBoard, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
@@ -62,6 +62,11 @@ export function BoardPage() {
 }
 
 function ProjectBoard({ projects }: { projects: OpenProjects }) {
+  const { current, storage } = projects;
+  useEffect(() => {
+    // A project kept in the page only has no address worth keeping, so the one asked for stays.
+    if (storage === "ok") { showInAddress(current); }
+  }, [current, storage]);
   const snapshot = useBoardSnapshot();
   if (!snapshot.ready) { return <BoardLoading />; }
   return <LoadedBoard snapshot={snapshot} projects={projects} />;

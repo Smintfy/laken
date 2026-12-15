@@ -6,7 +6,7 @@ import { createBoard } from "@/lib/board/board";
 import type { Board } from "@/lib/board/board";
 import type { NodeId } from "@/lib/board/doc";
 import { Projects } from "@/lib/board/projects";
-import type { ProjectsSnapshot } from "@/lib/board/projects";
+import type { ProjectId, ProjectsSnapshot } from "@/lib/board/projects";
 import type { Run } from "@/lib/board/runs";
 import { idbProjects } from "@/lib/board/storage-idb";
 import type { BoardSnapshot } from "@/lib/board/store";
@@ -14,6 +14,9 @@ import { createEngineClient } from "@/lib/engine/runtime/spawn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
 let projects: Projects | undefined;
+
+/** The query parameter that names the open project, so a reload or a bookmark opens it. */
+const PROJECT_PARAM = "project";
 
 /**
  * The page's projects. Their boards hold the open chats and share one engine worker, so there is
@@ -23,9 +26,18 @@ let projects: Projects | undefined;
 export function getProjects(): Projects {
   if (projects === undefined) {
     const client = createEngineClient();
-    projects = new Projects(idbProjects(), (storage) => createBoard({ storage, client }));
+    const wanted = new URLSearchParams(window.location.search).get(PROJECT_PARAM);
+    projects = new Projects(idbProjects(), (storage) => createBoard({ storage, client }), wanted);
   }
   return projects;
+}
+
+/** Puts project `id` in the address, keeping the rest of it. Replaced, not pushed: Back does not step through projects. */
+export function showInAddress(id: ProjectId): void {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get(PROJECT_PARAM) === id) { return; }
+  url.searchParams.set(PROJECT_PARAM, id);
+  window.history.replaceState(null, "", url);
 }
 
 export function useProjects(): ProjectsSnapshot {

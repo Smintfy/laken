@@ -100,15 +100,15 @@ function when(subscribe: (listener: () => void) => () => void, check: () => bool
   });
 }
 
-/** The projects over `storage`. Every board shares one engine client. */
-function over(storage: ProjectsStorage): Projects {
+/** The projects over `storage`, with project `wanted` asked for. Every board shares one engine client. */
+function over(storage: ProjectsStorage, wanted: string | null = null): Projects {
   const { client } = inProcessClient();
-  return new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }));
+  return new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }), wanted);
 }
 
 /** The projects over `storage`, once storage has answered. */
-async function opened(storage: ProjectsStorage): Promise<Projects> {
-  const projects = over(storage);
+async function opened(storage: ProjectsStorage, wanted: string | null = null): Promise<Projects> {
+  const projects = over(storage, wanted);
   await when(projects.subscribe, () => projects.getSnapshot().status === "open");
   return projects;
 }
@@ -139,6 +139,13 @@ test("opens the project open last, or the first in the list when that one is gon
   assert.deepEqual([shown(remembered).current, shown(remembered).projects.map((p) => p.id)], ["nine", ["two", "nine", "ten", "u1", "u2"]]);
   const gone = await opened(memory(entries, "deleted").storage);
   assert.equal(shown(gone).current, "two");
+});
+
+test("the project asked for opens when it is listed; else the one open last, else the first in the list", async () => {
+  const asked = await opened(memory(games, "b").storage, "c");
+  const unknown = await opened(memory(games, "b").storage, "zzz");
+  const neither = await opened(memory(games, "gone").storage, "zzz");
+  assert.deepEqual([shown(asked).current, shown(unknown).current, shown(neither).current], ["c", "b", "a"]);
 });
 
 test("a new project is an empty Untitled board, listed, opened and remembered", async () => {

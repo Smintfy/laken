@@ -129,14 +129,15 @@ export class Projects {
     outdated: () => this.giveUp(),
   };
 
-  constructor(storage: ProjectsStorage, makeBoard: (storage: BoardStorage) => Board) {
+  /** The project that opens first is `wanted` when it is listed, else the one open last in this browser, else the first in the list. */
+  constructor(storage: ProjectsStorage, makeBoard: (storage: BoardStorage) => Board, wanted: string | null) {
     this.storage = storage;
     this.makeBoard = makeBoard;
     storage.open(this.events).then(
       (projects) => {
         if (this.phase.status === "outdated") { return; }
         const last = storage.lastOpen();
-        const current = projects.find((p) => p.id === last) ?? listOrder(projects)[0];
+        const current = projects.find((p) => p.id === wanted) ?? projects.find((p) => p.id === last) ?? listOrder(projects)[0];
         this.phase = { status: "open", listed: new Map(projects.map((p) => [p.id, p.title])), current: current.id, storage: "ok", boardStorage: (id) => storage.board(id) };
         storage.watch(() => this.reconcile());
         this.publish();
