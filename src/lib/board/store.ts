@@ -9,8 +9,11 @@ import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
 
-/** Only an art node opens: the focus view is its studio. */
-export type BoardView = { mode: "board"; selected: NodeId | null } | { mode: "focus"; node: NodeId };
+/**
+ * Only an art node opens: the focus view is its studio. `made` is what a prompt of several just
+ * made, which the board brings into sight along with the selected node.
+ */
+export type BoardView = { mode: "board"; selected: NodeId | null; made?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
 export interface BoardSnapshot {
   /** The stored board has been read. Nothing can change before then. */
@@ -141,7 +144,7 @@ export class BoardStore {
       node: { id: ids[i], kind: "art", position, data },
       edge: link ? { id: newEdgeId(), from: link.from, to: { node: ids[i], port: link.input } } : undefined,
     }));
-    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from });
+    this.commit(adds, ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from, made: ids });
     return ids;
   }
 

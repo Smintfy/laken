@@ -79,12 +79,12 @@ test("a branch of several children is made in one change, below the parent's chi
   const copy = { title: "make it orange", source: "s", preview, built: { assets: 1, errors: 0 }, unseen: true, turn: [] };
   assert.deepEqual(kids.map((k) => [node(k).position, node(k).data]), [[{ x: 304, y: 296 }, copy], [{ x: 304, y: 592 }, copy], [{ x: 304, y: 888 }, copy]]);
   assert.deepEqual(store.getSnapshot().doc.edges.slice(1).map((e) => [e.from, e.to]), kids.map((k) => [{ node: "root", port: "art" }, { node: k, port: "base" }]));
-  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: "root" }, 1]);
+  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: "root", made: kids }, 1]);
 
   store.focus(id("kid"));
   const hats = store.branch(id("kid"), "a hat", 2);
   assert.deepEqual(hats.map((h) => node(h).position), [{ x: 608, y: -148 }, { x: 608, y: 148 }]);
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "kid" });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: "kid", made: hats });
 });
 
 test("a branch of several new pieces is a column of unlinked roots, and nothing becomes selected", async () => {
@@ -92,7 +92,7 @@ test("a branch of several new pieces is a column of unlinked roots, and nothing 
   const cats = store.branch(null, "a cat", 2);
   const blank = { title: "a cat", source: "", turn: [], unseen: false, preview: null, built: null };
   assert.deepEqual(cats.map((c) => [node(c).position, node(c).data]), [[{ x: 0, y: 296 }, blank], [{ x: 0, y: 592 }, blank]]);
-  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: null }]);
+  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: null, made: cats }]);
 });
 
 test("addArt and duplicate make roots; their art is unseen when there is any", async () => {

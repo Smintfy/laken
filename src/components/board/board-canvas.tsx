@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button";
 import { NODE_SIZE, toNodeId } from "@/lib/board/doc";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
 import { dependents } from "@/lib/board/graph";
-import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
@@ -33,6 +32,8 @@ const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
 
 /** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
+/** Room kept around nodes brought into sight, in board units. */
+const REVEAL_MARGIN = 32;
 const DELETE_KEYS = ["Delete", "Backspace"];
 
 function deleteWarning(kind: NodeKind, dependentCount: number): string {
@@ -107,21 +108,23 @@ function Canvas() {
 
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
-  const active = activeNode(view);
-  const reveal = useEffectEvent((id: NodeId) => {
-    const node = store.getSnapshot().doc.nodes[id];
-    if (!node || width === 0 || height === 0) { return; }
+  const measured = width > 0 && height > 0;
+  /** Pans until all of `ids` are on screen, zooming out only as far as that takes. */
+  const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
+    const { nodes: all } = store.getSnapshot().doc;
+    const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
+    if (at.length === 0) { return; }
+    const left = Math.min(...at.map((p) => p.x)), top = Math.min(...at.map((p) => p.y));
+    const right = Math.max(...at.map((p) => p.x)) + NODE_SIZE.width, bottom = Math.max(...at.map((p) => p.y)) + NODE_SIZE.height;
     const { x, y, zoom } = flow.getViewport();
-    const left = node.position.x * zoom + x;
-    const top = node.position.y * zoom + y;
-    const inside = left >= 0 && top >= 0 && left + NODE_SIZE.width * zoom <= width && top + NODE_SIZE.height * zoom <= height;
-    if (!inside) {
-      void flow.setCenter(node.position.x + NODE_SIZE.width / 2, node.position.y + NODE_SIZE.height / 2, { zoom, duration: 300 });
-    }
+    if (left * zoom + x >= 0 && top * zoom + y >= 0 && right * zoom + x <= width && bottom * zoom + y <= height) { return; }
+    const fit = Math.min(zoom, width / (right - left + 2 * REVEAL_MARGIN), height / (bottom - top + 2 * REVEAL_MARGIN));
+    void flow.setCenter((left + right) / 2, (top + bottom) / 2, { zoom: fit, duration: 300 });
   });
   useEffect(() => {
-    if (active !== null) { reveal(active); }
-  }, [active]);
+    // The board has no size until React Flow measures it, which can be after the first render.
+    if (view.mode === "board" && measured) { reveal([...(view.selected === null ? [] : [view.selected]), ...(view.made ?? [])]); }
+  }, [view, measured]);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || handlesOwnKeys(event.target)) { return; }
