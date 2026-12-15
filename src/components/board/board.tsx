@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { modelCatalog } from "@/components/studio/use-models";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -35,7 +36,7 @@ import { BoardCanvas } from "./board-canvas";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
+import { getBoard, getProjects, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
@@ -50,6 +51,9 @@ const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: 
 
 export function BoardPage() {
   const projects = useProjects();
+  const open = projects.status === "open";
+  // Here and not per project: an outside agent steers whichever project is open, and opens others.
+  useEffect(() => (open ? connectSteering({ projects: getProjects(), catalog: modelCatalog }) : undefined), [open]);
   switch (projects.status) {
     case "loading":
       return <BoardLoading />;
@@ -128,8 +132,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
   // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
-  // Here and not in BoardPage: an outside agent steers the board only once it is loaded.
-  useEffect(() => connectSteering(getBoard()), []);
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
 

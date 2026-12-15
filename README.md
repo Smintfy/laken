@@ -28,7 +28,7 @@ Claude Code can steer the board in your browser through an MCP server that Laken
 2. Open Laken in your browser and keep the tab open. The agent steers the board in that tab, and you see each change as it happens.
 3. Start Claude Code in this folder. It reads `.mcp.json`, which points at `http://localhost:3001/api/mcp`. If Laken runs on another port, set `LAKEN_URL`, for example `LAKEN_URL=http://localhost:3000 claude`. From another folder, add the server with `claude mcp add --transport http laken http://localhost:3001/api/mcp`.
 
-The agent can read the board, send prompts from a node as you do at the composer, look at the previews and source of art nodes (zoomed into a region, or as rows of palette keys), write styles, duplicate and remove nodes, and select or open nodes for you. Each prompt spends your Anthropic credits, as a prompt you send does.
+The agent can read the board, send prompts from a node as you do at the composer, look at the previews and source of art nodes (zoomed into a region, or as rows of palette keys), write styles, duplicate and remove nodes, and select or open nodes for you. It works on the project open in the tab, and can open another of your projects. A prompt goes to Claude Opus unless the agent names another model from the composer's menu. Each prompt spends your credits with that model's provider (Anthropic or OpenRouter), as a prompt you send does.
 
 When several Laken tabs are open, only one is steered: the one you focused last.
 

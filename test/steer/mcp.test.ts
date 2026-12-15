@@ -9,6 +9,7 @@ import { refuseUnlessLocal, refuseUnlessTab, serveAnswer } from "../../src/lib/s
 import { steerMcpHandler } from "../../src/lib/steer/mcp.ts";
 import { answerUrls, createTabAgent } from "../../src/lib/steer/tab.ts";
 import { say, setup, writeArt } from "../board/chat.ts";
+import { deskOf } from "./desk.ts";
 import { sseData } from "./sse.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
@@ -47,7 +48,7 @@ test("the endpoint lists the seven tools with no tab open, and a call then says 
   const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
   const listed = z.object({ tools: z.array(z.object({ name: z.string(), annotations: z.object({}).loose() })) });
   const { tools } = await rpc(handler, { method: "tools/list", params: {}, result: listed });
-  assert.deepEqual(tools.map((t) => t.name), ["read_board", "prompt", "look", "write_style", "duplicate", "remove", "show"]);
+  assert.deepEqual(tools.map((t) => t.name), ["read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show"]);
   assert.deepEqual(tools.find((t) => t.name === "remove")?.annotations, { readOnlyHint: false, destructiveHint: true });
   assert.deepEqual(read(await callTool(handler, "read_board", {})), {
     error: true,
@@ -62,13 +63,13 @@ test("a prompt and a look go through the endpoint to the tab's board and come ba
   const closed = new AbortController();
   const stream = hub.connect(new Request("http://localhost:3001/api/steer", { signal: closed.signal }));
   if (!stream.body) { throw new Error("the stream has no body"); }
-  const agent = createTabAgent(board, async (message) => { hub.receive(JSON.stringify(message)); });
+  const agent = createTabAgent(deskOf([board]), async (message) => { hub.receive(JSON.stringify(message)); });
   const frames = sseData(stream.body);
   void (async () => { for await (const data of frames) { void agent(data); } })();
 
   const prompted = read(await callTool(handler, "prompt", { from: null, text: "a slime", wait_seconds: 5 }));
   const [id] = Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
-  assert.deepEqual(prompted, { error: false, content: [`Made 1 node: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nClaude: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
+  assert.deepEqual(prompted, { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nClaude: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
 
   const looked = read(await callTool(handler, "look", { nodes: [id], source: true }, true));
   assert.deepEqual(looked.content.at(-1), `art.js:\n   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")`);

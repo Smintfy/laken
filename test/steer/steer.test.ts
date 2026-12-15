@@ -5,13 +5,16 @@ import type { NodeId } from "../../src/lib/board/doc.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
+import type { Desk } from "../../src/lib/steer/steer.ts";
+import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
 import { say, setup, until, writeArt } from "../board/chat.ts";
+import { deskOf } from "./desk.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 const DESK = `sprite("desk", "44\\n44")`;
 
-/** Runs a call as the tab does: parsed off the wire, then steered. */
-const call = (board: Board, tool: string, input: object) => steer(board, parseCall({ tool, input }));
+/** Runs a call as the tab does: parsed off the wire, then steered, on `board` as the one project or on a desk of several. */
+const call = (on: Board | Desk, tool: string, input: object) => steer("projects" in on ? on : deskOf([on]), parseCall({ tool, input }));
 
 /** A result as the agent reads it: each text block, each image as its type and the start of its data. */
 const read = (result: SteerResult) => ({
@@ -36,18 +39,46 @@ test("a prompt of two makes two nodes in sight, waits for Claude, and reports ea
   assert.deepEqual(read(result), {
     error: false,
     content: [
-      `Made 2 nodes: ${made.join(", ")}.`,
+      `Made 2 nodes with Claude Opus 5.5: ${made.join(", ")}.`,
       ...made.flatMap((id) => [`art ${id} "a slime": done. 1 assets, 0 errors.\nClaude: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"]),
     ],
   });
   assert.deepEqual([board.store.getSnapshot().view, board.runs.getSnapshot().size], [{ mode: "board", selected: [], reveal: made }, 0]);
 });
 
+test("a prompt goes to the model named, at the effort asked for when the model offers it, and says when it does not", async () => {
+  const board = await setup(writeArt(SLIME), say("A red slime."), writeArt(SLIME), say("A red slime."));
+  const catalog = { ...STATIC_CATALOG, "openai/gpt-6-luna": { efforts: ["low", "medium", "high"], default: "medium" } } as const;
+  const desk = deskOf([board], catalog);
+  const lacking = read(await call(desk, "prompt", { from: null, text: "a slime", model: "openai/gpt-6-luna", effort: "max", wait_seconds: 5 }));
+  const [first] = nodeIds(board);
+  assert.deepEqual(lacking.content[0], `Made 1 node with GPT-6 Luna: ${first}.\nGPT-6 Luna does not offer effort max, so it ran at effort medium.`);
+  assert.deepEqual(board.requests[0].at(-1)?.metadata, { model: "openai/gpt-6-luna", effort: "medium" });
+  const offered = read(await call(desk, "prompt", { from: null, text: "a slime", effort: "low", wait_seconds: 5 }));
+  const second = nodeIds(board)[1];
+  assert.deepEqual(offered.content[0], `Made 1 node with Claude Opus 5.5: ${second}.`);
+  assert.deepEqual(board.requests[2].at(-1)?.metadata, { model: "claude", effort: "low" });
+});
+
+test("read_board lists the projects, and open_project opens another one for the tools to work on", async () => {
+  const [game, other] = [await setup(), await setup()];
+  game.store.addArt({ title: "a desk", source: DESK });
+  const desk = deskOf([game, other]);
+  const board = read(await call(desk, "read_board", {}));
+  assert.equal(board.content[0].split("\n")[0], `Projects: "Untitled" p0 (open), "Untitled" p1.`);
+  assert.deepEqual(read(await call(desk, "open_project", { id: "p9" })), { error: true, content: ["Project p9 is not one of the user's projects. Call read_board for the projects there are."] });
+  const opened = read(await call(desk, "open_project", { id: "p1" }));
+  assert.deepEqual([desk.open(), opened.content[0].split("\n").slice(0, 2)], [1, [`Projects: "Untitled" p0, "Untitled" p1 (open).`, `Board "Untitled": no nodes yet. Saved.`]]);
+  await call(desk, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
+  assert.deepEqual([nodeIds(game).length, nodeIds(other).length], [1, 1]);
+  other.runs.stop(nodeIds(other)[0]);
+});
+
 test("a prompt that outlasts its wait reports the node still working, and the run goes on", async () => {
   const board = await setup("hang");
   const result = await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 1 });
   const [id] = nodeIds(board);
-  assert.deepEqual(read(result), { error: false, content: [`Made 1 node: ${id}.`, `art ${id} "a slime": working. 0 assets, 0 errors.\nStill working. Call look with wait_seconds to wait for it.`] });
+  assert.deepEqual(read(result), { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": working. 0 assets, 0 errors.\nStill working. Call look with wait_seconds to wait for it.`] });
   assert.equal(board.runs.getSnapshot().get(id)?.state.status, "working");
 
   assert.deepEqual(read(await call(board, "prompt", { from: id, text: "bigger" })), { error: true, content: [`Laken could not do this: node ${id} is still working.`] });
@@ -151,6 +182,7 @@ test("read_board gives the board as an outline: what the user sees, then each no
   assert.deepEqual(read(await call(board, "read_board", {})), {
     error: false,
     content: [[
+      `Projects: "Untitled" p0 (open).`,
       `Board "Untitled": 4 nodes. Saved.`,
       `Selected: ${kid}.`,
       `style ${look} "Kairosoft": "16x16"`,

@@ -3,7 +3,9 @@
 // its board (steer.ts) and answers with what the agent reads. Both sides import this module.
 import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema } from "../board/doc.ts";
+import { projectIdSchema } from "../board/projects.ts";
 
 /** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
 const MAX_WAIT_SECONDS = 240;
@@ -11,28 +13,42 @@ const MAX_WAIT_SECONDS = 240;
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
+const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 /** Every tool the outside agent sees. The server registers each one; steer.ts runs each one. */
 export const STEER_TOOLS = {
   read_board: {
     description:
-      "Read the user's Laken board: its title, whether it is saved, what the user has selected or open, and one line per node " +
-      "with its id, kind, title, style, the nodes it uses, build counts and status. Art nodes are listed under the node they were " +
-      "made from. Call this first: the other tools take the ids it gives.",
+      "Read the user's Laken board: the user's projects, each a board of its own, and which one is open; then the open board's " +
+      "title, whether it is saved, what the user has selected or open, and one line per node with its id, kind, title, style, the " +
+      "nodes it uses, build counts and status. Art nodes are listed under the node they were made from. Call this first: the other " +
+      "tools take the ids it gives, and work on the open project.",
     input: z.object({}),
     annotations: { readOnlyHint: true },
   },
+  open_project: {
+    description:
+      "Open another of the user's projects in the Laken tab, as the project menu does, so the other tools work on its board. " +
+      "Runs in the project left keep going. Returns the board opened, as read_board does.",
+    input: z.object({ id: projectIdSchema.describe("A project id, as read_board gives it.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
   prompt: {
     description:
-      "Send a prompt to Laken's Claude, as the user does at the composer. It makes 1 to 4 new art nodes and never changes an existing " +
-      "one. Each node is its own run, paid from the user's Anthropic account. A node still working cannot be prompted from. The call " +
+      "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
+      "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
+      "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for Laken's Claude, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it.",
     input: z.object({
       from: node.nullable().describe("An art node to build on (its art and conversation carry over), a style node to draw a new piece in, or null for a new piece."),
       text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
       attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes to bring in: art nodes for Claude to use, and at most one style.`),
-      effort: z.enum(EFFORTS).optional().describe("How hard Laken's Claude thinks. Higher is slower and costs more. Laken's default when left out."),
+      model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
+      effort: z.enum(EFFORTS).optional().describe(
+        "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
+        "model's default, and the answer says so. The model's default when left out.",
+      ),
       variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own take on the prompt. 1 when left out."),
       wait_seconds: wait(120).describe("How long to wait for the new nodes before answering."),
     }),

@@ -1,12 +1,12 @@
-// The tab's end of the wire: it runs each call the server sends against this page's board and
+// The tab's end of the wire: it runs each call the server sends against this page's projects and
 // posts back what came of it.
-import type { Board } from "../board/board.ts";
 import { parseCall, toTabSchema } from "./contract.ts";
 import type { FromTab, SteerCall, SteerResult } from "./contract.ts";
 import { steer } from "./steer.ts";
+import type { Desk } from "./steer.ts";
 
 /** What this tab makes of one call off the wire. */
-function answer(board: Board, raw: unknown): Promise<SteerResult> {
+function answer(desk: Desk, raw: unknown): Promise<SteerResult> {
   let call: SteerCall;
   try {
     call = parseCall(raw);
@@ -16,14 +16,14 @@ function answer(board: Board, raw: unknown): Promise<SteerResult> {
       isError: true,
     });
   }
-  return steer(board, call);
+  return steer(desk, call);
 }
 
-/** Runs each frame of the server's stream on `board` and posts its result. Without the browser, so tests can drive it. */
-export function createTabAgent(board: Board, post: (message: FromTab) => Promise<void>): (data: string) => Promise<void> {
+/** Runs each frame of the server's stream on `desk` and posts its result. Without the browser, so tests can drive it. */
+export function createTabAgent(desk: Desk, post: (message: FromTab) => Promise<void>): (data: string) => Promise<void> {
   return async (data) => {
     const { id, call } = toTabSchema.parse(JSON.parse(data));
-    await post({ id, result: await answer(board, call) });
+    await post({ id, result: await answer(desk, call) });
   };
 }
 
@@ -81,14 +81,14 @@ function unanswered(error: unknown) {
 }
 
 /**
- * Steers `board` from the server's calls while this tab holds the Web Lock, so one tab per browser
+ * Steers `desk` from the server's calls while this tab holds the Web Lock, so one tab per browser
  * is steered however many are open. A tab takes the lock when it gains focus and queues for it
  * otherwise. Returns the cleanup for useEffect.
  */
-export function connectSteering(board: Board): () => void {
+export function connectSteering(desk: Desk): () => void {
   if (!LOCAL_HOSTS.has(location.hostname)) { return () => {}; }
   const answerTo = answerUrls(new URL(location.href));
-  const agent = createTabAgent(board, (message) => post(answerTo, message));
+  const agent = createTabAgent(desk, (message) => post(answerTo, message));
   let attempt: Attempt | null = null;
 
   function end() {

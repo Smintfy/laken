@@ -5,10 +5,13 @@ import { ART_FILE } from "../agent/config.ts";
 import { asciiDump, numbered, previewAssets } from "../agent/execute.ts";
 import type { StudioHost } from "../agent/execute.ts";
 import { buildReport } from "../agent/report.ts";
+import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
+import type { ModelCatalog } from "../agent/models.ts";
 import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
 import type { ArtNode, BoardDoc, NodeId } from "../board/doc.ts";
+import type { Projects } from "../board/projects.ts";
 import type { Runs } from "../board/runs.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import { mainAsset } from "../studio/selection.ts";
@@ -16,6 +19,13 @@ import type { SteerCall, SteerInput, SteerResult } from "./contract.ts";
 import { artHeader, artStatus, named, outline, plural, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
+
+/** What the tools work on: the tab's projects, the open one's board above all, and what each model offers. */
+export interface Desk {
+  projects: Pick<Projects, "current" | "getSnapshot" | "switchTo">;
+  /** The efforts each model offers. */
+  catalog: () => Promise<ModelCatalog>;
+}
 /** What look shows of each art node. prompt shows its new nodes' main assets as images, without the source. */
 type Want = Pick<SteerInput<"look">, "assets" | "region" | "frame" | "as"> & { source: boolean };
 
@@ -119,24 +129,60 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
   return each.flat();
 }
 
-async function run(board: Board, call: SteerCall): Promise<SteerResult> {
+/** `board` once it has loaded: a project opened just now is still reading its board. */
+function loaded(board: Board): Promise<Board> {
+  const ready = () => board.store.getSnapshot().ready;
+  if (ready()) { return Promise.resolve(board); }
+  return new Promise((resolve) => {
+    const stop = board.store.subscribe(() => {
+      if (!ready()) { return; }
+      stop();
+      resolve(board);
+    });
+  });
+}
+
+/** The projects, then the open board, as read_board gives them. */
+function boardOutline(desk: Desk, board: Board): string {
+  const projects = desk.projects.getSnapshot();
+  const listed = projects.status === "open"
+    ? [`Projects: ${projects.projects.map((p) => `${JSON.stringify(p.title)} ${p.id}${p.id === projects.current ? " (open)" : ""}${projects.working.has(p.id) ? " (at work)" : ""}`).join(", ")}.`]
+    : [];
+  return [...listed, outline(board.store.getSnapshot(), board.runs.getSnapshot())].join("\n");
+}
+
+async function run(desk: Desk, call: SteerCall): Promise<SteerResult> {
+  const board = await loaded(desk.projects.current());
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
   switch (call.tool) {
     case "read_board":
-      return answer(outline(store.getSnapshot(), runs.getSnapshot()));
+      return answer(boardOutline(desk, board));
+
+    case "open_project": {
+      const { id } = call.input;
+      const projects = desk.projects.getSnapshot();
+      if (projects.status !== "open" || !projects.projects.some((p) => p.id === id)) {
+        return refuse(`Project ${id} is not one of the user's projects. Call read_board for the projects there are.`);
+      }
+      desk.projects.switchTo(id);
+      return answer(boardOutline(desk, await loaded(desk.projects.current())));
+    }
 
     case "prompt": {
-      const { from, text: prompt, attached = [], effort, variations, wait_seconds } = call.input;
+      const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, wait_seconds } = call.input;
       const refused = missing(doc, from === null ? [] : [from]);
       if (refused) { return refused; }
       const problem = attachedProblem(doc, from, attached);
       if (problem !== null) { return refuse(`The prompt was not sent: ${problem}.`); }
-      const made = runs.prompt(from, { text: prompt, attached, effort, variations });
+      const { label } = MODELS[model];
+      const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);
+      const made = runs.prompt(from, { text: prompt, attached, model, effort: runsAt, variations });
       await settled(runs, made, wait_seconds);
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
-      return { content: [text([`Made ${plural(made.length, "node")}${origin}: ${made.join(", ")}.`]), ...(await reports(board, made, { source: false }))] };
+      const lacking = effort !== undefined && runsAt !== effort ? [`${label} does not offer effort ${effort}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
+      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, { source: false }))] };
     }
 
     case "look": {
@@ -204,10 +250,10 @@ async function run(board: Board, call: SteerCall): Promise<SteerResult> {
   }
 }
 
-/** Runs `call` on the board. Never throws: a call the board refuses is an error result that says why. */
-export async function steer(board: Board, call: SteerCall): Promise<SteerResult> {
+/** Runs `call` on the open project's board. Never throws: a call the board refuses is an error result that says why. */
+export async function steer(desk: Desk, call: SteerCall): Promise<SteerResult> {
   try {
-    return await run(board, call);
+    return await run(desk, call);
   } catch (error) {
     return refuse(`Laken could not do this: ${error instanceof Error ? error.message : String(error)}.`);
   }
