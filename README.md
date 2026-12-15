@@ -30,7 +30,9 @@ Claude Code can steer the board in your browser through an MCP server that Laken
 
 The agent can read the board, send prompts from a node as you do at the composer, look at the previews and source of art nodes, write styles, duplicate and remove nodes, and select or open nodes for you. Each prompt spends your Anthropic credits, as a prompt you send does.
 
-When several Laken tabs are open, only one is steered: the one you focused last. Both endpoints answer only requests from this machine, so a deployed Laken refuses them.
+When several Laken tabs are open, only one is steered: the one you focused last.
+
+Both endpoints answer only requests that name this machine, so a deployed Laken refuses them. Those checks read request headers, which another computer can fake, so `pnpm dev` listens on `127.0.0.1` only. `pnpm dev -H 0.0.0.0` opens the server to your network again, and with it the board and your Anthropic credits to anyone on that network.
 
 ## Learn More
 
