@@ -18,18 +18,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { toggleAttached } from "@/lib/board/attach";
-import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import type { NodeId } from "@/lib/board/doc";
+import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
+import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
@@ -49,13 +49,13 @@ export function BoardPage() {
   const projects = useProjects();
   if (projects.status === "loading") { return <BoardLoading />; }
   // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
-  return <ProjectBoard key={projects.current} />;
+  return <ProjectBoard key={projects.current} projects={projects} />;
 }
 
-function ProjectBoard() {
+function ProjectBoard({ projects }: { projects: OpenProjects }) {
   const snapshot = useBoardSnapshot();
   if (!snapshot.ready) { return <BoardLoading />; }
-  return <LoadedBoard snapshot={snapshot} />;
+  return <LoadedBoard snapshot={snapshot} projects={projects} />;
 }
 
 function BoardLoading() {
@@ -66,7 +66,7 @@ function BoardLoading() {
   );
 }
 
-function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
+function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects: OpenProjects }) {
   const { store } = getBoard();
   // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -141,23 +141,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
               </ToggleGroup>
             )}
           </div>
-          <Input
-            value={doc.title}
-            aria-label="Board title"
-            data-testid="board-title"
-            placeholder={DEFAULT_BOARD_TITLE}
-            spellCheck={false}
-            autoComplete="off"
-            className="w-72"
-            onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
-            onBlur={() => {
-              if (doc.title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
-              store.seal();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
-            }}
-          />
+          <ProjectMenu title={doc.title} projects={projects} />
         </header>
         {problem !== null && (
           <div className="shrink-0 border-b p-2">
