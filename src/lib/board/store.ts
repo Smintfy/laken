@@ -15,10 +15,10 @@ import type { BoardState, BoardStorage } from "./storage.ts";
 
 /**
  * Only an art node opens: the focus view is its studio. On the board any number of nodes are
- * selected, each once. `made` is what an action of several just made, which the board brings into
- * sight along with a node selected alone.
+ * selected, each once. `reveal` is what an action of several just made or moved, which the board
+ * brings into sight along with a node selected alone.
  */
-export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; made?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
+export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
 export interface BoardSnapshot {
   /** The stored board has been read. Nothing can change before then. */
@@ -46,7 +46,7 @@ function activating(view: BoardView, id: NodeId, kind: NodeKind): BoardView {
   return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: [id] };
 }
 
-/** Whether two views show the same: the same open node, or the same nodes selected. What was made does not count. */
+/** Whether two views show the same: the same open node, or the same nodes selected. What the board brings into sight does not count. */
 function sameView(a: BoardView, b: BoardView): boolean {
   if (a.mode === "focus") { return b.mode === "focus" && a.node === b.node; }
   if (b.mode === "focus" || a.selected.length !== b.selected.length) { return false; }
@@ -61,8 +61,8 @@ function sameView(a: BoardView, b: BoardView): boolean {
 function surviving(view: BoardView, doc: BoardDoc): BoardView {
   const on = (id: NodeId) => doc.nodes[id] !== undefined;
   if (view.mode === "focus") { return on(view.node) ? view : { mode: "board", selected: [] }; }
-  if (view.selected.every(on) && (view.made ?? []).every(on)) { return view; }
-  return { mode: "board", selected: view.selected.filter(on), ...(view.made && { made: view.made.filter(on) }) };
+  if (view.selected.every(on) && (view.reveal ?? []).every(on)) { return view; }
+  return { mode: "board", selected: view.selected.filter(on), ...(view.reveal && { reveal: view.reveal.filter(on) }) };
 }
 
 /** What the board showed at one time, kept for undo and redo to go back to. */
@@ -103,7 +103,7 @@ function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
 
 /**
  * The view undo and redo leave the user on: the board, with what was selected then, a node that
- * was open counting as selected. It has no `made`: going back is not making something new to bring
+ * was open counting as selected. It has no `reveal`: going back is not making something new to bring
  * into sight.
  */
 function restoredView(then: BoardView): BoardView {
@@ -256,7 +256,7 @@ export class BoardStore {
       node: { id: ids[i], kind: "art", position, data },
       edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
-    this.commit(adds, "step", ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], made: ids });
+    this.commit(adds, "step", ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], reveal: ids });
     return ids;
   }
 
@@ -280,7 +280,7 @@ export class BoardStore {
       edges: doc.edges.filter((e) => e.to.node === id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
     }));
     const made = [...new Set(ids)].map(copied);
-    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { made }) });
+    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { reveal: made }) });
     return made;
   }
 

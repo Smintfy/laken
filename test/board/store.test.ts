@@ -80,12 +80,12 @@ test("a branch of several children is made in one change, below the parent's chi
   const copy = { title: "make it orange", source: "s", preview, built: { assets: 1, errors: 0 }, unseen: true, turn: [] };
   assert.deepEqual(kids.map((k) => [node(k).position, node(k).data]), [[{ x: 304, y: 296 }, copy], [{ x: 304, y: 592 }, copy], [{ x: 304, y: 888 }, copy]]);
   assert.deepEqual(store.getSnapshot().doc.edges.slice(1).map((e) => [e.from, e.to]), kids.map((k) => [{ node: "root", port: "art" }, { node: k, port: "base" }]));
-  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: ["root"], made: kids }, 1]);
+  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: ["root"], reveal: kids }, 1]);
 
   store.focus(id("kid"));
   const hats = store.branch(id("kid"), "a hat", 2);
   assert.deepEqual(hats.map((h) => node(h).position), [{ x: 608, y: -148 }, { x: 608, y: 148 }]);
-  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["kid"], made: hats });
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["kid"], reveal: hats });
 });
 
 test("a branch of several new pieces is a column of unlinked roots, and nothing becomes selected", async () => {
@@ -93,7 +93,7 @@ test("a branch of several new pieces is a column of unlinked roots, and nothing 
   const cats = store.branch(null, "a cat", 2);
   const blank = { title: "a cat", source: "", turn: [], unseen: false, preview: null, built: null };
   assert.deepEqual(cats.map((c) => [node(c).position, node(c).data]), [[{ x: -304, y: -148 }, blank], [{ x: -304, y: 148 }, blank]]);
-  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: [], made: cats }]);
+  assert.deepEqual([store.getSnapshot().doc.edges.length, store.getSnapshot().view], [1, { mode: "board", selected: [], reveal: cats }]);
 });
 
 test("every node of a branch is wired from each node the prompt brings in: art into `uses`, a style into `style`", async () => {
@@ -224,7 +224,7 @@ test("a duplicate of a whole flow is an exact copy, wired among the copies and l
   const originals = [id("small"), id("look"), id("floor")].map(node);
   assert.deepEqual([small, look, floor].map(node), originals.map((o, i) => ({ ...o, id: [small, look, floor][i], position: { ...o.position, y: 296 } })));
   assert.deepEqual([into(store, look), into(store, floor), into(store, small)], [[], [[{ node: look, port: "style" }, "style"]], [[{ node: floor, port: "art" }, "base"]]]);
-  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: [small, look, floor], made: [small, look, floor] }, 1]);
+  assert.deepEqual([store.getSnapshot().view, changes], [{ mode: "board", selected: [small, look, floor], reveal: [small, look, floor] }, 1]);
 });
 
 test("a copy keeps its inputs from the nodes left out, so a lone copy is a sibling with the same history and style", async () => {

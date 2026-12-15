@@ -150,7 +150,7 @@ test("a prompt of several from a style draws a piece wired from it for each, eve
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), pieces.map((p) => doc.nodes[p].position), view], [
     pieces.map((p) => [{ node: look, port: "style" }, { node: p, port: "style" }]),
     [{ x: 304, y: -148 }, { x: 304, y: 148 }],
-    { mode: "board", selected: [look], made: pieces },
+    { mode: "board", selected: [look], reveal: pieces },
   ]);
 });
 
@@ -160,7 +160,7 @@ test("a prompt with variations makes a node for each, and each runs on its own f
   await until(() => runs.getSnapshot().size === 0);
 
   const takes = runs.prompt(slime, { text: "make it bigger", variations: 3 });
-  assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: [slime], made: takes }]);
+  assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: [slime], reveal: takes }]);
   await until(() => runs.getSnapshot().size === 0);
   const thread = [["user", ["text:draw a slime"]], ["assistant", ["step-start", "text:A slime."]]];
   assert.deepEqual(requests.slice(1).map(outline), [1, 2, 3].map(() => [...thread, ["user", ["text:make it bigger"]]]));

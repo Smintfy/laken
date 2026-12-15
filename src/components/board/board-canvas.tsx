@@ -196,7 +196,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   });
   useEffect(() => {
     // The board has no size until React Flow measures it, which can be after the first render.
-    if (view.mode === "board" && measured && !boxing.current) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.made ?? [])]); }
+    if (view.mode === "board" && measured && !boxing.current) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.reveal ?? [])]); }
   }, [view, measured]);
   const syncSight = useEffectEvent(() => store.setSight(sightAt(flow.getViewport())));
   useEffect(() => {
