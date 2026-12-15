@@ -181,6 +181,12 @@ test("stop ends the run mid-turn and keeps the node with what it has", async () 
   assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
 });
 
+test("the prompt is in the node's turn as soon as it is sent, so a page closed before Claude's first step keeps it", async () => {
+  const { runs, node } = await setup("hang");
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  assert.deepEqual(outline(node(id).data.turn), [["user", ["text:draw a slime"]]]);
+});
+
 test("a node Claude is still working on cannot be prompted from until its run ends", async () => {
   const { runs, store, requests } = await setup("hang", say("Bigger."));
   const [id] = runs.prompt(null, { text: "draw a slime" });

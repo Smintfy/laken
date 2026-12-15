@@ -160,6 +160,8 @@ export class Runs {
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
+    // The chat holds the prompt now. Written at once, so a page closed before Claude's first step does not lose it.
+    this.writeTurn(entry, id, chat.messages);
   }
 
   /** Stop Claude. The node keeps what the turn did so far. */
