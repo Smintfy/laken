@@ -89,31 +89,37 @@ export function outputSource(doc: BoardDoc, id: NodeId): string | null {
   }
 }
 
-/** Nodes closer to `at` than a node and a gap. */
-function crowding(doc: BoardDoc, at: Position): Array<BoardNode> {
+/** From one node in a column to the next. */
+const ROW = NODE_SIZE.height + GAP.y;
+
+/** Nodes closer than a node and a gap to a column of `count` nodes that starts at `at`. */
+function crowding(doc: BoardDoc, at: Position, count: number): Array<BoardNode> {
   return Object.values(doc.nodes).filter((n) =>
-    Math.abs(n.position.x - at.x) < NODE_SIZE.width + GAP.x && Math.abs(n.position.y - at.y) < NODE_SIZE.height + GAP.y);
+    Math.abs(n.position.x - at.x) < NODE_SIZE.width + GAP.x && n.position.y > at.y - ROW && n.position.y < at.y + count * ROW);
 }
 
-/** The first spot at or below `start` with room for a node, moving down past each node in the way. */
-function freeBelow(doc: BoardDoc, start: Position): Position {
+/** A column of `count` nodes at the first spot at or below `start` with room for all of them, moving down past each node in the way. */
+function freeBelow(doc: BoardDoc, start: Position, count: number): Array<Position> {
   let at = start;
-  for (let near = crowding(doc, at); near.length; near = crowding(doc, at)) {
-    at = { x: at.x, y: Math.max(...near.map((n) => n.position.y)) + NODE_SIZE.height + GAP.y };
+  for (let near = crowding(doc, at, count); near.length; near = crowding(doc, at, count)) {
+    at = { x: at.x, y: Math.max(...near.map((n) => n.position.y)) + ROW };
   }
-  return at;
+  return Array.from({ length: count }, (_, i) => ({ x: at.x, y: at.y + i * ROW }));
 }
 
-/** Where a node made from `parent` goes: to its right, below the children it already has. */
-export function placeChild(doc: BoardDoc, parent: NodeId): Position {
+/**
+ * Where `count` nodes made from `parent` go: a column to its right, below the children it already
+ * has, or centered on it when it has none.
+ */
+export function placeChildren(doc: BoardDoc, parent: NodeId, count: number): Array<Position> {
   const { position } = doc.nodes[parent];
   const children = doc.edges.filter((e) => e.from.node === parent).map((e) => doc.nodes[e.to.node].position.y);
-  const y = children.length ? Math.max(...children) + NODE_SIZE.height + GAP.y : position.y;
-  return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y });
+  const y = children.length ? Math.max(...children) + ROW : position.y - ((count - 1) * ROW) / 2;
+  return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y }, count);
 }
 
-/** Where a new root goes: the left column, in the first free spot. */
-export function placeRoot(doc: BoardDoc): Position {
+/** Where `count` new roots go: a column on the left, in the first spot with room for all of them. */
+export function placeRoots(doc: BoardDoc, count: number): Array<Position> {
   const xs = Object.values(doc.nodes).map((n) => n.position.x);
-  return freeBelow(doc, { x: xs.length ? Math.min(...xs) : 0, y: 0 });
+  return freeBelow(doc, { x: xs.length ? Math.min(...xs) : 0, y: 0 }, count);
 }

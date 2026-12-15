@@ -2,7 +2,7 @@
 // browser. The React layer subscribes to it; every change to the document goes through `dispatch`.
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, NodeId, Viewport } from "./doc.ts";
-import { placeChild, placeRoot } from "./graph.ts";
+import { placeChildren, placeRoots } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
@@ -92,14 +92,14 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
     const data: ArtData = { ...seed, turn: [], unseen: seed.source !== "", preview: null, built: null };
-    this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoot(this.snapshot.doc), data } }, id);
+    this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoots(this.snapshot.doc, 1)[0], data } }, id);
     return id;
   }
 
   /** A new style made by hand, with no instructions yet. It becomes the selected node. */
   addStyle(): NodeId {
     const id = newNodeId();
-    this.commit({ type: "node/add", node: { id, kind: "style", position: placeRoot(this.snapshot.doc), data: { title: DEFAULT_STYLE_TITLE, text: "" } } }, id);
+    this.commit({ type: "node/add", node: { id, kind: "style", position: placeRoots(this.snapshot.doc, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }, id);
     return id;
   }
 
@@ -112,7 +112,7 @@ export class BoardStore {
     const id = newNodeId();
     const empty: ArtData = { title, source: "", turn: [], unseen: false, preview: null, built: null };
     if (from === null) {
-      this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoot(doc), data: empty } }, id);
+      this.commit({ type: "node/add", node: { id, kind: "art", position: placeRoots(doc, 1)[0], data: empty } }, id);
       return id;
     }
     const parent = doc.nodes[from];
@@ -122,7 +122,7 @@ export class BoardStore {
         const { source, preview, built, unseen } = parent.data;
         this.commit({
           type: "node/add",
-          node: { id, kind: "art", position: placeChild(doc, from), data: { title, source, preview, built, unseen, turn: [] } },
+          node: { id, kind: "art", position: placeChildren(doc, from, 1)[0], data: { title, source, preview, built, unseen, turn: [] } },
           edge: { id: newEdgeId(), from: { node: from, port: "art" }, to: { node: id, port: "base" } },
         }, id);
         break;
@@ -130,7 +130,7 @@ export class BoardStore {
       case "style":
         this.commit({
           type: "node/add",
-          node: { id, kind: "art", position: placeChild(doc, from), data: empty },
+          node: { id, kind: "art", position: placeChildren(doc, from, 1)[0], data: empty },
           edge: { id: newEdgeId(), from: { node: from, port: "style" }, to: { node: id, port: "style" } },
         }, id);
         break;
@@ -143,7 +143,7 @@ export class BoardStore {
     const node = this.snapshot.doc.nodes[id];
     if (!node) { throw new Error(`node ${id} is not on the board`); }
     const copy = newNodeId();
-    const position = placeRoot(this.snapshot.doc);
+    const position = placeRoots(this.snapshot.doc, 1)[0];
     switch (node.kind) {
       case "art": {
         const { title, source, preview, built } = node.data;
