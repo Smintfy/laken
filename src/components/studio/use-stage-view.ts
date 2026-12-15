@@ -9,7 +9,7 @@ import type { Stage, Vec } from "./viewport";
 /** Where the art sits on the stage: zoom and pan, kept per asset, and the geometry they give. */
 export function useStageView(selected: string | null, pic: Pic | null) {
   const [stage, setStage] = useState<Stage | null>(null);
-  const [state, dispatch] = useReducer(viewReducer, { target: null, zoom: "fit", pan: { x: 0, y: 0 } });
+  const [state, dispatch] = useReducer(viewReducer, { mode: "fit", target: null });
 
   const view = useMemo(() => resolveView(state, selected), [state, selected]);
   const artWidth = pic?.w ?? 0;

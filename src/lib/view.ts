@@ -1,5 +1,5 @@
-import { inBounds, SIZE } from "./sprite";
-import type { Point } from "./sprite";
+import { inBounds, SIZE } from "./sprite.ts";
+import type { Point } from "./sprite.ts";
 
 export const ZOOM_LEVELS = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64] as const;
 const MIN_ZOOM = ZOOM_LEVELS[0];

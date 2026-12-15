@@ -2,7 +2,8 @@
 
 import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMachineReducer } from "glimse/reducer";
+import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Hint } from "@/components/editor/hint";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -19,9 +20,9 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
 import { EFFORTS, MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
 import type { Effort, Variations } from "@/lib/agent/config";
-import { prepareReference } from "@/lib/agent/reference";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
+import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 
 /**
@@ -63,7 +64,10 @@ type ChatComposerProps = {
 
 export function ChatComposer({ draft, onDraftChange, target, attached, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
   const { text, references, effort, variations } = draft;
-  const [attachError, setAttachError] = useState<string | null>(null);
+  const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
+    input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) })) },
+  });
+  const error = attachError(attaching);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection";
   const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title };
@@ -72,31 +76,21 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
     if (!ready) { return; }
     onSend({ text: text.trim(), references, attached: attached.map((node) => node.id), effort, variations });
     onDraftChange((d) => ({ ...d, text: "", references: [], attached: [] }));
-    setAttachError(null);
+    dispatchAttach({ type: "dismiss" });
   }
 
-  const full = `A prompt can carry up to ${MAX_ATTACHMENTS} images.`;
-
   function attach(files: Iterable<File>) {
-    const all = [...files];
-    const taken = all.slice(0, Math.max(0, MAX_ATTACHMENTS - references.length));
-    setAttachError(taken.length < all.length ? full : null);
-    void Promise.allSettled(taken.map((file) => prepareReference(file, file.name))).then((results) => {
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed) { setAttachError(failed.reason instanceof Error ? failed.reason.message : String(failed.reason)); }
-      const prepared = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-      onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) }));
-    });
+    dispatchAttach({ type: "attach", files: [...files], room: MAX_ATTACHMENTS - references.length });
   }
 
   return (
     <>
-      {attachError !== null && (
+      {error !== null && (
         <Alert variant="destructive" data-testid="attach-error">
           <CircleAlert />
-          <AlertDescription className="[overflow-wrap:anywhere]">{attachError}</AlertDescription>
+          <AlertDescription className="[overflow-wrap:anywhere]">{error}</AlertDescription>
           <AlertAction>
-            <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setAttachError(null)}>
+            <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => dispatchAttach({ type: "dismiss" })}>
               <X />
             </Button>
           </AlertAction>
@@ -226,7 +220,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   size="icon-xs"
                   aria-label="Attach reference images"
                   data-testid="attach"
-                  onClick={() => (references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : setAttachError(full))}
+                  onClick={() => (references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : dispatchAttach({ type: "full" }))}
                 />
               }
             >

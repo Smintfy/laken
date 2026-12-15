@@ -80,6 +80,8 @@ const LOST: Record<NodeKind, { one: string; several: string }> = {
 const LOST_MIXED = "Their art, conversations and text are deleted. Undo brings them back until you reload the page.";
 
 type DeleteQuestion = { ids: ReadonlyArray<NodeId>; title: string; text: string };
+/** A closed dialog keeps its question, so the text holds still while the dialog fades out. */
+type DeleteDialog = { status: "closed"; question: DeleteQuestion | null } | { status: "asking"; question: DeleteQuestion };
 
 /** Asks before `nodes` go, along with the `dependentCount` nodes made from them. */
 function deleteQuestion(nodes: ReadonlyArray<BoardNode>, dependentCount: number): DeleteQuestion {
@@ -117,9 +119,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
   const [initialViewport] = useState(viewport);
-  const [pendingDelete, setPendingDelete] = useState<DeleteQuestion | null>(null);
-  // Kept apart from what is pending, so the dialog's text stays put while it closes.
-  const [asking, setAsking] = useState(false);
+  const [deletion, setDeletion] = useState<DeleteDialog>({ status: "closed", question: null });
 
   const gesture = useRef<Gesture>(PLAIN);
   // Bringing nodes into sight while a box is drawn would pan the board under it.
@@ -135,8 +135,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
     const { doc: current } = store.getSnapshot();
     const nodes = ids.flatMap((id) => (current.nodes[id] ? [current.nodes[id]] : []));
     if (nodes.length === 0) { return; }
-    setPendingDelete(deleteQuestion(nodes, dependents(current, nodes.map((n) => n.id)).length));
-    setAsking(true);
+    setDeletion({ status: "asking", question: deleteQuestion(nodes, dependents(current, nodes.map((n) => n.id)).length) });
   }
 
   /** Selects `ids`. A node cannot be both the one a prompt is sent from and one it brings in. */
@@ -332,12 +331,17 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         </ReactFlow>
         {empty && <BoardEmpty />}
       </div>
-      <AlertDialog open={asking} onOpenChange={setAsking}>
+      <AlertDialog
+        open={deletion.status === "asking"}
+        onOpenChange={(open) => {
+          if (!open) { setDeletion((d) => ({ status: "closed", question: d.question })); }
+        }}
+      >
         <AlertDialogContent data-testid="delete-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>{pendingDelete?.title}</AlertDialogTitle>
+            <AlertDialogTitle>{deletion.question?.title}</AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingDelete?.text}
+              {deletion.question?.text}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -346,8 +350,8 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
               variant="destructive"
               data-testid="delete-confirm"
               onClick={() => {
-                if (pendingDelete) { store.remove(pendingDelete.ids); }
-                setAsking(false);
+                if (deletion.status === "asking") { store.remove(deletion.question.ids); }
+                setDeletion({ status: "closed", question: deletion.question });
               }}
             >
               Delete

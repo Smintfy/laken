@@ -17,12 +17,16 @@ export type Size = { width: number; height: number };
 /** The stage in CSS pixels, and how many device pixels each of those is. */
 export type Stage = Size & { dpr: number };
 
-export type View = {
-  target: string | null;
-  zoom: number | "fit";
-  /** Offset of the image center from the fitted position, in CSS pixels. */
-  pan: Vec;
-};
+/** Fitted, the zoom follows the stage's size. Zoomed, the user chose a level and may have panned. */
+export type View =
+  | { mode: "fit"; target: string | null }
+  | {
+    mode: "zoomed";
+    target: string | null;
+    zoom: number;
+    /** Offset of the image center from the fitted position, in CSS pixels. */
+    pan: Vec;
+  };
 
 /**
  * Where the image lands. `level` is the zoom the user chose (the "3×" in the toolbar). `zoom` is
@@ -37,7 +41,8 @@ export type ViewAction =
   | { type: "pan"; target: string | null; delta: Vec; stage: Stage; art: Size }
   | { type: "fit"; target: string | null };
 
-const fitted = (target: string | null): View => ({ target, zoom: "fit", pan: { x: 0, y: 0 } });
+const fitted = (target: string | null): View => ({ mode: "fit", target });
+const panOf = (view: View): Vec => (view.mode === "fit" ? { x: 0, y: 0 } : view.pan);
 
 export function resolveView(view: View, target: string | null): View {
   return view.target === target ? view : fitted(target);
@@ -59,7 +64,8 @@ function center(stage: Size): Vec {
 }
 
 export function geometry(view: View, stage: Stage, art: Size): Geometry {
-  const level = view.zoom === "fit" ? fitZoom(stage, art) : view.zoom;
+  const level = view.mode === "fit" ? fitZoom(stage, art) : view.zoom;
+  const pan = panOf(view);
   const zoom = drawnZoom(level, stage.dpr);
   const c = center(stage);
   const snap = (css: number) => Math.round(css * stage.dpr) / stage.dpr;
@@ -67,8 +73,8 @@ export function geometry(view: View, stage: Stage, art: Size): Geometry {
     level,
     zoom,
     origin: {
-      x: snap(c.x + view.pan.x - (art.width * zoom) / 2),
-      y: snap(c.y + view.pan.y - (art.height * zoom) / 2),
+      x: snap(c.x + pan.x - (art.width * zoom) / 2),
+      y: snap(c.y + pan.y - (art.height * zoom) / 2),
     },
   };
 }
@@ -92,7 +98,8 @@ export function viewReducer(state: View, action: ViewAction): View {
       return fitted(action.target);
     case "pan": {
       const { level } = geometry(view, action.stage, action.art);
-      return { ...view, zoom: level, pan: { x: view.pan.x + action.delta.x, y: view.pan.y + action.delta.y } };
+      const pan = panOf(view);
+      return { mode: "zoomed", target: action.target, zoom: level, pan: { x: pan.x + action.delta.x, y: pan.y + action.delta.y } };
     }
     case "zoom": {
       const { stage, art } = action;
@@ -105,7 +112,8 @@ export function viewReducer(state: View, action: ViewAction): View {
       const origin = { x: anchor.x - (anchor.x - geo.origin.x) * ratio, y: anchor.y - (anchor.y - geo.origin.y) * ratio };
       const c = center(stage);
       return {
-        ...view,
+        mode: "zoomed",
+        target: action.target,
         zoom: level,
         pan: { x: origin.x + (art.width * zoom) / 2 - c.x, y: origin.y + (art.height * zoom) / 2 - c.y },
       };

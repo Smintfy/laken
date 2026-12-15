@@ -1,11 +1,12 @@
 "use client";
 
+import { useMachineReducer } from "glimse/reducer";
 import { useEffect, useReducer, useState } from "react";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { emptyPixels, exportFileName, exportPng, isBlank, PALETTE, parseStoredSprite } from "@/lib/sprite";
 import type { StoredSprite } from "@/lib/sprite";
-import { createDoc, docReducer } from "@/lib/sprite-history";
+import { createDoc, spriteMachine } from "@/lib/sprite-history";
 import { hoveredCell, viewReducer } from "@/lib/view";
 import type { Vec } from "@/lib/view";
 import { CanvasViewport } from "./canvas-viewport";
@@ -50,7 +51,7 @@ function download(blob: Blob, fileName: string) {
 
 export function PixelEditor() {
   const [initial] = useState(loadSprite);
-  const [doc, dispatchDoc] = useReducer(docReducer, initial.pixels, createDoc);
+  const [doc, dispatchDoc] = useMachineReducer(spriteMachine, () => createDoc(initial.pixels));
   const [title, setTitle] = useState(initial.title);
   const [color, setColor] = useState<string>(PALETTE[0]);
   const [tool, setTool] = useState<ToolId>("pencil");
@@ -134,7 +135,7 @@ export function PixelEditor() {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", releaseModifiers);
     };
-  }, []);
+  }, [dispatchDoc]);
 
   async function exportSprite(scale: ExportScale) {
     download(await exportPng(doc.pixels, scale), exportFileName(title));
