@@ -1,4 +1,4 @@
-# Lighting (Terraria-style)
+# Lighting
 
 Light spreads over a grid of cells from lamps and the sky. Open cells cost a fixed amount (so a
 lamp's `r` is its reach). Solid cells keep only a fraction of the light that enters, so bright
@@ -45,13 +45,13 @@ twice.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `cell` | 4 | Light-grid cell size in px. Bigger = blockier (Terraria look); 1 = per pixel. |
+| `cell` | 4 | Light-grid cell size in px. Bigger = blockier; 1 = per pixel. |
 | `smooth` | false | Interpolate between cells instead of hard steps. |
 | `block` | 0.4 | Fraction of light lost per 8px of solid (0..1), independent of `cell`. Solids never pass more light than open space. Lower = light seeps deeper into blocks. |
 | `sky` | 0 | Sky light level (0..1+, also how deep it seeps into the ground), seeded in cells open to the sky (top of each column down to the first solid or wall cell). |
 | `skyColor` | white | |
 | `skyReach` | 24 | How far sky light spreads from open cells, in px (into doorways, ground edges). |
-| `ambient` | 0 | Minimum light everywhere, 0..1. Keep it low (0.02–0.08) for Terraria-black darkness. |
+| `ambient` | 0 | Minimum light everywhere, 0..1. At 0.02–0.08, unlit areas are near black. |
 | `ambientColor` | white | |
 | `emit` | — | Keys that ignore lighting: flames, glowing windows, lava (`"yYG"`). |
 | `shape` | `"round"` | `"diamond"` spreads to 4 neighbours only (diamond-shaped pools). |
@@ -130,5 +130,5 @@ glow("L", { r: 5, strength: 0.7 })                          // candle flames
   frame right before the lit result.
 - Doors, windows and holes in floors are just gaps in the `solid` layer. Light flows through them.
 - Too dark? Raise the lamp's `r` before `power`. Light reaching too far into the ground? Raise `block`
-  (0.5–0.6). Want more Terraria-style glow through dirt? Lower it (0.25–0.3).
+  (0.5–0.6). Not far enough? Lower it (0.25–0.3).
 - Smaller `cell` for small sprites and close-ups, 4–8 for scenes.

@@ -2,6 +2,8 @@
 
 ## Template
 
+This shows the syntax, not a look to copy.
+
 ```js
 pal({ k: "#1b1630", g: "#8ccf63", G: "#4c8a44", t: "#2a5560", w: "#fff6e0", r: "#e2585e", R: "#a63a4c" })
 ramps("ktGg", "kRr")                   // dark -> light, drives shade()/light()
@@ -53,26 +55,15 @@ sheet("chars", ["slime*", "chest"], { pad: 1 })
   Give glowing things their own keys so nothing else lights up, or limit it with `where`.
 
 Full API with every option: [reference.md](reference.md).
-Dynamic lighting (lamps, light blocked by solid layers, sky light, Terraria-style): read
+Dynamic lighting (lamps, light blocked by solid layers, sky light): read
 [lighting.md](lighting.md) only when a scene needs lights.
 
-## Habits that save tokens and give better art
+## Habits that save tokens
 
-- Write half of anything symmetric (`mx`) and let `outline` draw outlines. Never hand-draw either.
+- Write half of anything symmetric and let `mx` mirror it. A uniform 1px outline is the `outline`
+  option, not hand-drawn pixels.
 - Recolors are `base` + `swap`; repeated details are `_parts` + `stamp`; families are a `group` or a
   loop: `for (let i = 1; i <= 3; i++) sprite("tree_" + i, ...)`.
 - Large areas: primitives, `grad`, `noise`, `pattern`, `tilemap`. Never big hand grids.
 - Organic texture (leaves, grass, stones, rust): 2–3 tiny brush parts + `scatter` with `on`/`clip`.
-- **No filler noise.** Don't sprinkle `noise` speckle over walls, floors or plaster to make them
-  "less flat": it reads as random dots, not material. Every mark on a surface needs a cause you
-  could name, and it should sit where that cause would put it:
-  - built structure: siding/plank lines, brick or stone courses with offset joints, tile seams;
-  - weathering: rain-stain streaks under ledges and sills, splash-back grime fading up from the
-    ground, rust runs under metal brackets, paint flaking off boards (following the board lines);
-  - clutter that tells the story: posters, pipes, vents, cracks from a corner.
-  Flat color is fine; a clean wall beats a dotted one. `noise` is OK only where the material itself
-  is granular (gravel, sand, asphalt, tar roofs, rough stone), and keep it sparse. On faces drawn
-  at an angle (3/4 views), make the marks follow the face's slant.
-- Lighting: define `ramps`, then `light`/`shade` regions; stack a `density: 0.5` pass for soft edges.
-  Use `shade: true` layers with a `poly` for cast shadows across many objects.
-- Use mnemonic keys (`g`/`G` light/dark green). Keep 2–4 shades per material for a clean pixel-art look.
+- Use mnemonic keys (`g`/`G` light/dark green).
