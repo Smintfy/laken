@@ -32,6 +32,8 @@ The agent can read the board, send prompts from a node as you do at the composer
 
 When several Laken tabs are open, only one is steered: the one you focused last.
 
+The steered tab sends its answers to the server under its other loopback name. A page on `localhost` sends them to `127.0.0.1`, and a page on `127.0.0.1` sends them to `localhost`. A browser opens at most six connections to one name, and running prompts can hold all six on the page's own name. If the other name does not reach Laken, the tab uses the page's own name.
+
 Both endpoints answer only requests that name this machine, so a deployed Laken refuses them. Those checks read request headers, which another computer can fake, so `pnpm dev` listens on `127.0.0.1` only. `pnpm dev -H 0.0.0.0` opens the server to your network again, and with it the board and your Anthropic credits to anyone on that network.
 
 ## Learn More

@@ -36,9 +36,43 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** This tab's hold on the lock: queued for it until `release` is set, then holding it. */
 type Attempt = { queued: AbortController; release: (() => void) | null };
 
-async function post(message: FromTab): Promise<void> {
-  const response = await fetch("/api/steer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(message) });
-  if (!response.ok) { throw new Error(`the server answered ${response.status}`); }
+/** The other loopback name of each name a page steers from. */
+const OTHER_NAME = new Map([["localhost", "127.0.0.1"], ["127.0.0.1", "localhost"]]);
+
+/**
+ * Where the page at `page` posts its answers, in order. First its own server under the other
+ * loopback name: a browser opens at most six connections to one name, and running chats can hold
+ * all six of the page's own, so an answer there could wait for minutes. Then the page's own name,
+ * since another server on this port may hold the other one.
+ */
+export function answerUrls(page: URL): Array<string> {
+  const own = new URL("/api/steer", page);
+  const otherName = OTHER_NAME.get(page.hostname);
+  if (otherName === undefined) { return [own.href]; }
+  const other = new URL(own);
+  other.hostname = otherName;
+  return [other.href, own.href];
+}
+
+/** How long an answer waits on one of `answerUrls` before the next: a server there that is not Laken may hold it open. */
+const ANSWER_WAIT_MS = 5000;
+
+/** Posts `message` to the first of `urls` whose hub takes it. */
+async function post(urls: ReadonlyArray<string>, message: FromTab): Promise<void> {
+  const body = JSON.stringify(message);
+  const failures: Array<string> = [];
+  for (const [index, url] of urls.entries()) {
+    try {
+      // A plain-text body keeps the request simple, so the browser sends it with no preflight.
+      const response = await fetch(url, { method: "POST", body, ...(index < urls.length - 1 && { signal: AbortSignal.timeout(ANSWER_WAIT_MS) }) });
+      // The hub answers 204 only when the answer settles a call, which no other server does.
+      if (response.status === 204) { return; }
+      failures.push(`${url} answered ${response.status}`);
+    } catch (error) {
+      failures.push(`${url} failed: ${String(error)}`);
+    }
+  }
+  throw new Error(failures.join("; "));
 }
 
 function unanswered(error: unknown) {
@@ -53,7 +87,8 @@ function unanswered(error: unknown) {
  */
 export function connectSteering(board: Board): () => void {
   if (!LOCAL_HOSTS.has(location.hostname)) { return () => {}; }
-  const agent = createTabAgent(board, post);
+  const answerTo = answerUrls(new URL(location.href));
+  const agent = createTabAgent(board, (message) => post(answerTo, message));
   let attempt: Attempt | null = null;
 
   function end() {

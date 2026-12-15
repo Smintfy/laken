@@ -83,14 +83,14 @@ test("a tab that closes loses the calls it held, and frees the slot", async () =
   assert.deepEqual(await hub.call(READ, live()), { ok: false, reason: "no-tab" });
 });
 
-test("a tab that never answers times out after the call's wait and the margin; its late answer is dropped", async () => {
+test("a tab that never answers times out after the call's wait and the margin; its late answer is turned away", async () => {
   const hub = createHub({ marginMs: 20 });
   const steering = tab(hub);
   const outcome = hub.call(LOOK, live());
   const { id } = await steering.next();
   assert.deepEqual(await outcome, { ok: false, reason: "timeout" });
-  assert.equal(answer(hub, id, BOARD), 204);
-  assert.equal(answer(hub, crypto.randomUUID(), BOARD), 204);
+  assert.equal(answer(hub, id, BOARD), 404);
+  assert.equal(answer(hub, crypto.randomUUID(), BOARD), 404);
   assert.deepEqual([hub.receive("not json").status, hub.receive(JSON.stringify({ id, result: "done" })).status], [400, 400]);
   await steering.close();
 });
@@ -103,7 +103,7 @@ test("a call whose request is aborted settles as cancelled, before and after it 
   const { id } = await steering.next();
   stop.abort();
   assert.deepEqual(await outcome, { ok: false, reason: "cancelled" });
-  assert.equal(answer(hub, id, BOARD), 204);
+  assert.equal(answer(hub, id, BOARD), 404);
   assert.deepEqual(await hub.call(READ, stop.signal), { ok: false, reason: "cancelled" });
   await steering.close();
 });

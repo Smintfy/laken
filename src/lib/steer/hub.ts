@@ -21,7 +21,7 @@ export interface Hub {
   call(call: SteerCall, signal: AbortSignal): Promise<CallOutcome>;
   /** A tab's stream of calls (SSE). It takes new calls from the streams before it, which still answer the calls they hold. */
   connect(request: Request): Response;
-  /** A tab's answer to a call. One the hub no longer waits for is dropped. */
+  /** A tab's answer to a call: 204 when it settles one, 404 when no call waits for it, 400 when it is not an answer. */
   receive(body: string): Response;
 }
 
@@ -129,7 +129,8 @@ export function createHub({ tabWaitMs = 8000, marginMs = 60_000, keepAliveMs = 1
       const parsed = fromTabSchema.safeParse(raw);
       if (!parsed.success) { return new Response("The answer is not a result for a call.", { status: 400 }); }
       const entry = pending.get(parsed.data.id);
-      if (entry?.sentTo) { entry.settle({ ok: true, result: parsed.data.result }); }
+      if (!entry?.sentTo) { return new Response("No call waits for this answer.", { status: 404 }); }
+      entry.settle({ ok: true, result: parsed.data.result });
       return new Response(null, { status: 204 });
     },
   };

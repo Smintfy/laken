@@ -5,9 +5,9 @@ import { z } from "zod";
 import { steerResultSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
 import { createHub } from "../../src/lib/steer/hub.ts";
-import { refuseUnlessLocal, refuseUnlessTab } from "../../src/lib/steer/local.ts";
+import { refuseUnlessLocal, refuseUnlessTab, serveAnswer } from "../../src/lib/steer/local.ts";
 import { steerMcpHandler } from "../../src/lib/steer/mcp.ts";
-import { createTabAgent } from "../../src/lib/steer/tab.ts";
+import { answerUrls, createTabAgent } from "../../src/lib/steer/tab.ts";
 import { say, setup, writeArt } from "../board/chat.ts";
 import { sseData } from "./sse.ts";
 
@@ -84,4 +84,27 @@ test("only this machine may use the endpoint, and only a page of this server may
   assert.equal(refuseUnlessTab(at("/api/steer", { host: "localhost:3001", "sec-fetch-site": "same-origin" })), null);
   assert.equal(refuseUnlessTab(at("/api/steer", { host: "localhost:3001", "sec-fetch-site": "same-site" }))?.status, 403);
   assert.equal(refuseUnlessTab(at("/api/steer", { host: "localhost:3001" }))?.status, 403);
+});
+
+/** What the answer endpoint makes of a request with `headers`: its status and the origin it lets read it. */
+async function answer(headers: Record<string, string>) {
+  const response = await serveAnswer(at("/api/steer", headers), () => new Response(null, { status: 204 }));
+  return [response.status, response.headers.get("access-control-allow-origin")];
+}
+
+test("the tab's answers come from a Laken page of this server under either loopback name, and carry CORS for it", async () => {
+  assert.deepEqual(await answer({ host: "127.0.0.1:3001", origin: "http://localhost:3001" }), [204, "http://localhost:3001"]);
+  assert.deepEqual(await answer({ host: "localhost:3001", origin: "http://127.0.0.1:3001" }), [204, "http://127.0.0.1:3001"]);
+  assert.deepEqual(await answer({ host: "[::1]:3001", origin: "http://[::1]:3001" }), [204, "http://[::1]:3001"]);
+  for (const origin of ["http://[::1]:3001", "http://localhost:5173", "https://localhost:3001", "null", "https://evil.test"]) {
+    assert.deepEqual(await answer({ host: "localhost:3001", origin }), [403, null], origin);
+  }
+  assert.deepEqual(await answer({ host: "localhost:3001" }), [403, null]);
+  assert.deepEqual(await answer({ host: "evil.test", origin: "http://localhost:3001" }), [403, null]);
+});
+
+test("a page posts its answers under its server's other loopback name, where chats hold none of the browser's connections, then under its own", () => {
+  assert.deepEqual(answerUrls(new URL("http://localhost:3001/")), ["http://127.0.0.1:3001/api/steer", "http://localhost:3001/api/steer"]);
+  assert.deepEqual(answerUrls(new URL("http://127.0.0.1:3001/?board=1")), ["http://localhost:3001/api/steer", "http://127.0.0.1:3001/api/steer"]);
+  assert.deepEqual(answerUrls(new URL("http://[::1]:3001/")), ["http://[::1]:3001/api/steer"]);
 });
