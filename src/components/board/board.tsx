@@ -3,6 +3,7 @@
 import { ChevronDown, Plus, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { Hint } from "@/components/editor/hint";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
 import { PromptDock } from "@/components/studio/prompt-dock";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { toggleAttached } from "@/lib/board/attach";
@@ -28,6 +30,8 @@ import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { BoardCanvas } from "./board-canvas";
+import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
+import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
@@ -60,6 +64,8 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
   const dock = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], effort: AGENT.effort, variations: 1 });
+  // Not saved: a reload starts with Select, as Figma does.
+  const [tool, setTool] = useState<BoardTool>("select");
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
 
@@ -99,6 +105,32 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+            {view.mode === "board" && (
+              <ToggleGroup
+                aria-label="Tools"
+                spacing={1}
+                value={[tool]}
+                onValueChange={(value) => {
+                  const next = BOARD_TOOL_IDS.find((id) => id === value[0]);
+                  if (next !== undefined) { setTool(next); }
+                }}
+              >
+                {BOARD_TOOL_IDS.map((id) => {
+                  const { label, shortcut, icon: Icon } = BOARD_TOOLS[id];
+                  return (
+                    <Hint
+                      key={id}
+                      label={label}
+                      shortcut={shortcut}
+                      side="bottom"
+                      render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} />}
+                    >
+                      <Icon />
+                    </Hint>
+                  );
+                })}
+              </ToggleGroup>
+            )}
           </div>
           <Input
             value={doc.title}
@@ -137,7 +169,7 @@ function LoadedBoard({ snapshot }: { snapshot: BoardSnapshot }) {
             />
           ) : (
             <main className="relative min-w-0 flex-1">
-              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} />
+              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
               <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
                 <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
               </div>

@@ -126,7 +126,8 @@
   --xy-connectionline-stroke: var(--muted-foreground);
   --xy-handle-background-color: var(--muted-foreground);
   --xy-handle-border-color: var(--background);
-  --xy-selection-background-color: var(--accent);
+  /* Only an outline, so the nodes under the box drawn to select stay in sight. */
+  --xy-selection-background-color: transparent;
   --xy-selection-border: 1px solid var(--ring);
   --xy-node-color: var(--card-foreground);
   --xy-attribution-background-color: var(--muted);
@@ -134,6 +135,17 @@
 
 .react-flow__handle {
   border-radius: 0;
+}
+
+/* Empty board shows the arrow in the Select tool, as in Figma, not a pointing hand. */
+.react-flow__pane.selection,
+.react-flow__pane.selection::before {
+  cursor: default;
+}
+
+/* A box selection leaves a box over the nodes it took, which would catch every click on them. The cards show they are selected. */
+.react-flow__nodesselection {
+  display: none;
 }
 
 @layer base {

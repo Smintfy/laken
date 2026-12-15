@@ -1,6 +1,6 @@
 "use client";
 
-import { Panel, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore } from "@xyflow/react";
+import { Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -30,6 +30,8 @@ import type { BoardFlowNode } from "./flow";
 import { revealViewport } from "./reveal";
 import { SelectionToolbar } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
+import { boardToolForKey } from "./tools";
+import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
 const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
@@ -37,7 +39,32 @@ const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
 /** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
+const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt"]);
 const NONE: ReadonlyArray<NodeId> = [];
+
+/** The tool decides only what a drag on empty board does; clicks and drags on nodes work the same with both. */
+const DRAG: Record<BoardTool, { selectionOnDrag: boolean; panOnDrag: boolean | Array<number> }> = {
+  // The middle button still pans.
+  select: { selectionOnDrag: true, panOnDrag: [1] },
+  hand: { selectionOnDrag: false, panOnDrag: true },
+};
+
+/**
+ * What the pointer that went down last does to the selection. React Flow selects a clicked node
+ * before it reports the click, so a Cmd- or Ctrl-click that brings a node into the prompt is told
+ * apart as it starts, and leaves the selection alone. React Flow's box always starts from nothing,
+ * so a Shift-drag on empty board keeps the selection it started from.
+ */
+type Gesture = { kind: "select"; kept: ReadonlyArray<NodeId> } | { kind: "attach"; dragged: boolean };
+const PLAIN: Gesture = { kind: "select", kept: NONE };
+
+/** Where a pointer went down: on a node's card, on empty board, or on something else, such as a toolbar. */
+function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
+  // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
+  if (!(target instanceof Element)) { return "other"; }
+  if (target.closest(".react-flow__node")) { return "node"; }
+  return target.matches(".react-flow__pane") ? "board" : "other";
+}
 
 /** What a delete loses for good, said of one node of a kind and of several. */
 const LOST: Record<NodeKind, { one: string; several: string }> = {
@@ -65,10 +92,16 @@ function deleteQuestion(nodes: ReadonlyArray<BoardNode>, dependentCount: number)
 
 /**
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
- * `attached` are the nodes the next prompt brings in; a Shift-click on a node asks to bring it in or
- * let it go, through `onToggleAttached`.
+ * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
+ * it in or let it go, through `onToggleAttached`. V and H ask to switch `tool`, through `onToolChange`.
  */
-type BoardCanvasProps = { coveredBy?: RefObject<HTMLElement | null>; attached: ReadonlyArray<NodeId>; onToggleAttached: (id: NodeId) => void };
+type BoardCanvasProps = {
+  coveredBy?: RefObject<HTMLElement | null>;
+  attached: ReadonlyArray<NodeId>;
+  onToggleAttached: (id: NodeId) => void;
+  tool: BoardTool;
+  onToolChange: (tool: BoardTool) => void;
+};
 
 export function BoardCanvas(props: BoardCanvasProps) {
   return (
@@ -78,7 +111,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
   );
 }
 
-function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
+function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc, view, viewport } = useBoardSnapshot();
   const flow = useReactFlow<BoardFlowNode>();
@@ -88,8 +121,9 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   // Kept apart from what is pending, so the dialog's text stays put while it closes.
   const [asking, setAsking] = useState(false);
 
-  // React Flow selects a clicked node before it reports the click, so a Shift-click is told apart as the gesture starts.
-  const gesture = useRef({ shift: false, dragged: false });
+  const gesture = useRef<Gesture>(PLAIN);
+  // Bringing nodes into sight while a box is drawn would pan the board under it.
+  const boxing = useRef(false);
 
   const selected = view.mode === "board" ? view.selected : NONE;
   const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
@@ -105,7 +139,10 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
     setAsking(true);
   }
 
+  /** React Flow reports each node a gesture selects, lets go of, moves or deletes; each kind becomes one change to the board. */
   function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
+    const started = gesture.current;
+    let selection: Set<NodeId> | null = null;
     const removed: Array<NodeId> = [];
     for (const change of changes) {
       const id = toNodeId(change.id);
@@ -114,13 +151,11 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           if (change.position) { store.dispatch({ type: "node/move", id, position: change.position }); }
           break;
         case "select": {
-          if (gesture.current.shift) { break; }
-          const current = store.getSnapshot().view;
-          if (change.selected) {
-            if (attached.includes(id)) { onToggleAttached(id); }
-            store.select([id]);
-          }
-          else if (current.mode === "board" && current.selected.includes(id)) { store.select(current.selected.filter((s) => s !== id)); }
+          if (started.kind === "attach") { break; }
+          const { view: shown } = store.getSnapshot();
+          selection ??= new Set(shown.mode === "board" ? shown.selected : NONE);
+          if (change.selected) { selection.add(id); }
+          else { selection.delete(id); }
           break;
         }
         case "remove":
@@ -133,6 +168,12 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
         case "update":
           break;
       }
+    }
+    if (selection !== null && started.kind === "select") {
+      store.select([...started.kept, ...selection]);
+      // A node cannot be both the one a prompt is sent from and one it brings in.
+      const active = activeNode(store.getSnapshot().view);
+      if (active !== null && attached.includes(active)) { onToggleAttached(active); }
     }
     if (removed.length > 0) { requestDelete(removed); }
   }
@@ -153,7 +194,7 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   });
   useEffect(() => {
     // The board has no size until React Flow measures it, which can be after the first render.
-    if (view.mode === "board" && measured) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.made ?? [])]); }
+    if (view.mode === "board" && measured && !boxing.current) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.made ?? [])]); }
   }, [view, measured]);
   const syncSight = useEffectEvent(() => store.setSight(sightAt(flow.getViewport())));
   useEffect(() => {
@@ -162,14 +203,33 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
   }, [measured, width, height]);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.metaKey || event.ctrlKey || event.altKey || handlesOwnKeys(event.target)) { return; }
-    // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
-    if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
+    if (event.altKey || handlesOwnKeys(event.target)) { return; }
     const { doc: current, view: shown } = store.getSnapshot();
-    const active = activeNode(shown);
-    if (shown.mode === "board" && active !== null && current.nodes[active]?.kind === "art") {
-      event.preventDefault();
-      store.focus(active);
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        store.select(Object.values(current.nodes).map((n) => n.id));
+      }
+      return;
+    }
+    switch (event.key) {
+      case "Escape":
+        store.select([]);
+        break;
+      case "Enter": {
+        // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
+        if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
+        const active = activeNode(shown);
+        if (shown.mode === "board" && active !== null && current.nodes[active]?.kind === "art") {
+          event.preventDefault();
+          store.focus(active);
+        }
+        break;
+      }
+      default: {
+        const next = event.shiftKey || event.repeat ? undefined : boardToolForKey(event.key);
+        if (next !== undefined) { onToolChange(next); }
+      }
     }
   });
   useEffect(() => {
@@ -184,12 +244,18 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
         className="absolute inset-0"
         data-testid="board-canvas"
         onPointerDownCapture={(event) => {
-          // A Shift-click in a text field of a card belongs to the field.
-          gesture.current = { shift: event.shiftKey && !handlesOwnKeys(event.target), dragged: false };
+          // React Flow does not end a box whose pointer is cancelled; a box only starts after this.
+          boxing.current = false;
+          const at = pointedAt(event.target);
+          const { view: shown } = store.getSnapshot();
+          // A Cmd- or Ctrl-click in a text field of a card belongs to the field.
+          if (at === "node" && (event.metaKey || event.ctrlKey) && !handlesOwnKeys(event.target)) { gesture.current = { kind: "attach", dragged: false }; }
+          else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected }; }
+          else { gesture.current = PLAIN; }
         }}
         onKeyDownCapture={(event) => {
-          // A key can select a focused node too, and that is never a Shift-click. Shift itself repeats while held.
-          if (event.key !== "Shift") { gesture.current = { shift: false, dragged: false }; }
+          // A key can select a focused node too, and that is never a click. A held modifier repeats.
+          if (!MODIFIER_KEYS.has(event.key)) { gesture.current = PLAIN; }
         }}
       >
         <ReactFlow<BoardFlowNode>
@@ -198,10 +264,18 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           nodeTypes={nodeTypes}
           onNodesChange={onNodesChange}
           onNodeClick={(_, node) => {
-            if (gesture.current.shift && !gesture.current.dragged) { onToggleAttached(toNodeId(node.id)); }
+            if (gesture.current.kind === "attach" && !gesture.current.dragged) { onToggleAttached(toNodeId(node.id)); }
           }}
           onNodeDragStart={() => {
-            gesture.current.dragged = true;
+            if (gesture.current.kind === "attach") { gesture.current = { kind: "attach", dragged: true }; }
+          }}
+          {...DRAG[tool]}
+          selectionMode={SelectionMode.Partial}
+          onSelectionStart={() => {
+            boxing.current = true;
+          }}
+          onSelectionEnd={() => {
+            boxing.current = false;
           }}
           onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
           onMoveEnd={(_, next) => {
@@ -212,8 +286,12 @@ function Canvas({ coveredBy, attached, onToggleAttached }: BoardCanvasProps) {
           nodesConnectable={false}
           deleteKeyCode={DELETE_KEYS}
           edgesFocusable={false}
-          multiSelectionKeyCode={null}
+          multiSelectionKeyCode="Shift"
+          // A held selection key would start a box even over a node, which takes Shift-clicks from the nodes.
           selectionKeyCode={null}
+          panOnScroll
+          // React Flow's default moves the board half as far as the fingers.
+          panOnScrollSpeed={1}
           zoomOnDoubleClick={false}
           defaultViewport={initialViewport ?? undefined}
           fitView={initialViewport === null}
