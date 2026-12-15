@@ -28,7 +28,7 @@ import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode } from "./flow";
 import { revealViewport } from "./reveal";
-import { SelectionToolbar } from "./selection-toolbar";
+import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
 import { boardToolForKey } from "./tools";
 import type { BoardTool } from "./tools";
@@ -187,11 +187,12 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
   const clearHeight = () => Math.max(height / 2, height - (coveredBy?.current?.offsetHeight ?? 0));
   /** The board point in the middle of what the user can see of the board at `viewport`. */
   const sightAt = ({ x, y, zoom }: Viewport) => ({ x: (width / 2 - x) / zoom, y: (clearHeight() / 2 - y) / zoom });
-  /** Brings all of `ids` on screen and clear of what covers the board, moving the view as little as that takes. */
+  /** Brings all of `ids` on screen, clear of what covers the board and with the toolbar over the selection in sight, moving the view as little as that takes. */
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
-    const { nodes: all } = store.getSnapshot().doc;
+    const { doc: { nodes: all }, view: shown } = store.getSnapshot();
     const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
-    const next = revealViewport(flow.getViewport(), at, { width, clear: clearHeight() });
+    const above = shown.mode === "board" && shown.selected.length > 0 ? TOOLBAR_ROOM : 0;
+    const next = revealViewport(flow.getViewport(), at, { width, clear: clearHeight(), above });
     if (next) { void flow.setViewport(next, { duration: 300 }); }
   });
   useEffect(() => {
