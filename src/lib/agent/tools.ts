@@ -74,7 +74,7 @@ export type ViewOutput = z.infer<typeof viewOutput>;
 const view = z.array(z.string()).max(MAX_PREVIEWS).optional()
   .describe(`Names of up to ${MAX_PREVIEWS} assets to preview in the same result, usually the ones this change touches.`);
 
-function previewCaption(p: PreviewOutput): string {
+export function previewCaption(p: PreviewOutput): string {
   const frames =
     p.frames > 1 ? `, ${p.frames === p.totalFrames ? `all ${p.frames}` : `${p.frames} of ${p.totalFrames} evenly spaced`} frames side by side`
     : p.totalFrames > 1 ? `, first of ${p.totalFrames} animation frames`

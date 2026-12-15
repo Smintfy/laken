@@ -58,7 +58,8 @@ export type ToolOutcome = {
 
 const messageOf = (e: unknown) => (e instanceof EngineCallError || e instanceof Error ? e.message : String(e));
 
-async function previews(host: StudioHost, names: Array<string>): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
+/** Upscaled previews of the named assets, as Claude is shown them, with a note for each that cannot be shown. */
+export async function previewAssets(host: StudioHost, names: ReadonlyArray<string>): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
   const out: Array<PreviewOutput> = [], notes: Array<string> = [];
   for (const name of names.slice(0, MAX_PREVIEWS)) {
     try {
@@ -76,11 +77,12 @@ async function applyAndReport(host: StudioHost, source: string, view: Array<stri
   // Not the file as it is now: the user may have typed while this built.
   host.markSeen(source);
   const { text, assets, errors } = buildReport(state, host.file);
-  const shown = state.status === "loaded" && view?.length ? await previews(host, view) : { previews: [], notes: [] };
+  const shown = state.status === "loaded" && view?.length ? await previewAssets(host, view) : { previews: [], notes: [] };
   return { report: [text, ...shown.notes].join("\n"), assets, errors, previews: shown.previews };
 }
 
-function numbered(source: string, file: string): string {
+/** The file with each line prefixed by its number and a tab, as Claude reads it. */
+export function numbered(source: string, file: string): string {
   if (source === "") { return `(${file} is empty)`; }
   return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
 }
@@ -102,7 +104,7 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
       return { ok: true, toolName: call.toolName, output: await applyAndReport(host, next, view) };
     }
     case "view_assets":
-      return { ok: true, toolName: call.toolName, output: await previews(host, call.input.names) };
+      return { ok: true, toolName: call.toolName, output: await previewAssets(host, call.input.names) };
     case "ascii_asset": {
       const { name, frame, region } = call.input;
       let text: string;
