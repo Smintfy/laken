@@ -28,6 +28,10 @@ export function createTabAgent(board: Board, post: (message: FromTab) => Promise
 }
 
 const LOCK = "laken-steering";
+/** How long a tab waits to open its stream again after the server did not answer with one. */
+const RETRY_MS = 5000;
+/** The hosts the server takes steering from. A page on any other host does not try. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** This tab's hold on the lock: queued for it until `release` is set, then holding it. */
 type Attempt = { queued: AbortController; release: (() => void) | null };
@@ -45,11 +49,10 @@ function unanswered(error: unknown) {
 /**
  * Steers `board` from the server's calls while this tab holds the Web Lock, so one tab per browser
  * is steered however many are open. A tab takes the lock when it gains focus and queues for it
- * otherwise. A refused stream stops steering until the page reloads. Returns the cleanup for useEffect.
+ * otherwise. Returns the cleanup for useEffect.
  */
 export function connectSteering(board: Board): () => void {
-  // Web Locks exist only in a secure context, and the server refuses any host but localhost anyway.
-  if (!window.isSecureContext) { return () => {}; }
+  if (!LOCAL_HOSTS.has(location.hostname)) { return () => {}; }
   const agent = createTabAgent(board, post);
   let attempt: Attempt | null = null;
 
@@ -69,11 +72,20 @@ export function connectSteering(board: Board): () => void {
     navigator.locks.request(LOCK, options, () => new Promise<void>((resolve) => {
       // Given up before it was granted: let the lock go at once.
       if (attempt !== current) { resolve(); return; }
-      const source = new EventSource("/api/steer");
-      source.addEventListener("message", (event: MessageEvent<string>) => { agent(event.data).catch(unanswered); });
-      // EventSource retries a dropped connection by itself and closes only on a refusal.
-      source.addEventListener("error", () => { if (source.readyState === EventSource.CLOSED) { stop(); } });
-      current.release = () => { source.close(); resolve(); };
+      let source: EventSource;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      const open = () => {
+        source = new EventSource("/api/steer");
+        source.addEventListener("message", (event: MessageEvent<string>) => { agent(event.data).catch(unanswered); });
+        // EventSource reopens a dropped stream by itself, but gives up on an answer that is not a stream, such as an error while the dev server recompiles.
+        source.addEventListener("error", () => { if (source.readyState === EventSource.CLOSED) { retry = setTimeout(open, RETRY_MS); } });
+      };
+      open();
+      current.release = () => {
+        clearTimeout(retry);
+        source.close();
+        resolve();
+      };
     })).catch(() => {
       // Another tab stole the lock, so queue for it again. A request given up has no attempt left.
       if (attempt === current) { take(false); }
