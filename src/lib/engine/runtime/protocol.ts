@@ -99,7 +99,12 @@ export interface AssetPayload {
 }
 
 export interface PreviewOptions {
+  /** Number the art pixels along the top and left. */
   rulers?: boolean;
+  /** Show only this part of the asset, zoomed in further than a whole asset would be. */
+  region?: Rect;
+  /** For an anim: show only this frame (0-based), instead of a strip of frames. */
+  frame?: number;
 }
 
 export interface PreviewImage {
@@ -113,6 +118,10 @@ export interface PreviewImage {
   frames: number;
   /** Frames in one loop of the asset; 1 when it is still. */
   totalFrames: number;
+  /** The part shown, when a region was asked for: clipped to the asset, in whole art pixels. */
+  region?: Rect;
+  /** The one frame shown, when a frame was asked for. */
+  frame?: number;
   png: Uint8Array;
 }
 

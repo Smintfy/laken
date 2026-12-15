@@ -64,12 +64,29 @@ export async function previewAssets(host: StudioHost, names: ReadonlyArray<strin
   for (const name of names.slice(0, MAX_PREVIEWS)) {
     try {
       const p = await host.engine.preview(name, options);
-      out.push({ name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames, png: base64(p.png) });
+      out.push({
+        name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames,
+        ...(p.region ? { region: p.region } : null), ...(p.frame === undefined ? null : { frame: p.frame }), png: base64(p.png),
+      });
     } catch (error) {
       notes.push(`Could not show '${name}': ${messageOf(error)}`);
     }
   }
   return { previews: out, notes };
+}
+
+/** An asset printed as palette keys with x/y rulers, or why it was not: it failed, or it is too long to read at once. */
+export async function asciiDump(host: StudioHost, name: string, { frame, region }: { frame?: number; region?: Rect }): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  let text: string;
+  try {
+    text = await host.engine.ascii(name, frame, region);
+  } catch (error) {
+    return { ok: false, error: messageOf(error) };
+  }
+  if (text.length > MAX_ASCII_CHARS) {
+    return { ok: false, error: `'${name}' prints as ${text.length} characters, too much to read at once (the limit is ${MAX_ASCII_CHARS}). Pass region [x, y, w, h] to print the part you need${frame === undefined ? ", and frame to print one frame of an anim" : ""}.` };
+  }
+  return { ok: true, text };
 }
 
 async function applyAndReport(host: StudioHost, source: string, view: Array<string> | undefined): Promise<ArtOutput> {
@@ -106,17 +123,8 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
     case "view_assets":
       return { ok: true, toolName: call.toolName, output: await previewAssets(host, call.input.names) };
     case "ascii_asset": {
-      const { name, frame, region } = call.input;
-      let text: string;
-      try {
-        text = await host.engine.ascii(name, frame, region);
-      } catch (error) {
-        return fail(messageOf(error));
-      }
-      if (text.length > MAX_ASCII_CHARS) {
-        return fail(`'${name}' prints as ${text.length} characters, too much to read at once (the limit is ${MAX_ASCII_CHARS}). Pass region [x, y, w, h] to print the part you need${frame === undefined ? ", and frame to print one frame of an anim" : ""}.`);
-      }
-      return { ok: true, toolName: call.toolName, output: text };
+      const dump = await asciiDump(host, call.input.name, call.input);
+      return dump.ok ? { ok: true, toolName: call.toolName, output: dump.text } : fail(dump.error);
     }
     case "read_art": {
       const source = host.getSource();

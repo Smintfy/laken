@@ -90,6 +90,21 @@ test("remove names every node it removed, the ones made from it included", async
   assert.deepEqual(nodeIds(board), [other]);
 });
 
+test("look can zoom into a region, or give each asset as rows of palette keys", async () => {
+  const board = await setup();
+  const desk = board.store.addArt({ title: "a desk", source: SLIME });
+  const header = `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nAssets: sprite slime 2x2.`;
+  assert.deepEqual(read(await call(board, "look", { nodes: [desk], region: [1, 0, 1, 2] })), {
+    error: false,
+    content: [header, "slime: 2x2, region x 1..1, y 0..1, shown at 32x, rulers in art pixels", "image/png iVBORw0KGgo"],
+  });
+  assert.deepEqual(read(await call(board, "look", { nodes: [desk], as: "text" })), { error: false, content: [header, "slime, as palette keys:\n    01\n  0 8b\n  1 b8"] });
+  assert.deepEqual(read(await call(board, "look", { nodes: [desk], as: "text", region: [1, 1, 1, 1], assets: ["slime", "nope"] })), {
+    error: false,
+    content: [`${header}\nCould not print 'nope': unknown asset 'nope'`, "slime, as palette keys:\nregion x 1..1, y 1..1\n    1\n  1 8"],
+  });
+});
+
 test("look with source gives the art file with line numbers, and a style's title and text", async () => {
   const board = await setup();
   const desk = board.store.addArt({ title: "a desk", source: SLIME });

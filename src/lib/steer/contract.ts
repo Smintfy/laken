@@ -43,12 +43,21 @@ export const STEER_TOOLS = {
       "Look at nodes. For an art node: its status, Claude's last reply, every asset with its kind and size, build errors, and " +
       "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
       "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
-      `at each frame). With source, also ${ART_FILE} with line numbers. For a style ` +
+      "at each frame). With region, a preview shows only that part, zoomed in further. With as text, each asset comes as rows of " +
+      `palette keys instead of an image. With source, also ${ART_FILE} with line numbers. For a style ` +
       "node: its title and text. With wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
       wait_seconds: wait(0).describe("How long to wait for nodes still working before answering."),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of each node's main asset."),
+      region: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]).optional()
+        .describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
+      frame: z.number().int().min(0).optional().describe("For an anim: only this frame (0-based), instead of a strip of frames or, as text, every frame."),
+      as: z.enum(["image", "text"]).optional().describe(
+        `How to show each asset. image, the default: an upscaled preview. text: rows of ${ART_FILE}'s palette keys with x and y ` +
+        "rulers, '.' for transparent and '?' for a color outside the palette; exact and far cheaper than an image, but large art " +
+        "needs a region.",
+      ),
       source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
     }),
     annotations: { readOnlyHint: true },

@@ -7,20 +7,24 @@ import type { Palette } from "./palette.ts";
 
 const LIGHT = pack(0xe4, 0xe4, 0xe4), DARK = pack(0xc8, 0xc8, 0xc8);
 
-/** Auto preview scale: longest side ~768px, clamped to 1..16. */
-export function previewScale(img: Img, max = 768): number {
-  return Math.max(1, Math.min(16, Math.floor(max / Math.max(img.w, img.h))));
+/** An art pixel's x and y. */
+export type Point = [x: number, y: number];
+
+/** Auto preview scale: longest side ~768px, clamped to 1..most. */
+export function previewScale(img: Img, max = 768, most = 16): number {
+  return Math.max(1, Math.min(most, Math.floor(max / Math.max(img.w, img.h))));
 }
 
 /**
  * Upscaled preview: checkerboard behind transparency (one check per source pixel) and,
  * at scale >= 6, a pixel grid with every 8th line darker for reading coordinates. In a strip of
- * frames `pitch` pixels apart, the darker columns count from each frame's left edge.
+ * frames `pitch` pixels apart, the darker columns count from each frame's left edge. `origin` is where
+ * `img` was cut from a larger image, so the checks and the darker lines fall where they do there.
  */
-export function preview(img: Img, scale = previewScale(img), pitch = Infinity): Img {
+export function preview(img: Img, scale = previewScale(img), pitch = Infinity, [ox, oy]: Point = [0, 0]): Img {
   const s = scale;
   const o = new Img(img.w * s, img.h * s);
-  if (!Number.isInteger(s) || s < 1) { return previewAnyScale(img, s, o); }
+  if (!Number.isInteger(s) || s < 1) { return previewAnyScale(img, s, o, [ox, oy]); }
   // An art pixel covers s x s screen pixels. With a grid, its top row and its left column are
   // darker; every other row of the block repeats the one below the top.
   const grid = s >= 6, { w, data } = img, out = o.data, ow = o.w;
@@ -28,13 +32,13 @@ export function preview(img: Img, scale = previewScale(img), pitch = Infinity): 
     const top = sy * s * ow, body = top + ow;
     for (let sx = 0; sx < w; sx++) {
       let c: Color = data[sy * w + sx];
-      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + sy) % 2 === 0 ? LIGHT : DARK; }
+      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
       const x = sx * s;
       if (!grid) {
         out.fill(c, top + x, top + x + s);
         continue;
       }
-      const eighthRow = sy % 8 === 0, eighthCol = (sx % pitch) % 8 === 0;
+      const eighthRow = (sy + oy) % 8 === 0, eighthCol = ((sx % pitch) + ox) % 8 === 0;
       out.fill(darken(c, eighthRow ? 0.45 : 0.18), top + x, top + x + s);
       out[top + x] = darken(c, eighthRow || eighthCol ? 0.45 : 0.18);
       out.fill(c, body + x, body + x + s);
@@ -67,25 +71,33 @@ function label(img: Img, x: number, y: number, text: string): void {
   }
 }
 
+export interface RulerOptions {
+  /** Frames in an anim strip, each `frameW` wide with 1 pixel between them; x starts again at each. */
+  frames?: number;
+  /** Where the shown pixels were cut from the asset, so the numbers are the asset's own x and y. */
+  origin?: Point;
+  /** The finest step between numbers: 8 meets the grid's darker lines, a zoom can go down to 1. */
+  minStep?: number;
+}
+
 /**
  * `shown`, a preview at `scale`, with rulers along its top and left that number its art pixels.
- * A line and a number mark every `step` pixels, a multiple of 8, so the lines meet the grid's
- * darker ones. In an anim strip, `frames` frames `frameW` wide with 1 pixel between them, x
- * starts again at each frame.
+ * A line and a number mark every `step` pixels, `minStep` doubled until the numbers fit.
  */
-export function withRulers(shown: Img, scale: number, frameW: number, frames = 1): Img {
+export function withRulers(shown: Img, scale: number, frameW: number, { frames = 1, origin: [ox, oy] = [0, 0], minStep = 8 }: RulerOptions = {}): Img {
   const artH = shown.h / scale;
   const width = (n: number) => lineWidth(String(n), { scale: RULER_TEXT_SCALE });
   const textH = 5 * RULER_TEXT_SCALE;
-  const room = Math.max(width(Math.max(frameW, artH) - 1), textH) + 2 * RULER_PAD + 1;
-  let step = 8;
+  const room = Math.max(width(Math.max(ox + frameW, oy + artH) - 1), textH) + 2 * RULER_PAD + 1;
+  let step = minStep;
   while (step * scale < room) { step *= 2; }
-  const top = textH + 2 * RULER_PAD, left = width(artH - 1) + 2 * RULER_PAD;
+  const first = (o: number) => Math.ceil(o / step) * step;
+  const top = textH + 2 * RULER_PAD, left = width(oy + artH - 1) + 2 * RULER_PAD;
   const out = new Img(left + shown.w, top + shown.h).fill(RULER_PAPER);
   for (let y = 0; y < shown.h; y++) { out.data.set(shown.data.subarray(y * shown.w, (y + 1) * shown.w), (top + y) * out.w + left); }
   const xs: Array<{ at: number; text: string }> = [];
   for (let f = 0; f < frames; f++) {
-    for (let x = 0; x < frameW; x += step) { xs.push({ at: left + (f * (frameW + 1) + x) * scale, text: String(x) }); }
+    for (let x = first(ox); x < ox + frameW; x += step) { xs.push({ at: left + (f * (frameW + 1) + x - ox) * scale, text: String(x) }); }
   }
   xs.forEach(({ at, text }, i) => {
     for (let y = 0; y < top; y++) { out.data[y * out.w + at] = RULER_INK; }
@@ -93,8 +105,8 @@ export function withRulers(shown: Img, scale: number, frameW: number, frames = 1
     const end = at + RULER_PAD + width(Number(text));
     if (end < (xs[i + 1]?.at ?? out.w + 1) - 1) { label(out, at + RULER_PAD, RULER_PAD, text); }
   });
-  for (let y = 0; y < artH; y += step) {
-    const at = top + y * scale;
+  for (let y = first(oy); y < oy + artH; y += step) {
+    const at = top + (y - oy) * scale;
     out.data.fill(RULER_INK, at * out.w, at * out.w + left);
     if (at + RULER_PAD + textH <= out.h) { label(out, RULER_PAD, at + RULER_PAD, String(y)); }
   }
@@ -102,15 +114,15 @@ export function withRulers(shown: Img, scale: number, frameW: number, frames = 1
 }
 
 /** preview() for a scale that is not a whole number, pixel by pixel. */
-function previewAnyScale(img: Img, s: number, o: Img): Img {
+function previewAnyScale(img: Img, s: number, o: Img, [ox, oy]: Point): Img {
   for (let y = 0; y < o.h; y++) {
     const sy = Math.floor(y / s);
     for (let x = 0; x < o.w; x++) {
       const sx = Math.floor(x / s);
       let c: Color = img.data[sy * img.w + sx];
-      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + sy) % 2 === 0 ? LIGHT : DARK; }
+      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
       if (s >= 6 && (x % s === 0 || y % s === 0)) {
-        const major = (x % s === 0 && sx % 8 === 0) || (y % s === 0 && sy % 8 === 0);
+        const major = (x % s === 0 && (sx + ox) % 8 === 0) || (y % s === 0 && (sy + oy) % 8 === 0);
         c = darken(c, major ? 0.45 : 0.18);
       }
       o.data[y * o.w + x] = c;

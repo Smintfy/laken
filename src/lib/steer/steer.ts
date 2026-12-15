@@ -2,7 +2,7 @@
 // calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
 // Laken's own Claude.
 import { ART_FILE } from "../agent/config.ts";
-import { numbered, previewAssets } from "../agent/execute.ts";
+import { asciiDump, numbered, previewAssets } from "../agent/execute.ts";
 import type { StudioHost } from "../agent/execute.ts";
 import { buildReport } from "../agent/report.ts";
 import { previewCaption } from "../agent/tools.ts";
@@ -13,10 +13,12 @@ import { dependents } from "../board/graph.ts";
 import type { Runs } from "../board/runs.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import { mainAsset } from "../studio/selection.ts";
-import type { SteerCall, SteerResult } from "./contract.ts";
+import type { SteerCall, SteerInput, SteerResult } from "./contract.ts";
 import { artHeader, artStatus, named, outline, plural, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
+/** What look shows of each art node. prompt shows its new nodes' main assets as images, without the source. */
+type Want = Pick<SteerInput<"look">, "assets" | "region" | "frame" | "as"> & { source: boolean };
 
 const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: lines.join("\n") });
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
@@ -74,7 +76,7 @@ function buildLines(build: BuildState | null): Array<string> {
 }
 
 /** One art node for the agent to review: where it stands, Claude's answer, its build, and its previews. */
-async function artReport(board: Board, node: ArtNode, want: { assets?: ReadonlyArray<string>; source: boolean }): Promise<Content> {
+async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
   const status = artStatus(node, board.runs.getSnapshot().get(node.id));
   if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
   return withBuild(board, node.id, async (host, build) => {
@@ -82,16 +84,34 @@ async function artReport(board: Board, node: ArtNode, want: { assets?: ReadonlyA
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
     const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
     const names = want.assets ?? (main ? [main.name] : []);
-    const shown = names.length > 0 ? await previewAssets(host, names, { rulers: true }) : { previews: [], notes: [] };
+    const shown = names.length === 0 ? { blocks: [], notes: [] } : want.as === "text" ? await dumps(host, names, want) : await images(host, names, want);
     return [
       text([header, ...(status.kind === "done" ? [`Claude: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
-      ...shown.previews.flatMap((p) => [text([`${previewCaption(p)}, rulers in art pixels`]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]),
+      ...shown.blocks,
       ...(want.source ? [text([`${ART_FILE}:`, numbered(host.getSource(), ART_FILE)])] : []),
     ];
   });
 }
 
-async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: { assets?: ReadonlyArray<string>; source: boolean }): Promise<Content> {
+type Shown = { blocks: Content; notes: Array<string> };
+
+async function images(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
+  const { previews, notes } = await previewAssets(host, names, { rulers: true, region, frame });
+  const blocks = previews.flatMap((p) => [text([`${previewCaption(p)}, rulers in art pixels`]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]);
+  return { blocks, notes };
+}
+
+/** Each asset as palette keys, one after another: the engine answers one call at a time. */
+async function dumps(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
+  const shown: Shown = { blocks: [], notes: [] };
+  for (const name of names) {
+    const dump = await asciiDump(host, name, { region, frame });
+    if (dump.ok) { shown.blocks.push(text([`${name}, as palette keys:`, dump.text])); } else { shown.notes.push(`Could not print '${name}': ${dump.error}`); }
+  }
+  return shown;
+}
+
+async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Promise<Content> {
   const each = await Promise.all([...new Set(ids)].map(async (id): Promise<Content> => {
     const node = board.store.getSnapshot().doc.nodes[id];
     if (!node) { return [text([`Node ${id} is no longer on the board.`])]; }
@@ -121,11 +141,11 @@ async function run(board: Board, call: SteerCall): Promise<SteerResult> {
     }
 
     case "look": {
-      const { nodes, wait_seconds, assets, source = false } = call.input;
+      const { nodes, wait_seconds, source = false, ...show } = call.input;
       const refused = missing(doc, nodes);
       if (refused) { return refused; }
       await settled(runs, nodes, wait_seconds);
-      return { content: await reports(board, nodes, { assets, source }) };
+      return { content: await reports(board, nodes, { ...show, source }) };
     }
 
     case "write_style": {

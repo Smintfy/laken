@@ -20,6 +20,10 @@ const preview = z.object({
   frames: z.number(),
   /** Frames in one loop of the asset; 1 when it is still. */
   totalFrames: z.number(),
+  /** The part of the asset shown, [x, y, w, h], when only a region was asked for. */
+  region: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+  /** The one animation frame shown, when only one was asked for. */
+  frame: z.number().optional(),
   /** PNG, base64. Empty once the image has been dropped from an old part of the history. */
   png: z.string(),
 });
@@ -76,10 +80,12 @@ const view = z.array(z.string()).max(MAX_PREVIEWS).optional()
 
 export function previewCaption(p: PreviewOutput): string {
   const frames =
-    p.frames > 1 ? `, ${p.frames === p.totalFrames ? `all ${p.frames}` : `${p.frames} of ${p.totalFrames} evenly spaced`} frames side by side`
+    p.frame !== undefined ? (p.totalFrames > 1 ? `, frame ${p.frame} of ${p.totalFrames}` : "")
+    : p.frames > 1 ? `, ${p.frames === p.totalFrames ? `all ${p.frames}` : `${p.frames} of ${p.totalFrames} evenly spaced`} frames side by side`
     : p.totalFrames > 1 ? `, first of ${p.totalFrames} animation frames`
     : "";
-  return `${p.name}: ${p.w}x${p.h}${frames}, shown at ${p.scale}x`;
+  const region = p.region ? `, region x ${p.region[0]}..${p.region[0] + p.region[2] - 1}, y ${p.region[1]}..${p.region[1] + p.region[3] - 1}` : "";
+  return `${p.name}: ${p.w}x${p.h}${frames}${region}, shown at ${p.scale}x`;
 }
 
 function previewParts(p: PreviewOutput) {
