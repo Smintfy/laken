@@ -1,6 +1,7 @@
 // Derived views of built images: previews for eyes, ASCII for exact checks, sheet packing.
 import { TRANSPARENT, darken, pack } from "./color.ts";
 import type { Color } from "./color.ts";
+import { glyph, lineWidth } from "./font.ts";
 import { Img } from "./image.ts";
 import type { Palette } from "./palette.ts";
 
@@ -13,9 +14,10 @@ export function previewScale(img: Img, max = 768): number {
 
 /**
  * Upscaled preview: checkerboard behind transparency (one check per source pixel) and,
- * at scale >= 6, a pixel grid with every 8th line darker for reading coordinates.
+ * at scale >= 6, a pixel grid with every 8th line darker for reading coordinates. In a strip of
+ * frames `pitch` pixels apart, the darker columns count from each frame's left edge.
  */
-export function preview(img: Img, scale = previewScale(img)): Img {
+export function preview(img: Img, scale = previewScale(img), pitch = Infinity): Img {
   const s = scale;
   const o = new Img(img.w * s, img.h * s);
   if (!Number.isInteger(s) || s < 1) { return previewAnyScale(img, s, o); }
@@ -32,7 +34,7 @@ export function preview(img: Img, scale = previewScale(img)): Img {
         out.fill(c, top + x, top + x + s);
         continue;
       }
-      const eighthRow = sy % 8 === 0, eighthCol = sx % 8 === 0;
+      const eighthRow = sy % 8 === 0, eighthCol = (sx % pitch) % 8 === 0;
       out.fill(darken(c, eighthRow ? 0.45 : 0.18), top + x, top + x + s);
       out[top + x] = darken(c, eighthRow || eighthCol ? 0.45 : 0.18);
       out.fill(c, body + x, body + x + s);
@@ -42,6 +44,61 @@ export function preview(img: Img, scale = previewScale(img)): Img {
     for (let row = first + ow, end = top + s * ow; row < end; row += ow) { out.copyWithin(row, first, first + ow); }
   }
   return o;
+}
+
+const RULER_PAPER = pack(0xff, 0xff, 0xff), RULER_INK = pack(0x30, 0x30, 0x30);
+/** Ruler numbers draw the 3x5 font with this many screen pixels to a dot. */
+const RULER_TEXT_SCALE = 2;
+const RULER_PAD = 2;
+
+/** `text` in the built-in font, its top left at (x, y). */
+function label(img: Img, x: number, y: number, text: string): void {
+  const k = RULER_TEXT_SCALE;
+  let left = x;
+  for (const ch of text) {
+    const rows = glyph(ch);
+    rows.forEach((row, gy) => {
+      for (let gx = 0; gx < row.length; gx++) {
+        if (row[gx] !== "#") { continue; }
+        for (let dy = 0; dy < k; dy++) { img.data.fill(RULER_INK, (y + gy * k + dy) * img.w + left + gx * k, (y + gy * k + dy) * img.w + left + (gx + 1) * k); }
+      }
+    });
+    left += (rows[0].length + 1) * k;
+  }
+}
+
+/**
+ * `shown`, a preview at `scale`, with rulers along its top and left that number its art pixels.
+ * A line and a number mark every `step` pixels, a multiple of 8, so the lines meet the grid's
+ * darker ones. In an anim strip, `frames` frames `frameW` wide with 1 pixel between them, x
+ * starts again at each frame.
+ */
+export function withRulers(shown: Img, scale: number, frameW: number, frames = 1): Img {
+  const artH = shown.h / scale;
+  const width = (n: number) => lineWidth(String(n), { scale: RULER_TEXT_SCALE });
+  const textH = 5 * RULER_TEXT_SCALE;
+  const room = Math.max(width(Math.max(frameW, artH) - 1), textH) + 2 * RULER_PAD + 1;
+  let step = 8;
+  while (step * scale < room) { step *= 2; }
+  const top = textH + 2 * RULER_PAD, left = width(artH - 1) + 2 * RULER_PAD;
+  const out = new Img(left + shown.w, top + shown.h).fill(RULER_PAPER);
+  for (let y = 0; y < shown.h; y++) { out.data.set(shown.data.subarray(y * shown.w, (y + 1) * shown.w), (top + y) * out.w + left); }
+  const xs: Array<{ at: number; text: string }> = [];
+  for (let f = 0; f < frames; f++) {
+    for (let x = 0; x < frameW; x += step) { xs.push({ at: left + (f * (frameW + 1) + x) * scale, text: String(x) }); }
+  }
+  xs.forEach(({ at, text }, i) => {
+    for (let y = 0; y < top; y++) { out.data[y * out.w + at] = RULER_INK; }
+    // A number that would run into the next line is left out; the line still marks the place.
+    const end = at + RULER_PAD + width(Number(text));
+    if (end < (xs[i + 1]?.at ?? out.w + 1) - 1) { label(out, at + RULER_PAD, RULER_PAD, text); }
+  });
+  for (let y = 0; y < artH; y += step) {
+    const at = top + y * scale;
+    out.data.fill(RULER_INK, at * out.w, at * out.w + left);
+    if (at + RULER_PAD + textH <= out.h) { label(out, RULER_PAD, at + RULER_PAD, String(y)); }
+  }
+  return out;
 }
 
 /** preview() for a scale that is not a whole number, pixel by pixel. */

@@ -82,10 +82,10 @@ async function artReport(board: Board, node: ArtNode, want: { assets?: ReadonlyA
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
     const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
     const names = want.assets ?? (main ? [main.name] : []);
-    const shown = names.length > 0 ? await previewAssets(host, names) : { previews: [], notes: [] };
+    const shown = names.length > 0 ? await previewAssets(host, names, { rulers: true }) : { previews: [], notes: [] };
     return [
       text([header, ...(status.kind === "done" ? [`Claude: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
-      ...shown.previews.flatMap((p) => [text([previewCaption(p)]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]),
+      ...shown.previews.flatMap((p) => [text([`${previewCaption(p)}, rulers in art pixels`]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]),
       ...(want.source ? [text([`${ART_FILE}:`, numbered(host.getSource(), ART_FILE)])] : []),
     ];
   });

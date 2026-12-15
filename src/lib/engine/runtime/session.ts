@@ -5,13 +5,13 @@ import { ArtError, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
-import { ascii, packSheet, preview, previewScale } from "../core/render.ts";
+import { ascii, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
 import { loadSource } from "./load.ts";
 import type { ArtConsole } from "./load.ts";
 import { buildOutputs } from "./outputs.ts";
 import { encodePng } from "./png.ts";
-import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, PreviewImage, Rect, SheetInfo } from "./protocol.ts";
+import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, PreviewImage, PreviewOptions, Rect, SheetInfo } from "./protocol.ts";
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
@@ -160,7 +160,7 @@ export class Session {
     return `frame ${frame} (${f.ms}ms)\n${dump(f.img)}`;
   }
 
-  preview(name: string): PreviewImage {
+  preview(name: string, { rulers = false }: PreviewOptions = {}): PreviewImage {
     const project = this.loaded();
     const b = project.build(name);
     const { w, h } = b.img;
@@ -174,7 +174,9 @@ export class Session {
     const picked = Array.from({ length: count }, (_, i) => loop[Math.floor((i * loop.length) / count)]?.img ?? b.img);
     const shown = count > 1 ? packSheet(picked.map((img) => ({ name: "", img })), count, 1).sheet : picked[0];
     const scale = Math.max(1, Math.min(previewScale(b.img), Math.floor(PREVIEW_TARGET_SIDE / Math.max(shown.w, shown.h))));
-    return { name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(preview(shown, scale)) };
+    // Rulers count x from each frame's left edge, so the grid's darker columns do too.
+    const img = rulers ? withRulers(preview(shown, scale, w + 1), scale, w, count) : preview(shown, scale);
+    return { name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(img) };
   }
 
   exportAsset(name: string, format: "png" | "gif", scale: number): ExportFile {

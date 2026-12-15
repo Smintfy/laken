@@ -1,7 +1,7 @@
 // Runs Claude's tool calls in the browser, against the art file and the engine the user is
 // looking at.
 import { EngineCallError } from "../engine/runtime/client.ts";
-import type { BuildState, PreviewImage, Rect } from "../engine/runtime/protocol.ts";
+import type { BuildState, PreviewImage, PreviewOptions, Rect } from "../engine/runtime/protocol.ts";
 import { MAX_ASCII_CHARS, MAX_PREVIEWS, MAX_TRACE_PIXELS } from "./config.ts";
 import { base64 } from "./reference.ts";
 import { buildReport } from "./report.ts";
@@ -19,7 +19,7 @@ export interface StudioHost {
   markSeen(source: string): void;
   /** Questions about the art file as it was last built. */
   readonly engine: {
-    preview(name: string): Promise<PreviewImage>;
+    preview(name: string, options?: PreviewOptions): Promise<PreviewImage>;
     ascii(name: string, frame?: number, region?: Rect): Promise<string>;
   };
 }
@@ -59,11 +59,11 @@ export type ToolOutcome = {
 const messageOf = (e: unknown) => (e instanceof EngineCallError || e instanceof Error ? e.message : String(e));
 
 /** Upscaled previews of the named assets, as Claude is shown them, with a note for each that cannot be shown. */
-export async function previewAssets(host: StudioHost, names: ReadonlyArray<string>): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
+export async function previewAssets(host: StudioHost, names: ReadonlyArray<string>, options?: PreviewOptions): Promise<{ previews: Array<PreviewOutput>; notes: Array<string> }> {
   const out: Array<PreviewOutput> = [], notes: Array<string> = [];
   for (const name of names.slice(0, MAX_PREVIEWS)) {
     try {
-      const p = await host.engine.preview(name);
+      const p = await host.engine.preview(name, options);
       out.push({ name: p.name, w: p.w, h: p.h, scale: p.scale, frames: p.frames, totalFrames: p.totalFrames, png: base64(p.png) });
     } catch (error) {
       notes.push(`Could not show '${name}': ${messageOf(error)}`);

@@ -98,6 +98,10 @@ export interface AssetPayload {
   steps: Array<PaintStep>;
 }
 
+export interface PreviewOptions {
+  rulers?: boolean;
+}
+
 export interface PreviewImage {
   name: string;
   /** Size of the asset itself, in art pixels. */
@@ -138,9 +142,10 @@ export interface EngineApi {
   ascii(source: string, name: string, frame?: number, region?: Rect): string;
   /**
    * Upscaled preview with a pixel grid and a checkerboard behind transparency, sized for a
-   * vision model: no side longer than 2000 screen pixels.
+   * vision model: no side longer than 2000 screen pixels. `rulers` numbers its art pixels along
+   * the top and left.
    */
-  preview(source: string, name: string): PreviewImage;
+  preview(source: string, name: string, options?: PreviewOptions): PreviewImage;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };

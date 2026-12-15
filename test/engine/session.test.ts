@@ -102,6 +102,8 @@ test("ascii, preview and exports read the build", () => {
   const p = s.preview("a");
   assert.deepEqual([p.w, p.h, p.scale, p.frames, p.totalFrames], [2, 1, 16, 1, 1]);
   assert.deepEqual(pngSize(p.png), [32, 16]);
+  // Rulers add a margin on the left for the widest y number ("0" plus 2 on each side) and on top for a line of digits.
+  assert.deepEqual(pngSize(s.preview("a", { rulers: true }).png), [10 + 32, 14 + 16]);
   // An anim's preview lays its frames side by side with a 1px gap.
   assert.deepEqual([s.preview("spin").frames, ...pngSize(s.preview("spin").png)], [2, 48, 16]);
 

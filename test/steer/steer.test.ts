@@ -37,7 +37,7 @@ test("a prompt of two makes two nodes in sight, waits for Claude, and reports ea
     error: false,
     content: [
       `Made 2 nodes: ${made.join(", ")}.`,
-      ...made.flatMap((id) => [`art ${id} "a slime": done. 1 assets, 0 errors.\nClaude: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x", "image/png iVBORw0KGgo"]),
+      ...made.flatMap((id) => [`art ${id} "a slime": done. 1 assets, 0 errors.\nClaude: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"]),
     ],
   });
   assert.deepEqual([board.store.getSnapshot().view, board.runs.getSnapshot().size], [{ mode: "board", selected: [], reveal: made }, 0]);
@@ -99,7 +99,7 @@ test("look with source gives the art file with line numbers, and a style's title
     error: false,
     content: [
       `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nAssets: sprite slime 2x2.`,
-      "slime: 2x2, shown at 16x",
+      "slime: 2x2, shown at 16x, rulers in art pixels",
       "image/png iVBORw0KGgo",
       `art.js:\n   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")`,
       `style ${look} "Kairosoft": "16x16\\nblack outline"`,

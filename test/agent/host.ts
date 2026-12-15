@@ -1,6 +1,7 @@
 import type { References, StudioHost } from "../../src/lib/agent/execute.ts";
 import { EngineCallError } from "../../src/lib/engine/runtime/client.ts";
 import { Engine } from "../../src/lib/engine/runtime/engine.ts";
+import type { PreviewOptions } from "../../src/lib/engine/runtime/protocol.ts";
 import { errInfo } from "../../src/lib/engine/runtime/session.ts";
 import { EMPTY_BASELINE, trackChanges } from "../../src/lib/studio/changes.ts";
 
@@ -26,7 +27,7 @@ export function testHost(initial = "") {
     },
     markSeen: (source) => { state.seen.push(source); },
     engine: {
-      preview: asyncCall((name: string) => engine.preview(state.built, name)),
+      preview: asyncCall((name: string, options?: PreviewOptions) => engine.preview(state.built, name, options)),
       ascii: asyncCall((name: string, frame?: number, region?: [number, number, number, number]) => engine.ascii(state.built, name, frame, region)),
     },
   };

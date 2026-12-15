@@ -41,8 +41,9 @@ export const STEER_TOOLS = {
   look: {
     description:
       "Look at nodes. For an art node: its status, Claude's last reply, every asset with its kind and size, build errors, and " +
-      "upscaled previews of its main asset or of the assets you name, as Laken's Claude sees them: a checkerboard marks transparent " +
-      `pixels, and at larger scales a grid line marks each art pixel. With source, also ${ART_FILE} with line numbers. For a style ` +
+      "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
+      "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
+      `at each frame). With source, also ${ART_FILE} with line numbers. For a style ` +
       "node: its title and text. With wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
