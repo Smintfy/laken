@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
 import type { PromptDraft } from "./chat-composer";
 import { ChatError } from "./chat-error";
+import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
@@ -21,6 +22,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const { doc, view } = useBoardSnapshot();
   const active = activeNode(view);
   const allRuns = useRuns();
+  const models = useModelCatalog();
   const run = active !== null ? allRuns.get(active) : undefined;
   const node = active !== null ? doc.nodes[active] : undefined;
   const held = view.mode === "board" && view.selected.length > 1;
@@ -37,8 +39,9 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
         attached={attached}
         // On the board the target is only a selection; an open node stays the target.
         onClearTarget={view.mode === "board" ? () => store.select([]) : undefined}
+        models={models}
         busy={run?.state.status === "working"}
-        onSend={(draft) => void runs.prompt(active, draft)}
+        onSend={(prompt) => void runs.prompt(active, prompt)}
         onStop={() => active !== null && runs.stop(active)}
       />
     </div>

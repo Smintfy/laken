@@ -5,16 +5,20 @@ import { CircleAlert, KeyRound, X } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-const SETUP_HINT = /ANTHROPIC_API_KEY/;
+/** The title for the route's message about each missing API key. */
+const SETUP: ReadonlyArray<{ key: string; title: string }> = [
+  { key: "ANTHROPIC_API_KEY", title: "Connect Claude to start drawing" },
+  { key: "OPENROUTER_API_KEY", title: "Connect OpenRouter to start drawing" },
+];
 
 /** A missing API key is a setup step, not a failure, so it reads as one. */
 export function ChatError({ text, onDismiss }: { text: string; onDismiss: () => void }) {
-  const setup = SETUP_HINT.test(text);
+  const setup = SETUP.find(({ key }) => text.includes(key));
 
   return (
     <Alert variant={setup ? "default" : "destructive"} data-testid="chat-error">
       {setup ? <KeyRound /> : <CircleAlert />}
-      <AlertTitle>{setup ? "Connect Claude to start drawing" : "Claude ran into a problem"}</AlertTitle>
+      <AlertTitle>{setup ? setup.title : "The model ran into a problem"}</AlertTitle>
       <AlertDescription className="[overflow-wrap:anywhere]">{text}</AlertDescription>
       <AlertAction>
         <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>

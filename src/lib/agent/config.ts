@@ -1,8 +1,8 @@
 /** The one art file a studio session works on. */
 export const ART_FILE = "art.js";
 
-/** The reasoning efforts a prompt can ask for, from least to most. */
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/** The reasoning efforts a prompt can ask for, from least to most. Each model offers some of them. */
+export const EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 /** How many nodes one prompt may make, each its own run of the same prompt. */
@@ -14,6 +14,8 @@ export const AGENT = {
   model: "claude-opus-5-5",
   /** Opus 5.5 always thinks; effort is the control for depth, latency and cost. The default, for a prompt that does not pick one. */
   effort: "medium" satisfies Effort,
+  /** The efforts the Anthropic API takes. */
+  efforts: ["low", "medium", "high", "xhigh", "max"] as const satisfies ReadonlyArray<Effort>,
   /** Room for thinking plus a long art file in one tool call. */
   maxOutputTokens: 64_000,
 } as const;

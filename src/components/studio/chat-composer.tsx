@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
+import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Hint } from "@/components/editor/hint";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
@@ -15,23 +15,28 @@ import {
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea } from "@/components/ui/input-group";
-import { EFFORTS, MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
+import { MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
 import type { Effort, Variations } from "@/lib/agent/config";
+import { MODELS, MODEL_IDS, PROVIDERS, effortFor } from "@/lib/agent/models";
+import type { ModelCatalog, ModelId } from "@/lib/agent/models";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
+import type { Prompt } from "@/lib/board/runs";
 import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 
 /**
  * A prompt being written: its text, the reference images attached to it, the other nodes of the
- * board it brings in, how hard Claude thinks about it, and how many nodes it makes.
+ * board it brings in, the model it goes to, how hard that model thinks about it, and how many nodes
+ * it makes. `effort` is the one last picked, which the model may not offer.
  */
-export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; effort: Effort; variations: Variations };
+export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations };
 
-const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
 /**
  * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
@@ -57,13 +62,17 @@ type ChatComposerProps = {
   attached: ReadonlyArray<{ id: NodeId; title: string; kind: NodeKind }>;
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
+  /** The efforts each model offers. */
+  models: ModelCatalog;
   busy: boolean;
-  onSend: (prompt: PromptDraft) => void;
+  onSend: (prompt: Prompt) => void;
   onStop: () => void;
 };
 
-export function ChatComposer({ draft, onDraftChange, target, attached, onClearTarget, busy, onSend, onStop }: ChatComposerProps) {
-  const { text, references, effort, variations } = draft;
+export function ChatComposer({ draft, onDraftChange, target, attached, onClearTarget, models, busy, onSend, onStop }: ChatComposerProps) {
+  const { text, references, model, variations } = draft;
+  const choice = models[model];
+  const effort = effortFor(choice, draft.effort);
   const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
     input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) })) },
   });
@@ -74,7 +83,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
 
   function submit() {
     if (!ready) { return; }
-    onSend({ text: text.trim(), references, attached: attached.map((node) => node.id), effort, variations });
+    onSend({ text: text.trim(), references, attached: attached.map((node) => node.id), model, effort, variations });
     onDraftChange((d) => ({ ...d, text: "", references: [], attached: [] }));
     dispatchAttach({ type: "dismiss" });
   }
@@ -193,7 +202,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           )}
           <InputGroupTextarea
             value={text}
-            aria-label="Message Claude"
+            aria-label="Prompt"
             data-testid="composer"
             placeholder={aim?.placeholder ?? "Describe a sprite, a scene or an animation…"}
             className="max-h-48"
@@ -228,31 +237,65 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </Hint>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<InputGroupButton size="xs" className="ml-auto" aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
+                render={<InputGroupButton size="xs" className="ml-auto" aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
               >
-                <Brain />
-                {EFFORT_LABELS[effort]}
+                <Bot />
+                {MODELS[model].label}
                 <ChevronDown />
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="end">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Reasoning</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={effort}
-                    onValueChange={(value) => {
-                      const level = EFFORTS.find((e) => e === value);
-                      if (level) { onDraftChange((d) => ({ ...d, effort: level })); }
-                    }}
-                  >
-                    {EFFORTS.map((level) => (
-                      <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
-                        {EFFORT_LABELS[level]}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuGroup>
+              <DropdownMenuContent side="top" align="end" className="w-52">
+                <DropdownMenuRadioGroup
+                  value={model}
+                  onValueChange={(value) => {
+                    const picked = MODEL_IDS.find((id) => id === value);
+                    if (picked) { onDraftChange((d) => ({ ...d, model: picked })); }
+                  }}
+                >
+                  {PROVIDERS.map((provider, index) => (
+                    <Fragment key={provider.id}>
+                      {index > 0 && <DropdownMenuSeparator />}
+                      <DropdownMenuGroup data-testid="model-group" data-provider={provider.id}>
+                        <DropdownMenuLabel>{provider.label}</DropdownMenuLabel>
+                        {MODEL_IDS.filter((id) => MODELS[id].provider === provider.id).map((id) => (
+                          <DropdownMenuRadioItem key={id} value={id} closeOnClick data-testid="model-option" data-model={id}>
+                            {MODELS[id].label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuGroup>
+                    </Fragment>
+                  ))}
+                </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+            {choice !== null && effort !== undefined && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<InputGroupButton size="xs" aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
+                >
+                  <Brain />
+                  {EFFORT_LABELS[effort]}
+                  <ChevronDown />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="end">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Reasoning</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={effort}
+                      onValueChange={(value) => {
+                        const level = choice.efforts.find((e) => e === value);
+                        if (level) { onDraftChange((d) => ({ ...d, effort: level })); }
+                      }}
+                    >
+                      {choice.efforts.map((level) => (
+                        <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
+                          {EFFORT_LABELS[level]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<InputGroupButton size="xs" aria-label={`Variations: ${variations}`} data-testid="variations" />}

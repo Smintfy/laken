@@ -174,21 +174,21 @@ test("a prompt of several from a style draws a piece wired from it for each, eve
   ]);
 });
 
-test("a prompt with variations makes a node for each, and each runs on its own from the same thread", async () => {
+test("a prompt with variations makes a node for each, and each runs on its own on the same model from the same thread", async () => {
   const { runs, store, requests, node } = await setup(say("A slime."), say("Round."), say("Tall."), say("Flat."));
   const [slime] = runs.prompt(null, { text: "draw a slime" });
   await until(() => runs.getSnapshot().size === 0);
 
-  const takes = runs.prompt(slime, { text: "make it bigger", variations: 3 });
+  const takes = runs.prompt(slime, { text: "make it bigger", model: "z-ai/glm-5.3-flash", variations: 3 });
   assert.deepEqual([takes.length, runs.getSnapshot().size, store.getSnapshot().view], [3, 3, { mode: "board", selected: [slime], reveal: takes }]);
   await until(() => runs.getSnapshot().size === 0);
   const thread = [["user", ["text:draw a slime"]], ["assistant", ["step-start", "text:A slime."]]];
   assert.deepEqual(requests.slice(1).map(outline), [1, 2, 3].map(() => [...thread, ["user", ["text:make it bigger"]]]));
-  assert.deepEqual(requests.slice(1).map((r) => r.at(-1)?.metadata), [{ variation: { index: 1, of: 3 } }, { variation: { index: 2, of: 3 } }, { variation: { index: 3, of: 3 } }]);
+  assert.deepEqual(requests.slice(1).map((r) => r.at(-1)?.metadata), [1, 2, 3].map((index) => ({ model: "z-ai/glm-5.3-flash", variation: { index, of: 3 } })));
   assert.deepEqual(takes.map((t) => [node(t).data.title, outline(node(t).data.turn), node(t).data.turn[0].metadata]), [
-    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Round."]]], { variation: { index: 1, of: 3 } }],
-    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Tall."]]], { variation: { index: 2, of: 3 } }],
-    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Flat."]]], { variation: { index: 3, of: 3 } }],
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Round."]]], { model: "z-ai/glm-5.3-flash", variation: { index: 1, of: 3 } }],
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Tall."]]], { model: "z-ai/glm-5.3-flash", variation: { index: 2, of: 3 } }],
+    ["make it bigger", [["user", ["text:make it bigger"]], ["assistant", ["step-start", "text:Flat."]]], { model: "z-ai/glm-5.3-flash", variation: { index: 3, of: 3 } }],
   ]);
   assert.deepEqual(store.getSnapshot().doc.edges.map((e) => [e.from.node, e.to.node]), takes.map((t) => [slime, t]));
 });
@@ -308,12 +308,13 @@ test("a prompt from a node whose art Claude has not seen says so, until Claude r
   assert.deepEqual(requests[3].map((m) => m.metadata), [{ artChanged: true }, undefined, { artChanged: true }, undefined, undefined]);
 });
 
-test("a prompt's effort rides on its message through every step of the turn, next to the unseen-art flag", async () => {
+test("a prompt's model and effort ride on its message through every step of the turn, next to the unseen-art flag", async () => {
   const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A slime."), say("Fine."));
-  const [id] = runs.prompt(null, { text: "think hard", effort: "max" });
+  const [id] = runs.prompt(null, { text: "think hard", model: "openai/gpt-6-luna", effort: "max" });
   await until(() => runs.getSnapshot().size === 0);
-  assert.deepEqual(requests.map((request) => request.map((m) => m.metadata)), [[{ effort: "max" }], [{ effort: "max" }, undefined]]);
-  assert.deepEqual(node(id).data.turn[0].metadata, { effort: "max" });
+  const sent = { model: "openai/gpt-6-luna", effort: "max" };
+  assert.deepEqual(requests.map((request) => request.map((m) => m.metadata)), [[sent], [sent, undefined]]);
+  assert.deepEqual(node(id).data.turn[0].metadata, sent);
 
   const hand = store.addArt({ title: "mine", source: SLIME });
   runs.prompt(hand, { text: "a quick look", effort: "low" });

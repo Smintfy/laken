@@ -10,6 +10,7 @@ import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { dropOldImages, shownReferences } from "../agent/messages.ts";
+import type { ModelId } from "../agent/models.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
 import type { NodeId, StyleNode } from "./doc.ts";
@@ -21,11 +22,11 @@ export type RunState = { status: "working" } | { status: "failed"; error: string
 
 /**
  * What the user sends: text and reference images, either of which may be empty but not both, and
- * the other nodes of the board it brings in. Claude thinks at `effort`, or at the route's default
- * when it is not given. `variations` is how many nodes the prompt makes, each its own run; one when
- * it is not given.
+ * the other nodes of the board it brings in. It goes to `model`, Claude when it is not given, which
+ * thinks at `effort`, or at its own default when it is not given. `variations` is how many nodes the
+ * prompt makes, each its own run on the same model; one when it is not given.
  */
-export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; effort?: Effort; variations?: Variations };
+export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -90,7 +91,7 @@ export class Runs {
    * for a new piece. The art and the style of the nodes it brings in go with it. Returns the nodes
    * it makes.
    */
-  prompt(from: NodeId | null, { text, references = [], attached = [], effort, variations = 1 }: Prompt): Array<NodeId> {
+  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1 }: Prompt): Array<NodeId> {
     const { doc } = this.store.getSnapshot();
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
@@ -110,7 +111,12 @@ export class Runs {
       ...(text ? [{ type: "text" as const, text }] : []),
     ];
     ids.forEach((id, i) => {
-      const metadata: StudioMetadata = { ...(unseen && { artChanged: true }), ...(effort && { effort }), ...(variations > 1 && { variation: { index: i + 1, of: variations } }) };
+      const metadata: StudioMetadata = {
+        ...(unseen && { artChanged: true }),
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(variations > 1 && { variation: { index: i + 1, of: variations } }),
+      };
       this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
     });
     return ids;
@@ -144,7 +150,7 @@ export class Runs {
         this.writeTurn(entry, id, messages);
         const continuing = !isAbort && !isError && finishReason !== "interrupted" && lastAssistantMessageIsCompleteWithToolCalls({ messages });
         if (continuing) { return; }
-        if (isError) { this.fail(entry, entry.error ?? "Claude could not answer."); }
+        if (isError) { this.fail(entry, entry.error ?? "The model could not answer."); }
         else { this.end(id, entry); }
       },
     });
