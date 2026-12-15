@@ -3,7 +3,7 @@
 import { KINDS, NODE_SIZE } from "./doc.ts";
 import type { BoardDoc, BoardNode, Edge, InputSpec, NodeId, PortRef, Position } from "./doc.ts";
 
-const GAP = { x: 64, y: 32 } as const;
+const GAP = { x: 96, y: 96 } as const;
 
 const inputSpec = (node: BoardNode, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
 const outputSpec = (node: BoardNode, port: string) => KINDS[node.kind].outputs.find((o) => o.id === port);

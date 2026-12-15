@@ -122,7 +122,7 @@ test("a prompt from a style draws a new piece wired from it, and carries the sty
   const { doc, view } = store.getSnapshot();
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), doc.nodes[piece].position, view], [
     [[{ node: look, port: "style" }, { node: piece, port: "style" }]],
-    { x: 304, y: 0 },
+    { x: 336, y: 0 },
     { mode: "board", selected: [piece] },
   ]);
 
@@ -149,7 +149,7 @@ test("a prompt of several from a style draws a piece wired from it for each, eve
   const { doc, view } = store.getSnapshot();
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), pieces.map((p) => doc.nodes[p].position), view], [
     pieces.map((p) => [{ node: look, port: "style" }, { node: p, port: "style" }]),
-    [{ x: 304, y: -148 }, { x: 304, y: 148 }],
+    [{ x: 336, y: -180 }, { x: 336, y: 180 }],
     { mode: "board", selected: [look], reveal: pieces },
   ]);
 });
