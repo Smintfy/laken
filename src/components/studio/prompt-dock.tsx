@@ -12,7 +12,10 @@ import { ChatError } from "./chat-error";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
-/** The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when there is none. */
+/**
+ * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when
+ * there is none. Several selected nodes hold it.
+ */
 export function PromptDock({ draft, onDraftChange, className }: PromptDockProps) {
   const { runs, store } = getBoard();
   const { doc, view } = useBoardSnapshot();
@@ -20,7 +23,8 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const allRuns = useRuns();
   const run = active !== null ? allRuns.get(active) : undefined;
   const node = active !== null ? doc.nodes[active] : undefined;
-  const target = node ? { title: node.data.title, kind: node.kind } : null;
+  const held = view.mode === "board" && view.selected.length > 1;
+  const target = held ? { kind: "selection" as const, count: view.selected.length } : node ? { title: node.data.title, kind: node.kind } : null;
   const attached = promptAttachments(doc, active, draft.attached).map((n) => ({ id: n.id, title: n.data.title, kind: n.kind }));
 
   return (

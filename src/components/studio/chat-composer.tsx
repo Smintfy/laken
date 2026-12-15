@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, X } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -32,10 +32,17 @@ export type PromptDraft = { text: string; references: Array<ReferenceImage>; att
 
 const EFFORT_LABELS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-/** How the composer shows the node a prompt is sent from, and what letting go of it does. */
-const TARGETS: Record<NodeKind, { Icon: LucideIcon; placeholder: string; clear: string }> = {
+/**
+ * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
+ * until one or none is selected.
+ */
+type Target = { kind: NodeKind; title: string } | { kind: "selection"; count: number };
+
+/** How the composer shows what a prompt is aimed at, and what letting go of it does. */
+const TARGETS: Record<Target["kind"], { Icon: LucideIcon; placeholder: string; clear: string }> = {
   art: { Icon: CornerDownRight, placeholder: "Describe a change…", clear: "Start a new piece instead" },
   style: { Icon: Palette, placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
+  selection: { Icon: SquareDashedMousePointer, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
 const ATTACHED_ICONS: Record<NodeKind, LucideIcon> = { art: Shapes, style: Palette };
@@ -43,8 +50,8 @@ const ATTACHED_ICONS: Record<NodeKind, LucideIcon> = { art: Shapes, style: Palet
 type ChatComposerProps = {
   draft: PromptDraft;
   onDraftChange: Dispatch<SetStateAction<PromptDraft>>;
-  /** The node a prompt is sent from; null starts a new piece. */
-  target: { title: string; kind: NodeKind } | null;
+  /** Null starts a new piece. */
+  target: Target | null;
   /** The nodes of `draft.attached` the prompt brings in; the prompt is sent with these. */
   attached: ReadonlyArray<{ id: NodeId; title: string; kind: NodeKind }>;
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
@@ -58,8 +65,8 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const { text, references, effort, variations } = draft;
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const ready = (text.trim() !== "" || references.length > 0) && !busy;
-  const aim = target && { ...TARGETS[target.kind], title: target.title };
+  const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection";
+  const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title };
 
   function submit() {
     if (!ready) { return; }
