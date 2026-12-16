@@ -5,7 +5,7 @@ import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
+import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, artStructure, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
@@ -115,7 +115,7 @@ function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   for (const node of Object.values(doc.nodes)) {
     const now = live.nodes[node.id];
     nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data
-      ? { ...node, data: { ...now.data, inherited: node.data.inherited, component: node.data.component } }
+      ? { ...node, data: { ...now.data, ...artStructure(node.data) } }
       : node;
   }
   return { ...doc, nodes };

@@ -43,7 +43,7 @@ export interface InputSpec extends PortSpec {
   fixed?: boolean;
   /** Takes any number of edges. */
   multiple?: boolean;
-  /** Starts a new piece from the art on it. */
+  /** Links a piece to the component it was made from. Its port and wires are in the component colour. */
   template?: boolean;
 }
 
@@ -108,6 +108,14 @@ export interface ArtData {
   /** Who wrote `source` and when; null before anyone did, or before this was kept. */
   wrote: { by: Author; at: number } | null;
 }
+
+/**
+ * The fields of art data that are the board's structure, not its art: board undo takes them back
+ * together with the edges, and an art patch never writes them.
+ */
+export type ArtStructure = Pick<ArtData, "inherited" | "component">;
+
+export const artStructure = ({ inherited, component }: ArtData): ArtStructure => ({ inherited, component });
 
 export interface StyleData {
   /** Names the style on its node and in the composer. */

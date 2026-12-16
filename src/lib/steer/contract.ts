@@ -281,7 +281,7 @@ export const STEER_TOOLS = {
       `The versions of an art node's ${ART_FILE}, newest first, as JSON lines: its art now, then the last ${MAX_VERSIONS} it had, ` +
       "each with its rev, who wrote it (model, agent or user) and when, and its size. Every write by Laken's model or an outside " +
       "agent keeps the art it replaces, and so does each typing session of the user. Compare a rev with the art now, or restore " +
-      "it: in place on a node no prompt made, otherwise on a new node drawn from the node.",
+      "it: in place on a node no prompt made, otherwise on a new node drawn from the node, which from a component is a new piece of it.",
     input: z.object({
       node,
       restore: rev.optional().describe("Make this version the node's art again. The art it replaces is kept as a version."),

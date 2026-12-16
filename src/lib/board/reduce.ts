@@ -2,7 +2,7 @@
 // may finish after its node was removed, so moving or patching a missing node does nothing.
 // Anything that would corrupt the document throws.
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { baseOf, canConnect, inputTaken } from "./graph.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
 import { builtOn } from "./thread.ts";
@@ -13,7 +13,7 @@ export type BoardAction =
   | { type: "node/add"; node: BoardNode; edges?: ReadonlyArray<Edge> }
   | { type: "node/move"; id: NodeId; position: Position }
   /** Art only. Undo leaves art as it is, but takes back what a node was built on together with its edges, and whether it is a component. */
-  | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, "inherited" | "component">> }
+  | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, keyof ArtStructure>> }
   | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   /** Takes the node and every edge that touches it, and nothing else. Each node made from it keeps the conversation it was built on. */
