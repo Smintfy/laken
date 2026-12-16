@@ -1,7 +1,8 @@
-// The board the user works on: the document, what they are looking at, the history of the user's
-// changes, and keeping the board in the browser. The React layer subscribes to it. Every change to
-// the document goes through `reduce`; undo and redo go back to documents it made.
-import type { Variations } from "../agent/config.ts";
+// A board's document, the history of its structure and keeping it: the one place a board changes.
+// Every change to the document goes through `reduce`; undo and redo go back to documents it made.
+// Whoever asks for a change says what they were looking at and where their new roots go, and a
+// change that makes or shows nodes answers with what it made, for each viewer to apply to its own
+// view (view.ts).
 import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
@@ -15,17 +16,44 @@ import type { BoardAction, SlotAction } from "./reduce.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
-import { BOARD_VIEW, sameView, surviving, viewAfter } from "./view.ts";
+import { BOARD_VIEW } from "./view.ts";
 import type { BoardView, Intent } from "./view.ts";
 
-export interface BoardSnapshot {
+/** Who changes a board: a tab, an outside agent, or the server itself (a model's run, a build). */
+export type Actor = { kind: "tab"; session: string } | { kind: "agent" } | { kind: "host" };
+
+function actorKey(by: Actor): string {
+  return by.kind === "tab" ? `tab:${by.session}` : by.kind;
+}
+
+/** Until the board is measured, a new root goes at the origin. */
+export const FIRST_SIGHT: Position = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
+
+/**
+ * Who asks for a change, what they were looking at, which undo goes back to, and the board point
+ * in the middle of what they can see, where their new roots go.
+ */
+export interface Asker {
+  by: Actor;
+  view: BoardView;
+  sight: Position;
+}
+
+/** The server writing art: a model's step, a build. Art is never an undo step, so its view does not matter. */
+export const HOST: Asker = { by: { kind: "host" }, view: BOARD_VIEW, sight: FIRST_SIGHT };
+
+/** What a change gave, and what it asks its asker, and whoever follows them, to look at. */
+export interface Committed<T> {
+  value: T;
+  intent: Intent | null;
+}
+
+export interface StoreSnapshot {
   /** The stored board has been read. Nothing can change before then. */
   ready: boolean;
   doc: BoardDoc;
+  /** Where the board was last looked at, kept so the next viewer starts there. Not a step of the history. */
   viewport: Viewport | null;
-  /** The board point in the middle of what the user can see of the board, clear of what covers it. New roots go there. Not saved. */
-  sight: Position;
-  view: BoardView;
   /**
    * Whether the board is being kept. "unreadable": the stored board could not be read, so nothing
    * is saved over it. "failing": the last save did not go through; the next change tries again.
@@ -33,27 +61,28 @@ export interface BoardSnapshot {
   storage: "ok" | "unreadable" | "failing";
 }
 
-/** What the board showed at one time, kept for undo and redo to go back to. */
+/** What the board was, and what the one who changed it looked at then, kept for undo and redo to go back to. */
 type Moment = { doc: BoardDoc; view: BoardView };
 
 /**
- * How an action enters the history. Art is written by Claude, by builds and in the code editor,
+ * How an action enters the history. A run of changes joins only changes by the same actor, so an agent's move never joins a user's drag. Art is written by Claude, by builds and in the code editor,
  * which has an undo of its own; the board's undo takes back structure only, so art is never a step.
  * What a node was built on is structure: only removing and adding nodes write it.
  */
-function entryOf(action: BoardAction): Entry {
+function entryOf(action: BoardAction, by: Actor): Entry {
+  const join = (key: string): Entry => ({ join: `${actorKey(by)}:${key}` });
   switch (action.type) {
     case "board/rename":
-      return { join: "title" };
+      return join("title");
     // A drag moves each of its nodes every frame.
     case "node/move":
-      return { join: "move" };
+      return join("move");
     case "style/patch":
-      return { join: `style:${action.id}` };
+      return join(`style:${action.id}`);
     case "art/patch":
       return "none";
     case "export/folder":
-      return { join: "export-folder" };
+      return join("export-folder");
     // Each a step, so a slot replaced by mistake is one undo away.
     case "slot/add":
     case "slot/fill":
@@ -110,14 +139,11 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
   }
 }
 
-/** Until the board is measured, a new root goes at the origin. */
-const FIRST_SIGHT = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
-
 /** A drag moves a node every frame; this collects the frames into one write. */
 const SAVE_DELAY_MS = 300;
 
 export class BoardStore {
-  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: BOARD_VIEW, storage: "ok" };
+  private snapshot: StoreSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, storage: "ok" };
   private listeners = new Set<() => void>();
   /** What storage holds: the state of the last save that went through. Null until loaded, and for good if loading failed. */
   private saved: BoardState | null = null;
@@ -150,20 +176,20 @@ export class BoardStore {
     return () => this.listeners.delete(listener);
   };
 
-  getSnapshot = (): BoardSnapshot => this.snapshot;
+  getSnapshot = (): StoreSnapshot => this.snapshot;
 
-  dispatch(action: BoardAction): void {
-    this.commit([action], entryOf(action));
+  dispatch(action: BoardAction, asker: Asker = HOST): void {
+    this.commit([action], entryOf(action, asker.by), asker);
   }
 
-  /** Takes back the user's last change to the board. Art stays as it is now. */
-  undo(): void {
-    this.restore(this.history.undo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+  /** Takes back the last change to the board's structure, whoever made it. Art stays as it is now. Null when there is nothing to undo. */
+  undo(asker: Asker): Intent | null {
+    return this.restore(this.history.undo({ doc: this.snapshot.doc, view: asker.view }));
   }
 
   /** Makes again the change undo took back last. Art stays as it is now. */
-  redo(): void {
-    this.restore(this.history.redo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+  redo(asker: Asker): Intent | null {
+    return this.restore(this.history.redo({ doc: this.snapshot.doc, view: asker.view }));
   }
 
   /** Ends a gesture, such as a drag or typing in a field: the next one is a step of its own. */
@@ -171,118 +197,90 @@ export class BoardStore {
     this.history.seal();
   }
 
-  /** Selects `ids` on the board: those on it, each once. */
-  select(ids: ReadonlyArray<NodeId>): void {
-    const { nodes } = this.snapshot.doc;
-    this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id] !== undefined) });
-  }
-
-  /**
-   * Selects `ids`, those on the board, and brings them all into sight, even when they are selected
-   * already: the board shows the user what someone points them at.
-   */
-  show(ids: ReadonlyArray<NodeId>): void {
-    this.set({ view: viewAfter(this.snapshot.view, { kind: "shown", ids }, this.snapshot.doc) });
-  }
-
-  focus(id: NodeId): void {
-    this.setView(viewAfter(this.snapshot.view, { kind: "opened", node: id }, this.snapshot.doc));
-  }
-
-  /** Back to the board, with the node that was open selected. */
-  unfocus(): void {
-    const { view } = this.snapshot;
-    if (view.mode === "focus") { this.setView({ mode: "board", selected: [view.node] }); }
-  }
-
   setViewport(viewport: Viewport): void {
     this.set({ viewport });
     this.scheduleSave();
   }
 
-  setSight(at: Position): void {
-    const { sight } = this.snapshot;
-    if (at.x !== sight.x || at.y !== sight.y) { this.set({ sight: at }); }
-  }
-
-  /** A new root made by hand. It becomes the active node. */
-  addArt(seed: { title: string; source: string }): NodeId {
-    const id = newNodeId();
+  /** A new root made by hand. `id` may be given by the asker, so a second ask with it is refused, not done twice. */
+  addArt(seed: { title: string; source: string }, asker: Asker, id: NodeId = newNodeId()): Committed<NodeId> {
     const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", { kind: "made", ids: [id], from: null, nodeKind: "art" });
-    return id;
+    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, asker.sight, 1)[0], data } }], "step", asker);
+    return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "art" } };
   }
 
-  /** A new style made by hand, with no instructions yet. It becomes the selected node. */
-  addStyle(): NodeId {
-    const id = newNodeId();
-    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], "step", { kind: "made", ids: [id], from: null, nodeKind: "style" });
-    return id;
+  /** A new style made by hand, with no instructions yet. */
+  addStyle(asker: Asker, id: NodeId = newNodeId()): Committed<NodeId> {
+    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], "step", asker);
+    return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
   }
 
   /**
-   * The nodes a prompt makes, one per run: children of art `from` that start as a copy of its art
+   * The nodes a prompt makes, one per id: children of art `from` that start as a copy of its art
    * with no turn of their own, empty pieces wired from style `from`, or empty roots. Each is also
-   * wired from the nodes of `attached` the prompt brings in. One node becomes the active one. Of
-   * several, none does: the view goes to the board with `from` selected, so all of them are in sight.
+   * wired from the nodes of `attached` the prompt brings in.
    */
-  branch(from: NodeId | null, title: string, count: Variations, attached: ReadonlyArray<NodeId> = []): Array<NodeId> {
-    const { doc, sight } = this.snapshot;
+  branch(from: NodeId | null, title: string, ids: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>, asker: Asker): Committed<Array<NodeId>> {
+    const { doc } = this.snapshot;
+    if (ids.length === 0) { throw new Error("a prompt makes at least one node"); }
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
     const parent = from === null ? null : doc.nodes[from];
     const { data, link } = seed(parent, title);
     const links = [...(link ? [link] : []), ...promptAttachments(doc, from, attached).map(broughtIn)];
-    const positions = parent === null ? placeInSight(doc, sight, count) : placeChildren(doc, parent.id, count);
-    const ids = positions.map(() => newNodeId());
+    const positions = parent === null ? placeInSight(doc, asker.sight, ids.length) : placeChildren(doc, parent.id, ids.length);
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
       node: { id: ids[i], kind: "art", position, data },
       edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
-    this.commit(adds, "step", { kind: "made", ids, from, nodeKind: "art" });
-    return ids;
+    this.commit(adds, "step", asker);
+    return { value: [...ids], intent: { kind: "made", ids, from, nodeKind: "art" } };
   }
 
   /**
    * An exact copy of each node, history included, made in one change. The copies are linked only
    * among themselves: an edge into a copy comes from the copy of its node, and an edge from a node
    * left out is dropped. A copy whose parent is left out keeps the conversation it was built on. The
-   * copies keep the originals' layout. The board shows them selected, and brings several into sight.
+   * copies keep the originals' layout. `copies`, if given, are their ids, in the order of `ids`
+   * without repeats.
    */
-  duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
+  duplicate(ids: ReadonlyArray<NodeId>, asker: Asker, copies?: ReadonlyArray<NodeId>): Committed<Array<NodeId>> {
     const { doc } = this.snapshot;
-    const clip = clipOf(doc, ids);
-    return this.addCopies(clip, placeCopies(doc, clip.nodes.map((n) => n.id)), [...new Set(ids)]);
+    const originals = [...new Set(ids)];
+    const clip = clipOf(doc, originals);
+    return this.addCopies(clip, placeCopies(doc, clip.nodes.map((n) => n.id)), originals, copies, asker);
   }
 
   /**
    * A copy of each node of `clip`, made in one change as a duplicate is, laid out as the clip and
-   * moved together to the middle of what the user can see, or the nearest spot with room for them.
+   * moved together to the middle of what the asker can see, or the nearest spot with room for them.
+   * `copies`, if given, are their ids, in the order of the clip's nodes.
    */
-  paste(clip: Clip): Array<NodeId> {
-    const { doc, sight } = this.snapshot;
-    return this.addCopies(clip, placeShapeInSight(doc, sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id));
+  paste(clip: Clip, asker: Asker, copies?: ReadonlyArray<NodeId>): Committed<Array<NodeId>> {
+    const { doc } = this.snapshot;
+    return this.addCopies(clip, placeShapeInSight(doc, asker.sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id), copies, asker);
   }
 
   /** Removes the nodes, and only them, in one change. A node made from one of them keeps the conversation it was built on. */
-  remove(ids: ReadonlyArray<NodeId>): void {
-    this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step");
+  remove(ids: ReadonlyArray<NodeId>, asker: Asker): void {
+    this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step", asker);
   }
 
   /** Changes the Assets panel's slots in one step, as one call of an outside agent does. */
-  changeSlots(actions: ReadonlyArray<SlotAction>): void {
-    this.commit(actions, "step");
+  changeSlots(actions: ReadonlyArray<SlotAction>, asker: Asker): void {
+    this.commit(actions, "step", asker);
   }
 
   /** Fills several slots in one step: Add all of a node's assets. */
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
-    this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })));
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>, asker: Asker): void {
+    this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })), asker);
   }
 
-  /** Tidies the nodes up in one change, keeps them selected, and brings them all into sight. No other node moves. */
-  tidy(ids: ReadonlyArray<NodeId>): void {
+  /** Tidies the nodes up in one change. No other node moves. */
+  tidy(ids: ReadonlyArray<NodeId>, asker: Asker): Committed<undefined> {
     const moves = [...tidied(this.snapshot.doc, ids)].map(([id, position]): BoardAction => ({ type: "node/move", id, position }));
-    this.commit(moves, "step", { kind: "shown", ids });
+    this.commit(moves, "step", asker);
+    return { value: undefined, intent: { kind: "shown", ids } };
   }
 
   /** Write what has changed now, instead of after the delay. */
@@ -321,29 +319,31 @@ export class BoardStore {
 
   /**
    * Adds a copy of each node of `clip` at `positions`, in the same order, with the clip's edges
-   * between the copies, in one change. Gives the copies of `shown`, which the board shows selected.
+   * between the copies, in one change. Gives the copies of `shown`, in its order, named by `copies` when given.
    */
-  private addCopies(clip: Clip, positions: ReadonlyArray<Position>, shown: ReadonlyArray<NodeId>): Array<NodeId> {
-    const copies = new Map(clip.nodes.map((n) => [n.id, newNodeId()]));
-    const copied = (id: NodeId) => copies.get(id) ?? id;
+  private addCopies(clip: Clip, positions: ReadonlyArray<Position>, shown: ReadonlyArray<NodeId>, copies: ReadonlyArray<NodeId> | undefined, asker: Asker): Committed<Array<NodeId>> {
+    if (copies !== undefined && copies.length !== shown.length) { throw new Error(`${copies.length} ids were given for ${shown.length} copies`); }
+    const named = new Map(shown.map((id, i) => [id, copies?.[i] ?? newNodeId()]));
+    for (const node of clip.nodes) { if (!named.has(node.id)) { named.set(node.id, newNodeId()); } }
+    const copied = (id: NodeId) => named.get(id) ?? id;
     const adds = clip.nodes.map((node, i): BoardAction => ({
       type: "node/add",
       node: { ...node, id: copied(node.id), position: positions[i] },
       edges: clip.edges.filter((e) => e.to.node === node.id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(node.id) } })),
     }));
+    this.commit(adds, "step", asker);
     const made = shown.map(copied);
-    this.commit(adds, "step", { kind: "shown", ids: made });
-    return made;
+    return { value: made, intent: { kind: "shown", ids: made } };
   }
 
-  /** Applies `actions` as one change, which enters the history as `entry` and moves the view as `intent` asks, without the nodes that are gone. */
-  private commit(actions: ReadonlyArray<BoardAction>, entry: Entry, intent?: Intent): void {
+  /** Applies `actions` as one change, which enters the history as `entry`, keeping what the asker looked at before it. */
+  private commit(actions: ReadonlyArray<BoardAction>, entry: Entry, asker: Asker): void {
     const before = this.snapshot;
     if (!before.ready) { throw new Error("the board is still loading"); }
     const doc = actions.reduce((next, action) => reduce(next, action), before.doc);
     if (doc === before.doc) { return; }
-    this.history.record({ doc: before.doc, view: before.view }, entry);
-    this.set({ doc, view: intent ? viewAfter(before.view, intent, doc) : surviving(before.view, doc) });
+    this.history.record({ doc: before.doc, view: asker.view }, entry);
+    this.set({ doc });
     this.scheduleSave();
   }
 
@@ -351,24 +351,19 @@ export class BoardStore {
    * Goes back or forward to `moment`, keeping the art the board holds now. A slot whose node goes
    * keeps that art too. Null is nowhere to go.
    */
-  private restore(moment: Moment | null): void {
-    if (moment === null) { return; }
+  private restore(moment: Moment | null): Intent | null {
+    if (moment === null) { return null; }
     const live = this.snapshot.doc;
-    const doc = settleSlots(withLiveArt(moment.doc, live), live);
-    this.set({ doc, view: viewAfter(this.snapshot.view, { kind: "restored", then: moment.view }, doc) });
+    this.set({ doc: settleSlots(withLiveArt(moment.doc, live), live) });
     this.scheduleSave();
-  }
-
-  private setView(view: BoardView): void {
-    if (sameView(view, this.snapshot.view)) { return; }
-    this.set({ view });
+    return { kind: "restored", then: moment.view };
   }
 
   private scheduleSave(): void {
     if (!this.closed && this.saved && this.saveTimer === undefined) { this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS); }
   }
 
-  private set(change: Partial<BoardSnapshot>): void {
+  private set(change: Partial<StoreSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...change };
     for (const listener of this.listeners) { listener(); }
   }

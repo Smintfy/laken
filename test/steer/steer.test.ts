@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import type { Board } from "../../src/lib/board/board.ts";
+import type { PageBoard as Board } from "../../src/lib/board/page-board.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";

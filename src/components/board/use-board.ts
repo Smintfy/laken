@@ -3,13 +3,13 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { createBoard } from "@/lib/board/board";
-import type { Board } from "@/lib/board/board";
+import { pageBoard } from "@/lib/board/page-board";
+import type { BoardSnapshot, PageBoard } from "@/lib/board/page-board";
 import type { NodeId } from "@/lib/board/doc";
 import { Projects } from "@/lib/board/projects";
 import type { ProjectId, ProjectsSnapshot } from "@/lib/board/projects";
 import type { Run } from "@/lib/board/runs";
 import { idbProjects } from "@/lib/board/storage-idb";
-import type { BoardSnapshot } from "@/lib/board/store";
 import { createEngineClient } from "@/lib/engine/runtime/spawn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
@@ -27,7 +27,7 @@ export function getProjects(): Projects {
   if (projects === undefined) {
     const client = createEngineClient();
     const wanted = new URLSearchParams(window.location.search).get(PROJECT_PARAM);
-    projects = new Projects(idbProjects(), (storage) => createBoard({ storage, client }), wanted);
+    projects = new Projects(idbProjects(), (storage) => pageBoard(createBoard({ storage, client })), wanted);
   }
   return projects;
 }
@@ -49,7 +49,7 @@ export function useProjects(): ProjectsSnapshot {
  * The open project's board. Throws while the projects load. The board UI is mounted afresh when
  * another project opens, so each mount of it sees one board.
  */
-export function getBoard(): Board {
+export function getBoard(): PageBoard {
   return getProjects().current();
 }
 

@@ -13,8 +13,9 @@ import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
+import { newNodeId } from "./doc.ts";
 import type { NodeId, RunRecord, StyleNode } from "./doc.ts";
-import type { BoardStore } from "./store.ts";
+import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
 
@@ -92,10 +93,12 @@ export class Runs {
 
   /**
    * Send a prompt from `from`: an art node to build on, a style to draw new pieces in, or nothing
-   * for a new piece. The art and the style of the nodes it brings in go with it. Returns the nodes
-   * it makes. A node Claude is still working on cannot be prompted from: its turn is not written yet.
+   * for a new piece. The art and the style of the nodes it brings in go with it. Gives the nodes it
+   * makes, named by `ids` when the asker gives them, so asking twice with them is refused, not done
+   * twice. A node Claude is still working on cannot be prompted from: its turn is not written yet.
    */
-  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1 }: Prompt): Array<NodeId> {
+  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1 }: Prompt, asker: Asker, ids: ReadonlyArray<NodeId> = Array.from({ length: variations }, newNodeId)): Committed<Array<NodeId>> {
+    if (ids.length !== variations) { throw new Error(`${ids.length} ids were given for ${variations} variations`); }
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
     const { doc } = this.store.getSnapshot();
     const parent = from === null ? undefined : doc.nodes[from];
@@ -107,7 +110,7 @@ export class Runs {
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" && node.data.source !== "" ? [{ title: node.data.title.slice(0, MAX_ATTACHED_TITLE), source: node.data.source }] : []));
-    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations, attached);
+    const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), ids, attached, asker);
     // The style, then the art brought in, then images, then the text: Claude reads a prompt best that way.
     const parts = [
       ...(style ? [{ type: "data-style" as const, data: style }] : []),
@@ -124,7 +127,7 @@ export class Runs {
       };
       this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
     });
-    return ids;
+    return made;
   }
 
   /** Claude's run on `id`: a chat from the thread the node builds on, started with the message the user sent. */

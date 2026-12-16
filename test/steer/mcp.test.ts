@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { Board } from "../../src/lib/board/board.ts";
+import type { PageBoard as Board } from "../../src/lib/board/page-board.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { steerResultSchema, toTabSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";

@@ -1,7 +1,7 @@
 // What steering keeps between calls, per board and in this tab only: the cursors read_board gave
 // out, and what each art node's file defines. A reload forgets both: a cursor from before it is
 // unknown, and each file is loaded again.
-import type { Board } from "../board/board.ts";
+import type { PageBoard as Board } from "../board/page-board.ts";
 import type { NodeId } from "../board/doc.ts";
 import type { Definition } from "../engine/runtime/protocol.ts";
 

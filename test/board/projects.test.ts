@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
-import type { Board } from "../../src/lib/board/board.ts";
+import { pageBoard } from "../../src/lib/board/page-board.ts";
+import type { PageBoard as Board } from "../../src/lib/board/page-board.ts";
 import { ProjectGoneError, Projects, storedProjects, toProjectId } from "../../src/lib/board/projects.ts";
 import type { OpenProjects, ProjectEntry, ProjectId, ProjectsEvents, ProjectsStorage } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
@@ -103,7 +104,7 @@ function when(subscribe: (listener: () => void) => () => void, check: () => bool
 /** The projects over `storage`, with project `wanted` asked for. Every board shares one engine client. */
 function over(storage: ProjectsStorage, wanted: string | null = null): Projects {
   const { client } = inProcessClient();
-  return new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }), wanted);
+  return new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 })), wanted);
 }
 
 /** The projects over `storage`, once storage has answered. */

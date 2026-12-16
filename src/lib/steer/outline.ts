@@ -8,7 +8,7 @@ import type { Run } from "../board/runs.ts";
 import { slotsByNode } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
-import type { BoardSnapshot } from "../board/store.ts";
+import type { BoardSnapshot } from "../board/page-board.ts";
 import type { Definition } from "../engine/runtime/protocol.ts";
 import type { Detail } from "./contract.ts";
 import type { Prints } from "./memory.ts";

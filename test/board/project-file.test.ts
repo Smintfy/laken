@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { ChatTransport } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
+import { pageBoard } from "../../src/lib/board/page-board.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { decodeProject, encodeProject, projectFileName } from "../../src/lib/board/project-file.ts";
@@ -174,7 +175,7 @@ const silent: ChatTransport<StudioUIMessage> = {
 
 async function opened(storage: ProjectsStorage): Promise<Projects> {
   const { client } = inProcessClient();
-  const projects = new Projects(storage, (boardStorage) => createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 }), null);
+  const projects = new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 })), null);
   await new Promise<void>((resolve) => {
     const stop = projects.subscribe(() => {
       if (projects.getSnapshot().status === "open") { stop(); resolve(); }

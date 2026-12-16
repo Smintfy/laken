@@ -29,7 +29,7 @@ import { toggleAttached } from "@/lib/board/attach";
 import type { NodeId } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/view";
-import type { BoardSnapshot } from "@/lib/board/store";
+import type { BoardSnapshot } from "@/lib/board/page-board";
 import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";

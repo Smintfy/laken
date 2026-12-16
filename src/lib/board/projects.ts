@@ -3,7 +3,7 @@
 // keeps working in a project the user switched away from. Other tabs change the list too: this one
 // reads it again when told, or when a save finds its project gone. storage-idb.ts keeps them.
 import { z } from "zod";
-import type { Board } from "./board.ts";
+import type { PageBoard as Board } from "./page-board.ts";
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
 import { emptyBoard, freshIds, metaTitle } from "./storage.ts";
 import type { BoardStorage, StoredBoard } from "./storage.ts";

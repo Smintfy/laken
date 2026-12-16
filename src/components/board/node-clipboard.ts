@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { CLIP_TYPE, clipOf, decodeClip, encodeClip } from "@/lib/board/clip";
 import type { BoardDoc, NodeId } from "@/lib/board/doc";
-import type { BoardStore } from "@/lib/board/store";
+import type { PageStore } from "@/lib/board/page-board";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { getProjects } from "./use-board";
 
@@ -40,7 +40,7 @@ const onBoard = (event: Event) => !handlesOwnKeys(event.target) && (window.getSe
  * Copies the nodes selected on `store`'s board on Cmd+C, and pastes nodes copied in any project on
  * Cmd+V, while the board is shown. Anywhere else the browser keeps the clipboard. Returns how to stop.
  */
-export function listenToClipboard(store: BoardStore): () => void {
+export function listenToClipboard(store: PageStore): () => void {
   const onShownBoard = (event: Event) => store.getSnapshot().view.mode === "board" && onBoard(event);
   const selected = (event: Event) => {
     const { view } = store.getSnapshot();

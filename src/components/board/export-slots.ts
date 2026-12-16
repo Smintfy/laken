@@ -4,7 +4,7 @@ import { defineReducerMachine } from "glimse/reducer";
 import { z } from "zod";
 
 import { base64 } from "../../lib/agent/reference.ts";
-import type { Board } from "../../lib/board/board.ts";
+import type { PageBoard as Board } from "../../lib/board/page-board.ts";
 import type { BoardDoc, NodeId, SlotName } from "../../lib/board/doc.ts";
 import { slotFiles } from "../../lib/board/slot-files.ts";
 import { sameSlotName } from "../../lib/board/slots.ts";
