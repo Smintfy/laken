@@ -694,7 +694,7 @@ test("removing a page takes its nodes in one step and opens the page right of it
 test("moving nodes to a page keeps their ids, puts them clear of the nodes there, cuts links left behind and leaves the user where they are; undo takes it back", async () => {
   const { store, node } = await ready(town);
   store.select([id("kid")]);
-  assert.deepEqual(store.moveToPage([id("kid"), id("gone")], NPCS), { page: "npcs", moved: ["kid"] });
+  assert.deepEqual(store.moveToPage([id("kid"), id("gone"), id("guard")], NPCS), { page: "npcs", moved: ["kid"] });
   const { doc } = store.getSnapshot();
   assert.deepEqual([node(id("kid")).page, node(id("kid")).position, doc.edges, artData(doc, id("kid")).inherited], ["npcs", { x: 336, y: 360 }, [], talk("cat")]);
   assert.deepEqual([store.getSnapshot().page, store.getSnapshot().view], ["page-1", { mode: "board", selected: [] }]);
@@ -708,6 +708,8 @@ test("moving nodes to a page keeps their ids, puts them clear of the nodes there
   );
   store.undo();
   assert.deepEqual([pageIds(store), node(id("cat")).page], [["page-1", "npcs", "ui"], "page-1"], "the new page goes with the same undo");
+  const guard = node(id("guard")).position;
+  assert.deepEqual([store.moveToPage([id("guard")], NPCS).moved, node(id("guard")).position], [[], guard], "a node on the page already stays put");
 });
 
 test("show opens the page of the first node named and selects those of them on it; focus opens its node's page", async () => {

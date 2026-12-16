@@ -292,14 +292,14 @@ export class BoardStore {
    * Moves the nodes to page `to`, or to a new page "Page N" when it is null, in one step: they keep
    * their ids, history and slots, and their layout, moved together to the nearest spot with room
    * among the nodes there. Every link to a node left behind is cut, and a node whose parent stays
-   * behind keeps the conversation it was built on. The open page stays open, with nothing selected.
-   * Gives the page and the nodes moved.
+   * behind keeps the conversation it was built on. A node on that page already stays where it is.
+   * The open page stays open, with nothing selected. Gives the page and the nodes moved.
    */
   moveToPage(ids: ReadonlyArray<NodeId>, to: PageId | null): { page: PageId; moved: Array<NodeId> } {
     const { doc } = this.snapshot;
     const page = to ?? newPageId();
     const made = to === null ? { id: page, title: nextPageTitle(doc.pages) } : null;
-    const moving = new Set(ids.filter((id) => doc.nodes[id] !== undefined));
+    const moving = new Set(ids.filter((id) => doc.nodes[id] !== undefined && doc.nodes[id].page !== page));
     const moved = [...moving];
     const staying: Record<NodeId, BoardNode> = {};
     for (const node of Object.values(doc.nodes)) { if (node.page === page && !moving.has(node.id)) { staying[node.id] = node; } }

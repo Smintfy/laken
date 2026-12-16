@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
-import { nodeIdSchema, slotNameSchema } from "../board/doc.ts";
+import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import { revSchema } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
@@ -27,6 +27,8 @@ const MAX_VALIDATE_ASSETS = 64;
 /** Most pixel edits one draw call makes, and most pixels one px edit sets. */
 const MAX_OPS = 50;
 const MAX_PIXELS = 256;
+/** Longest title add_page gives a page. */
+const MAX_PAGE_TITLE = 100;
 
 /** How much read_board says of each node. */
 export const DETAILS = ["compact", "normal", "full"] as const;
@@ -34,6 +36,7 @@ export type Detail = (typeof DETAILS)[number];
 
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
+const page = pageIdSchema.describe("A page id, as read_board gives it.");
 const slotName = slotNameSchema.describe(
   "A slot's name: the name the game loads the asset by, and the name of every file the slot exports. Letters, digits, _, -, . " +
   "and spaces, not starting with a dot, at most 64 characters.",
@@ -74,11 +77,13 @@ const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", "
 export const STEER_TOOLS = {
   read_board: {
     description:
-      "Read the user's Laken board as JSON lines. The first line: the user's projects and which is open, the open board, how many " +
-      "slots its Assets panel has, whether it is saved, what the user has selected or open, how many nodes there are and were shown, " +
-      "and a cursor. Then one line per node, each after the node it was made from (parent): its id, kind, title, status, links " +
-      "(parent, style, uses), the slots it fills, the assets it exports and its build errors. Call this first: the other tools take " +
-      "these ids, and work on the open project.",
+      "Read the user's Laken board as JSON lines. The first line: the user's projects and which is open, the open board, its pages " +
+      "(each its own canvas, in tab order, with how many nodes it holds, which one the user has open and which ones Laken's model " +
+      "is painting on), how many slots its Assets panel has, whether it is saved, what the user has selected or open, how many " +
+      "nodes there are and were shown, and a cursor. Then one line per node, each after the node it was made from (parent): its " +
+      "id, kind, page (once the board has several), title, status, links (parent, style, uses), the slots it fills, the assets " +
+      "it exports and its build errors. Links join nodes of one page only. Call this first: the other tools take these ids, and " +
+      "work on the open project.",
     input: z.object({
       detail: z.enum(DETAILS).default("compact").describe(
         "compact, the default: titles and style text clipped. normal: whole titles and style text. full: also the prompt, the " +
@@ -87,6 +92,7 @@ export const STEER_TOOLS = {
       search: z.string().trim().min(1).optional().describe("Only nodes whose title or one of whose asset names holds this text, case ignored."),
       selected: z.boolean().optional().describe("Only what the user has selected, or the node they have open."),
       branch: node.optional().describe("Only this node and the nodes made from it, at any depth."),
+      page: page.optional().describe("Only the nodes on this page."),
       since: z.string().trim().min(1).optional().describe("A cursor from an earlier read: only nodes added or changed since that read, and the ids of nodes removed."),
     }),
     annotations: { readOnlyHint: true },
@@ -104,11 +110,13 @@ export const STEER_TOOLS = {
       "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
-      "working then is reported as working: call look with wait_seconds to keep waiting for it.",
+      "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
+      "of from, or for a new piece on the page named or the one the user has open, and that page opens.",
     input: z.object({
       from: node.nullable().describe("An art node to build on (its art and conversation carry over), a style node to draw a new piece in, or null for a new piece."),
       text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
-      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes to bring in: art nodes for the model to use, and at most one style.`),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, and at most one style.`),
+      page: page.optional().describe("The page the new nodes go on. With from, it must be from's page. The page the user has open when left out."),
       model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
       effort: z.enum(EFFORTS).optional().describe(
         "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
@@ -201,10 +209,12 @@ export const STEER_TOOLS = {
   write_style: {
     description:
       "Make a style node, or change one. A style is a look to draw in: a prompt sent from it, or that brings it in, carries its text " +
-      "to the model that draws. Without id it makes a new style, which needs text. With id it changes that style's title, text, or both. " +
-      "Returns the style's id.",
+      "to the model that draws. Without id it makes a new style, which needs text, on the page named or the one the user has open, " +
+      "and that page opens. A style works only on its own page: copy it with duplicate and move_to_page to use it on another. " +
+      "With id it changes that style's title, text, or both. Returns the style's id.",
     input: z.object({
       id: node.optional().describe("The style to change. Leave it out to make a new style."),
+      page: page.optional().describe("For a new style: the page it goes on. The page the user has open when left out."),
       title: z.string().max(MAX_STYLE_TITLE).optional().describe("A short name for the style."),
       text: z.string().max(MAX_STYLE_TEXT).optional().describe("The look, as instructions for the model that draws: size, outline, palette, shading."),
     }),
@@ -225,9 +235,25 @@ export const STEER_TOOLS = {
   },
   show: {
     description:
-      "Point the user at nodes: select them on the board and bring them into sight. With open and a single art node, open that node " +
-      "in its studio instead.",
+      "Point the user at nodes: open the page of the first one named, select those of them on it and bring them into sight. Nodes " +
+      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead.",
     input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  add_page: {
+    description:
+      "Add a page to the open board, after the others, and open it. A page is its own canvas: a screen, a level or a set of " +
+      "characters. prompt, draw and write_style put new nodes on it when given its id. Returns the page's id.",
+    input: z.object({ title: z.string().trim().min(1).max(MAX_PAGE_TITLE).optional().describe('The tab\'s title. "Page N" when left out.') }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  move_to_page: {
+    description:
+      "Move nodes to another page, as the user does from the selection's menu. They keep their ids, art, history and slots, and " +
+      "their layout, set down clear of the nodes there. Every link between a moved node and one left behind is cut; a node cut " +
+      "from its parent keeps the conversation it was built on. A node on that page already stays where it is. The page the " +
+      "user has open stays open. Returns the nodes moved and how many links were cut.",
+    input: z.object({ nodes: nodes(50), page: page.describe("The page to move them to, as read_board gives it. add_page makes a new one.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   draw: {
@@ -239,7 +265,8 @@ export const STEER_TOOLS = {
       "a new node for each fix. It never changes a node a prompt made: to change one, draw a new node from it. Give source " +
       "for the whole file, edits to change parts of it, or ops to change pixels of its assets. Returns the node, its new rev, " +
       "the build report with every error at its line, and previews of the main asset or of the assets you name. With dry_run, " +
-      "nothing is written: it reports how each asset would change, as compare does.",
+      "nothing is written: it reports how each asset would change, as compare does. A new node goes on the page of from, or " +
+      "the page named or the one the user has open, and that page opens.",
     input: z.object({
       node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
       from: node.nullable().optional().describe("For a new node: an art node to start from (its art is copied first), a style to draw a new piece in, or null for a new piece. Null when left out."),
@@ -254,8 +281,9 @@ export const STEER_TOOLS = {
         "Each old_string must occur exactly once, unless its replace_all is set.",
       ),
       attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(
-        `For a new node: up to ${MAX_ATTACHED_NODES} other nodes it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
+        `For a new node: up to ${MAX_ATTACHED_NODES} other nodes of its page it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
       ),
+      page: page.optional().describe("For a new node: the page it goes on. With from, it must be from's page. The page the user has open when left out."),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
       ops: z.array(pixelEdit).min(1).max(MAX_OPS).optional().describe(
         `Pixel edits to the assets of the art draw starts from, in look's pixel coordinates, applied in order. Laken appends them to ${ART_FILE} ` +
