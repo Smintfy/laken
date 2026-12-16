@@ -13,19 +13,19 @@ import { exportFolderSchema } from "@/lib/board/doc";
 import type { ViewDoc } from "@/lib/board/delta";
 import type { NodeId } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/view";
-import type { ExportDestination } from "@/lib/steer/export-route";
+import type { Destination as ExportDestination } from "@/lib/live/wire";
 import { useFillSlots } from "./add-to-assets";
 import { exportSlotsMachine, exportSlotsNotice, readDestination } from "./export-slots";
 import { SlotRow } from "./slot-row";
 import { checkSlotName } from "./slot-view";
-import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
+import { getBoard, link, useBoardSnapshot, useRuns } from "./use-board";
 
 /** Where exports go, read once as the panel opens. Null until the server answers. */
 function useDestination(): ExportDestination | null {
   const [destination, setDestination] = useState<ExportDestination | null>(null);
   useEffect(() => {
     let current = true;
-    void readDestination((url, init) => fetch(url, init)).then((read) => {
+    void readDestination(link).then((read) => {
       if (current) { setDestination(read); }
     });
     return () => {
@@ -44,7 +44,7 @@ export function AssetsPanel({ onClose }: { onClose: () => void }) {
   const { doc, view } = useBoardSnapshot();
   const runs = useRuns();
   const destination = useDestination();
-  const [exported, dispatchExport] = useMachineReducer(exportSlotsMachine, { status: "idle" }, { input: { board } });
+  const [exported, dispatchExport] = useMachineReducer(exportSlotsMachine, { status: "idle" }, { input: { link, project: board.store.project } });
   const { fill, dialog } = useFillSlots();
   const notice = exportSlotsNotice(exported);
 

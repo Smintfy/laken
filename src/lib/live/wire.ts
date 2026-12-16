@@ -100,8 +100,20 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("open"), project: projectIdSchema }),
   /** The project file of `project`, with the tab's `viewport` in it. */
   z.object({ kind: z.literal("file"), project: projectIdSchema, viewport: viewportSchema.nullable() }),
+  /** Where the Assets panel's exports go. */
+  z.object({ kind: z.literal("destination") }),
+  /** Writes the game files of the slots `names`, or of every slot, into the export folder. */
+  z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
 ]);
 export type Ask = z.infer<typeof askSchema>;
+
+/** A problem the panel shows, as a sentence that may start in lower case to follow a name. */
+type Problem = { ok: false; problem: string };
+
+export type Destination = { ok: true; root: string } | Problem;
+
+/** `written` counts the slots that wrote files, into the project's export `folder`; each slot `skipped` says why, in words that follow its name. */
+export type SlotsExported = { ok: true; written: number; folder: string; skipped: Array<{ slot: string; why: string }> } | Problem;
 
 export type Adopted = { kind: "adopted"; title: string } | { kind: "already" } | { kind: "refused"; error: string };
 
@@ -114,6 +126,8 @@ export interface AskAnswers {
   projects: { projects: Array<ProjectEntry>; current: ProjectId; working: Array<ProjectId> };
   open: { opened: ProjectId };
   file: { text: string };
+  destination: Destination;
+  export: SlotsExported;
 }
 
 export const opsBodySchema = z.object({

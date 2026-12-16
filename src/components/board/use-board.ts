@@ -31,7 +31,7 @@ const viewports = {
 };
 
 /** How the page reaches Laken's host, through the Next server. */
-const link: Link = (path, init) => fetch(`/api/live${path}`, init);
+export const link: Link = (path, init) => fetch(`/api/live${path}`, init);
 
 let projects: LiveProjects | undefined;
 

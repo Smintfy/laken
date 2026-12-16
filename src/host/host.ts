@@ -20,6 +20,7 @@ import { steerMcpHandler } from "../lib/steer/mcp.ts";
 import { steer } from "../lib/steer/steer.ts";
 import type { Desk } from "../lib/steer/steer.ts";
 import type { ProjectFolders } from "./projects.ts";
+import { destination, exportSlots } from "./export.ts";
 import { KeptClips, Room, loaded } from "./room.ts";
 import type { Send } from "./room.ts";
 
@@ -301,6 +302,13 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         current = asked.project;
         await folders.setCurrent(asked.project);
         return json({ opened: asked.project } satisfies AskAnswers["open"]);
+      }
+      case "destination":
+        return json((await destination(exportDir)) satisfies AskAnswers["destination"]);
+      case "export": {
+        const opened = await room(asked.project).catch(() => null);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
       }
       case "file": {
         const opened = await room(asked.project).catch(() => null);
