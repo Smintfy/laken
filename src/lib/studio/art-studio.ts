@@ -119,6 +119,13 @@ export class ArtStudio {
     return this.run(source, true);
   }
 
+  /** Shows `source`, which someone else made the node's art, without writing it: a tab's view of art the host keeps. */
+  show(source: string, repaint: boolean): Promise<BuildState> {
+    clearTimeout(this.typing);
+    this.patch({ building: true });
+    return this.run(source, repaint);
+  }
+
   /** What Claude's tools act on. */
   readonly host: StudioHost = {
     file: ART_FILE,
