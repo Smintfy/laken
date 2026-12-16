@@ -8,7 +8,7 @@ import type { NodeId } from "../../src/lib/board/doc.ts";
 import { decodeProject, encodeProject, projectFileName } from "../../src/lib/board/project-file.ts";
 import { Projects, freeTitle, toProjectId } from "../../src/lib/board/projects.ts";
 import type { ProjectId, ProjectsStorage } from "../../src/lib/board/projects.ts";
-import { parseBoard, writesFor } from "../../src/lib/board/storage.ts";
+import { boardState, parseBoard, storedBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardMeta, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.ts";
@@ -57,6 +57,10 @@ test("a project file is plain JSON that reads back as the project it was written
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
 
+test("the board a page holds is exported as storage would read it back", () => {
+  assert.deepEqual(storedBoard(boardState(game)), game);
+});
+
 test("a file is named for its project and the day, with the Laken extension", () => {
   assert.equal(projectFileName("Startup Story", new Date(2026, 11, 6)), "Startup Story 2026-12-06.laken.json");
   assert.equal(projectFileName("  ", new Date(2026, 0, 31)), "Untitled 2026-01-31.laken.json");
@@ -81,6 +85,15 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     changed(text, (json) => { json.nodes[0].data.preview.png = "not base64!"; }),
     changed(text, (json) => { json.exportFolder = "../outside"; }),
     changed(text, (json) => { delete json.turns; }),
+    changed(text, (json) => { json.turns[0].versions = "garbage"; }),
+    changed(text, (json) => { json.nodes[1].data.lastRun = { outcome: "lost" }; }),
+    changed(text, (json) => { json.nodes[4] = json.nodes[0]; }),
+    changed(text, (json) => { json.edges[0].from.node = "nobody"; }),
+    changed(text, (json) => { json.edges[2].to.port = "nowhere"; }),
+    changed(text, (json) => { json.turns[3] = json.turns[0]; }),
+    changed(text, (json) => { json.turns = []; }),
+    changed(text, (json) => { json.slots[4] = { name: "Chair", fill: null }; }),
+    changed(text, (json) => { json.slots[3].fill = { node: "nobody", asset: "window", kept: null }; }),
   ].map(decodeProject);
   assert.deepEqual(refusals, [
     { ok: false, error: "This file is not a Laken project." },
@@ -92,6 +105,15 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     { ok: false, error: "The file is damaged at nodes[0].data.preview.png." },
     { ok: false, error: "The file is damaged at exportFolder." },
     { ok: false, error: "The file is damaged at turns." },
+    { ok: false, error: "The file is damaged at turns[0].versions." },
+    { ok: false, error: "The file is damaged at nodes[1].data.lastRun.outcome." },
+    { ok: false, error: "The file is damaged at nodes[4]." },
+    { ok: false, error: "The file is damaged at nodes[1]." },
+    { ok: false, error: "The file is damaged at edges[2]." },
+    { ok: false, error: "The file is damaged at turns[3]." },
+    { ok: false, error: "The file is damaged at turns." },
+    { ok: false, error: "The file is damaged at slots[4]." },
+    { ok: false, error: "The file is damaged at slots[3].fill." },
   ]);
 });
 

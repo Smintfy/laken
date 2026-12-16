@@ -1,11 +1,11 @@
 // A whole project as one file, to keep as a backup or to move to another browser: plain JSON that
 // a person or an agent can read. It holds the records storage keeps, each PNG in base64, so the
-// schemas storage reads with judge them too. A file is refused whole or read whole.
+// schemas storage reads with judge them too, more strictly. A file is refused whole or read whole.
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { DEFAULT_BOARD_TITLE, exportFolderSchema } from "./doc.ts";
 import type { ArtPreview } from "./doc.ts";
-import { edgeSchema, parseBoard, previewRecords, turnSchema, viewportSchema, writesFor } from "./storage.ts";
+import { boardRecords, edgeSchema, parseBoard, viewportSchema, writesFor } from "./storage.ts";
 import type { StoredBoard } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
@@ -39,7 +39,7 @@ export function projectFileName(title: string, day: Date): string {
   return `${title.trim() || DEFAULT_BOARD_TITLE} ${date}${PROJECT_FILE_EXTENSION}`;
 }
 
-const records = previewRecords(z.base64().transform(fromBase64));
+const records = boardRecords(z.base64().transform(fromBase64), "file");
 
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number().int().positive() });
 const fileSchema = z.object({
@@ -50,7 +50,7 @@ const fileSchema = z.object({
   viewport: viewportSchema.nullable(),
   edges: z.array(edgeSchema),
   nodes: z.array(records.node),
-  turns: z.array(turnSchema),
+  turns: z.array(records.turn),
   slots: z.array(records.slot),
 });
 
@@ -60,6 +60,43 @@ const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;
 /** Where in the file `path` points, as `nodes[3].data.source`. */
 function where(path: ReadonlyArray<PropertyKey>): string {
   return path.map((key, i) => (typeof key === "number" ? `[${key}]` : `${i === 0 ? "" : "."}${String(key)}`)).join("") || "its top";
+}
+
+type FileRecords = Pick<z.output<typeof fileSchema>, "nodes" | "edges" | "turns" | "slots">;
+
+/** The first of `records` whose key is not `kept`, or is one an earlier record had: -1 when there is none. */
+function firstLost<T>(records: ReadonlyArray<T>, key: (record: T) => string, kept: ReadonlySet<string>): number {
+  const seen = new Set<string>();
+  return records.findIndex((record) => {
+    const k = key(record);
+    const lost = !kept.has(k) || seen.has(k);
+    seen.add(k);
+    return lost;
+  });
+}
+
+const ids = (records: ReadonlyArray<{ id: string }>): ReadonlySet<string> => new Set(records.map((r) => r.id));
+
+/**
+ * Where reading the file into `board` lost something, or null when it kept every record. parseBoard
+ * drops what does not fit together, as storage needs: a node twice or cut from its lineage, an
+ * edge between ports that do not match, a slot named twice or filled from nothing. In a file, that is
+ * damage.
+ */
+function lostAt(file: FileRecords, board: StoredBoard): string | null {
+  const art = new Set(board.nodes.flatMap((n) => (n.kind === "art" ? [n.id] : [])));
+  const slots = new Map(board.slots.map((slot) => [slot.name, slot]));
+  const node = firstLost(file.nodes, (n) => n.id, ids(board.nodes));
+  if (node !== -1) { return `nodes[${node}]`; }
+  const edge = firstLost(file.edges, (e) => e.id, ids(board.edges));
+  if (edge !== -1) { return `edges[${edge}]`; }
+  const turn = firstLost(file.turns, (t) => t.id, art);
+  if (turn !== -1) { return `turns[${turn}]`; }
+  if (file.turns.length !== art.size) { return "turns"; }
+  const slot = firstLost(file.slots, (s) => s.name, new Set(slots.keys()));
+  if (slot !== -1) { return `slots[${slot}]`; }
+  const emptied = file.slots.findIndex((s) => s.fill !== null && slots.get(s.name)?.fill === null);
+  return emptied === -1 ? null : `slots[${emptied}].fill`;
 }
 
 export type ReadProject = { ok: true; board: StoredBoard } | { ok: false; error: string };
@@ -86,5 +123,7 @@ export function decodeProject(text: string): ReadProject {
   const { title, exportFolder, viewport, edges, nodes, turns, slots } = file.data;
   const board = parseBoard({ meta: { title, exportFolder, viewport, edges }, nodes, turns, slots });
   // Never null: a meta record always gives a board.
-  return board === null ? { ok: false, error: NOT_A_PROJECT } : { ok: true, board };
+  if (board === null) { return { ok: false, error: NOT_A_PROJECT }; }
+  const lost = lostAt(file.data, board);
+  return lost === null ? { ok: true, board } : { ok: false, error: `The file is damaged at ${lost}.` };
 }

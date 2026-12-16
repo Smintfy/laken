@@ -153,8 +153,17 @@ const runRecord = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("failed"), ...ended, error: z.string() }),
 ]);
 
-/** The records that hold previews, with a preview's PNG as `png` reads it: bytes in storage, base64 in a project file. */
-export function previewRecords(png: z.ZodType<Uint8Array>) {
+const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
+const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
+
+/**
+ * The records of a board's nodes, turns and slots, with a preview's PNG as `png` reads it: bytes
+ * in storage, base64 in a project file. A field Laken added later falls back for a record written
+ * before it. Storage falls back for a value that does not fit too, so a record loses only that
+ * field; in a file such a value is damage, and only a missing field falls back.
+ */
+export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
+  const later = <T extends z.ZodType>(schema: T, fallback: z.util.NoUndefined<z.output<T>>) => (from === "storage" ? schema.catch(fallback) : schema.default(fallback));
   const preview = z.object({ asset: z.string(), w: z.number(), h: z.number(), png }).nullable();
   return {
     node: z.discriminatedUnion("kind", [
@@ -168,14 +177,16 @@ export function previewRecords(png: z.ZodType<Uint8Array>) {
           unseen: z.boolean(),
           preview,
           built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
-          // Saved before Laken kept a run's outcome; a record that does not fit loses only itself.
-          lastRun: runRecord.nullable().catch(null),
+          // Saved before Laken kept a run's outcome.
+          lastRun: later(runRecord.nullable(), null),
           // Saved before versions were kept: nobody is known to have written the art.
-          wrote: z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable().catch(null),
+          wrote: later(z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable(), null),
         }),
       }),
       z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
     ]),
+    // Saved before a node could outlive its parent: it was built on nothing. Saved before versions were kept: it has none.
+    turn: z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: later(z.array(versionSchema), []) }),
     slot: z.object({
       name: slotNameSchema,
       fill: z.object({
@@ -186,11 +197,7 @@ export function previewRecords(png: z.ZodType<Uint8Array>) {
     }),
   };
 }
-const { node: nodeSchema, slot: slotSchema } = previewRecords(z.instanceof(Uint8Array));
-const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
-const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
-// Saved before a node could outlive its parent: it was built on nothing. Saved before versions were kept: it has none.
-export const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: z.array(versionSchema).catch([]) });
+const { node: nodeSchema, turn: turnSchema, slot: slotSchema } = boardRecords(z.instanceof(Uint8Array), "storage");
 
 /**
  * The slots from their records, for a board whose nodes are settled: each name once ignoring case,
