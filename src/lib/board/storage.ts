@@ -109,54 +109,69 @@ export function boardState(stored: StoredBoard): BoardState {
   return { doc: { title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges, slots, exportFolder }, viewport };
 }
 
+/** The board as `state` holds it, as storage would read it back. */
+export function storedBoard({ doc, viewport }: BoardState): StoredBoard {
+  const { title, edges, slots, exportFolder } = doc;
+  return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, viewport };
+}
+
+// The records as storage keeps them. A project file holds the same records, so both are judged by these.
 const position = z.object({ x: z.number(), y: z.number() });
 const portRef = z.object({ node: nodeIdSchema, port: z.string() });
-const edgeSchema = z.object({ id: edgeIdSchema, from: portRef, to: portRef });
+export const edgeSchema = z.object({ id: edgeIdSchema, from: portRef, to: portRef });
+export const viewportSchema = position.extend({ zoom: z.number().positive() });
 const metaSchema = z.object({
   title: z.string().catch(DEFAULT_BOARD_TITLE),
   edges: z.array(z.unknown()).catch([]),
-  viewport: position.extend({ zoom: z.number().positive() }).nullable().catch(null),
+  viewport: viewportSchema.nullable().catch(null),
   // Saved before the Assets panel: the slots export into the export folder itself.
   exportFolder: exportFolderSchema.catch(""),
 });
-const previewSchema = z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) });
 const ended = { started: z.number(), ended: z.number() };
 const runRecord = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("running"), started: z.number() }),
   z.object({ outcome: z.enum(["done", "stopped"]), ...ended }),
   z.object({ outcome: z.literal("failed"), ...ended, error: z.string() }),
 ]);
-const nodeSchema = z.discriminatedUnion("kind", [
-  z.object({
-    id: nodeIdSchema,
-    kind: z.literal("art"),
-    position,
-    data: z.object({
-      title: z.string(),
-      source: z.string(),
-      unseen: z.boolean(),
-      preview: previewSchema.nullable(),
-      built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
-      // Saved before Laken kept a run's outcome; a record that does not fit loses only itself.
-      lastRun: runRecord.nullable().catch(null),
-      // Saved before versions were kept: nobody is known to have written the art.
-      wrote: z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable().catch(null),
+
+/** The records that hold previews, with a preview's PNG as `png` reads it: bytes in storage, base64 in a project file. */
+export function previewRecords(png: z.ZodType<Uint8Array>) {
+  const preview = z.object({ asset: z.string(), w: z.number(), h: z.number(), png }).nullable();
+  return {
+    node: z.discriminatedUnion("kind", [
+      z.object({
+        id: nodeIdSchema,
+        kind: z.literal("art"),
+        position,
+        data: z.object({
+          title: z.string(),
+          source: z.string(),
+          unseen: z.boolean(),
+          preview,
+          built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
+          // Saved before Laken kept a run's outcome; a record that does not fit loses only itself.
+          lastRun: runRecord.nullable().catch(null),
+          // Saved before versions were kept: nobody is known to have written the art.
+          wrote: z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable().catch(null),
+        }),
+      }),
+      z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
+    ]),
+    slot: z.object({
+      name: slotNameSchema,
+      fill: z.object({
+        node: nodeIdSchema,
+        asset: z.string().min(1),
+        kept: z.object({ title: z.string(), source: z.string(), preview }).nullable(),
+      }).nullable(),
     }),
-  }),
-  z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
-]);
+  };
+}
+const { node: nodeSchema, slot: slotSchema } = previewRecords(z.instanceof(Uint8Array));
 const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
 const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
 // Saved before a node could outlive its parent: it was built on nothing. Saved before versions were kept: it has none.
-const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: z.array(versionSchema).catch([]) });
-const slotSchema = z.object({
-  name: slotNameSchema,
-  fill: z.object({
-    node: nodeIdSchema,
-    asset: z.string().min(1),
-    kept: z.object({ title: z.string(), source: z.string(), preview: previewSchema.nullable() }).nullable(),
-  }).nullable(),
-});
+export const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: z.array(versionSchema).catch([]) });
 
 /**
  * The slots from their records, for a board whose nodes are settled: each name once ignoring case,

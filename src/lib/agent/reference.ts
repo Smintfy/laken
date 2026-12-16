@@ -16,6 +16,11 @@ export function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** The bytes `text` holds in base64. Throws for text that is not base64. */
+export function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
 export type ReferenceSize = { w: number; h: number; scale: number; smooth: boolean };
 
 /** The size a `w` x `h` image is shown to Claude at, with its long edge within `edge`. Pixel art grows by a whole factor. */

@@ -1,7 +1,7 @@
 // Nodes taken off a board to be put on another: what Copy puts on the clipboard and Paste reads
 // back, in this project, another one, or another tab.
 import { z } from "zod";
-import { base64 } from "../agent/reference.ts";
+import { base64, fromBase64 } from "../agent/reference.ts";
 import type { BoardDoc, BoardNode, Edge, NodeId } from "./doc.ts";
 import { baseOf, upstreamFirst } from "./graph.ts";
 import { boardState, parseBoard, storedNode } from "./storage.ts";
@@ -51,7 +51,7 @@ export function encodeClip(clip: Clip): string {
 
 /** A node record with its preview's PNG back in bytes. Throws for a PNG that is not base64. */
 const pngInBase64 = z.looseObject({
-  data: z.looseObject({ preview: z.looseObject({ png: z.string().transform((png) => Uint8Array.from(atob(png), (c) => c.charCodeAt(0))) }) }),
+  data: z.looseObject({ preview: z.looseObject({ png: z.string().transform(fromBase64) }) }),
 });
 // Any other record is left for parseBoard to judge.
 const wire = z.object({
