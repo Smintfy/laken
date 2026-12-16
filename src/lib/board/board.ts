@@ -22,7 +22,7 @@ export function createBoard({ storage, client, transport = studioTransport(), im
   const store = new BoardStore(storage);
   const studios = new Studios(store, client, lingerMs);
   const runs = new Runs(store, studios, transport, images);
-  return { store, studios, runs };
+  return { store, studios, runs, client };
 }
 
 export type Board = ReturnType<typeof createBoard>;

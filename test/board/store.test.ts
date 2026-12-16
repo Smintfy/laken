@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
-import type { NodeId } from "../../src/lib/board/doc.ts";
+import { toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
 import { thread } from "../../src/lib/board/thread.ts";
@@ -568,4 +569,55 @@ test("pasting a clip into another board adds copies with fresh ids, linked only 
   assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges], [["root", "kid"], [baseEdge("root", "kid")]]);
   store.setSight({ x: 1000, y: 500 });
   assert.deepEqual(store.paste(clip).map((n) => node(n).position), [{ x: 712, y: 368 }, { x: 1048, y: 368 }]);
+});
+
+/** Each slot as its name and what fills it: the asset, its node, and the title and source of a kept copy. */
+const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept && [s.fill.kept.title, s.fill.kept.source]]]);
+
+test("Add all fills several slots in one step, one undo empties them all, and a slot follows its node as its art changes", async () => {
+  const { store } = await ready(saved);
+  store.fillSlots([{ name: toSlotName("cat"), node: id("root"), asset: "cat" }, { name: toSlotName("kitten"), node: id("kid"), asset: "cat" }]);
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { source: "s2" } });
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), [["cat", ["cat", "root", null]], ["kitten", ["cat", "kid", null]]]);
+  store.undo();
+  assert.deepEqual([slotsOf(store.getSnapshot().doc), artData(store.getSnapshot().doc, id("root")).source], [[], "s2"]);
+});
+
+test("deleting a node keeps a copy of its art in its slots; undo brings the node back with its slots following it, and redo keeps the copy again", async () => {
+  const { store } = await ready(saved);
+  store.changeSlots([{ type: "slot/add", name: toSlotName("hat") }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.remove([id("root")]);
+  const kept = [["cat", ["cat", "root", ["root", "s"]]], ["hat", null]];
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), kept);
+  assert.deepEqual(store.getSnapshot().doc.slots[0].fill?.kept?.preview, preview);
+  store.undo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), slotsOf(store.getSnapshot().doc)], [["root", "kid"], [["cat", ["cat", "root", null]], ["hat", null]]]);
+  store.redo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), slotsOf(store.getSnapshot().doc)], [["kid"], kept]);
+  store.undo();
+  store.undo();
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), []);
+});
+
+test("art written into a node brought back by undo is the art its slot keeps when redo deletes the node again", async () => {
+  const { store } = await ready(saved);
+  store.fillSlots([{ name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.remove([id("root")]);
+  store.undo();
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { title: "an orange cat", source: "orange" } });
+  store.redo();
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), [["cat", ["cat", "root", ["an orange cat", "orange"]]]]);
+  store.undo();
+  assert.deepEqual([artData(store.getSnapshot().doc, id("root")).source, slotsOf(store.getSnapshot().doc)], ["orange", [["cat", ["cat", "root", null]]]]);
+});
+
+test("typing the export folder is one step, and a sealed field starts the next", async () => {
+  const { store } = await ready(saved);
+  for (const folder of ["a", "as", "assets"]) { store.dispatch({ type: "export/folder", folder }); }
+  store.seal();
+  store.dispatch({ type: "export/folder", folder: "assets/x" });
+  store.undo();
+  assert.equal(store.getSnapshot().doc.exportFolder, "assets");
+  store.undo();
+  assert.equal(store.getSnapshot().doc.exportFolder, "");
 });
