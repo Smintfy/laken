@@ -117,6 +117,11 @@ test("ascii, preview and exports read the build", () => {
   assert.equal(all.file.filename, "art.zip");
   assert.deepEqual(Object.keys(unzipSync(all.file.bytes)).sort(), ["anims/spin.gif", "anims/spin.json", "anims/spin.lua", "anims/spin.png", "sprites/a.png"]);
   assert.deepEqual(all.lines, ["sprite a 2x1", "anim spin 1x1 (2 frames, 250ms)"]);
+
+  const game = s.exportFiles();
+  assert.deepEqual([game.files.map((f) => f.path), game.lines, game.errors], [["a.png", "spin.png", "spin.json", "spin.lua"], ["sprite a 2x1", "anim spin 1x1 (2 frames, 250ms)"], []]);
+  const only = s.exportFiles(["spin", "nope"]);
+  assert.deepEqual([only.files.map((f) => f.path), only.errors], [["spin.png", "spin.json", "spin.lua"], [{ message: "unknown asset or sheet 'nope'", loc: undefined }]]);
   assert.deepEqual(all.errors, []);
 });
 

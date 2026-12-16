@@ -1,6 +1,7 @@
 // What the studio knows about a build. Everything here is plain data that survives
 // postMessage, so the same types describe the worker boundary and the UI's state.
 import type { AssetKind } from "../core/model.ts";
+import type { OutputFile } from "./outputs.ts";
 
 export type { AssetKind };
 
@@ -134,6 +135,13 @@ export interface ExportFile {
   bytes: Uint8Array;
 }
 
+/** The files a game loads, each at its path in the game's folder, and what building them came to. */
+export interface GameFiles {
+  files: Array<OutputFile>;
+  lines: Array<string>;
+  errors: Array<ErrInfo>;
+}
+
 /**
  * The engine as the studio uses it: a function of source text. Every call names the source it is
  * about, so an answer never depends on what was built before. The worker runs it; EngineClient is
@@ -158,6 +166,8 @@ export interface EngineApi {
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };
+  /** The files a game loads, flat and without GIFs: of every asset and sheet, or only of those `only` names. */
+  exportFiles(source: string, only?: Array<string>): GameFiles;
 }
 
 export type EngineMethod = keyof EngineApi;

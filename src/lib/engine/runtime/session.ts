@@ -11,7 +11,7 @@ import { loadSource } from "./load.ts";
 import type { ArtConsole } from "./load.ts";
 import { buildOutputs } from "./outputs.ts";
 import { encodePng } from "./png.ts";
-import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, PreviewImage, PreviewOptions, Rect, SheetInfo } from "./protocol.ts";
+import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, GameFiles, PreviewImage, PreviewOptions, Rect, SheetInfo } from "./protocol.ts";
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
@@ -217,5 +217,10 @@ export class Session {
     const zip = zipSync(Object.fromEntries(out.files.map((f) => [f.path, f.bytes])), { level: 0 });
     const stem = this.file.replace(/\.js$/, "");
     return { file: { filename: `${stem}.zip`, mime: "application/zip", bytes: zip }, lines: out.lines, errors: out.errors.map(errInfo) };
+  }
+
+  exportFiles(only?: Array<string>): GameFiles {
+    const out = buildOutputs(this.loaded(), { only, preview: false, gif: false, folders: false });
+    return { files: out.files, lines: out.lines, errors: out.errors.map(errInfo) };
   }
 }

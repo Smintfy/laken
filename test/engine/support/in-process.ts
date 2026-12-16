@@ -33,6 +33,7 @@ export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
     preview: call("preview"),
     exportAsset: call("exportAsset"),
     exportAll: call("exportAll"),
+    exportFiles: call("exportFiles"),
   };
   const idle = async () => { await Promise.allSettled(running); };
   return { client, calls, idle };

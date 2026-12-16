@@ -163,6 +163,7 @@ test("when the build on screen did not load, nothing is asked of the engine", as
   await assert.rejects(studio.host.engine.ascii("a"), /art\.js has not built successfully yet/);
   await assert.rejects(studio.exportAsset("a", "png", 1), /art\.js has not built successfully yet/);
   await assert.rejects(studio.exportAll(), /art\.js has not built successfully yet/);
+  await assert.rejects(studio.exportFiles(), /art\.js has not built successfully yet/);
   assert.equal(calls.length, before);
 });
 

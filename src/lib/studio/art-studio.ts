@@ -6,7 +6,7 @@ import { ART_FILE } from "../agent/config.ts";
 import { buildReport } from "../agent/report.ts";
 import type { ArtData, ArtPreview } from "../board/doc.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
-import type { AssetPayload, BuildState, ErrInfo, ExportFile } from "../engine/runtime/protocol.ts";
+import type { AssetPayload, BuildState, ErrInfo, ExportFile, GameFiles } from "../engine/runtime/protocol.ts";
 import { EMPTY_BASELINE, trackChanges } from "./changes.ts";
 import type { Baseline } from "./changes.ts";
 import { mainAsset, pickSelection } from "./selection.ts";
@@ -96,6 +96,11 @@ export class ArtStudio {
 
   exportAll(): Promise<{ file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> }> {
     return this.onLoaded((source) => this.client.exportAll(source));
+  }
+
+  /** The files a game loads, of the build on screen. */
+  exportFiles(only?: Array<string>): Promise<GameFiles> {
+    return this.onLoaded((source) => this.client.exportFiles(source, only));
   }
 
   /** What Claude's tools act on. */

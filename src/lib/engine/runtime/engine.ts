@@ -53,6 +53,10 @@ export class Engine implements EngineApi {
   exportAll(source: string) {
     return this.session(source).exportAll();
   }
+
+  exportFiles(source: string, only?: Array<string>) {
+    return this.session(source).exportFiles(only);
+  }
 }
 
 /** Runs a call on the engine: what the worker does with each message, and what in-process clients do directly. */
