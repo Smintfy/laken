@@ -4,7 +4,8 @@ import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
-import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
+import { BoardStore } from "../../src/lib/board/store.ts";
+import { activeNode } from "../../src/lib/board/view.ts";
 import { thread } from "../../src/lib/board/thread.ts";
 import { art, artData, baseEdge, id, say, style, styleEdge, talk, usesEdge } from "./support.ts";
 

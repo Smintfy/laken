@@ -6,7 +6,7 @@ import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, SlotName, Viewport } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, NodeId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
@@ -15,13 +15,8 @@ import type { BoardAction, SlotAction } from "./reduce.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
-
-/**
- * Only an art node opens: the focus view is its studio. On the board any number of nodes are
- * selected, each once. `reveal` is what an action of several just made or moved, or several nodes
- * shown to the user, which the board brings into sight along with a node selected alone.
- */
-export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
+import { BOARD_VIEW, sameView, surviving, viewAfter } from "./view.ts";
+import type { BoardView, Intent } from "./view.ts";
 
 export interface BoardSnapshot {
   /** The stored board has been read. Nothing can change before then. */
@@ -36,36 +31,6 @@ export interface BoardSnapshot {
    * is saved over it. "failing": the last save did not go through; the next change tries again.
    */
   storage: "ok" | "unreadable" | "failing";
-}
-
-/** The node a prompt builds on: the one node selected on the board, or the open one. None, and several, give null. */
-export function activeNode(view: BoardView): NodeId | null {
-  if (view.mode === "focus") { return view.node; }
-  return view.selected.length === 1 ? view.selected[0] : null;
-}
-
-/** The view with `id` as the active node: an open art node gives way to it, and anything else is selected on the board. */
-function activating(view: BoardView, id: NodeId, kind: NodeKind): BoardView {
-  return view.mode === "focus" && kind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: [id] };
-}
-
-/** Whether two views show the same: the same open node, or the same nodes selected. What the board brings into sight does not count. */
-function sameView(a: BoardView, b: BoardView): boolean {
-  if (a.mode === "focus") { return b.mode === "focus" && a.node === b.node; }
-  if (b.mode === "focus" || a.selected.length !== b.selected.length) { return false; }
-  const theirs = new Set(b.selected);
-  return a.selected.every((id) => theirs.has(id));
-}
-
-/**
- * `view` without the nodes that are no longer on `doc`: the very same view when they all are, and
- * the board when the open node is gone.
- */
-function surviving(view: BoardView, doc: BoardDoc): BoardView {
-  const on = (id: NodeId) => doc.nodes[id] !== undefined;
-  if (view.mode === "focus") { return on(view.node) ? view : { mode: "board", selected: [] }; }
-  if (view.selected.every(on) && (view.reveal ?? []).every(on)) { return view; }
-  return { mode: "board", selected: view.selected.filter(on), ...(view.reveal && { reveal: view.reveal.filter(on) }) };
 }
 
 /** What the board showed at one time, kept for undo and redo to go back to. */
@@ -118,15 +83,6 @@ function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   return { ...doc, nodes };
 }
 
-/**
- * The view undo and redo leave the user on: the board, with what was selected then, a node that
- * was open counting as selected. It has no `reveal`: going back is not making something new to bring
- * into sight.
- */
-function restoredView(then: BoardView): BoardView {
-  return { mode: "board", selected: then.mode === "focus" ? [then.node] : then.selected };
-}
-
 /** An edge into a prompt's node: the output it comes from and the input it goes into. */
 type Link = { from: PortRef; input: string };
 
@@ -161,7 +117,7 @@ const FIRST_SIGHT = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
 const SAVE_DELAY_MS = 300;
 
 export class BoardStore {
-  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: { mode: "board", selected: [] }, storage: "ok" };
+  private snapshot: BoardSnapshot = { ready: false, doc: EMPTY_BOARD, viewport: null, sight: FIRST_SIGHT, view: BOARD_VIEW, storage: "ok" };
   private listeners = new Set<() => void>();
   /** What storage holds: the state of the last save that went through. Null until loaded, and for good if loading failed. */
   private saved: BoardState | null = null;
@@ -226,13 +182,11 @@ export class BoardStore {
    * already: the board shows the user what someone points them at.
    */
   show(ids: ReadonlyArray<NodeId>): void {
-    const { nodes } = this.snapshot.doc;
-    const shown = [...new Set(ids)].filter((id) => nodes[id] !== undefined);
-    this.set({ view: { mode: "board", selected: shown, ...(shown.length > 1 && { reveal: shown }) } });
+    this.set({ view: viewAfter(this.snapshot.view, { kind: "shown", ids }, this.snapshot.doc) });
   }
 
   focus(id: NodeId): void {
-    if (this.snapshot.doc.nodes[id]?.kind === "art") { this.setView({ mode: "focus", node: id }); }
+    this.setView(viewAfter(this.snapshot.view, { kind: "opened", node: id }, this.snapshot.doc));
   }
 
   /** Back to the board, with the node that was open selected. */
@@ -255,14 +209,14 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
     const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", activating(this.snapshot.view, id, "art"));
+    this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", { kind: "made", ids: [id], from: null, nodeKind: "art" });
     return id;
   }
 
   /** A new style made by hand, with no instructions yet. It becomes the selected node. */
   addStyle(): NodeId {
     const id = newNodeId();
-    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], "step", activating(this.snapshot.view, id, "style"));
+    this.commit([{ type: "node/add", node: { id, kind: "style", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } } }], "step", { kind: "made", ids: [id], from: null, nodeKind: "style" });
     return id;
   }
 
@@ -273,7 +227,7 @@ export class BoardStore {
    * several, none does: the view goes to the board with `from` selected, so all of them are in sight.
    */
   branch(from: NodeId | null, title: string, count: Variations, attached: ReadonlyArray<NodeId> = []): Array<NodeId> {
-    const { doc, view, sight } = this.snapshot;
+    const { doc, sight } = this.snapshot;
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
     const parent = from === null ? null : doc.nodes[from];
     const { data, link } = seed(parent, title);
@@ -285,7 +239,7 @@ export class BoardStore {
       node: { id: ids[i], kind: "art", position, data },
       edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: ids[i], port: l.input } })),
     }));
-    this.commit(adds, "step", ids.length === 1 ? activating(view, ids[0], "art") : { mode: "board", selected: from === null ? [] : [from], reveal: ids });
+    this.commit(adds, "step", { kind: "made", ids, from, nodeKind: "art" });
     return ids;
   }
 
@@ -328,7 +282,7 @@ export class BoardStore {
   /** Tidies the nodes up in one change, keeps them selected, and brings them all into sight. No other node moves. */
   tidy(ids: ReadonlyArray<NodeId>): void {
     const moves = [...tidied(this.snapshot.doc, ids)].map(([id, position]): BoardAction => ({ type: "node/move", id, position }));
-    this.commit(moves, "step", { mode: "board", selected: ids, reveal: ids });
+    this.commit(moves, "step", { kind: "shown", ids });
   }
 
   /** Write what has changed now, instead of after the delay. */
@@ -378,18 +332,18 @@ export class BoardStore {
       edges: clip.edges.filter((e) => e.to.node === node.id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(node.id) } })),
     }));
     const made = shown.map(copied);
-    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { reveal: made }) });
+    this.commit(adds, "step", { kind: "shown", ids: made });
     return made;
   }
 
-  /** Applies `actions` as one change, which enters the history as `entry` and shows `view` without the nodes that are gone. */
-  private commit(actions: ReadonlyArray<BoardAction>, entry: Entry, view: BoardView = this.snapshot.view): void {
+  /** Applies `actions` as one change, which enters the history as `entry` and moves the view as `intent` asks, without the nodes that are gone. */
+  private commit(actions: ReadonlyArray<BoardAction>, entry: Entry, intent?: Intent): void {
     const before = this.snapshot;
     if (!before.ready) { throw new Error("the board is still loading"); }
     const doc = actions.reduce((next, action) => reduce(next, action), before.doc);
     if (doc === before.doc) { return; }
     this.history.record({ doc: before.doc, view: before.view }, entry);
-    this.set({ doc, view: surviving(view, doc) });
+    this.set({ doc, view: intent ? viewAfter(before.view, intent, doc) : surviving(before.view, doc) });
     this.scheduleSave();
   }
 
@@ -401,7 +355,7 @@ export class BoardStore {
     if (moment === null) { return; }
     const live = this.snapshot.doc;
     const doc = settleSlots(withLiveArt(moment.doc, live), live);
-    this.set({ doc, view: surviving(restoredView(moment.view), doc) });
+    this.set({ doc, view: viewAfter(this.snapshot.view, { kind: "restored", then: moment.view }, doc) });
     this.scheduleSave();
   }
 

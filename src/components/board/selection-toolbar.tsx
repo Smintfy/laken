@@ -14,7 +14,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { activeNode } from "@/lib/board/store";
+import { activeNode } from "@/lib/board/view";
 import { nodeContext, promptText } from "@/lib/steer/outline";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";

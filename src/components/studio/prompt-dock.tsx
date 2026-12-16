@@ -5,7 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
 import { promptAttachments } from "@/lib/board/attach";
 import type { BoardNode } from "@/lib/board/doc";
-import { activeNode } from "@/lib/board/store";
+import { activeNode } from "@/lib/board/view";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
 import type { PromptDraft } from "./chat-composer";

@@ -12,7 +12,7 @@ import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, Viewport } from "@/lib/board/doc";
-import { activeNode } from "@/lib/board/store";
+import { activeNode } from "@/lib/board/view";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";

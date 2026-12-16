@@ -11,7 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Spinner } from "@/components/ui/spinner";
 import { exportFolderSchema } from "@/lib/board/doc";
 import type { BoardDoc, NodeId } from "@/lib/board/doc";
-import { activeNode } from "@/lib/board/store";
+import { activeNode } from "@/lib/board/view";
 import type { ExportDestination } from "@/lib/steer/export-route";
 import { useFillSlots } from "./add-to-assets";
 import { exportSlotsMachine, exportSlotsNotice, readDestination } from "./export-slots";
