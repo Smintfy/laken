@@ -4,7 +4,7 @@ import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, BoardNode, Edge } from "../../src/lib/board/doc.ts";
 import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
-import { art, baseEdge, board, id, style, styleEdge, styled, usesEdge } from "./support.ts";
+import { art, baseEdge, board, componentEdge, id, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 // root -> a -> a1, root -> b, and a separate root `solo`.
 const doc = board([art("root", { source: "r" })], [art("a")], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
@@ -161,6 +161,19 @@ test("a style goes a column left of the pieces drawn in it, centered on them", (
 test("art brought into a node deep in a tree goes a column left of it, in rows of its own", () => {
   const doc = joined([art("root"), art("a", {}, { x: 336, y: 0 }), art("desk", {}, { x: 0, y: 400 }), art("b", {}, { x: 672, y: 0 })], baseEdge("root", "a"), baseEdge("a", "b"), usesEdge("desk", "b"));
   assert.deepEqual(tidy(doc, "root", "a", "b", "desk"), { root: { x: 0, y: 0 }, a: { x: 336, y: 0 }, b: { x: 672, y: 0 }, desk: { x: 336, y: 360 } });
+});
+
+test("a new piece of a component tidies as the component's child, even drawn in a style; a version of the piece goes right of it", () => {
+  const doc = joined(
+    [art("hero", { component: true }, { x: 0, y: 700 }), style("look", {}, { x: 0, y: 1200 }), art("knight", {}, { x: -400, y: 0 }), art("bigger", {}, { x: 900, y: 900 })],
+    componentEdge("hero", "knight"), styleEdge("look", "knight"), baseEdge("knight", "bigger"),
+  );
+  assert.deepEqual(tidy(doc, "hero", "look", "knight", "bigger"), { hero: { x: -400, y: 0 }, knight: { x: -64, y: 0 }, bigger: { x: 272, y: 0 }, look: { x: -400, y: 360 } });
+});
+
+test("a component's next new piece goes right of it, below the pieces made from it", () => {
+  const doc = joined([art("hero", { component: true }), art("knight", {}, { x: 336, y: 0 })], componentEdge("hero", "knight"));
+  assert.deepEqual(placeChildren(doc, id("hero"), 1), [{ x: 336, y: 360 }]);
 });
 
 test("only the nodes named move, and edges to other nodes do not count: a node whose base is not named is a root", () => {

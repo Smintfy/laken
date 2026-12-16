@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 export const id = toNodeId;
 
 export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }): ArtNode {
-  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
+  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
 }
 
 export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }): StyleNode {
@@ -26,6 +26,10 @@ export function baseEdge(from: string, to: string): Edge {
 
 export function styleEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}~>${to}`), from: { node: id(from), port: "style" }, to: { node: id(to), port: "style" } };
+}
+
+export function componentEdge(from: string, to: string): Edge {
+  return { id: toEdgeId(`${from}#>${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "component" } };
 }
 
 export function usesEdge(from: string, to: string): Edge {

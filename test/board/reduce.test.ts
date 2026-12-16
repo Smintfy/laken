@@ -5,7 +5,7 @@ import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, artData, baseEdge, board, id, say, style, styleEdge, styled, talk, usesEdge } from "./support.ts";
+import { art, artData, baseEdge, board, componentEdge, id, say, style, styleEdge, styled, talk, usesEdge } from "./support.ts";
 
 const doc = board([art("root")], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -39,6 +39,25 @@ test("style/patch changes a style, and returns the same board for an art node, a
   assert.equal(reduce(doc, { type: "style/patch", id: id("chef"), patch: { text: "x" } }), doc);
   assert.equal(reduce(doc, { type: "style/patch", id: id("gone"), patch: { text: "x" } }), doc);
   assert.equal(reduce(doc, { type: "art/patch", id: id("look"), patch: { source: "x" } }), doc);
+});
+
+test("art/component marks an art node or takes the mark away, and returns the same board for a style, a missing node, or no change", () => {
+  const marked = reduce(doc, { type: "art/component", id: id("a"), component: true });
+  assert.deepEqual([marked.nodes[id("a")], marked.nodes[id("b")] === doc.nodes[id("b")], marked.edges === doc.edges], [art("a", { component: true }), true, true]);
+  assert.deepEqual(reduce(marked, { type: "art/component", id: id("a"), component: false }).nodes[id("a")], art("a"));
+  assert.equal(reduce(marked, { type: "art/component", id: id("a"), component: true }), marked);
+  assert.equal(reduce(doc, { type: "art/component", id: id("gone"), component: true }), doc);
+  const drawn = styled();
+  assert.equal(reduce(drawn, { type: "art/component", id: id("look"), component: true }), drawn);
+});
+
+test("removing a component keeps each new piece made from it with its art and only its own conversation; only the edge from it goes", () => {
+  const hero = art("hero", { source: "h", turn: talk("hero"), component: true });
+  const knight = art("knight", { source: "k", turn: talk("knight") });
+  const doc = reduce(board([hero]), { type: "node/add", node: knight, edges: [componentEdge("hero", "knight")] });
+  assert.deepEqual([baseOf(doc, id("knight")), thread(doc, id("knight"))], [null, talk("knight")]);
+  const gone = reduce(doc, { type: "node/remove", id: id("hero") });
+  assert.deepEqual([gone.nodes[id("knight")], gone.edges, thread(gone, id("knight"))], [knight, [], talk("knight")]);
 });
 
 test("removing a style keeps the art drawn in it, which loses only the edge from it and keeps its thread", () => {

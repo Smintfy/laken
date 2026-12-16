@@ -41,8 +41,8 @@ export type PromptDraft = { text: string; references: Array<ReferenceImage>; att
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-/** A node the composer shows: its title, and its preview when it is art that has one. */
-type ShownNode = { kind: NodeKind; title: string; png: Uint8Array | null };
+/** A node the composer shows: its kind, or "component" for art marked as one, its title, and its preview when it is art that has one. */
+type ShownNode = { kind: NodeKind | "component"; title: string; png: Uint8Array | null };
 
 /**
  * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
@@ -53,18 +53,19 @@ type Target = ShownNode | { kind: "selection"; count: number };
 /** How the composer shows what a prompt is aimed at, and what letting go of it does. */
 const TARGETS: Record<Target["kind"], { Icon: LucideIcon; lead: string | null; placeholder: string; clear: string }> = {
   art: { Icon: CornerDownRight, lead: "From", placeholder: "Describe a change…", clear: "Start a new piece instead" },
+  component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
   selection: { Icon: SquareDashedMousePointer, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
-/** What a node brought in is to the prompt, as the edge it makes will be named. */
-const ATTACHED_TAGS: Record<NodeKind, string> = { art: "uses", style: "style" };
+/** What a node brought in is to the prompt, as the edge it makes will be named. A component brought in is art like any other. */
+const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style" };
 
 /** A small picture of a node: its art fitted on the checker, or for a style, a square in the style colour. */
 function NodeThumb({ node }: { node: ShownNode }) {
   const previewRef = usePreviewRef(node.png);
   return (
-    <span className={cn("grid size-[22px] shrink-0 place-items-center overflow-hidden border", node.kind === "art" ? "bg-checker" : "bg-card")}>
+    <span className={cn("grid size-[22px] shrink-0 place-items-center overflow-hidden border", node.kind === "style" ? "bg-card" : "bg-checker")}>
       {node.kind === "style" ? (
         <span className="size-2 bg-port-style" />
       ) : (
