@@ -269,6 +269,39 @@ test("compare refuses the same art twice, B's asset without A's, a style, a node
   assert.match(await refusal({ a: { node: walk }, b: { node: broken } }), /^art \S+ "broken" has no art to compare\. art\.js did not load: /);
 });
 
+/** A validate answer as the agent parses it: the header, then a record per finding or problem. */
+const validated = (result: SteerResult) => {
+  const [header, ...rest] = read(result).content[0].split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
+  return { header, rest };
+};
+
+test("validate runs every check over the assets a node exports, and says what it found with the frames to look at", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  assert.deepEqual(validated(await call(board, "validate", { nodes: [walk] })), {
+    header: { checked: 2, findings: 1, checks: ["size", "palette", "baseline", "loop", "jump"], palette: "each file's own palettes" },
+    rest: [{ check: "loop", node: walk, asset: "walk", frames: [2, 0], message: "The last frame is the same as frame 0, so the loop shows that pose twice in a row." }],
+  });
+  const asked = validated(await call(board, "validate", { nodes: [walk], assets: ["idle", "nope"], checks: ["loop"] }));
+  assert.deepEqual(asked, { header: { checked: 1, findings: 0, checks: ["loop"], palette: "each file's own palettes" }, rest: [{ asset: "nope", error: "None of the nodes named has this asset." }] });
+});
+
+test("validate checks colors against a style's hex colors or an art node's palettes, and refuses a style that names none", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const slime = board.store.addArt({ title: "a slime", source: SLIME });
+  const style = board.store.addStyle();
+  board.store.dispatch({ type: "style/patch", id: style, patch: { text: "Red #FF004D and nothing else." } });
+  const red = validated(await call(board, "validate", { nodes: [walk], palette: style, checks: ["palette"] }));
+  assert.match(String(red.header.palette), /^the colors of style \S+ /);
+  assert.deepEqual(red.rest.map((f) => [f.asset, f.message]), [["walk", `#fff1e8 (1 pixel over 3 frames) is not in ${String(red.header.palette)}.`]]);
+  assert.deepEqual(validated(await call(board, "validate", { nodes: [walk], palette: slime, checks: ["palette"] })).header.findings, 0);
+  board.store.dispatch({ type: "style/patch", id: style, patch: { text: "Warm reds." } });
+  const refused = read(await call(board, "validate", { nodes: [walk], palette: style }));
+  assert.equal(refused.error, true);
+  assert.match(refused.content[0], /names no hex colors to check against\./);
+});
+
 test("duplicate names each copy, and show points the user at nodes or opens one", async () => {
   const board = await setup();
   const desk = board.store.addArt({ title: "a desk", source: DESK });

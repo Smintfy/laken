@@ -19,7 +19,8 @@ import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
 import type { BoardStore } from "../board/store.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
-import type { BuildState, Rect, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
+import { CHECKS } from "../engine/core/validate.ts";
+import type { BuildState, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
@@ -351,6 +352,52 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   return { content: [text([JSON.stringify(header), ...lines, ...notes]), ...(image ? imageBlocks(image) : [])] };
 }
 
+/** The hex colors a style's text names, each once. */
+const hexColors = (text: string) => [...new Set((text.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) ?? []).map((c) => c.toLowerCase()))];
+
+/** What validate checks colors against: the colors a style names or an art node's palettes, or each file's own when null. */
+async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst | string> {
+  if (node.kind === "style") {
+    const colors = hexColors(node.data.text);
+    return colors.length > 0 ? { colors, what: `the colors of ${named(node)}` } : `${named(node)} names no hex colors to check against. Give a style whose text lists its colors as #rrggbb, or an art node.`;
+  }
+  const source = await withBuild(board, node.id, async (studio) => studio.builtSource());
+  return source === null ? `${named(node)} has not built, so it has no palette to check against.` : { source, what: `the palettes of ${named(node)}` };
+}
+
+/** Runs validate's checks over the nodes' assets as each last built: a JSON line of what was checked, then a line per finding. */
+async function validateArt(board: Board, { nodes, assets, palette, checks = [...CHECKS] }: SteerInput<"validate">): Promise<TabResult> {
+  const { doc } = board.store.getSnapshot();
+  const refused = missing(doc, palette === undefined ? nodes : [...nodes, palette]);
+  if (refused) { return refused; }
+  const against = palette === undefined ? undefined : await paletteOf(board, doc.nodes[palette]);
+  if (typeof against === "string") { return refuse(against); }
+  const problems: Array<string> = [];
+  const each = await Promise.all([...new Set(nodes)].map(async (id) => {
+    const node = doc.nodes[id];
+    if (node.kind === "style") { problems.push(JSON.stringify({ node: id, error: "A style has no art to check." })); return []; }
+    if (working(board.runs.getSnapshot(), id)) { problems.push(JSON.stringify({ node: id, error: "Still working. Call look with wait_seconds to wait for it." })); return []; }
+    return withBuild(board, id, async (studio, build) => {
+      const source = studio.builtSource();
+      if (source === null || build?.status !== "loaded") { problems.push(JSON.stringify({ node: id, error: buildLines(build).join(" ") || `${ART_FILE} has not built.` })); return []; }
+      const built = build.assets.map((a) => a.name);
+      const names = assets === undefined ? built.filter((name) => !name.startsWith("_")) : assets.filter((name) => built.includes(name));
+      return names.map((asset) => ({ node: id, asset, source }));
+    });
+  }));
+  const parts = each.flat();
+  const unknown = (assets ?? []).filter((name) => !parts.some((p) => p.asset === name));
+  problems.push(...unknown.map((asset) => JSON.stringify({ asset, error: "None of the nodes named has this asset." })));
+  const { findings, errors } = await board.client.validate(parts.map(({ source, asset }) => ({ source, name: asset })), checks, against);
+  problems.push(...errors.map(({ part, error }) => JSON.stringify({ node: parts[part].node, asset: parts[part].asset, error })));
+  const lines = findings.map(({ parts: of, check, ...finding }) => {
+    const where = of.map((i) => ({ node: parts[i].node, asset: parts[i].asset }));
+    return JSON.stringify(where.length === 1 ? { check, ...where[0], ...finding } : { check, assets: where, ...finding });
+  });
+  const header = { checked: parts.length - errors.length, findings: findings.length, checks, palette: against?.what ?? "each file's own palettes" };
+  return { content: [text([JSON.stringify(header), ...lines, ...problems])] };
+}
+
 async function exportArt(board: Board, input: SteerInput<"export">): Promise<TabResult> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [input.node]);
@@ -539,6 +586,9 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "compare":
       return compareArt(board, call.input);
+
+    case "validate":
+      return validateArt(board, call.input);
 
     case "export":
       return exportArt(board, call.input);

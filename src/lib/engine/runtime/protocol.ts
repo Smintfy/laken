@@ -1,6 +1,7 @@
 // What the studio knows about a build. Everything here is plain data that survives
 // postMessage, so the same types describe the worker boundary and the UI's state.
 import type { Box, ColorUse } from "../core/inspect.ts";
+import type { Check, Finding } from "../core/validate.ts";
 import type { AssetKind } from "../core/model.ts";
 import type { OutputFile } from "./outputs.ts";
 
@@ -234,6 +235,22 @@ export interface CompareResult {
   notes: Array<string>;
 }
 
+/** One asset to validate. */
+export interface ValidatePart {
+  source: string;
+  name: string;
+}
+
+/** The colors to check against instead of each asset's own palette: hex colors, or every color an art file's palettes name. `what` names them in findings. */
+export type ValidateAgainst = { colors: Array<string>; what: string } | { source: string; what: string };
+
+export interface ValidateResult {
+  /** What the checks found; each finding's parts are places in the call's parts. */
+  findings: Array<Finding>;
+  /** Parts that could not be checked, and why. */
+  errors: Array<{ part: number; error: string }>;
+}
+
 /** What an art file defines, read without building anything: each asset and sheet by name, in definition order. */
 export interface Definition {
   name: string;
@@ -285,6 +302,8 @@ export interface EngineApi {
   view(parts: Array<ViewPart>, options: ViewOptions): ViewResult;
   /** How each pair's b differs from its a: counts, the box around the change and colors gained or lost, and one image of those that differ. */
   compare(pairs: Array<ComparePair>, region?: Rect): CompareResult;
+  /** Runs `checks` over `parts`, directions of one family together, without a model. */
+  validate(parts: Array<ValidatePart>, checks: Array<Check>, against?: ValidateAgainst): ValidateResult;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };

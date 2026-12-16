@@ -8,6 +8,8 @@ import type { Project } from "../core/project.ts";
 import { TRANSPARENT } from "../core/color.ts";
 import { change, colorCounts, colorUses, keyFrames, opaqueBox, union } from "../core/inspect.ts";
 import type { Pictures } from "../core/inspect.ts";
+import type { Part } from "../core/validate.ts";
+import type { Color } from "../core/color.ts";
 import { ascii, onion, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
 import type { Tile } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
@@ -262,6 +264,17 @@ export class Session {
       return { images: [frames[frame]?.img ?? b.img], pal: def.pal };
     }
     return frames.length > 0 ? { images: frames.map((f) => f.img), pal: def.pal, frames: frames.length } : { images: [b.img], pal: def.pal };
+  }
+
+  /** `name` as validate checks it: every frame, and its kind. */
+  part(name: string): Part {
+    return { name, kind: this.loaded().assetDef(name).kind, pictures: this.pictures(name) };
+  }
+
+  /** Every color the file's palettes name: the file's own and each asset's. */
+  paletteColors(): Set<Color> {
+    const project = this.loaded();
+    return new Set([project.pal, ...[...project.assets.values()].map((def) => def.pal)].flatMap((pal) => [...pal.reverse().keys()]));
   }
 
   /**

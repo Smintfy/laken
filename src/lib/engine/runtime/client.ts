@@ -55,6 +55,7 @@ export class EngineClient implements EngineClientApi {
   stats = (...args: Parameters<EngineApi["stats"]>) => this.call("stats", args);
   view = (...args: Parameters<EngineApi["view"]>) => this.call("view", args);
   compare = (...args: Parameters<EngineApi["compare"]>) => this.call("compare", args);
+  validate = (...args: Parameters<EngineApi["validate"]>) => this.call("validate", args);
   exportAsset = (...args: Parameters<EngineApi["exportAsset"]>) => this.call("exportAsset", args);
   exportAll = (...args: Parameters<EngineApi["exportAll"]>) => this.call("exportAll", args);
   exportFiles = (...args: Parameters<EngineApi["exportFiles"]>) => this.call("exportFiles", args);

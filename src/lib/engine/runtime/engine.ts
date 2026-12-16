@@ -1,14 +1,17 @@
 // The engine as the worker runs it: a function of source text with a small cache of built files.
 // Every call builds its source if the cache does not hold it, so an answer is the same whether the
 // cache is warm, evicted, or the worker was just restarted.
+import { parseHex } from "../core/color.ts";
 import { difference, frameOf } from "../core/inspect.ts";
+import { validate } from "../core/validate.ts";
+import type { Allowed, Check, Part } from "../core/validate.ts";
 import type { Box, Difference, Pictures } from "../core/inspect.ts";
 import { Img } from "../core/image.ts";
 import { changes, previewScale, renderTiles } from "../core/render.ts";
 import type { Point, Tile } from "../core/render.ts";
 import { loadSource } from "./load.ts";
 import { encodePng } from "./png.ts";
-import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
+import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
 import { PREVIEW_TARGET_SIDE, Session, ZOOM_MAX_SCALE, clip, errInfo } from "./session.ts";
 
 /** A built file holds its whole traced project, which is large. */
@@ -129,6 +132,24 @@ export class Engine implements EngineApi {
     if (!drawn) { return { pairs: diffs, image: null, notes: ["What differs is too large to show at once, even at 1x. Compare fewer assets, or a region."] }; }
     const caption = `A, then B, then B again faded with every pixel that differs from A in magenta; ${rows.length > 1 ? "a row per pair, " : ""}shown at ${drawn.scale}x, rulers in art pixels`;
     return { pairs: diffs, image: { png: encodePng(drawn.img), scale: drawn.scale, caption }, notes: [] };
+  }
+
+  validate(parts: Array<ValidatePart>, checks: Array<Check>, against?: ValidateAgainst): ValidateResult {
+    const errors: ValidateResult["errors"] = [], built: Array<{ at: number; part: Part; allowed: Allowed }> = [];
+    const fixed: Allowed | undefined = against && {
+      colors: "colors" in against ? new Set(against.colors.flatMap((hex) => parseHex(hex) ?? [])) : this.session(against.source).paletteColors(),
+      what: against.what,
+    };
+    for (const [at, { source, name }] of parts.entries()) {
+      try {
+        const session = this.session(source);
+        built.push({ at, part: session.part(name), allowed: fixed ?? { colors: session.paletteColors(), what: "the file's palettes" } });
+      } catch (error) {
+        errors.push({ part: at, error: errInfo(error).message });
+      }
+    }
+    const findings = validate(built.map((b) => b.part), new Set(checks), built.map((b) => b.allowed));
+    return { findings: findings.map((f) => ({ ...f, parts: f.parts.map((i) => built[i].at) })), errors };
   }
 
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number) {

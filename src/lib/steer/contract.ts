@@ -6,6 +6,7 @@ import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MA
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, slotNameSchema } from "../board/doc.ts";
 import { projectIdSchema } from "../board/projects.ts";
+import { CHECKS } from "../engine/core/validate.ts";
 
 /** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
 const MAX_WAIT_SECONDS = 240;
@@ -19,6 +20,8 @@ const MAX_SLOTS = 50;
 const MAX_LOOK_ASSETS = 16;
 /** Most frames one look call names. */
 const MAX_LOOK_FRAMES = 32;
+/** Most assets one validate call names. */
+const MAX_VALIDATE_ASSETS = 64;
 
 /** How much read_board says of each node. */
 export const DETAILS = ["compact", "normal", "full"] as const;
@@ -135,6 +138,22 @@ export const STEER_TOOLS = {
         frame: frame.optional().describe("A's frame when left out."),
       }),
       region: region.optional().describe("Only this rectangle, [x, y, w, h] in art pixels. The image zooms in on it."),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  validate: {
+    description:
+      "Check art without a model. size: directions of one asset (walk_ne, walk_sw...) drawn at different sizes. palette: colors " +
+      "outside the palette, and partly transparent pixels. baseline: an animated figure whose lowest pixel (its ground shadow " +
+      "left out) leaves the row it stands on, or directions that stand on different rows. loop: a jump from the last frame back " +
+      "to the first, or a last frame that repeats the first. jump: the top of a figure (its head) moving apart from the rows under " +
+      "it. Answers in JSON lines: what was checked, then a line per finding with its check, node and asset, the frames, a pixel " +
+      "(at) or box to look at, and a message.",
+    input: z.object({
+      nodes: nodes(8),
+      assets: z.array(z.string().min(1)).min(1).max(MAX_VALIDATE_ASSETS).optional().describe("Assets to check by name. Left out, every asset the nodes export."),
+      palette: node.optional().describe("Check colors against a style (the hex colors its text names) or an art node (its file's palettes). Left out, each file's own palettes."),
+      checks: z.array(z.enum(CHECKS)).min(1).optional().describe("The checks to run. Every one when left out."),
     }),
     annotations: { readOnlyHint: true },
   },
