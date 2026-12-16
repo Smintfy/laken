@@ -146,4 +146,3 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
   }
   return { files, lines, errors };
 }
-
