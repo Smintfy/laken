@@ -27,15 +27,37 @@ function previewSize({ w, h }: ArtPreview) {
   return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 
+/** One clock for every painting node: the current second, ticking while any node shows it. */
 const second = () => Math.floor(Date.now() / 1000);
-function everySecond(tick: () => void) {
-  const timer = setInterval(tick, 1000);
-  return () => clearInterval(timer);
+let clockNow = second();
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+const clockListeners = new Set<() => void>();
+
+function tickClock() {
+  clockNow = second();
+  for (const listener of clockListeners) { listener(); }
 }
+
+function subscribeClock(listener: () => void) {
+  clockListeners.add(listener);
+  if (clockTimer === null) {
+    clockTimer = setInterval(tickClock, 1000);
+    tickClock();
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
+const clockSecond = () => clockNow;
 
 /** Minutes and seconds since `since`, ticking. */
 function Elapsed({ since }: { since: number }) {
-  const now = useSyncExternalStore(everySecond, second, second);
+  const now = useSyncExternalStore(subscribeClock, clockSecond, clockSecond);
   const seconds = Math.max(0, now - Math.floor(since / 1000));
   return (
     <span className="font-mono text-[10.5px] text-faint tabular-nums" data-testid="node-elapsed">
