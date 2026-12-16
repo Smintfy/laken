@@ -48,9 +48,15 @@ export class EngineClient implements EngineClientApi {
   build(source: string): Promise<EngineBuild> {
     return this.call("build", [source]).catch((error: unknown) => ({ status: "failed", ms: 0, logs: [], error: error instanceof EngineCallError ? { message: error.message, loc: error.loc } : { message: messageOf(error) } }));
   }
+  definitions = (...args: Parameters<EngineApi["definitions"]>) => this.call("definitions", args);
   asset = (...args: Parameters<EngineApi["asset"]>) => this.call("asset", args);
   ascii = (...args: Parameters<EngineApi["ascii"]>) => this.call("ascii", args);
   preview = (...args: Parameters<EngineApi["preview"]>) => this.call("preview", args);
+  stats = (...args: Parameters<EngineApi["stats"]>) => this.call("stats", args);
+  view = (...args: Parameters<EngineApi["view"]>) => this.call("view", args);
+  compare = (...args: Parameters<EngineApi["compare"]>) => this.call("compare", args);
+  retouch = (...args: Parameters<EngineApi["retouch"]>) => this.call("retouch", args);
+  validate = (...args: Parameters<EngineApi["validate"]>) => this.call("validate", args);
   exportAsset = (...args: Parameters<EngineApi["exportAsset"]>) => this.call("exportAsset", args);
   exportAll = (...args: Parameters<EngineApi["exportAll"]>) => this.call("exportAll", args);
   exportFiles = (...args: Parameters<EngineApi["exportFiles"]>) => this.call("exportFiles", args);

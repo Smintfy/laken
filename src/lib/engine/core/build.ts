@@ -11,7 +11,7 @@ import { applyLighting } from "./light.ts";
 import type { LightFields } from "./light.ts";
 import { normalImage } from "./normals.ts";
 import { isItem, isLayer, isOp } from "./model.ts";
-import type { AnimTimeline, AssetDef, FrameOpts, Item, Layer, LayerOpts, LightingOpts, Op, Timeline } from "./model.ts";
+import type { AnimTimeline, AssetDef, FrameOpts, Item, Layer, LayerOpts, LightingOpts, Op, RetouchDef, Timeline } from "./model.ts";
 import type { Palette } from "./palette.ts";
 import type { Trace } from "./trace.ts";
 import { bayer, fmtArgs, gridRows, gridSize, isRegion, isStringArray } from "./util.ts";
@@ -36,6 +36,12 @@ interface Rect {
 export interface LayerOut {
   name: string;
   img: Img;
+}
+
+/** The retouch() calls of the asset being built, and the frame being built, as look numbers it. */
+export interface Retouching {
+  edits: ReadonlyArray<RetouchDef>;
+  frame: number;
 }
 
 export interface BuildOut {
@@ -100,7 +106,7 @@ function frameItems(args: Array<unknown>): Array<Item> {
   return (isFrameOpts(args[0]) ? args.slice(1) : args).filter(isItem);
 }
 
-export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: Trace, t = 0): BuildOut {
+export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: Trace, t = 0, retouching?: Retouching): BuildOut {
   const { opts, pal } = def;
   const tl = def.kind === "anim" ? animTimeline(def) : undefined;
   const frame = tl ? frameAt(tl, t) : 0, frames = tl ? tl.durations.length : 1;
@@ -238,8 +244,25 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
   });
 
   const img = finish(base, def, pal, trace);
+  if (retouching) { retouch(ctx, img, def, retouching, seed, t, trace); }
   trace?.finish(img);
   return { img, layers, trace, anim: tl };
+}
+
+/** Runs the retouch() calls that apply to this frame on the finished image, each one painting step. */
+function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retouching, seed: number, t: number, trace?: Trace): void {
+  for (const r of edits) {
+    if (r.frames && !r.frames.includes(frame)) { continue; }
+    const c = new Canvas(img, def.pal, ctx, 0, 0, seed);
+    c.t = t;
+    c.frame = frame;
+    try {
+      runItems(ctx, r.items, c, r.loc);
+    } catch (error) {
+      throw wrap(error, (st) => ctx.locFromStack(st)).within("retouch", r.loc);
+    }
+    trace?.record(`retouch '${def.name}'${r.frames ? ` frames ${r.frames.join(", ")}` : ""}`, r.loc, img);
+  }
 }
 
 /** Whole-image passes (lighting, glow) that run on everything drawn before them. */

@@ -2,12 +2,14 @@
 // stay put.
 import type { AssetInfo, BuildState } from "../engine/runtime/protocol.ts";
 
-const area = (a: AssetInfo) => (a.result.ok ? a.result.w * a.result.h : 0);
+type Sized = Pick<AssetInfo, "kind" | "part" | "result">;
+
+const area = (a: Sized) => (a.result.ok ? a.result.w * a.result.h : 0);
 
 /** The one to show out of several: a scene if there is one, else the biggest exported asset. */
-export function mainAsset(assets: Array<AssetInfo>): AssetInfo | undefined {
+export function mainAsset<A extends Sized>(assets: Array<A>): A | undefined {
   const exported = assets.filter((a) => !a.part);
-  return exported.find((a) => a.kind === "scene") ?? exported.reduce<AssetInfo | undefined>((best, a) => (best && area(best) >= area(a) ? best : a), undefined) ?? assets[0];
+  return exported.find((a) => a.kind === "scene") ?? exported.reduce<A | undefined>((best, a) => (best && area(best) >= area(a) ? best : a), undefined) ?? assets[0];
 }
 
 export function pickSelection(

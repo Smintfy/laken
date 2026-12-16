@@ -76,10 +76,10 @@ export async function previewAssets(host: StudioHost, names: ReadonlyArray<strin
 }
 
 /** An asset printed as palette keys with x/y rulers, or why it was not: it failed, or it is too long to read at once. */
-export async function asciiDump(host: StudioHost, name: string, { frame, region }: { frame?: number; region?: Rect }): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function asciiDump(engine: Pick<StudioHost["engine"], "ascii">, name: string, { frame, region }: { frame?: number; region?: Rect }): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   let text: string;
   try {
-    text = await host.engine.ascii(name, frame, region);
+    text = await engine.ascii(name, frame, region);
   } catch (error) {
     return { ok: false, error: messageOf(error) };
   }
@@ -135,9 +135,9 @@ function editArtMiss(miss: EditMiss, file: string): string {
 }
 
 /** The file with each line prefixed by its number and a tab, as Claude reads it. */
-export function numbered(source: string, file: string): string {
+export function numbered(source: string, file: string, first = 1, last = Infinity): string {
   if (source === "") { return `(${file} is empty)`; }
-  return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
+  return source.split("\n").slice(first - 1, last).map((line, i) => `${String(first + i).padStart(4)}\t${line}`).join("\n");
 }
 
 async function run(call: StudioToolCall, host: StudioHost, references: References): Promise<ToolOutcome> {
@@ -154,7 +154,7 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
     case "view_assets":
       return { ok: true, toolName: call.toolName, output: await previewAssets(host, call.input.names) };
     case "ascii_asset": {
-      const dump = await asciiDump(host, call.input.name, call.input);
+      const dump = await asciiDump(host.engine, call.input.name, call.input);
       return dump.ok ? { ok: true, toolName: call.toolName, output: dump.text } : fail(dump.error);
     }
     case "read_art": {

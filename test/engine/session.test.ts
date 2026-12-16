@@ -152,9 +152,9 @@ test("previews stay a size a vision model accepts, however many frames or pixels
   assert.deepEqual([wide.frames, wide.totalFrames, wide.scale, ...pngSize(wide.png)], [4, 32, 1, 1283, 180]);
   const tiny = s.preview("tiny");
   assert.deepEqual([tiny.frames, tiny.totalFrames, tiny.scale, ...pngSize(tiny.png)], [8, 12, 16, 624, 64]);
-  // A scene that stamps an anim is animated too, but shows as one image: its first frame.
+  // A scene that stamps an anim is animated too, so it shows as a strip of frames like an anim.
   const lively = s.preview("lively");
-  assert.deepEqual([lively.frames, lively.totalFrames, ...pngSize(lively.png)], [1, 12, 700, 350]);
+  assert.deepEqual([lively.frames, lively.totalFrames, ...pngSize(lively.png)], [8, 12, 807, 50]);
   assert.throws(() => s.preview("huge"), /'huge' is 2001x10, too large to show as one image \(the limit is 2000 pixels a side\)/);
 });
 
@@ -190,7 +190,7 @@ test("a preview can zoom into a region, even of an asset too large to show whole
   const one = s.preview("b", { frame: 1 });
   assert.deepEqual([one.frame, one.frames, one.totalFrames, ...pngSize(one.png)], [1, 1, 2, 32, 16]);
   assert.throws(() => s.preview("b", { frame: 2 }), /'b' has frames 0 to 1, not 2/);
-  assert.throws(() => s.preview("a", { frame: 1 }), /'a' is not an anim, so it has no frame 1/);
+  assert.throws(() => s.preview("a", { frame: 1 }), /'a' is not animated, so it has no frame 1/);
 });
 
 test("an error the file throws while running keeps its line, even when it is a SyntaxError", () => {
@@ -198,4 +198,12 @@ test("an error the file throws while running keeps its line, even when it is a S
   assert.equal(state.status, "failed");
   assert.equal(state.status === "failed" && state.error.loc, "art.js:2:19");
   assert.match(state.status === "failed" ? state.error.message : "", /^art\.js:2:19: .*JSON/);
+});
+
+test("a scene that places an anim animates: its preview is a strip of frames, and ascii prints any frame of it", () => {
+  const s = new Session(`use("pico8")\nanim("blink", { fps: 10 }, "8", frame(), frame(px(0, 0, "7")), frame())\nscene("room", { w: 2, h: 1, bg: "1" }, stamp("blink", 1, 0))`);
+  const room = s.preview("room");
+  assert.deepEqual([room.frames, room.totalFrames], [3, 3]);
+  assert.equal(s.ascii("room", 1), "frame 1 (100ms)\n    01\n  0 17");
+  assert.equal(s.ascii("room").split("\n\n").length, 3);
 });

@@ -2,27 +2,32 @@
 // calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
 // Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
-import { applyEdit, asciiDump, numbered, previewAssets } from "../agent/execute.ts";
-import type { EditMiss, StudioHost } from "../agent/execute.ts";
+import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
+import type { EditMiss } from "../agent/execute.ts";
 import { base64 } from "../agent/reference.ts";
 import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
-import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
-import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
+import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
+import { revOf } from "../board/revision.ts";
+import type { Rev } from "../board/revision.ts";
+import { MAX_VERSIONS } from "../board/versions.ts";
 import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
 import type { BoardStore } from "../board/store.ts";
-import type { BuildState } from "../engine/runtime/protocol.ts";
+import type { EngineClientApi } from "../engine/runtime/client.ts";
+import { CHECKS } from "../engine/core/validate.ts";
+import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
-import { artHeader, fillText, named, outline, plural, slotsOutline, styleLine } from "./outline.ts";
+import { definitionsOf, recall, remember } from "./memory.ts";
+import { artHeader, fillText, named, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -32,8 +37,16 @@ export interface Desk {
   /** The efforts each model offers. */
   catalog: () => Promise<ModelCatalog>;
 }
-/** What look shows of each art node. prompt shows its new nodes' main assets as images, without the source. */
-type Want = Pick<SteerInput<"look">, "assets" | "region" | "frame" | "as"> & { source: boolean };
+/** What look shows of each art node, defaults filled in. prompt and draw show main assets as images, without the source. */
+interface Want {
+  assets?: ReadonlyArray<string>;
+  as: "image" | "text" | "stats";
+  view: ViewOptions;
+  source: NonNullable<SteerInput<"look">["source"]>;
+}
+
+/** How prompt and draw show their art: as look does when asked for nothing. */
+const AT_A_GLANCE: Want = { as: "image", view: { layout: "auto", rulers: true, onion: false }, source: false };
 
 const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: lines.join("\n") });
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
@@ -90,55 +103,107 @@ function buildLines(build: BuildState | null): Array<string> {
   return [`Assets: ${assets.length > 0 ? assets.join("; ") : "none"}.`, ...errors];
 }
 
-/** One art node for the agent to review: where it stands, the model's answer, its build, and its previews. */
-async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
+/** One art node for the agent to review: where it stands, the model's answer, its build, and its assets as `want` asks; for a sheet, the parts to put on it. */
+async function artReport(board: Board, node: ArtNode, want: Want, label: string | null): Promise<Shown> {
   const status = artStatus(node.data, board.runs.getSnapshot().get(node.id)?.state);
-  if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
-  return withBuild(board, node.id, async ({ host }, build) => {
+  if (status.kind === "working") { return { blocks: [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])], parts: [] }; }
+  return withBuild(board, node.id, async (studio, build) => {
     // A node never built before has just built here, after the node was read.
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
-    const shown = await shownAssets(host, build, want);
-    return [
-      text([header, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
-      ...shown.blocks,
-      ...(want.source ? [text([`${ART_FILE}:`, numbered(host.getSource(), ART_FILE)])] : []),
-    ];
+    const source = studio.host.getSource();
+    const built = studio.builtSource();
+    const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
+    const names = want.assets ?? (main ? [main.name] : []);
+    const shown = built === null || names.length === 0 ? { blocks: [], notes: [], parts: [] }
+      : label !== null ? { blocks: [], notes: [], parts: names.map((name) => ({ source: built, name, label: label === "" ? name : `${label} ${name}` })) }
+      : await showAssets(board.client, built, names, want);
+    return {
+      blocks: [
+        text([header, `rev ${revOf(source)}`, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
+        ...shown.blocks,
+        ...(want.source === false ? [] : [text(await sourceLines(board, node.id, source, want.source))]),
+      ],
+      parts: shown.parts,
+    };
   });
 }
 
-type Shown = { blocks: Content; notes: Array<string> };
-
-/** The assets `want` names, or else the build's main asset, shown as `want` asks. */
-async function shownAssets(host: StudioHost, build: BuildState | null, want: Want): Promise<Shown> {
-  const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
-  const names = want.assets ?? (main ? [main.name] : []);
-  if (names.length === 0) { return { blocks: [], notes: [] }; }
-  return want.as === "text" ? dumps(host, names, want) : images(host, names, want);
-}
-
-async function images(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
-  const { previews, notes } = await previewAssets(host, names, { rulers: true, region, frame });
-  const blocks = previews.flatMap((p) => [text([`${previewCaption(p)}, rulers in art pixels`]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]);
-  return { blocks, notes };
-}
-
-/** Each asset as palette keys, one after another: the engine answers one call at a time. */
-async function dumps(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
-  const shown: Shown = { blocks: [], notes: [] };
-  for (const name of names) {
-    const dump = await asciiDump(host, name, { region, frame });
-    if (dump.ok) { shown.blocks.push(text([`${name}, as palette keys:`, dump.text])); } else { shown.notes.push(`Could not print '${name}': ${dump.error}`); }
+/** The part of `source` look was asked for, with line numbers: all of it, a range of lines, or the statements that define some assets. */
+async function sourceLines(board: Board, id: NodeId, source: string, want: Exclude<Want["source"], false>): Promise<Array<string>> {
+  if (want === true) { return [`${ART_FILE}:`, numbered(source, ART_FILE)]; }
+  const total = source.split("\n").length;
+  const span = (first: number, last: number, what: string) => [`${ART_FILE}, lines ${first} to ${last} of ${total}${what}:`, numbered(source, ART_FILE, first, last)];
+  if ("lines" in want) {
+    const first = Math.min(...want.lines), last = Math.min(total, Math.max(...want.lines));
+    return first > total ? [`${ART_FILE} has ${total} lines, so it has no line ${first}.`] : span(first, last, "");
   }
-  return shown;
+  const definitions = await definitionsOf(board, id, source);
+  const found = want.assets.flatMap((name) => {
+    const def = definitions.find((d) => d.name === name);
+    if (def?.lines === undefined) { return []; }
+    return [{ name, lines: def.lines, verb: "defining" }, ...(def.retouched ?? []).map((lines) => ({ name, lines, verb: "retouching" }))];
+  });
+  const unknown = want.assets.filter((name) => !found.some((f) => f.name === name));
+  // Assets one statement defines (a loop over directions) share its lines, shown once.
+  const spans = Map.groupBy(found.toSorted((a, b) => a.lines[0] - b.lines[0]), (f) => f.lines.join("-"));
+  return [
+    ...[...spans.values()].flatMap((of) => span(of[0].lines[0], of[0].lines[1], `, ${of[0].verb} ${[...new Set(of.map((f) => f.name))].join(", ")}`)),
+    ...(unknown.length > 0 ? [`Not defined in ${ART_FILE}: ${unknown.join(", ")}.`] : []),
+  ];
 }
 
+/** What a report shows, and the parts a sheet still has to show. */
+type Shown = { blocks: Content; parts: Array<ViewPart> };
+
+/** The assets `names` of the art file `source`, shown as `want` asks. */
+async function showAssets(client: EngineClientApi, source: string, names: ReadonlyArray<string>, want: Want): Promise<Shown & { notes: Array<string> }> {
+  switch (want.as) {
+    case "image": {
+      const { images, notes } = await client.view(names.map((name) => ({ source, name, label: "" })), want.view);
+      return { blocks: images.flatMap(imageBlocks), notes, parts: [] };
+    }
+    case "text":
+      return { ...(await dumps(client, source, names, want.view)), parts: [] };
+    case "stats":
+      return { ...(await stats(client, source, names, want.view.frames)), parts: [] };
+  }
+}
+
+const imageBlocks = (image: ViewImage): Content => [text([image.caption]), { type: "image", mimeType: "image/png", data: base64(image.png) }];
+
+/** Each asset as palette keys: every frame, or the frames asked for. */
+async function dumps(client: EngineClientApi, source: string, names: ReadonlyArray<string>, { frames, region }: ViewOptions): Promise<{ blocks: Content; notes: Array<string> }> {
+  const engine = { ascii: (name: string, frame?: number, cut?: Rect) => client.ascii(source, name, frame, cut) };
+  const asked = names.flatMap((name) => (frames ?? [undefined]).map((frame) => ({ name, frame })));
+  const printed = await Promise.all(asked.map(async ({ name, frame }) => ({ name, dump: await asciiDump(engine, name, { frame, region }) })));
+  return {
+    blocks: printed.flatMap(({ name, dump }) => (dump.ok ? [text([`${name}, as palette keys:`, dump.text])] : [])),
+    notes: printed.flatMap(({ name, dump }) => (dump.ok ? [] : [`Could not print '${name}': ${dump.error}`])),
+  };
+}
+
+/** Each asset's stats as one JSON line. */
+async function stats(client: EngineClientApi, source: string, names: ReadonlyArray<string>, frames: Array<number> | undefined): Promise<{ blocks: Content; notes: Array<string> }> {
+  const counted = await Promise.allSettled(names.map((name) => client.stats(source, name, frames)));
+  const lines = counted.flatMap((c) => (c.status === "fulfilled" ? [JSON.stringify(c.value)] : []));
+  const notes = counted.flatMap((c, i) => (c.status === "rejected" ? [`Could not count '${names[i]}': ${c.reason instanceof Error ? c.reason.message : String(c.reason)}`] : []));
+  return { blocks: lines.length > 0 ? [text(lines)] : [], notes };
+}
+
+/** Each node's report, then for a sheet the one image of every node's assets. */
 async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Promise<Content> {
-  const each = await Promise.all([...new Set(ids)].map(async (id): Promise<Content> => {
+  const unique = [...new Set(ids)];
+  const sheet = want.as === "image" && want.view.layout === "sheet";
+  const each = await Promise.all(unique.map(async (id): Promise<Shown> => {
     const node = board.store.getSnapshot().doc.nodes[id];
-    if (!node) { return [text([`Node ${id} is no longer on the board.`])]; }
-    return node.kind === "style" ? [text([styleLine(node)])] : artReport(board, node, want);
+    if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
+    if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
+    return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
-  return each.flat();
+  const parts = each.flatMap((r) => r.parts);
+  if (parts.length === 0) { return each.flatMap((r) => r.blocks); }
+  const { images, notes } = await board.client.view(parts, want.view);
+  return [...each.flatMap((r) => r.blocks), ...(notes.length > 0 ? [text(notes)] : []), ...images.flatMap(imageBlocks)];
 }
 
 /** `board` once it has loaded: a project opened just now is still reading its board. */
@@ -154,16 +219,25 @@ function loaded(board: Board): Promise<Board> {
   });
 }
 
-/** The projects, then the open board, as read_board gives them. */
-function boardOutline(desk: Desk, board: Board): string {
+/** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
+async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, since }: SteerInput<"read_board">): Promise<string> {
+  const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
+  // A file whose last build loaded nothing is not run again to list its assets: one that hung would hang each read.
+  const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, n.data.built?.assets === 0 ? [] : await definitionsOf(board, n.id, n.data.source)] as const)));
+  // Read after the definitions: the board may have changed while they loaded.
+  const query = { detail, search, selected, branch, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
+  const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
   const projects = desk.projects.getSnapshot();
   const listed = projects.status === "open"
-    ? [`Projects: ${projects.projects.map((p) => `${JSON.stringify(p.title)} ${p.id}${p.id === projects.current ? " (open)" : ""}${projects.working.has(p.id) ? " (at work)" : ""}`).join(", ")}.`]
+    ? projects.projects.map((p) => ({ id: p.id, title: p.title, ...(p.id === projects.current && { open: true }), ...(projects.working.has(p.id) && { working: true }) }))
     : [];
-  return [...listed, outline(board.store.getSnapshot(), board.runs.getSnapshot())].join("\n");
+  return [JSON.stringify({ projects: listed, ...header, cursor: remember(board, prints) }), ...records.map((record) => JSON.stringify(record))].join("\n");
 }
 
 const working = (runs: ReadonlyMap<NodeId, Run>, id: NodeId) => runs.get(id)?.state.status === "working";
+
+/** Most new errors a refused draw lists. */
+const MAX_BROKEN = 3;
 
 /** Where draw puts its art: in place on a node no prompt made, or on a new node it makes from `from`. */
 type Canvas =
@@ -203,11 +277,12 @@ function drawMiss(miss: EditMiss): string {
   }
 }
 
-/** The file draw writes: `source` whole, or `base` with each edit applied in order. Or why there is none, as a sentence. */
-function drawnSource(base: string, { source, edits }: SteerInput<"draw">): { source: string } | { problem: string } {
-  if (source !== undefined && edits === undefined) { return { source }; }
-  if (source !== undefined || edits === undefined) { return { problem: `give either source, the whole ${ART_FILE}, or edits to it.` }; }
+/** The file draw writes: `source` whole, or `base` with each edit or pixel edit applied in order. Or why there is none, as a sentence. */
+async function drawnSource(board: Board, base: string, { source, edits, ops }: SteerInput<"draw">): Promise<{ source: string } | { problem: string }> {
+  if ([source, edits, ops].filter((given) => given !== undefined).length !== 1) { return { problem: `give one of source, the whole ${ART_FILE}; edits to it; or ops on its assets.` }; }
+  if (source !== undefined) { return { source }; }
   if (base === "") { return { problem: `${ART_FILE} is empty, so there is nothing to edit. Give source instead.` }; }
+  if (edits === undefined) { return board.client.retouch(base, ops ?? []); }
   let next = base;
   for (const [i, edit] of edits.entries()) {
     const edited = applyEdit(next, edit);
@@ -217,12 +292,53 @@ function drawnSource(base: string, { source, edits }: SteerInput<"draw">): { sou
   return { source: next };
 }
 
-/** The node draw writes to: the one it changes in place, renamed when a title is given, or a new one, which the board selects. */
+/** The node draw writes to: the one it changes in place, or a new one, which the board selects. */
 function drawOn(store: BoardStore, canvas: Canvas): NodeId {
-  if (canvas.kind === "new") { return store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0]; }
-  if (canvas.title !== undefined) { store.dispatch({ type: "art/patch", id: canvas.node.id, patch: { title: canvas.title } }); }
-  return canvas.node.id;
+  return canvas.kind === "new" ? store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0] : canvas.node.id;
 }
+
+/** Why a rev given with a write does not match the art it names, as a sentence, or null when it does. */
+function stale(node: ArtNode, rev: Rev): string | null {
+  const now = revOf(node.data.source);
+  return now === rev ? null : `${named(node)} has changed since rev ${rev}: it is ${now} now. Call look with source to read it again, or history for who changed it.`;
+}
+
+/** A write onto a node that was there before it: the art it should still have, and a new title for it. */
+interface InPlace { expected: string; title?: string }
+
+/**
+ * Writes `source` as the outside agent's art on `id` once the node has built, so the build report
+ * names what changed from the art it had, then shows its main asset or `assets`. In place, null,
+ * and nothing written or renamed, when the node's art changed from what was expected meanwhile.
+ */
+async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, inPlace?: InPlace): Promise<Content | null> {
+  const content = await withBuild(board, id, async (studio): Promise<Content | null> => {
+    if (inPlace !== undefined && studio.host.getSource() !== inPlace.expected) { return null; }
+    if (inPlace?.title !== undefined) { board.store.dispatch({ type: "art/patch", id, patch: { title: inPlace.title } }); }
+    const state = await studio.apply(source, "agent");
+    const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
+    const names = assets ?? (main ? [main.name] : []);
+    const shown = state.status === "loaded" && names.length > 0 ? await showAssets(board.client, source, names, AT_A_GLANCE) : { blocks: [], notes: [] };
+    return [text([done, `rev ${revOf(source)}`, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
+  });
+  await board.store.flush();
+  return content;
+}
+
+/** The assets and sheets of a build that failed, with why. */
+const failing = (build: EngineBuild) => (build.status === "loaded" ? [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [{ name: a.name, message: a.result.error.message }])) : []);
+
+/** The errors `source` has that `base` did not, each at its line: what an edit would break. At most `MAX_BROKEN` of them. */
+async function breaks(board: Board, base: string, source: string): Promise<Array<string>> {
+  const [before, after] = await Promise.all([board.client.build(base), board.client.build(source)]);
+  if (after.status === "failed") { return [after.error.message]; }
+  const was = new Set(failing(before).map((f) => f.name));
+  const now = failing(after).filter((f) => !was.has(f.name)).map((f) => f.message);
+  return now.length > MAX_BROKEN ? [...now.slice(0, MAX_BROKEN), `and ${now.length - MAX_BROKEN} more`] : now;
+}
+
+/** Refuses a write whose node's art changed while it waited for the node to build. */
+const changedMeanwhile = (what: string, node: string) => refuse(`${what}: ${node} changed while its build ran. Call look with source to read it again.`);
 
 /**
  * The outside agent's own drawing: every check first, so a refused call changes nothing, then the
@@ -236,24 +352,228 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   if (refused) { return refused; }
   const canvas = canvasOf(doc, runs.getSnapshot(), input);
   if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
-  const base = canvas.kind === "in place" ? canvas.node.data.source : canvas.from?.kind === "art" ? canvas.from.data.source : "";
-  const next = drawnSource(base, input);
+  const start = canvas.kind === "in place" ? canvas.node : canvas.from?.kind === "art" ? canvas.from : null;
+  if (input.rev !== undefined) {
+    const problem = start === null ? "this draw starts from no art, so there is no rev to check. Leave rev out." : stale(start, input.rev);
+    if (problem !== null) { return refuse(`Nothing was drawn: ${problem}`); }
+  }
+  const base = start?.data.source ?? "";
+  const next = await drawnSource(board, base, input);
   if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
+  if (input.dry_run === true) { return dryRun(board, canvas, base, next.source, input.assets); }
+  if (input.ops !== undefined) {
+    const broken = await breaks(board, base, next.source);
+    if (broken.length > 0) { return refuse(`Nothing was drawn: the ops would break ${ART_FILE}. ${broken.join("; ")}. Check them with dry_run.`); }
+  }
+  // The edits were made while the engine worked: the nodes they name may be gone since.
+  const gone = missing(store.getSnapshot().doc, [canvas.kind === "in place" ? canvas.node.id : canvas.from?.id].filter((id) => id !== undefined));
+  if (gone) { return gone; }
 
   const id = drawOn(store, canvas);
-  const drawn = named(store.getSnapshot().doc.nodes[id]);
+  const node = store.getSnapshot().doc.nodes[id];
+  const drawn = named(canvas.kind === "in place" && canvas.title !== undefined && node.kind === "art" ? { ...node, data: { ...node.data, title: canvas.title } } : node);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
-  // Applied once the node has built, so the build report names what changed from the art the node had.
-  const content = await withBuild(board, id, async ({ host }): Promise<Content> => {
-    const state = await host.applySource(next.source);
-    const shown = state.status === "loaded" ? await shownAssets(host, state, { assets: input.assets, source: false }) : { blocks: [], notes: [] };
-    return [text([done, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
-  });
-  await store.flush();
-  return { content };
+  const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? { expected: base, title: canvas.title } : undefined);
+  return content === null ? changedMeanwhile("Nothing was drawn", named(node)) : { content };
+}
+
+/** How a build the agent has not written yet went: its counts, and each error at its line. */
+function wouldBuild(build: EngineBuild): Array<string> {
+  if (build.status === "failed") { return [`${ART_FILE} would not load: ${build.error.message}`]; }
+  const errors = failing(build).map((f) => `error: ${f.message}`);
+  return [`${ART_FILE} would build: ${plural(build.assets.length, "asset")}, ${plural(errors.length, "error")}.`, ...errors];
+}
+
+/**
+ * A draw that writes nothing: the rev and build of the art it would write, and how each asset would
+ * differ from the art it starts from, as compare says it. With no art to start from, previews.
+ */
+async function dryRun(board: Board, canvas: Canvas, base: string, source: string, assets: ReadonlyArray<string> | undefined): Promise<SteerResult> {
+  const where = canvas.kind === "in place" ? `change ${named(canvas.node)} in place` : `draw a new node${canvas.from ? ` from ${named(canvas.from)}` : ""}`;
+  const [after, before] = await Promise.all([board.client.build(source), base === "" ? null : board.client.build(base)]);
+  const head = [`Nothing was drawn: this is a dry run. The draw would ${where}.`, `rev ${revOf(source)}`, ...wouldBuild(after)];
+  if (after.status !== "loaded") { return answer(...head); }
+  if (before?.status !== "loaded") {
+    const main = mainAsset(after.assets);
+    const shown = await showAssets(board.client, source, assets ?? (main ? [main.name] : []), AT_A_GLANCE);
+    return { content: [text([...head, ...shown.notes]), ...shown.blocks] };
+  }
+  const found = await differences(board, { source: base, names: before.assets.map((a) => a.name) }, { source, names: after.assets.map((a) => a.name) }, {}, {});
+  const header = { compared: found.compared, differ: found.differ, ...(found.onlyA.length > 0 && { gone: found.onlyA }), ...(found.onlyB.length > 0 && { new: found.onlyB }) };
+  const notes = found.unshown > 0 ? [`${found.unshown} more assets would change than the image shows.`] : [];
+  return { content: [text([...head, JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
+}
+
+/** A version as history lists it: its rev, who wrote it and when, and its size. */
+function versionLine({ source, by, at: when }: ArtVersion, current: boolean): string {
+  const lines = source === "" ? 0 : source.split("\n").length;
+  return JSON.stringify({ rev: revOf(source), ...(current && { current }), by, at: when === null ? null : new Date(when).toISOString(), lines, chars: source.length });
+}
+
+/**
+ * Lists an art node's versions, newest first, or restores one: in place on a node no prompt made,
+ * otherwise on a new node drawn from it, as draw would. The art a restore replaces is kept.
+ */
+async function history(board: Board, { node: id, restore, assets }: SteerInput<"history">): Promise<SteerResult> {
+  const { store, runs } = board;
+  const { doc } = store.getSnapshot();
+  const refused = missing(doc, [id]);
+  if (refused) { return refused; }
+  const node = doc.nodes[id];
+  if (node.kind === "style") { return refuse(`${named(node)} is a style, which keeps no versions. Give an art node.`); }
+  const { source, versions, wrote } = node.data;
+  if (restore === undefined) {
+    const now = { source, by: wrote?.by ?? null, at: wrote?.at ?? null };
+    return answer(JSON.stringify({ node: id, versions: versions.length, keeps: MAX_VERSIONS }), versionLine(now, true), ...versions.toReversed().map((v) => versionLine(v, false)));
+  }
+  if (working(runs.getSnapshot(), id)) { return refuse(`Nothing was restored: ${named(node)} is still working. Call look with wait_seconds to wait for it.`); }
+  if (revOf(source) === restore) { return refuse(`Nothing was restored: ${restore} is the art ${named(node)} has now.`); }
+  const version = versions.find((v) => revOf(v.source) === restore);
+  if (version === undefined) { return refuse(`Nothing was restored: ${named(node)} has no version ${restore}. Call history without restore for the revs it has.`); }
+  const inPlace = node.data.turn.length === 0;
+  const target = inPlace ? id : store.branch(id, node.data.title, 1)[0];
+  const done = inPlace ? `Restored ${named(node)} to ${restore} in place.` : `Drew ${named(store.getSnapshot().doc.nodes[target])} from ${named(node)} with its art at ${restore}. A prompt made ${named(node)}, so it was not changed.`;
+  const content = await writeArt(board, target, version.source, done, assets, inPlace ? { expected: source } : undefined);
+  return content === null ? changedMeanwhile("Nothing was restored", named(node)) : { content };
 }
 
 /** An art node's game files, built in this tab, for the server to write: art files run only here, never on the server. */
+const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
+
+/** One side of compare, built: the node's art as last built, or the earlier version `rev` names. */
+interface Side { node: NodeId; rev: Rev; source: string; names: Array<string> }
+
+const assets = (build: { assets: ReadonlyArray<{ name: string }> }) => build.assets.map((asset) => asset.name);
+
+/** The art one side of compare names, or why it has none, as a sentence. */
+async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promise<Side | string> {
+  if (rev === undefined || rev === revOf(node.data.source)) {
+    return withBuild(board, node.id, async (studio, build) => {
+      const source = studio.builtSource();
+      if (source === null || build?.status !== "loaded") { return `${named(node)} has no art to compare. ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`; }
+      return { node: node.id, rev: revOf(studio.host.getSource()), source, names: assets(build) };
+    });
+  }
+  const version = node.data.versions.find((v) => revOf(v.source) === rev);
+  if (version === undefined) { return `${named(node)} has no version ${rev}. Call history for the revs it has.`; }
+  const build = await board.client.build(version.source);
+  if (build.status !== "loaded") { return `${named(node)} at ${rev} did not load: ${build.error.message}`; }
+  return { node: node.id, rev, source: version.source, names: assets(build) };
+}
+
+/** The assets of `side` that `other` has too, or when `both` is false, those it lacks. */
+function shared(side: Pick<Side, "names">, other: Pick<Side, "names">, both: boolean): Array<string> {
+  const has = new Set(other.names);
+  return side.names.filter((name) => has.has(name) === both);
+}
+
+/** Compares the assets of one or two art nodes as each last built, or as an earlier version: JSON lines, then one image of the pairs that differ. */
+async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<TabResult> {
+  if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
+  const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame, rev: given.rev };
+  if (b.node === a.node && b.asset === a.asset && b.frame === a.frame && b.rev === a.rev) { return refuse("A and B are the same art. Give B another node, asset, frame or rev."); }
+  const { doc } = board.store.getSnapshot();
+  const refused = missing(doc, [a.node, b.node]);
+  if (refused) { return refused; }
+  const art = (id: NodeId): ArtNode | string => {
+    const node = doc.nodes[id];
+    if (node.kind === "style") { return `${named(node)} is a style, which has no art. Compare art nodes.`; }
+    return working(board.runs.getSnapshot(), id) ? `${named(node)} is still working. Call look with wait_seconds to wait for it.` : node;
+  };
+  const nodeA = art(a.node), nodeB = art(b.node);
+  if (typeof nodeA === "string") { return refuse(nodeA); }
+  if (typeof nodeB === "string") { return refuse(nodeB); }
+  const [inA, inB] = await Promise.all([sideOf(board, nodeA, a.rev), sideOf(board, nodeB, b.rev)]);
+  if (typeof inA === "string") { return refuse(inA); }
+  if (typeof inB === "string") { return refuse(inB); }
+  const found = await differences(board, inA, inB, a, b, region);
+  const { compared, differ, same, onlyA, onlyB } = found;
+  const header = {
+    a: { node: inA.node, rev: inA.rev }, b: { node: inB.node, rev: inB.rev }, compared, differ,
+    ...(same.length > 0 && { same }), ...(onlyA.length > 0 && { onlyA }), ...(onlyB.length > 0 && { onlyB }),
+  };
+  const notes = [
+    ...(compared === 0 ? ["The two nodes have no asset of the same name. Name A's asset and B's."] : []),
+    ...(found.unshown > 0 ? [`${found.unshown} more pairs differ than the image shows. Name an asset to see one.`] : []),
+  ];
+  return { content: [text([JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
+}
+
+/** What compare looks at on one side: an asset, or every asset both sides have; a frame, or every frame. */
+interface Looking { asset?: string; frame?: number }
+
+/**
+ * How B's assets differ from A's: a JSON line for each pair that differs or could not be compared,
+ * the pairs that match, the assets only one side has, and one image of the pairs that differ.
+ */
+async function differences(board: Board, inA: Pick<Side, "source" | "names">, inB: Pick<Side, "source" | "names">, a: Looking, b: Looking, region?: Rect) {
+  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : shared(inA, inB, true).map((n) => [n, n]);
+  const onlyA = a.asset === undefined ? shared(inA, inB, false) : [];
+  const onlyB = a.asset === undefined ? shared(inB, inA, false) : [];
+  const label = (side: "A" | "B", name: string) => (names.length === 1 ? side : `${side} ${name}`);
+  const { pairs, image } = await board.client.compare(names.map(([na, nb]) => ({
+    a: { source: inA.source, name: na, label: label("A", na), ...at(a.frame) },
+    b: { source: inB.source, name: nb, label: label("B", nb), ...at(b.frame) },
+  })), region);
+  const same = names.flatMap(([na, nb], i) => { const p = pairs[i]; return "error" in p || p.changed > 0 ? [] : [na === nb ? na : `${na}/${nb}`]; });
+  const differ = pairs.filter((p) => !("error" in p) && p.changed > 0).length;
+  const shown = pairs.filter((p) => !("error" in p) && p.shown).length;
+  const lines = pairs.flatMap((p, i) => {
+    const [na, nb] = names[i];
+    if ("error" in p) { return [JSON.stringify({ a: { asset: na }, b: { asset: nb }, error: p.error })]; }
+    if (p.changed === 0) { return []; }
+    const { a: da, b: db, ...rest } = p;
+    return [JSON.stringify({ a: { asset: na, ...at(a.frame), ...da }, b: { asset: nb, ...at(b.frame), ...db }, ...rest })];
+  });
+  return { compared: names.length, differ, same, onlyA, onlyB, lines, image, unshown: image === null ? 0 : differ - shown };
+}
+
+/** The hex colors a style's text names, each once. */
+const hexColors = (text: string) => [...new Set((text.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) ?? []).map((c) => c.toLowerCase()))];
+
+/** What validate checks colors against: the colors a style names or an art node's palettes, or each file's own when null. */
+async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst | string> {
+  if (node.kind === "style") {
+    const colors = hexColors(node.data.text);
+    return colors.length > 0 ? { colors, what: `the colors of ${named(node)}` } : `${named(node)} names no hex colors to check against. Give a style whose text lists its colors as #rrggbb, or an art node.`;
+  }
+  const source = await withBuild(board, node.id, async (studio) => studio.builtSource());
+  return source === null ? `${named(node)} has not built, so it has no palette to check against.` : { source, what: `the palettes of ${named(node)}` };
+}
+
+/** Runs validate's checks over the nodes' assets as each last built: a JSON line of what was checked, then a line per finding. */
+async function validateArt(board: Board, { nodes, assets, palette, checks = [...CHECKS] }: SteerInput<"validate">): Promise<TabResult> {
+  const { doc } = board.store.getSnapshot();
+  const refused = missing(doc, palette === undefined ? nodes : [...nodes, palette]);
+  if (refused) { return refused; }
+  const against = palette === undefined ? undefined : await paletteOf(board, doc.nodes[palette]);
+  if (typeof against === "string") { return refuse(against); }
+  const problems: Array<string> = [];
+  const each = await Promise.all([...new Set(nodes)].map(async (id) => {
+    const node = doc.nodes[id];
+    if (node.kind === "style") { problems.push(JSON.stringify({ node: id, error: "A style has no art to check." })); return []; }
+    if (working(board.runs.getSnapshot(), id)) { problems.push(JSON.stringify({ node: id, error: "Still working. Call look with wait_seconds to wait for it." })); return []; }
+    return withBuild(board, id, async (studio, build) => {
+      const source = studio.builtSource();
+      if (source === null || build?.status !== "loaded") { problems.push(JSON.stringify({ node: id, error: buildLines(build).join(" ") || `${ART_FILE} has not built.` })); return []; }
+      const built = new Set(build.assets.map((a) => a.name));
+      const names = assets === undefined ? [...built].filter((name) => !name.startsWith("_")) : assets.filter((name) => built.has(name));
+      return names.map((asset) => ({ node: id, asset, source }));
+    });
+  }));
+  const parts = each.flat();
+  const unknown = (assets ?? []).filter((name) => !parts.some((p) => p.asset === name));
+  problems.push(...unknown.map((asset) => JSON.stringify({ asset, error: "None of the nodes named has this asset." })));
+  const { findings, errors } = await board.client.validate(parts.map(({ source, asset }) => ({ source, name: asset })), checks, against);
+  problems.push(...errors.map(({ part, error }) => JSON.stringify({ node: parts[part].node, asset: parts[part].asset, error })));
+  const lines = findings.map(({ parts: of, check, ...finding }) => {
+    const where = of.map((i) => ({ node: parts[i].node, asset: parts[i].asset }));
+    return JSON.stringify(where.length === 1 ? { check, ...where[0], ...finding } : { check, assets: where, ...finding });
+  });
+  const header = { checked: parts.length - errors.length, findings: findings.length, checks, palette: against?.what ?? "each file's own palettes" };
+  return { content: [text([JSON.stringify(header), ...lines, ...problems])] };
+}
+
 async function exportArt(board: Board, input: SteerInput<"export">): Promise<TabResult> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [input.node]);
@@ -346,8 +666,10 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
   switch (call.tool) {
-    case "read_board":
-      return answer(boardOutline(desk, board));
+    case "read_board": {
+      const refused = call.input.branch === undefined ? null : missing(doc, [call.input.branch]);
+      return refused ?? answer(await boardRead(desk, board, call.input));
+    }
 
     case "open_project": {
       const { id } = call.input;
@@ -356,7 +678,7 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
         return refuse(`Project ${id} is not one of the user's projects. Call read_board for the projects there are.`);
       }
       desk.projects.switchTo(id);
-      return answer(boardOutline(desk, await loaded(desk.projects.current())));
+      return answer(await boardRead(desk, await loaded(desk.projects.current()), { detail: "compact" }));
     }
 
     case "prompt": {
@@ -372,15 +694,15 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
       const lacking = effort !== undefined && runsAt !== effort ? [`${label} does not offer effort ${effort}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
-      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, { source: false }))] };
+      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, AT_A_GLANCE))] };
     }
 
     case "look": {
-      const { nodes, wait_seconds, source = false, ...show } = call.input;
+      const { nodes, wait_seconds, assets, as = "image", frames, layout = "auto", region, rulers = true, onion = false, source = false } = call.input;
       const refused = missing(doc, nodes);
       if (refused) { return refused; }
       await settled(runs, nodes, wait_seconds);
-      return { content: await reports(board, nodes, { ...show, source }) };
+      return { content: await reports(board, nodes, { assets, as, view: { frames, layout, region, rulers, onion }, source }) };
     }
 
     case "write_style": {
@@ -437,6 +759,15 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "draw":
       return draw(board, call.input);
+
+    case "history":
+      return history(board, call.input);
+
+    case "compare":
+      return compareArt(board, call.input);
+
+    case "validate":
+      return validateArt(board, call.input);
 
     case "export":
       return exportArt(board, call.input);

@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 export const id = toNodeId;
 
 export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }): ArtNode {
-  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, ...data } };
+  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
 }
 
 export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }): StyleNode {

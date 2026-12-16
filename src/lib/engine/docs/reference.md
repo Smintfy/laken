@@ -99,6 +99,13 @@ Post-processing order: mirror → swap → flip → rot → outline → crop.
 **Regions** (`where`, `clip`): `undefined` = everywhere, `[cx, cy, r]` circle, `[x, y, w, h]`
 rect, `[x0, y0, x1, y1, x2, y2, ...]` polygon, or `(x, y) => boolean`.
 
+### Moving pixels
+| Op | Notes |
+|---|---|
+| `move([x, y, w, h], dx, dy)` | the rectangle is left clear; its opaque pixels cover what is where they land |
+| `copy([x, y, w, h], x2, y2)` | copy with its top left at x2, y2; its opaque pixels cover what is there |
+| `flip([x, y, w, h], "x" \| "y")` | mirror the rectangle in place: `"x"` left to right, `"y"` top to bottom |
+
 ### Placing assets
 | Op | Notes |
 |---|---|
@@ -117,6 +124,27 @@ different houses from one definition).
 
 Randomness is seeded from the placement position + `seed`, so builds are reproducible and moving
 one placement doesn't reshuffle the others. Change `seed` to reroll.
+
+## Retouch
+
+```js
+retouch(name, { frames }?, ...ops)      // at the top level, anywhere in the file
+```
+
+Runs ops on an asset's finished image, after its items and post-processing (mirror, outline,
+crop), in the coordinates of the image it exports. It runs on every frame, or only on `frames`
+(numbered from 0, as frame dumps number them). It uses the asset's palette, and every asset that
+places this one sees the change. Several retouch calls of one asset run in file order. It is for
+small fixes to finished art: a stray pixel, a part one pixel off, one color in one frame.
+
+```js
+retouch("walk_se", { frames: [2] }, move([3, 0, 6, 5], 0, 1))
+retouch("desk", px(3, 4, "k"), recolor({ 8: "9" }, [0, 0, 8, 4]))
+```
+
+Layers, `frame()`, `lighting()` and `glow()` go in the asset itself. Retouch changes the finished
+image only. The layer PNGs of `layers: true` keep the pixels its items drew, and its normal map is
+not changed to match.
 
 ## Lighting
 

@@ -9,11 +9,11 @@ import { inProcessClient } from "../engine/support/in-process.ts";
 
 const STARTER = `use("pico8")\nsprite("slime", "8")\nsprite("cat", "9")`;
 
-type Slice = Pick<ArtData, "source" | "unseen" | "preview" | "built">;
+type Slice = Pick<ArtData, "source" | "versions" | "wrote" | "unseen" | "preview" | "built">;
 
 /** A studio on a node held in memory, built by an engine in this process. */
 function setup(source = STARTER, holds: Record<string, Promise<void>> = {}) {
-  const node: { data: Slice | null } = { data: { source, unseen: false, preview: null, built: null } };
+  const node: { data: Slice | null } = { data: { source, versions: [], wrote: null, unseen: false, preview: null, built: null } };
   const writes: Array<Partial<Slice>> = [];
   let onPreview: (() => void) | undefined;
   const file: ArtFile = {

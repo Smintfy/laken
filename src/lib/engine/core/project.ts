@@ -1,12 +1,12 @@
 // Project: the registry an art file fills in, plus the lazy, cached, cycle-checked resolver.
-import { buildAsset, gcd } from "./build.ts";
+import { buildAsset, frameAt, gcd } from "./build.ts";
 import type { BuildCtx, BuildOut } from "./build.ts";
 import { OPS } from "./canvas.ts";
 import { ArtError, didYouMean, wrap } from "./errors.ts";
 import type { Img } from "./image.ts";
 import { LightFields } from "./light.ts";
 import { isItem, isLayer, isOp } from "./model.ts";
-import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, SheetDef, SheetOpts, Timeline } from "./model.ts";
+import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, RetouchDef, SheetDef, SheetOpts, Timeline } from "./model.ts";
 import { Palette } from "./palette.ts";
 import { Trace } from "./trace.ts";
 import { globRe, rng } from "./util.ts";
@@ -34,6 +34,9 @@ export const SIGNATURES: Record<string, string> = {
   recolor: "map:o ?where:r density:n",
   shade: "?where:r steps:n density:n",
   light: "?where:r steps:n density:n",
+  move: "where:r dx:n dy:n",
+  copy: "where:r x:n y:n",
+  flip: "where:r axis:s",
   stamp: "name:s ?x:n y:n opts:o",
   tile: "name:s x:n y:n ?cols:n rows:n opts:o",
   pattern: "name:s x:n y:n w:n h:n ?opts:o",
@@ -68,6 +71,14 @@ const FRAME_OPTS = ["ms", "hold"];
 const MAX_LOOP = 60_000;
 const LAYER_OPTS = ["x", "y", "hidden", "shade", "light", "density", "solid", "wall", "unlit"];
 const SHEET_OPTS = ["cols", "pad"];
+const RETOUCH_OPTS = ["frames"];
+/** Most frames of an animated asset that is not an anim, as frames() lists them. */
+const MAX_FRAMES = 600;
+
+/** How many frames look shows of an animated asset: an anim's own, or one per time step of an asset that places anims. */
+function frameCount(tl: Timeline): number {
+  return tl.durations ? tl.durations.length : Math.max(1, Math.min(MAX_FRAMES, Math.round(tl.loop / tl.step)));
+}
 
 function checkArgs(name: string, args: Array<unknown>): void {
   const sig = SIGNATURES[name];
@@ -146,6 +157,8 @@ export class Project implements BuildCtx {
   readonly order: Array<string> = [];
   readonly groups = new Map<string, GroupDef>();
   readonly sheets: Array<SheetDef> = [];
+  /** retouch() calls by the asset they change, in the order the file made them. */
+  readonly retouches = new Map<string, Array<RetouchDef>>();
   /** Art files loaded so far (absolute paths or virtual names), for locations and watching. */
   readonly files: Array<string> = [];
   pal: Palette = Palette.builtin("pico8");
@@ -288,6 +301,25 @@ export class Project implements BuildCtx {
       checkKeys(`sheet '${name}'`, opts, SHEET_OPTS, loc);
       this.sheets.push({ name, entries, opts, loc });
     };
+    env.retouch = (name: unknown, ...rest: Array<unknown>) => {
+      const loc = this.callerLoc();
+      if (typeof name !== "string" || !name) { throw new ArtError("retouch needs an asset name first", loc); }
+      const first = rest[0];
+      const opts: object = isPlainObject(first) ? first : {};
+      if (opts === first) { rest.shift(); }
+      checkKeys(`retouch '${name}'`, opts, RETOUCH_OPTS, loc);
+      const frames: unknown = "frames" in opts ? opts.frames : undefined;
+      if (frames !== undefined && (!Array.isArray(frames) || !frames.every((f): f is number => Number.isInteger(f) && f >= 0))) {
+        throw new ArtError(`retouch '${name}': frames must be frame numbers, as in { frames: [0, 2] }`, loc);
+      }
+      const items = checkItems(`retouch '${name}'`, rest, loc);
+      if (items.some((v) => isLayer(v) || (isOp(v) && v.name === "frame"))) {
+        throw new ArtError(`retouch '${name}': layers and frame() go in the asset itself; retouch takes ops, run on its finished image`, loc);
+      }
+      const list = this.retouches.get(name) ?? [];
+      list.push({ items, frames, loc });
+      this.retouches.set(name, list);
+    };
     env.include = (path: unknown) => {
       if (typeof path !== "string") { throw new ArtError('include("other.js")', this.callerLoc()); }
       if (!this.includeHook) { throw new ArtError("include() is not available here", this.callerLoc()); }
@@ -381,10 +413,13 @@ export class Project implements BuildCtx {
     this.building.add(name);
     const acc = { loop: 0, step: 0 };
     this.collect.push(acc);
+    const edits = this.retouches.get(name);
     try {
-      const out = buildAsset(this, def, seed, this.tracing && seed === 0 && t === 0 ? new Trace() : undefined, t);
+      const retouching = edits && { edits, frame: this.frameIndex(name, seed, t) };
+      const out = buildAsset(this, def, seed, this.tracing && seed === 0 && t === 0 ? new Trace() : undefined, t, retouching);
       // Anims keep their own frame timing; other assets are as animated as what they place.
       if (!out.anim && acc.loop) { out.anim = { loop: acc.loop, step: acc.step }; }
+      if (edits && t === 0) { checkFrames(name, edits, out.anim); }
       this.cache.set(key, out);
       return out;
     } catch (error) {
@@ -394,6 +429,20 @@ export class Project implements BuildCtx {
     } finally {
       this.collect.pop();
       this.building.delete(name);
+    }
+  }
+
+  /** The frame look numbers the picture of `name` at time t: an anim's frame, or the time step of an asset that places anims. */
+  private frameIndex(name: string, seed: number, t: number): number {
+    const tl = t === 0 ? undefined : this.cache.get(seed === 0 ? name : `${name}@${seed}`)?.anim;
+    if (!tl) { return 0; }
+    return tl.durations ? frameAt({ ...tl, durations: tl.durations }, t) : Math.floor(t / tl.step);
+  }
+
+  /** Throws at the first retouch() of an asset the file does not define. */
+  checkRetouches(): void {
+    for (const [name, list] of this.retouches) {
+      if (!this.assets.has(name)) { throw new ArtError(`retouch: no asset is named '${name}'${didYouMean(name, this.order)}`, list[0].loc); }
     }
   }
 
@@ -424,6 +473,16 @@ export class Project implements BuildCtx {
       else { add(e); }
     }
     return out;
+  }
+}
+
+/** Throws at a retouch() that names frames its asset does not have. */
+function checkFrames(name: string, edits: ReadonlyArray<RetouchDef>, tl: Timeline | undefined): void {
+  for (const { frames, loc } of edits) {
+    if (!frames) { continue; }
+    if (!tl) { throw new ArtError(`retouch '${name}': frames is for animated assets, and '${name}' has one picture`, loc); }
+    const last = frameCount(tl) - 1, past = frames.find((f) => f > last);
+    if (past !== undefined) { throw new ArtError(`retouch '${name}': frame ${past} is past its last frame, ${last}`, loc); }
   }
 }
 

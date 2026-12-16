@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Board } from "../../src/lib/board/board.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
 import { steerResultSchema, toTabSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
 import { createHub } from "../../src/lib/steer/hub.ts";
@@ -49,13 +50,13 @@ const read = ({ content, isError = false }: SteerResult) => {
   return { error: isError, content: content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)) };
 };
 
-test("the endpoint lists the sixteen tools with no tab open, and a call to the tab then says to open Laken", async () => {
+test("the endpoint lists the nineteen tools with no tab open, and a call to the tab then says to open Laken", async () => {
   const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
   const listed = z.object({ tools: z.array(z.object({ name: z.string(), annotations: z.object({}).loose() })) });
   const { tools } = await rpc(handler, { method: "tools/list", params: {}, result: listed });
   assert.deepEqual(tools.map((t) => t.name), [
-    "read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show", "draw", "export",
-    "read_slots", "add_slots", "fill_slot", "clear_slots", "export_slots", "draw_guide",
+    "read_board", "open_project", "prompt", "look", "compare", "validate", "write_style", "duplicate", "remove", "show", "draw",
+    "history", "export", "read_slots", "add_slots", "fill_slot", "clear_slots", "export_slots", "draw_guide",
   ]);
   assert.deepEqual(tools.find((t) => t.name === "remove")?.annotations, { readOnlyHint: false, destructiveHint: true });
   assert.deepEqual(tools.find((t) => t.name === "clear_slots")?.annotations, { readOnlyHint: false, destructiveHint: true });
@@ -85,7 +86,7 @@ test("a prompt and a look go through the endpoint to the tab's board and come ba
 
   const prompted = read(await callTool(handler, "prompt", { from: null, text: "a slime", wait_seconds: 5 }));
   const [id] = Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
-  assert.deepEqual(prompted, { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
+  assert.deepEqual(prompted, { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
 
   const looked = read(await callTool(handler, "look", { nodes: [id], source: true }, true));
   assert.deepEqual(looked.content.at(-1), `art.js:\n   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")`);

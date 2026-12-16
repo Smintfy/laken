@@ -106,7 +106,7 @@ test("ascii_asset prints one frame or a region, and refuses a dump too large to 
   assert.equal(await text({ name: "wide", frame: 9 }), "ERROR 'wide' has frames 0 to 3, not 9");
   assert.equal(await text({ name: "slime", region: [1, 0, 5, 5] }), "region x 1..1, y 0..1\n    1\n  0 b\n  1 8");
   assert.equal(await text({ name: "slime", region: [9, 9, 1, 1] }), "ERROR region [9, 9, 1, 1] is outside the 2x2 image");
-  assert.equal(await text({ name: "slime", frame: 1 }), "ERROR 'slime' is not an anim, so it has no frame 1");
+  assert.equal(await text({ name: "slime", frame: 1 }), "ERROR 'slime' is not animated, so it has no frame 1");
 });
 
 test("a tool call left over from a closed conversation cannot write the file or mark it seen", async () => {

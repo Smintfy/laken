@@ -5,7 +5,10 @@ import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, slotNameSchema } from "../board/doc.ts";
+import { revSchema } from "../board/revision.ts";
+import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
+import { CHECKS } from "../engine/core/validate.ts";
 
 /** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
 const MAX_WAIT_SECONDS = 240;
@@ -15,6 +18,19 @@ const MAX_DRAW_TITLE = 200;
 const MAX_EDITS = 50;
 /** Most slots one call names. */
 const MAX_SLOTS = 50;
+/** Most assets one look call shows of each node. */
+const MAX_LOOK_ASSETS = 16;
+/** Most frames one look call names. */
+const MAX_LOOK_FRAMES = 32;
+/** Most assets one validate call names. */
+const MAX_VALIDATE_ASSETS = 64;
+/** Most pixel edits one draw call makes, and most pixels one px edit sets. */
+const MAX_OPS = 50;
+const MAX_PIXELS = 256;
+
+/** How much read_board says of each node. */
+export const DETAILS = ["compact", "normal", "full"] as const;
+export type Detail = (typeof DETAILS)[number];
 
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
@@ -24,23 +40,61 @@ const slotName = slotNameSchema.describe(
 );
 const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
+const frame = z.number().int().min(0);
+const region = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
+const rev = revSchema.describe("A rev, as read_board, look or history gives it.");
+const int = z.number().int();
+const point = z.tuple([int, int]);
+const color = z.string().min(1).describe('A palette key of the asset, "#rrggbb", or "_" to clear the pixel.');
+const area = z.tuple([int, int, int.min(1), int.min(1)]).describe("[x, y, w, h] in the asset's pixels.");
+const onAsset = {
+  asset: z.string().min(1).describe("The asset to change."),
+  frames: z.array(frame).min(1).max(MAX_LOOK_FRAMES).optional().describe("Only these frames of an animated asset, as look numbers them. Every frame when left out."),
+};
+/** One pixel edit, in look's pixel coordinates: Laken writes it into the art file as a retouch() call. */
+const pixelEdit = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("px"), ...onAsset, pixels: z.array(z.tuple([int, int, color])).min(1).max(MAX_PIXELS).describe("Each pixel to set, as [x, y, color].") }),
+  z.object({ op: z.literal("move"), ...onAsset, region: area, by: point.describe("[dx, dy]. The region is left clear, and its opaque pixels cover what is where they land.") }),
+  z.object({ op: z.literal("copy"), ...onAsset, region: area, to: point.describe("[x, y] for the copy's top left. Its opaque pixels cover what is there.") }),
+  z.object({ op: z.literal("flip"), ...onAsset, region: area, axis: z.enum(["x", "y"]).describe("x mirrors the region left to right, y top to bottom.") }),
+  z.object({
+    op: z.literal("recolor"),
+    from: color.describe("The color to replace: a palette key or #rrggbb."),
+    to: color.describe("The color to put in its place."),
+    assets: z.array(z.string().min(1)).min(1).max(MAX_VALIDATE_ASSETS).optional().describe(
+      "The assets to recolor. Left out, the pal() entries that set from change instead, so every asset drawn in that palette changes: give to as #rrggbb.",
+    ),
+    frames: onAsset.frames,
+    region: area.optional().describe("Only pixels in [x, y, w, h]."),
+  }),
+]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 /** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
 export const STEER_TOOLS = {
   read_board: {
     description:
-      "Read the user's Laken board: the user's projects, each a board of its own, and which one is open; then the open board's " +
-      "title, how many slots its Assets panel has, whether it is saved, what the user has selected or open, and one line per node " +
-      "with its id, kind, title, style, the nodes it uses, build counts, status and the slots it is in. Art nodes are listed under " +
-      "the node they were made from. Call this first: the other tools take the ids it gives, and work on the open project.",
-    input: z.object({}),
+      "Read the user's Laken board as JSON lines. The first line: the user's projects and which is open, the open board, how many " +
+      "slots its Assets panel has, whether it is saved, what the user has selected or open, how many nodes there are and were shown, " +
+      "and a cursor. Then one line per node, each after the node it was made from (parent): its id, kind, title, status, links " +
+      "(parent, style, uses), the slots it fills, the assets it exports and its build errors. Call this first: the other tools take " +
+      "these ids, and work on the open project.",
+    input: z.object({
+      detail: z.enum(DETAILS).default("compact").describe(
+        "compact, the default: titles and style text clipped. normal: whole titles and style text. full: also the prompt, the " +
+        "model and its last reply, the art's rev and length, its parts, whether Laken's model has read it, and its place on the board.",
+      ),
+      search: z.string().trim().min(1).optional().describe("Only nodes whose title or one of whose asset names holds this text, case ignored."),
+      selected: z.boolean().optional().describe("Only what the user has selected, or the node they have open."),
+      branch: node.optional().describe("Only this node and the nodes made from it, at any depth."),
+      since: z.string().trim().min(1).optional().describe("A cursor from an earlier read: only nodes added or changed since that read, and the ids of nodes removed."),
+    }),
     annotations: { readOnlyHint: true },
   },
   open_project: {
     description:
       "Open another of the user's projects in the Laken tab, as the project menu does, so the other tools work on its board. " +
-      "Runs in the project left keep going. Returns the board opened, as read_board does.",
+      "Runs in the project left keep going. Returns the board opened, as read_board does with no options.",
     input: z.object({ id: projectIdSchema.describe("A project id, as read_board gives it.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
@@ -67,25 +121,80 @@ export const STEER_TOOLS = {
   },
   look: {
     description:
-      "Look at nodes. For an art node: its status, the last reply and the model that gave it, every asset with its kind and size, build errors, and " +
-      "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
-      "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
-      "at each frame). With region, a preview shows only that part, zoomed in further. With as text, each asset comes as rows of " +
-      `palette keys instead of an image. With source, also ${ART_FILE} with line numbers. For a style ` +
-      "node: its title and text. With wait_seconds, it first waits up to that long for nodes still working.",
+      "Look at nodes. For an art node: its status and rev, the last reply and the model that gave it, every asset with its kind and " +
+      "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
+      "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
+      "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. With ` +
+      "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
       wait_seconds: wait(0).describe("How long to wait for nodes still working before answering."),
-      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of each node's main asset."),
-      region: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]).optional()
-        .describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
-      frame: z.number().int().min(0).optional().describe("For an anim: only this frame (0-based), instead of a strip of frames or, as text, every frame."),
-      as: z.enum(["image", "text"]).optional().describe(
-        `How to show each asset. image, the default: an upscaled preview. text: rows of ${ART_FILE}'s palette keys with x and y ` +
-        "rulers, '.' for transparent and '?' for a color outside the palette; exact and far cheaper than an image, but large art " +
-        "needs a region.",
+      assets: z.array(z.string().min(1)).min(1).max(MAX_LOOK_ASSETS).optional().describe("Assets to show by name, instead of each node's main asset."),
+      as: z.enum(["image", "text", "stats"]).optional().describe(
+        "image, the default: an upscaled preview. text: rows of palette keys with x and y rulers, '.' for transparent and '?' for a " +
+        "color outside the palette; exact and cheap, but large art needs a region. stats: no picture, one JSON line per asset: size, " +
+        "layers, opaque bbox, transparent and partly transparent pixels, each color with its key and count, and for an animated " +
+        "asset its durations and each frame's bbox and the pixels changed from the frame before.",
       ),
-      source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
+      frames: z.array(frame).min(1).max(MAX_LOOK_FRAMES).optional().describe("Frames of each animated asset to show, 0-based, instead of the frames chosen for you."),
+      layout: z.enum(["strip", "grid", "sheet"]).optional().describe(
+        "For images. strip: an image per asset, its frames in a row. grid: frames wrapped in rows, so more fit larger. Left out, " +
+        "whichever of the two draws them larger. sheet: one labelled image of every asset of every node named, a row each: a " +
+        "contact sheet of directions or variations.",
+      ),
+      region: region.optional().describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
+      rulers: z.boolean().optional().describe("Number the art pixels along each image's top and left. True when left out."),
+      onion: z.boolean().optional().describe("Show each frame over a faint red ghost of the frame before it, to see what moved."),
+      source: z.union([
+        z.boolean(),
+        z.object({ lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]) }),
+        z.object({ assets: z.array(z.string().min(1)).min(1).max(MAX_LOOK_ASSETS) }),
+      ]).optional().describe(
+        `Also give ${ART_FILE} with line numbers: true for all of it, {lines: [first, last]} for those lines, or {assets: [names]} ` +
+        "for the statements that define those assets.",
+      ),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  compare: {
+    description:
+      "Compare art, as built: two nodes, two assets, or two frames. Answers in JSON lines: first both nodes with their rev, how many " +
+      "pairs were compared and differ, and assets only one node has; then a line per pair, with each side's size and frame count, " +
+      "the pixels that differ and their bbox, each frame that differs, and the colors B adds and drops, with key and count. Then " +
+      "one image of the pairs that differ, a row each: A, B, and B faded with every pixel that differs from A in magenta. An " +
+      "animated asset is compared frame by frame, and its row shows the frame that differs most. A side with a rev is that " +
+      "earlier version of its node's art: give A a rev and leave B out to see what changed since.",
+    input: z.object({
+      a: z.object({
+        node,
+        asset: z.string().min(1).optional().describe("Left out, every asset both nodes have."),
+        frame: frame.optional().describe("Left out, every frame."),
+        rev: rev.optional().describe("A version of the node's art, from history. Its current art when left out."),
+      }),
+      b: z.object({
+        node: node.optional().describe("A's node when left out."),
+        asset: z.string().min(1).optional().describe("A's asset when left out."),
+        frame: frame.optional().describe("A's frame when left out."),
+        rev: rev.optional().describe("A version of the node's art, from history. Its current art when left out."),
+      }).default({}).describe("Left out, A's node, asset and frame as they are now."),
+      region: region.optional().describe("Only this rectangle, [x, y, w, h] in art pixels. The image zooms in on it."),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  validate: {
+    description:
+      "Check art without a model. size: directions of one asset (walk_ne, walk_sw...) drawn at different sizes. palette: colors " +
+      "outside the palette, and partly transparent pixels. baseline: an animated figure whose lowest pixel (its ground shadow " +
+      "left out) leaves the row it stands on, or directions that stand on different rows. loop: a jump from the last frame back " +
+      "to the first, or a last frame that repeats the first. jump: the top of a figure (its head) moving apart from the rows under " +
+      "it. Answers in JSON lines: what was checked, then a line per finding with its check, node and asset, the frames, a pixel " +
+      "(at) or box to look at, and a message.",
+    input: z.object({
+      nodes: nodes(8),
+      assets: z.array(z.string().min(1)).min(1).max(MAX_VALIDATE_ASSETS).optional().describe("Assets to check by name. Left out, every asset the nodes export."),
+      palette: node.optional().describe("Check colors against a style (the hex colors its text names) or an art node (its file's palettes). Left out, each file's own palettes."),
+      checks: z.array(z.enum(CHECKS)).min(1).optional().describe("The checks to run. Every one when left out."),
     }),
     annotations: { readOnlyHint: true },
   },
@@ -128,8 +237,9 @@ export const STEER_TOOLS = {
       "written in. Without node, draw makes a new art node, from an art node whose art it starts with, from a style, or from " +
       "nothing. With node, it changes that node in place: once you have drawn a node, keep fixing it there instead of drawing " +
       "a new node for each fix. It never changes a node a prompt made: to change one, draw a new node from it. Give source " +
-      "for the whole file, or edits to change parts of it. Returns the node, the build report with every error at its line, " +
-      "and previews of the main asset or of the assets you name.",
+      "for the whole file, edits to change parts of it, or ops to change pixels of its assets. Returns the node, its new rev, " +
+      "the build report with every error at its line, and previews of the main asset or of the assets you name. With dry_run, " +
+      "nothing is written: it reports how each asset would change, as compare does.",
     input: z.object({
       node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
       from: node.nullable().optional().describe("For a new node: an art node to start from (its art is copied first), a style to draw a new piece in, or null for a new piece. Null when left out."),
@@ -147,6 +257,27 @@ export const STEER_TOOLS = {
         `For a new node: up to ${MAX_ATTACHED_NODES} other nodes it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
       ),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
+      ops: z.array(pixelEdit).min(1).max(MAX_OPS).optional().describe(
+        `Pixel edits to the assets of the art draw starts from, in look's pixel coordinates, applied in order. Laken appends them to ${ART_FILE} ` +
+        "as retouch() calls, which run on each asset's finished image, on every frame or on those named.",
+      ),
+      rev: rev.optional().describe(
+        "The rev of the art draw starts from, the node's or from's, as you last read it. If that art has changed since, nothing is drawn.",
+      ),
+      dry_run: z.boolean().optional().describe("Write nothing. Report the rev the art would have, its build, and how each asset would differ from the art draw starts from."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  history: {
+    description:
+      `The versions of an art node's ${ART_FILE}, newest first, as JSON lines: its art now, then the last ${MAX_VERSIONS} it had, ` +
+      "each with its rev, who wrote it (model, agent or user) and when, and its size. Every write by Laken's model or an outside " +
+      "agent keeps the art it replaces, and so does each typing session of the user. Compare a rev with the art now, or restore " +
+      "it: in place on a node no prompt made, otherwise on a new node drawn from the node.",
+    input: z.object({
+      node,
+      restore: rev.optional().describe("Make this version the node's art again. The art it replaces is kept as a version."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("With restore: assets to preview by name, instead of the main asset."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },

@@ -17,6 +17,8 @@ const INSTRUCTIONS = [
   "Each prompt spends the user's credits with the model's provider: Anthropic for Claude, OpenRouter for the others.",
   "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
   "Use the ids that read_board, prompt, duplicate and draw give.",
+  "Check art without spending credits: look as text or stats, compare two nodes, assets, frames or versions, and validate sizes, palettes, baselines, loops and head jumps.",
+  "history lists the earlier versions Laken keeps of a node's art and restores one.",
   "The user sees every change on their board as it happens, and show points them at nodes.",
   "To put art into the user's game, use the project's Assets panel: read_slots lists the named slots the game loads, fill_slot puts a node's asset behind one, and export_slots writes their files into the folder the user set as LAKEN_EXPORT_DIR.",
   "export writes one node's files there.",

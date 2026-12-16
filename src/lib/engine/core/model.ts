@@ -103,6 +103,14 @@ export interface AssetDef {
   loc?: string;
 }
 
+/** A retouch() call: ops run on an asset's finished image, on every frame or on those named. */
+export interface RetouchDef {
+  items: Array<Item>;
+  /** Frames as look numbers them; every frame when absent. */
+  frames?: Array<number>;
+  loc?: string;
+}
+
 export interface GroupDef {
   name: string;
   members: Array<string>;

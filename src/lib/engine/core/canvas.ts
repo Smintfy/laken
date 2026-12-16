@@ -367,6 +367,48 @@ export class Canvas {
     this.remap(this.pal.stepMap(1), where, steps, density);
   }
 
+  // ---------------------------------------------------------------- regions
+
+  /** Move the pixels of rectangle [x, y, w, h] by (dx, dy): the rectangle is left clear, and its opaque pixels cover what is where they land. */
+  move(where: Region, dx: number, dy: number): void {
+    const { x, y, w, h, px } = this.cut(where);
+    for (let j = 0; j < h; j++) { for (let i = 0; i < w; i++) { this.plot(x + i, y + j, TRANSPARENT); } }
+    this.paste(px, w, h, x + dx, y + dy);
+  }
+
+  /** Copy the pixels of rectangle [x, y, w, h] with its top left at (tx, ty): its opaque pixels cover what is there. */
+  copy(where: Region, tx: number, ty: number): void {
+    const { w, h, px } = this.cut(where);
+    this.paste(px, w, h, tx, ty);
+  }
+
+  /** Mirror the pixels of rectangle [x, y, w, h] in place: "x" swaps left and right, "y" top and bottom. */
+  flip(where: Region, axis: string): void {
+    if (axis !== "x" && axis !== "y") { throw new ArtError(`the axis must be "x" or "y", got ${JSON.stringify(axis)}`); }
+    const { x, y, w, h, px } = this.cut(where);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) { this.plot(x + i, y + j, px[axis === "x" ? j * w + (w - 1 - i) : (h - 1 - j) * w + i]); }
+    }
+  }
+
+  /** The pixels of a rectangle, row by row. */
+  private cut(where: Region): { x: number; y: number; w: number; h: number; px: Uint32Array } {
+    if (!Array.isArray(where) || where.length !== 4 || !where.every(Number.isInteger) || where[2] < 1 || where[3] < 1) {
+      throw new ArtError("the region must be [x, y, w, h] in whole pixels, with w and h at least 1");
+    }
+    const [x, y, w, h] = where;
+    const px = new Uint32Array(w * h);
+    for (let j = 0; j < h; j++) { for (let i = 0; i < w; i++) { px[j * w + i] = this.get(x + i, y + j); } }
+    return { x, y, w, h, px };
+  }
+
+  /** Draws the opaque pixels of a cut rectangle with its top left at (x, y). */
+  private paste(px: Uint32Array, w: number, h: number, x: number, y: number): void {
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) { if (px[j * w + i] !== TRANSPARENT) { this.plot(x + i, y + j, px[j * w + i]); } }
+    }
+  }
+
   swapMap(swap: Record<string, string>): Map<Color, Color> {
     const m = new Map<Color, Color>();
     for (const from of Object.keys(swap)) {
@@ -618,7 +660,7 @@ export function frameStart(tl: Timeline, n: number): number {
 /** Ops callable from art files; each top-level call can be traced as one painting step. */
 export const OPS = [
   "px", "rect", "box", "line", "hline", "vline", "ellipse", "circ", "ring", "poly", "fill",
-  "dither", "grad", "noise", "recolor", "shade", "light",
+  "dither", "grad", "noise", "recolor", "shade", "light", "move", "copy", "flip",
   "stamp", "tile", "pattern", "tilemap", "scatter", "grid", "wire", "text", "lamp", "bump", "normals",
 ] as const;
 export type OpName = (typeof OPS)[number];
