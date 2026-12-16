@@ -402,6 +402,12 @@ async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promis
   return { node: node.id, rev, source: version.source, names: assets(build) };
 }
 
+/** The assets of `side` that `other` has too, or when `both` is false, those it lacks. */
+function shared(side: Side, other: Side, both: boolean): Array<string> {
+  const has = new Set(other.names);
+  return side.names.filter((name) => has.has(name) === both);
+}
+
 /** Compares the assets of one or two art nodes as each last built, or as an earlier version: JSON lines, then one image of the pairs that differ. */
 async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<TabResult> {
   if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
@@ -421,9 +427,9 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   const [inA, inB] = await Promise.all([sideOf(board, nodeA, a.rev), sideOf(board, nodeB, b.rev)]);
   if (typeof inA === "string") { return refuse(inA); }
   if (typeof inB === "string") { return refuse(inB); }
-  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : inA.names.filter((n) => inB.names.includes(n)).map((n) => [n, n]);
-  const onlyA = a.asset === undefined ? inA.names.filter((n) => !inB.names.includes(n)) : [];
-  const onlyB = a.asset === undefined ? inB.names.filter((n) => !inA.names.includes(n)) : [];
+  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : shared(inA, inB, true).map((n) => [n, n]);
+  const onlyA = a.asset === undefined ? shared(inA, inB, false) : [];
+  const onlyB = a.asset === undefined ? shared(inB, inA, false) : [];
   const label = (side: "A" | "B", name: string) => (names.length === 1 ? side : `${side} ${name}`);
   const { pairs, image } = await board.client.compare(names.map(([na, nb]) => ({
     a: { source: inA.source, name: na, label: label("A", na), ...at(a.frame) },
@@ -479,8 +485,8 @@ async function validateArt(board: Board, { nodes, assets, palette, checks = [...
     return withBuild(board, id, async (studio, build) => {
       const source = studio.builtSource();
       if (source === null || build?.status !== "loaded") { problems.push(JSON.stringify({ node: id, error: buildLines(build).join(" ") || `${ART_FILE} has not built.` })); return []; }
-      const built = build.assets.map((a) => a.name);
-      const names = assets === undefined ? built.filter((name) => !name.startsWith("_")) : assets.filter((name) => built.includes(name));
+      const built = new Set(build.assets.map((a) => a.name));
+      const names = assets === undefined ? [...built].filter((name) => !name.startsWith("_")) : assets.filter((name) => built.has(name));
       return names.map((asset) => ({ node: id, asset, source }));
     });
   }));
