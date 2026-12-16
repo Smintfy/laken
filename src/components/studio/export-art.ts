@@ -1,5 +1,6 @@
 import { defineReducerMachine } from "glimse/reducer";
 
+import { download } from "@/components/download";
 import type { ExportFile } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import type { NoticeValue } from "./notice";
@@ -34,24 +35,19 @@ export function exportNotice(state: ExportState): NoticeValue | null {
   }
 }
 
-function download(file: ExportFile) {
-  const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.mime }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
+function save(file: ExportFile) {
+  download(new Blob([file.bytes.slice()], { type: file.mime }), file.filename);
 }
 
 /** Exports and downloads the file, and says how it went. */
 async function exported(studio: ArtStudio, job: ExportJob): Promise<ExportEvent> {
   try {
     if (job.kind === "asset") {
-      download(await studio.exportAsset(job.name, job.format, job.scale));
+      save(await studio.exportAsset(job.name, job.format, job.scale));
       return { type: "done" };
     }
     const { file, errors } = await studio.exportAll();
-    download(file);
+    save(file);
     return errors.length > 0 ? { type: "skip", skipped: errors.length } : { type: "done" };
   } catch (error) {
     const what = job.kind === "all" ? "the zip" : `${job.name}.${job.format}`;

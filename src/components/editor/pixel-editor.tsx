@@ -3,6 +3,7 @@
 import { useMachineReducer } from "glimse/reducer";
 import { useEffect, useReducer, useState } from "react";
 
+import { download } from "@/components/download";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { emptyPixels, exportFileName, exportPng, isBlank, PALETTE, parseStoredSprite } from "@/lib/sprite";
 import type { StoredSprite } from "@/lib/sprite";
@@ -38,15 +39,6 @@ function handlesOwnKeys(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || target.closest("input, textarea, select, [role='menu']") !== null)
   );
-}
-
-function download(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
 }
 
 export function PixelEditor() {
