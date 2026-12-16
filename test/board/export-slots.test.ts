@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportSlots, exportSlotsNotice } from "../../src/components/board/export-slots.ts";
+import { exportSlots, exportSlotsNotice, readDestination } from "../../src/components/board/export-slots.ts";
 import type { ExportFrom } from "../../src/components/board/export-slots.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
-import { exportWrite } from "../../src/lib/steer/export-route.ts";
+import { exportDestination, exportWrite } from "../../src/lib/steer/export-route.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { art, board, id } from "./support.ts";
 
@@ -39,7 +39,8 @@ function tab(root: string | undefined, headers: Record<string, string> = { host:
   const sent: Array<string> = [];
   const send: ExportFrom["send"] = async (url, init) => {
     sent.push(url);
-    return exportWrite(new Request(`http://localhost:3001${url}`, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), ...headers } }), root);
+    const request = new Request(`http://localhost:3001${url}`, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), ...headers } });
+    return request.method === "GET" ? exportDestination(request, root) : exportWrite(request, root);
   };
   return { sent, send };
 }
@@ -48,6 +49,10 @@ const from = (doc: BoardDoc, send: ExportFrom["send"], painting: (id: string) =>
 const go = () => new AbortController().signal;
 /** A server that fails without saying why. */
 const broken: ExportFrom["send"] = async () => new Response("<html>", { status: 500 });
+/** A server that is not there. */
+const unreachable: ExportFrom["send"] = async () => {
+  throw new TypeError("fetch failed");
+};
 
 test("an export writes each slot's files, named after it, into the project's export folder, and counts the slots written and skipped", async (t) => {
   const root = folder(t);
@@ -81,6 +86,18 @@ test("the server's problem, or its refusal, becomes the export's error as a sent
   const stranger = tab(folder(t), { host: "localhost:3001", origin: "http://localhost:3001", "sec-fetch-site": "cross-site" });
   assert.deepEqual(await exportSlots(from(doc, stranger.send), null, go()), { type: "fail", error: "Only a Laken page of this server may steer the board." });
   assert.deepEqual(await exportSlots(from(doc, broken), null, go()), { type: "fail", error: "Laken's server answered 500." });
+});
+
+test("the panel reads where exports go, or why there is nowhere, as a sentence", async (t) => {
+  const root = folder(t);
+  assert.deepEqual(await readDestination(tab(root).send), { ok: true, root });
+  assert.deepEqual(await readDestination(tab(undefined).send), {
+    ok: false,
+    problem: "No export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.",
+  });
+  assert.deepEqual(await readDestination(tab(root, { host: "localhost:3001" }).send), { ok: false, problem: "Only a Laken page of this server may steer the board." });
+  assert.deepEqual(await readDestination(broken), { ok: false, problem: "Laken's server answered 500." });
+  assert.deepEqual(await readDestination(unreachable), { ok: false, problem: "Laken's server could not be reached: fetch failed" });
 });
 
 test("an export aborted before its files are sent sends nothing and ends with no event", async (t) => {

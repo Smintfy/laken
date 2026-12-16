@@ -4,17 +4,19 @@ import { CircleAlert, Info, X } from "lucide-react";
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export type NoticeValue = { tone: "error" | "info"; text: string };
 
-export function Notice({ notice, onDismiss }: { notice: NoticeValue; onDismiss: () => void }) {
+/** Floats over the stage, unless `className` places it otherwise. */
+export function Notice({ notice, onDismiss, className }: { notice: NoticeValue; onDismiss: () => void; className?: string }) {
   const error = notice.tone === "error";
   return (
     <Alert
       variant={error ? "destructive" : "default"}
       role={error ? "alert" : "status"}
       data-testid="notice"
-      className="pointer-events-auto w-sm max-w-full shadow-island"
+      className={cn("pointer-events-auto w-sm max-w-full shadow-island", className)}
     >
       {error ? <CircleAlert /> : <Info />}
       <AlertDescription>{notice.text}</AlertDescription>

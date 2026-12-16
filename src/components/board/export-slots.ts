@@ -8,8 +8,10 @@ import type { Board } from "../../lib/board/board.ts";
 import type { BoardDoc, NodeId, SlotName } from "../../lib/board/doc.ts";
 import { slotFiles } from "../../lib/board/slot-files.ts";
 import { sameSlotName } from "../../lib/board/slots.ts";
+import { messageOf } from "../../lib/engine/core/errors.ts";
 import type { EngineClientApi } from "../../lib/engine/runtime/client.ts";
-import type { Saved } from "../../lib/steer/save.ts";
+import type { ExportDestination } from "../../lib/steer/export-route.ts";
+import type { Problem, Saved } from "../../lib/steer/save.ts";
 import type { NoticeValue } from "../studio/notice.tsx";
 
 const DONE_MS = 6000;
@@ -53,17 +55,29 @@ export function exportSlotsNotice(state: ExportSlotsState): NoticeValue | null {
   }
 }
 
-const savedSchema = z.discriminatedUnion("ok", [z.object({ ok: z.literal(true), written: z.array(z.string()) }), z.object({ ok: z.literal(false), problem: z.string() })]);
+const problemSchema = z.object({ ok: z.literal(false), problem: z.string() });
+const savedSchema = z.discriminatedUnion("ok", [z.object({ ok: z.literal(true), written: z.array(z.string()) }), problemSchema]);
+const destinationSchema = z.discriminatedUnion("ok", [z.object({ ok: z.literal(true), root: z.string() }), problemSchema]);
 /** How the server refuses a page that is not a Laken page of its own. */
 const refusedSchema = z.object({ error: z.object({ message: z.string() }) });
 
-/** What the server said of a write: what it saved, or why it saved nothing. */
-async function savedOf(response: Response): Promise<Saved> {
+/** The server's answer, read by `schema`; else why there is none. The problem is a sentence of the server's, which may start in lower case. */
+async function answerOf<T>(response: Response, schema: z.ZodType<T>): Promise<T | Problem> {
   const body: unknown = await response.json().catch(() => null);
-  const saved = savedSchema.safeParse(body);
-  if (saved.success) { return saved.data; }
+  const answer = schema.safeParse(body);
+  if (answer.success) { return answer.data; }
   const refused = refusedSchema.safeParse(body);
   return { ok: false, problem: refused.success ? refused.data.error.message : `Laken's server answered ${response.status}.` };
+}
+
+/** Where the panel's exports go, as the server sees it, or why there is nowhere, as a sentence. */
+export async function readDestination(send: ExportFrom["send"]): Promise<ExportDestination> {
+  try {
+    const destination = await answerOf(await send("/api/export", { method: "GET" }), destinationSchema);
+    return destination.ok ? destination : { ok: false, problem: sentence(destination.problem) };
+  } catch (error) {
+    return { ok: false, problem: `Laken's server could not be reached: ${messageOf(error)}` };
+  }
 }
 
 /** What an export reads: the engine, the document as the export starts, which nodes are painting, and how to reach Laken's server, which is `fetch` in the page. */
@@ -89,13 +103,13 @@ export async function exportSlots({ client, doc, painting, send }: ExportFrom, n
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ files: files.map((f) => ({ path: f.path, data: base64(f.bytes) })) }),
     });
-    const saved = await savedOf(response);
+    const saved: Saved = await answerOf(response, savedSchema);
     if (!saved.ok) { return { type: "fail", error: sentence(saved.problem) }; }
     const chosen = names === null ? doc.slots : doc.slots.filter((slot) => names.some((name) => sameSlotName(name, slot.name)));
     const written = chosen.filter((slot) => !skipped.some((s) => s.slot === slot.name)).length;
     return { type: "done", written, folder: doc.exportFolder, skipped };
   } catch (error) {
-    return { type: "fail", error: `The export failed: ${error instanceof Error ? error.message : String(error)}` };
+    return { type: "fail", error: `The export failed: ${messageOf(error)}` };
   }
 }
 
