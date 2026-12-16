@@ -1,0 +1,489 @@
+// A tab's live view of a project the host holds. The tab shows the host's board with its own field
+// writes on top until the host has them, sends its ops one batch at a time, and follows what its
+// commands made once its board has caught up with them. It never changes the board itself: the
+// host's deltas are the only way its copy changes.
+import { encodeClip } from "../board/clip.ts";
+import type { Clip } from "../board/clip.ts";
+import { applyDelta } from "../board/delta.ts";
+import type { ViewDoc } from "../board/delta.ts";
+import { EMPTY_BOARD, newNodeId, toNodeId } from "../board/doc.ts";
+import type { NodeId, Position, SlotName, Viewport } from "../board/doc.ts";
+import type { ProjectEntry, ProjectId } from "../board/projects.ts";
+import type { BoardAction, SlotAction } from "../board/reduce.ts";
+import type { Prompt, RunState } from "../board/runs.ts";
+import { FIRST_SIGHT } from "../board/store.ts";
+import type { StoreSnapshot } from "../board/store.ts";
+import { BOARD_VIEW, sameView, surviving, viewAfter } from "../board/view.ts";
+import type { BoardView, Intent } from "../board/view.ts";
+import { fieldKey, fromWire } from "./wire.ts";
+import type { Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
+
+/** How the tab reaches the host: `path` is "/stream", "/ops" or "/ask", with its query. */
+export type Link = (path: string, init?: RequestInit) => Promise<Response>;
+
+export interface LiveSnapshot {
+  /** The host has sent the board. */
+  ready: boolean;
+  doc: ViewDoc;
+  viewport: Viewport | null;
+  storage: StoreSnapshot["storage"];
+  view: BoardView;
+  sight: Position;
+  /** The project was removed. */
+  gone: boolean;
+}
+
+const NOTHING: ViewDoc = { ...EMPTY_BOARD, nodes: {} };
+
+/** How long the tab waits before it asks again, after each failure in a row. */
+const RETRY_MS = [50, 250, 1000, 3000];
+const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** The events in an event stream's body, each as the text of its data. */
+async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  const reader = body.getReader();
+  let buffered = "";
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    buffered += decoder.decode(read.value, { stream: true });
+    let end = buffered.indexOf("\n\n");
+    while (end !== -1) {
+      const data = buffered.slice(0, end).split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n");
+      buffered = buffered.slice(end + 2);
+      if (data !== "") { yield data; }
+      end = buffered.indexOf("\n\n");
+    }
+  }
+}
+
+/** `doc` with `write` on it. A write to a node that is gone, or of another kind, changes nothing. */
+function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
+  switch (write.field) {
+    case "board.title": return { ...doc, title: write.value };
+    case "board.exportFolder": return { ...doc, exportFolder: write.value };
+    default: {
+      const node = doc.nodes[write.node];
+      if (node === undefined) { return doc; }
+      const patched = write.field === "node.position" ? { ...node, position: write.value }
+        : write.field === "art.source" && node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } }
+        : write.field === "style.title" && node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } }
+        : write.field === "style.text" && node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } }
+        : node;
+      return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [node.id]: patched } };
+    }
+  }
+}
+
+export class LiveStore {
+  private readonly link: Link;
+  private readonly session: string;
+  readonly project: ProjectId;
+
+  /** The board as the host last sent it, at revision `rev`; null until it has. */
+  private host: ViewDoc | null = null;
+  private rev = 0;
+  private epoch: string | null = null;
+  /** The next stream asks for the board whole: this tab missed a delta. */
+  private resync = false;
+  private runStates: RunStates = {};
+  private storage: StoreSnapshot["storage"] = "ok";
+  private gone = false;
+  private projectList: { projects: Array<ProjectEntry>; working: Array<ProjectId> } = { projects: [], working: [] };
+
+  private seq = 0;
+  /** Field writes the tab shows before the host has them, by field. */
+  private pending = new Map<string, { seq: number; write: FieldWrite }>();
+  /** The board with the pending writes on it, made again only when either changed. */
+  private overlay: { host: ViewDoc | null; pending: Map<string, { seq: number; write: FieldWrite }>; doc: ViewDoc } | null = null;
+  /** Ops not sent yet, and the batch the host has not answered. */
+  private queue: Array<Op> = [];
+  private inflight: Array<Op> | null = null;
+  /** The host carried out every op up to `seq`, and its board has them from revision `rev` on. */
+  private acks: Array<{ seq: number; rev: number }> = [];
+  /** What this tab's commands made, to follow once the board has caught up with them. */
+  private follows: Array<{ rev: number; intent: Intent }> = [];
+  private failures: Array<string> = [];
+
+  private view: BoardView = BOARD_VIEW;
+  private sight: Position = FIRST_SIGHT;
+  private viewport: Viewport | null = null;
+  private snapshot: LiveSnapshot;
+  private listeners = new Set<() => void>();
+  private settledWaiters: Array<() => void> = [];
+  private closed = false;
+  private stream: AbortController | null = null;
+
+  constructor(link: Link, session: string, project: ProjectId) {
+    this.link = link;
+    this.session = session;
+    this.project = project;
+    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false };
+    void this.listen();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): LiveSnapshot => this.snapshot;
+
+  runs(): RunStates {
+    return this.runStates;
+  }
+
+  projects(): { projects: ReadonlyArray<ProjectEntry>; working: ReadonlyArray<ProjectId> } {
+    return this.projectList;
+  }
+
+  /** Commands the host refused since the last call, with why. */
+  refusals(): Array<string> {
+    return this.failures.splice(0);
+  }
+
+  dispatch(action: BoardAction): void {
+    switch (action.type) {
+      case "board/rename": this.write({ field: "board.title", value: action.title }); break;
+      case "export/folder": this.write({ field: "board.exportFolder", value: action.folder }); break;
+      case "node/move": this.write({ field: "node.position", node: action.id, value: action.position }); break;
+      case "style/patch":
+        if (action.patch.title !== undefined) { this.write({ field: "style.title", node: action.id, value: action.patch.title }); }
+        if (action.patch.text !== undefined) { this.write({ field: "style.text", node: action.id, value: action.patch.text }); }
+        break;
+      case "slot/add": case "slot/fill": case "slot/clear": case "slot/remove": case "slot/rename":
+        this.send({ kind: "slots", actions: [action] });
+        break;
+      default: throw new Error(`${action.type} is not sent from a tab`);
+    }
+  }
+
+  /** Sets an art node's source as the code view does. The host's studio builds it. */
+  editSource(node: NodeId, source: string): void {
+    this.write({ field: "art.source", node, value: source });
+  }
+
+  undo(): void {
+    this.send({ kind: "undo" });
+  }
+
+  redo(): void {
+    this.send({ kind: "redo" });
+  }
+
+  seal(): void {
+    this.send({ kind: "seal" });
+  }
+
+  select(ids: ReadonlyArray<NodeId>): void {
+    const { nodes } = this.snapshot.doc;
+    this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id] !== undefined) });
+  }
+
+  show(ids: ReadonlyArray<NodeId>): void {
+    this.view = viewAfter(this.view, { kind: "shown", ids }, this.snapshot.doc);
+    this.publish();
+  }
+
+  focus(id: NodeId): void {
+    this.setView(viewAfter(this.view, { kind: "opened", node: id }, this.snapshot.doc));
+  }
+
+  unfocus(): void {
+    if (this.view.mode === "focus") { this.setView({ mode: "board", selected: [this.view.node] }); }
+  }
+
+  setViewport(viewport: Viewport): void {
+    this.viewport = viewport;
+    this.publish();
+  }
+
+  setSight(at: Position): void {
+    if (at.x === this.sight.x && at.y === this.sight.y) { return; }
+    this.sight = at;
+    this.publish();
+  }
+
+  addArt(seed: { title: string; source: string }): NodeId {
+    const id = newNodeId();
+    this.send({ kind: "addArt", id, seed });
+    return id;
+  }
+
+  addStyle(): NodeId {
+    const id = newNodeId();
+    this.send({ kind: "addStyle", id });
+    return id;
+  }
+
+  duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
+    const originals = [...new Set(ids)];
+    const copies = originals.map(() => newNodeId());
+    this.send({ kind: "duplicate", ids: originals, copies });
+    return copies;
+  }
+
+  paste(clip: Clip): Array<NodeId> {
+    const copies = clip.nodes.map(() => newNodeId());
+    this.send({ kind: "paste", clip: encodeClip(clip), copies });
+    return copies;
+  }
+
+  remove(ids: ReadonlyArray<NodeId>): void {
+    this.send({ kind: "remove", ids: [...ids] });
+  }
+
+  changeSlots(actions: ReadonlyArray<SlotAction>): void {
+    this.send({ kind: "slots", actions: [...actions] });
+  }
+
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+    this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })));
+  }
+
+  tidy(ids: ReadonlyArray<NodeId>): void {
+    this.send({ kind: "tidy", ids: [...ids] });
+  }
+
+  /** Sends what is waiting, and resolves once the host has answered it. */
+  async flush(): Promise<void> {
+    this.pump();
+    while (!this.closed && (this.queue.length > 0 || this.inflight !== null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+  }
+
+  /** Resolves once the host has answered every op, and this tab's board shows what they did. */
+  async settled(): Promise<void> {
+    await this.flush();
+    while (!this.closed && (this.pending.size > 0 || this.follows.length > 0 || this.host === null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+  }
+
+  close(): Promise<void> {
+    this.closed = true;
+    this.stream?.abort();
+    this.wake();
+    return Promise.resolve();
+  }
+
+  /** @internal Sends a command, in order after everything sent before it. */
+  send(command: Command): void {
+    this.queue.push({ seq: ++this.seq, ...command });
+    this.pump();
+  }
+
+  private write(write: FieldWrite): void {
+    const key = fieldKey(write);
+    // A write not sent yet takes the later value in its place: a drag costs one op per answer.
+    const waiting = this.queue.find((op) => op.kind === "set" && fieldKey(op.write) === key);
+    const seq = waiting ? waiting.seq : ++this.seq;
+    if (waiting && waiting.kind === "set") { waiting.write = write; }
+    else { this.queue.push({ seq, kind: "set", write }); }
+    this.pending = new Map(this.pending).set(key, { seq, write });
+    this.publish();
+    this.pump();
+  }
+
+  private async listen(): Promise<void> {
+    let failures = 0;
+    while (!this.closed) {
+      const abort = new AbortController();
+      this.stream = abort;
+      const params = new URLSearchParams({ session: this.session, project: this.project });
+      if (this.epoch !== null && this.host !== null && !this.resync) {
+        params.set("epoch", this.epoch);
+        params.set("since", String(this.rev));
+      }
+      this.resync = false;
+      try {
+        const response = await this.link(`/stream?${params}`, { signal: abort.signal });
+        if (!response.ok || response.body === null) { throw new Error(`the stream answered ${response.status}`); }
+        for await (const text of events(response.body)) {
+          failures = 0;
+          this.receive(fromWire<LiveEvent>(text));
+          if (this.resync || this.gone) { break; }
+        }
+      } catch {
+        // Lost: asked again below.
+      }
+      abort.abort();
+      if (this.closed || this.gone) { return; }
+      await wait(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+    }
+  }
+
+  private receive(event: LiveEvent): void {
+    switch (event.type) {
+      case "hello":
+        if (this.epoch !== null && event.epoch !== this.epoch) { this.restarted(); }
+        this.epoch = event.epoch;
+        this.pump();
+        return;
+      case "projects":
+        this.projectList = { projects: event.projects, working: event.working };
+        break;
+      case "snapshot":
+        this.host = event.doc;
+        this.rev = event.rev;
+        this.runStates = event.runs;
+        this.storage = event.storage;
+        break;
+      case "delta":
+        if (this.host === null || event.rev !== this.rev + 1) {
+          this.resync = true;
+          return;
+        }
+        if (event.delta) { this.host = applyDelta(this.host, event.delta); }
+        if (event.runs) { this.runStates = event.runs; }
+        if (event.storage) { this.storage = event.storage; }
+        this.rev = event.rev;
+        break;
+      case "turn":
+        return;
+      case "gone":
+        this.gone = true;
+        break;
+    }
+    this.settle();
+    this.publish();
+  }
+
+  /**
+   * The host started again: what it had not saved is gone, and so is its record of this tab's ops.
+   * Field writes are sent again, since writing a field twice is harmless. Commands are not: no one
+   * knows whether they were carried out.
+   */
+  private restarted(): void {
+    const commands = [...(this.inflight ?? []), ...this.queue].filter((op) => op.kind !== "set");
+    if (commands.length > 0) { this.failures.push("Laken restarted; check the board."); }
+    this.inflight = null;
+    this.acks = [];
+    this.follows = [];
+    this.pending = new Map([...this.pending].map(([key, { write }]) => [key, { seq: ++this.seq, write }]));
+    this.queue = [...this.pending.values()].map(({ seq, write }) => ({ seq, kind: "set" as const, write }));
+  }
+
+  /** Drops the writes the board now shows, and follows what this tab's commands made. */
+  private settle(): void {
+    if (this.host === null) { return; }
+    const reached = this.acks.filter((ack) => ack.rev <= this.rev);
+    this.acks = this.acks.filter((ack) => ack.rev > this.rev);
+    const done = Math.max(0, ...reached.map((ack) => ack.seq));
+    if ([...this.pending.values()].some(({ seq }) => seq <= done)) { this.pending = new Map([...this.pending].filter(([, { seq }]) => seq > done)); }
+    const due = this.follows.filter((follow) => follow.rev <= this.rev);
+    this.follows = this.follows.filter((follow) => follow.rev > this.rev);
+    const doc = this.overlaid();
+    for (const { intent } of due) { this.view = viewAfter(this.view, intent, doc); }
+  }
+
+  private pump(): void {
+    if (this.closed || this.gone || this.inflight !== null || this.queue.length === 0 || this.epoch === null) { return; }
+    this.inflight = this.queue.splice(0);
+    void this.post(this.inflight);
+  }
+
+  private async post(ops: Array<Op>): Promise<void> {
+    for (let failures = 0; !this.closed && this.inflight === ops; failures++) {
+      const epoch = this.epoch ?? "";
+      const body: OpsBody = { session: this.session, project: this.project, epoch, presence: { view: this.view, sight: this.sight }, ops };
+      try {
+        const response = await this.link("/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        if (response.status === 404) {
+          this.gone = true;
+          break;
+        }
+        if (response.ok || response.status === 409) {
+          const answer = fromWire<OpsAnswer>(await response.text());
+          if (this.inflight !== ops) { return; }
+          if ("epoch" in answer) {
+            // The host restarted: the stream's hello says so, and sends again what is to be sent.
+            await wait(RETRY_MS[0]);
+            continue;
+          }
+          this.acks.push({ seq: answer.applied, rev: answer.rev });
+          for (const result of answer.results) {
+            if (!result.ok) { this.failures.push(result.error); }
+            else if (result.intent) { this.follows.push({ rev: result.rev, intent: result.intent }); }
+          }
+          break;
+        }
+        if (response.status < 500) {
+          // Sent again it would be refused again: the ops are dropped, and the tab says so.
+          this.failures.push(`Laken refused this tab's changes (${response.status}).`);
+          this.pending = new Map([...this.pending].filter(([, { seq }]) => !ops.some((op) => op.seq === seq)));
+          break;
+        }
+      } catch {
+        // Lost on the way: sent again, and the host carries out only what it has not.
+      }
+      await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
+    }
+    if (this.inflight === ops) { this.inflight = null; }
+    this.settle();
+    this.publish();
+    this.pump();
+  }
+
+  private overlaid(): ViewDoc {
+    if (this.overlay?.host === this.host && this.overlay.pending === this.pending) { return this.overlay.doc; }
+    let doc = this.host ?? NOTHING;
+    for (const { write } of [...this.pending.values()].toSorted((a, b) => a.seq - b.seq)) { doc = written(doc, write); }
+    this.overlay = { host: this.host, pending: this.pending, doc };
+    return doc;
+  }
+
+  private setView(view: BoardView): void {
+    if (sameView(view, this.view)) { return; }
+    this.view = view;
+    this.publish();
+  }
+
+  private wake(): void {
+    for (const resolve of this.settledWaiters.splice(0)) { resolve(); }
+  }
+
+  private publish(): void {
+    const doc = this.overlaid();
+    this.view = surviving(this.view, doc);
+    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone };
+    const was = this.snapshot;
+    this.wake();
+    if (was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone) { return; }
+    this.snapshot = next;
+    for (const listener of this.listeners) { listener(); }
+  }
+}
+
+/** The board's runs as the tab sees them: their states, and the commands that start and end them. */
+export class LiveRuns {
+  private readonly store: LiveStore;
+  private snapshot: ReadonlyMap<NodeId, { state: RunState }> = new Map();
+  private states: RunStates = {};
+
+  constructor(store: LiveStore) {
+    this.store = store;
+  }
+
+  subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener);
+
+  getSnapshot = (): ReadonlyMap<NodeId, { state: RunState }> => {
+    const states = this.store.runs();
+    if (states !== this.states) {
+      this.states = states;
+      this.snapshot = new Map(Object.entries(states).map(([id, state]) => [toNodeId(id), { state }]));
+    }
+    return this.snapshot;
+  };
+
+  /** Sends a prompt from `from`, and gives the nodes it makes at once. */
+  prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
+    const ids = Array.from({ length: prompt.variations ?? 1 }, () => newNodeId());
+    this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
+    return ids;
+  }
+
+  stop(id: NodeId): void {
+    this.store.send({ kind: "stop", node: id });
+  }
+
+  dismiss(id: NodeId): void {
+    this.store.send({ kind: "dismiss", node: id });
+  }
+}

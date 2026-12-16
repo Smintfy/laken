@@ -1,0 +1,133 @@
+// What a tab and the host say to each other about a project. A tab sends ops in order, numbered per
+// tab: field writes, which are last-writer-wins and shown at once, and commands, which the host
+// alone carries out. The host sends one stream of events per tab: the board whole, then each
+// change to it, as every tab of the project gets them.
+import { z } from "zod";
+import { EFFORTS, VARIATIONS } from "../agent/config.ts";
+import { base64, fromBase64 } from "../agent/reference.ts";
+import { MODEL_IDS } from "../agent/models.ts";
+import { studioDataSchemas } from "../agent/tools.ts";
+import type { StudioUIMessage } from "../agent/tools.ts";
+import type { ArtCard, DocDelta, ViewDoc } from "../board/delta.ts";
+import { exportFolderSchema, nodeIdSchema, slotNameSchema } from "../board/doc.ts";
+import type { NodeId } from "../board/doc.ts";
+import { projectIdSchema } from "../board/projects.ts";
+import type { ProjectEntry, ProjectId } from "../board/projects.ts";
+import type { RunState } from "../board/runs.ts";
+import type { StoreSnapshot } from "../board/store.ts";
+import type { BoardView, Intent } from "../board/view.ts";
+
+/** Raised whenever a tab of this version would misread the host, or the host the tab. */
+export const WIRE = 1;
+
+const position = z.object({ x: z.number(), y: z.number() });
+const ids = z.array(nodeIdSchema);
+
+export const fieldWriteSchema = z.discriminatedUnion("field", [
+  z.object({ field: z.literal("board.title"), value: z.string() }),
+  z.object({ field: z.literal("board.exportFolder"), value: exportFolderSchema }),
+  z.object({ field: z.literal("node.position"), node: nodeIdSchema, value: position }),
+  z.object({ field: z.enum(["art.source", "style.title", "style.text"]), node: nodeIdSchema, value: z.string() }),
+]);
+export type FieldWrite = z.infer<typeof fieldWriteSchema>;
+
+/** The field a write sets, so a later write to it takes the place of an earlier one not yet sent. */
+export function fieldKey(write: FieldWrite): string {
+  return "node" in write ? `${write.field}:${write.node}` : write.field;
+}
+
+const slotAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("slot/add"), name: slotNameSchema }),
+  z.object({ type: z.literal("slot/fill"), name: slotNameSchema, node: nodeIdSchema, asset: z.string().min(1) }),
+  z.object({ type: z.literal("slot/clear"), name: slotNameSchema }),
+  z.object({ type: z.literal("slot/remove"), name: slotNameSchema }),
+  z.object({ type: z.literal("slot/rename"), name: slotNameSchema, to: slotNameSchema }),
+]);
+
+export const promptSchema = z.object({
+  text: z.string(),
+  references: z.array(studioDataSchemas.reference).optional(),
+  attached: ids.optional(),
+  model: z.enum(MODEL_IDS).optional(),
+  effort: z.enum(EFFORTS).optional(),
+  variations: z.union(VARIATIONS.map((n) => z.literal(n))).optional(),
+});
+
+/** What a tab asks the host to do. A command that makes nodes names them, so sent twice it is refused, not done twice. */
+export const commandSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("addArt"), id: nodeIdSchema, seed: z.object({ title: z.string(), source: z.string() }) }),
+  z.object({ kind: z.literal("addStyle"), id: nodeIdSchema }),
+  z.object({ kind: z.literal("duplicate"), ids, copies: ids }),
+  /** `clip` is clipboard text, as encodeClip writes it. */
+  z.object({ kind: z.literal("paste"), clip: z.string(), copies: ids }),
+  z.object({ kind: z.literal("remove"), ids }),
+  z.object({ kind: z.literal("tidy"), ids }),
+  z.object({ kind: z.literal("slots"), actions: z.array(slotAction) }),
+  z.object({ kind: z.literal("undo") }),
+  z.object({ kind: z.literal("redo") }),
+  z.object({ kind: z.literal("seal") }),
+  z.object({ kind: z.literal("prompt"), from: nodeIdSchema.nullable(), prompt: promptSchema, ids }),
+  z.object({ kind: z.literal("stop"), node: nodeIdSchema }),
+  z.object({ kind: z.literal("dismiss"), node: nodeIdSchema }),
+]);
+export type Command = z.infer<typeof commandSchema>;
+
+export const opSchema = z.union([
+  z.object({ seq: z.number().int().positive(), kind: z.literal("set"), write: fieldWriteSchema }),
+  z.intersection(z.object({ seq: z.number().int().positive() }), commandSchema),
+]);
+export type Op = z.infer<typeof opSchema>;
+
+const viewSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("board"), selected: ids.readonly(), reveal: ids.readonly().optional() }),
+  z.object({ mode: z.literal("focus"), node: nodeIdSchema }),
+]);
+
+/** Where a tab looks, sent with its ops: new nodes go where it looks, and undo remembers what it looked at. */
+export const presenceSchema = z.object({ view: viewSchema, sight: position });
+export type Presence = z.infer<typeof presenceSchema>;
+
+export const opsBodySchema = z.object({
+  session: z.string().min(1).max(64),
+  project: projectIdSchema,
+  epoch: z.string(),
+  presence: presenceSchema,
+  ops: z.array(opSchema).max(1000),
+});
+export type OpsBody = z.infer<typeof opsBodySchema>;
+
+/** How each command went. `rev` is the board's revision once it was done, so the tab can follow its intent when its board has caught up. */
+export type OpResult = { seq: number; ok: true; rev: number; intent: Intent | null } | { seq: number; ok: false; error: string };
+
+/** The answer to ops: every op up to `applied` is done and in the board from revision `rev` on. A command's result is listed. */
+export type OpsAnswer = { applied: number; rev: number; results: Array<OpResult> } | { epoch: string };
+
+export type RunStates = Record<NodeId, RunState>;
+
+export type LiveEvent =
+  | { type: "hello"; wire: number; epoch: string }
+  | { type: "projects"; projects: Array<ProjectEntry>; working: Array<ProjectId> }
+  | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"] }
+  | { type: "delta"; rev: number; delta: DocDelta<ArtCard> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
+  | { type: "turn"; node: NodeId; messages: Array<StudioUIMessage> }
+  | { type: "gone" };
+
+export type BoardEvent = Extract<LiveEvent, { type: "snapshot" | "delta" }>;
+
+/** What one tab looks at, as the host is told it. */
+export type Look = { view: BoardView; sight: Presence["sight"] };
+
+/** JSON for the wire: bytes travel as base64. */
+export function toWire(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => (ArrayBuffer.isView(item) ? { $bytes: base64(new Uint8Array(item.buffer, item.byteOffset, item.byteLength)) } : item));
+}
+
+/** The value `toWire` wrote, its bytes as bytes again. Only for text from the host, which the tab trusts. */
+export function fromWire<T>(text: string): T {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the host wrote it from a T
+  return JSON.parse(text, (_key, item: unknown) => (isBytes(item) ? fromBase64(item.$bytes) : item)) as T;
+}
+
+function isBytes(item: unknown): item is { $bytes: string } {
+  return typeof item === "object" && item !== null && "$bytes" in item && typeof item.$bytes === "string";
+}
