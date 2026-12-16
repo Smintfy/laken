@@ -19,7 +19,7 @@ const nodes = (max: number) => z.array(node).min(1).max(max);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
-/** Every tool the outside agent sees. The server registers each one; steer.ts runs each one. */
+/** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
 export const STEER_TOOLS = {
   read_board: {
     description:
