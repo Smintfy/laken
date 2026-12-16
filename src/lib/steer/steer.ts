@@ -2,17 +2,18 @@
 // calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
 // Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
-import { asciiDump, numbered, previewAssets } from "../agent/execute.ts";
-import type { StudioHost } from "../agent/execute.ts";
+import { applyEdit, asciiDump, numbered, previewAssets } from "../agent/execute.ts";
+import type { EditMiss, StudioHost } from "../agent/execute.ts";
 import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
 import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
-import type { ArtNode, BoardDoc, NodeId } from "../board/doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, NodeId } from "../board/doc.ts";
 import type { Projects } from "../board/projects.ts";
-import type { Runs } from "../board/runs.ts";
+import type { Run, Runs } from "../board/runs.ts";
+import type { BoardStore } from "../board/store.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult } from "./contract.ts";
@@ -55,8 +56,8 @@ function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promi
   });
 }
 
-/** Runs `look` on the node's studio once it has built, with a lease held only for that long. */
-async function withBuild<T>(board: Board, id: NodeId, look: (host: StudioHost, build: BuildState | null) => Promise<T>): Promise<T> {
+/** Runs `work` on the node's studio once it has built, with a lease held only for that long. */
+async function withBuild<T>(board: Board, id: NodeId, work: (host: StudioHost, build: BuildState | null) => Promise<T>): Promise<T> {
   const lease = board.studios.acquire(id);
   const { studio } = lease;
   try {
@@ -69,7 +70,7 @@ async function withBuild<T>(board: Board, id: NodeId, look: (host: StudioHost, b
       const stop = studio.subscribe(check);
       check();
     });
-    return await look(studio.host, studio.getSnapshot().build);
+    return await work(studio.host, studio.getSnapshot().build);
   } finally {
     lease.release();
   }
@@ -91,9 +92,7 @@ async function artReport(board: Board, node: ArtNode, want: Want): Promise<Conte
   return withBuild(board, node.id, async (host, build) => {
     // A node never built before has just built here, after the node was read.
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
-    const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
-    const names = want.assets ?? (main ? [main.name] : []);
-    const shown = names.length === 0 ? { blocks: [], notes: [] } : want.as === "text" ? await dumps(host, names, want) : await images(host, names, want);
+    const shown = await shownAssets(host, build, want);
     return [
       text([header, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
       ...shown.blocks,
@@ -103,6 +102,14 @@ async function artReport(board: Board, node: ArtNode, want: Want): Promise<Conte
 }
 
 type Shown = { blocks: Content; notes: Array<string> };
+
+/** The assets `want` names, or else the build's main asset, shown as `want` asks. */
+async function shownAssets(host: StudioHost, build: BuildState | null, want: Want): Promise<Shown> {
+  const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
+  const names = want.assets ?? (main ? [main.name] : []);
+  if (names.length === 0) { return { blocks: [], notes: [] }; }
+  return want.as === "text" ? dumps(host, names, want) : images(host, names, want);
+}
 
 async function images(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
   const { previews, notes } = await previewAssets(host, names, { rulers: true, region, frame });
@@ -149,6 +156,96 @@ function boardOutline(desk: Desk, board: Board): string {
     ? [`Projects: ${projects.projects.map((p) => `${JSON.stringify(p.title)} ${p.id}${p.id === projects.current ? " (open)" : ""}${projects.working.has(p.id) ? " (at work)" : ""}`).join(", ")}.`]
     : [];
   return [...listed, outline(board.store.getSnapshot(), board.runs.getSnapshot())].join("\n");
+}
+
+const working = (runs: ReadonlyMap<NodeId, Run>, id: NodeId) => runs.get(id)?.state.status === "working";
+
+/** Where draw puts its art: in place on a node no prompt made, or on a new node it makes from `from`. */
+type Canvas =
+  | { kind: "in place"; node: ArtNode; title: string | undefined }
+  | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId> };
+
+/** Where a draw call puts its art, or why it may not, as a sentence. Its node and from are on the board. */
+function canvasOf(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+  const { node: id, from = null, title, attached = [] } = input;
+  if (id !== undefined) {
+    if (input.from !== undefined || input.attached !== undefined) { return "with node, draw changes that node in place, so leave from and attached out."; }
+    const node = doc.nodes[id];
+    if (node.kind === "style") { return `${named(node)} is a style; write_style changes a style. To draw a new piece in it, give from: ${id}.`; }
+    if (working(runs, id)) { return `${named(node)} is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${id}.`; }
+    if (node.data.turn.length > 0) { return `${named(node)} was made by a prompt, and draw never changes a node a prompt made. Draw from it with from: ${id} instead.`; }
+    return { kind: "in place", node, title };
+  }
+  if (title === undefined) { return "a new node needs a title. Give title, or node to change a node no prompt made in place."; }
+  const parent = from === null ? null : doc.nodes[from];
+  if (parent !== null && working(runs, parent.id)) { return `${named(parent)} is still working. Call look with wait_seconds to wait for it.`; }
+  const problem = attachedProblem(doc, from, attached);
+  if (problem !== null) { return `${problem}.`; }
+  return { kind: "new", from: parent, title, attached };
+}
+
+/** Why one of draw's edits does not apply, as the outside agent reads it: it reads the file with look and writes it with draw. */
+function drawMiss(miss: EditMiss): string {
+  switch (miss.kind) {
+    case "empty":
+      return "old_string is empty. Give the exact text to replace, or give source to replace the whole file.";
+    case "unchanged":
+      return "old_string and new_string are the same, so nothing would change.";
+    case "absent":
+      return `old_string was not found in ${ART_FILE}. Call look with source and copy the text exactly, including spaces and line breaks.`;
+    case "repeated":
+      return `old_string occurs ${miss.count} times in ${ART_FILE}. Add surrounding text to make it unique, or set replace_all.`;
+  }
+}
+
+/** The file draw writes: `source` whole, or `base` with each edit applied in order. Or why there is none, as a sentence. */
+function drawnSource(base: string, { source, edits }: SteerInput<"draw">): { source: string } | { problem: string } {
+  if (source !== undefined && edits === undefined) { return { source }; }
+  if (source !== undefined || edits === undefined) { return { problem: `give either source, the whole ${ART_FILE}, or edits to it.` }; }
+  if (base === "") { return { problem: `${ART_FILE} is empty, so there is nothing to edit. Give source instead.` }; }
+  let next = base;
+  for (const [i, edit] of edits.entries()) {
+    const edited = applyEdit(next, edit);
+    if (edited.kind !== "edited") { return { problem: `edit ${i + 1} of ${edits.length}: ${drawMiss(edited)}` }; }
+    next = edited.source;
+  }
+  return { source: next };
+}
+
+/** The node draw writes to: the one it changes in place, renamed when a title is given, or a new one, which the board selects. */
+function drawOn(store: BoardStore, canvas: Canvas): NodeId {
+  if (canvas.kind === "new") { return store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0]; }
+  if (canvas.title !== undefined) { store.dispatch({ type: "art/patch", id: canvas.node.id, patch: { title: canvas.title } }); }
+  return canvas.node.id;
+}
+
+/**
+ * The outside agent's own drawing: every check first, so a refused call changes nothing, then the
+ * node, its build and previews. The art stays unseen: Laken's model has not read it, so a prompt
+ * from the node tells the model to read the file first.
+ */
+async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResult> {
+  const { store, runs } = board;
+  const { doc } = store.getSnapshot();
+  const refused = missing(doc, [input.node, input.from].filter((id) => id !== undefined && id !== null));
+  if (refused) { return refused; }
+  const canvas = canvasOf(doc, runs.getSnapshot(), input);
+  if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
+  const base = canvas.kind === "in place" ? canvas.node.data.source : canvas.from?.kind === "art" ? canvas.from.data.source : "";
+  const next = drawnSource(base, input);
+  if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
+
+  const id = drawOn(store, canvas);
+  const drawn = named(store.getSnapshot().doc.nodes[id]);
+  const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
+  // Applied once the node has built, so the build report names what changed from the art the node had.
+  const content = await withBuild(board, id, async (host): Promise<Content> => {
+    const state = await host.applySource(next.source);
+    const shown = state.status === "loaded" ? await shownAssets(host, state, { assets: input.assets, source: false }) : { blocks: [], notes: [] };
+    return [text([done, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
+  });
+  await store.flush();
+  return { content };
 }
 
 async function run(desk: Desk, call: SteerCall): Promise<SteerResult> {
@@ -244,6 +341,9 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerResult> {
       store.show(nodes);
       return answer(`Showed the user ${[...new Set(nodes)].map((id) => named(doc.nodes[id])).join(", ")}.`);
     }
+
+    case "draw":
+      return draw(board, call.input);
 
     default:
       return call satisfies never;

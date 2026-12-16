@@ -9,6 +9,10 @@ import { projectIdSchema } from "../board/projects.ts";
 
 /** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
 const MAX_WAIT_SECONDS = 240;
+/** Longest title draw gives a node. */
+const MAX_DRAW_TITLE = 200;
+/** Most replacements one draw call makes. */
+const MAX_EDITS = 50;
 
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
@@ -108,6 +112,35 @@ export const STEER_TOOLS = {
       "Point the user at nodes: select them on the board and bring them into sight. With open and a single art node, open that node " +
       "in its studio instead.",
     input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  draw: {
+    description:
+      `Write an art node's ${ART_FILE} yourself, instead of prompting Laken's model to draw it. Use this only when the user has ` +
+      "asked you to draw yourself; otherwise use prompt. Read draw_guide first: it documents the pixel-art DSL the file is " +
+      "written in. Without node, draw makes a new art node, from an art node whose art it starts with, from a style, or from " +
+      "nothing. With node, it changes that node in place: once you have drawn a node, keep fixing it there instead of drawing " +
+      "a new node for each fix. It never changes a node a prompt made: to change one, draw a new node from it. Give source " +
+      "for the whole file, or edits to change parts of it. Returns the node, the build report with every error at its line, " +
+      "and previews of the main asset or of the assets you name.",
+    input: z.object({
+      node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
+      from: node.nullable().optional().describe("For a new node: an art node to start from (its art is copied first), a style to draw a new piece in, or null for a new piece. Null when left out."),
+      title: z.string().trim().min(1).max(MAX_DRAW_TITLE).optional().describe("What the node shows. A new node needs one. With node, it renames that node."),
+      source: z.string().optional().describe(`The complete new ${ART_FILE}.`),
+      edits: z.array(z.object({
+        old_string: z.string().describe("The exact text to replace."),
+        new_string: z.string().describe("The text to put in its place."),
+        replace_all: z.boolean().optional().describe("Replace every occurrence instead of requiring exactly one."),
+      })).min(1).max(MAX_EDITS).optional().describe(
+        `Exact replacements in ${ART_FILE}, applied in order: in the node's file, or for a new node in the file of from. ` +
+        "Each old_string must occur exactly once, unless its replace_all is set.",
+      ),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(
+        `For a new node: up to ${MAX_ATTACHED_NODES} other nodes it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
+      ),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
+    }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;

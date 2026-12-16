@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Board } from "../../src/lib/board/board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
+import { baseOf } from "../../src/lib/board/graph.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
@@ -22,8 +23,23 @@ const read = (result: SteerResult) => ({
   content: result.content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)),
 });
 
+/** A result as `read` gives it, with each build time as 0ms. */
+const readBuilt = (result: SteerResult) => {
+  const { error, content } = read(result);
+  return { error, content: content.map((c) => c.replace(/ built in \d+ms:/, " built in 0ms:")) };
+};
+
+/** A draw call refused, as `read` gives it. */
+const nothing = (reason: string) => ({ error: true, content: [`Nothing was drawn: ${reason}`] });
+
 /** Every node on the board, oldest first. */
 const nodeIds = (board: Board) => Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
+
+/** What the board holds: each node's id, title and file or text, and how many links join them. */
+const holdings = (board: Board) => {
+  const { nodes, edges } = board.store.getSnapshot().doc;
+  return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.data.text]), edges: edges.length };
+};
 
 /** The style the board made last. */
 const lastStyle = (board: Board): NodeId => {
@@ -192,4 +208,110 @@ test("read_board gives the board as an outline: what the user sees, then each no
       `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.`,
     ].join("\n")],
   });
+});
+
+test("draw with a title and source makes a new node, selected and unseen, without asking the model, and reports its build and a preview", async () => {
+  const board = await setup();
+  const result = readBuilt(await call(board, "draw", { title: "a slime", source: SLIME }));
+  const [id] = nodeIds(board);
+  assert.deepEqual(result, {
+    error: false,
+    content: [`Drew art ${id} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+  });
+  assert.deepEqual(board.store.getSnapshot().view, { mode: "board", selected: [id] });
+  assert.deepEqual([board.node(id)?.data.source, board.node(id)?.data.unseen, board.requests], [SLIME, true, []]);
+  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n").at(-1), `art ${id} "a slime": made without a prompt. 1 assets, 0 errors.`);
+});
+
+test("draw from an art node starts from its art, applies the edits in order, reports what changed from that art, and leaves that node as it was", async () => {
+  const board = await setup();
+  const parent = board.store.addArt({ title: "a slime", source: SLIME });
+  const edits = [{ old_string: "8b", new_string: "cc" }, { old_string: String.raw`cc\nb8`, new_string: String.raw`cc\ncc` }];
+  const result = readBuilt(await call(board, "draw", { from: parent, title: "a blue slime", edits }));
+  const kid = nodeIds(board)[1];
+  assert.equal(result.content[0], `Drew art ${kid} "a blue slime" from art ${parent} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`);
+  assert.deepEqual([board.node(kid)?.data.source, baseOf(board.store.getSnapshot().doc, kid)], [`use("pico8")\nsprite("slime", "cc\\ncc")`, parent]);
+  const noted = readBuilt(await call(board, "draw", { from: parent, title: "a noted slime", edits: [{ old_string: `use("pico8")`, new_string: `// noted\nuse("pico8")` }] }));
+  assert.equal(noted.content[0], `Drew art ${nodeIds(board)[2]} "a noted slime" from art ${parent} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.`);
+  assert.equal(board.node(parent)?.data.source, SLIME);
+});
+
+test("draw with node changes that node in place and renames it, and a change that moves no pixel says so", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  const changed = readBuilt(await call(board, "draw", { node: id, title: "a green slime", edits: [{ old_string: String.raw`8b\nb8`, new_string: String.raw`3b\nb3` }] }));
+  assert.deepEqual(changed, {
+    error: false,
+    content: [`Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+  });
+  assert.deepEqual([nodeIds(board), board.node(id)?.data.title, board.node(id)?.data.source], [[id], "a green slime", `use("pico8")\nsprite("slime", "3b\\nb3")`]);
+  const commented = readBuilt(await call(board, "draw", { node: id, edits: [{ old_string: `use("pico8")`, new_string: `// green\nuse("pico8")` }], assets: ["slime", "nope"] }));
+  assert.deepEqual(commented.content, [
+    `Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.\nCould not show 'nope': unknown asset 'nope'`,
+    "slime: 2x2, shown at 16x, rulers in art pixels",
+    "image/png iVBORw0KGgo",
+  ]);
+});
+
+test("draw changes no node a prompt made and no style, draws nothing from a node still working, and says what to do instead", async () => {
+  const board = await setup(writeArt(SLIME), say("A red slime."), "hang");
+  await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 5 });
+  const [prompted] = nodeIds(board);
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const look = lastStyle(board);
+  await call(board, "prompt", { from: prompted, text: "bigger", wait_seconds: 0 });
+  const busy = nodeIds(board)[2];
+  const before = holdings(board);
+  assert.deepEqual(read(await call(board, "draw", { node: prompted, source: DESK })), {
+    error: true,
+    content: [`Nothing was drawn: art ${prompted} "a slime" was made by a prompt, and draw never changes a node a prompt made. Draw from it with from: ${prompted} instead.`],
+  });
+  assert.deepEqual(read(await call(board, "draw", { node: look, source: DESK })), {
+    error: true,
+    content: [`Nothing was drawn: style ${look} "Kairosoft" is a style; write_style changes a style. To draw a new piece in it, give from: ${look}.`],
+  });
+  assert.deepEqual(read(await call(board, "draw", { node: busy, source: DESK })), {
+    error: true,
+    content: [`Nothing was drawn: art ${busy} "bigger" is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${busy}.`],
+  });
+  assert.deepEqual(read(await call(board, "draw", { from: busy, title: "a desk", source: DESK })), {
+    error: true,
+    content: [`Nothing was drawn: art ${busy} "bigger" is still working. Call look with wait_seconds to wait for it.`],
+  });
+  assert.deepEqual(holdings(board), before);
+  board.runs.stop(busy);
+});
+
+test("draw without a title for a new node, without exactly one of source and edits, or with an edit that does not apply, draws nothing and says why", async () => {
+  const board = await setup();
+  const slime = board.store.addArt({ title: "a slime", source: SLIME });
+  const before = holdings(board);
+  const draw = async (input: object) => read(await call(board, "draw", input));
+  assert.deepEqual(await draw({ source: SLIME }), nothing("a new node needs a title. Give title, or node to change a node no prompt made in place."));
+  assert.deepEqual(await draw({ title: "a slime", source: SLIME, edits: [{ old_string: "8b", new_string: "cc" }] }), nothing("give either source, the whole art.js, or edits to it."));
+  assert.deepEqual(await draw({ title: "a slime" }), nothing("give either source, the whole art.js, or edits to it."));
+  assert.deepEqual(await draw({ title: "a slime", edits: [{ old_string: "8b", new_string: "cc" }] }), nothing("art.js is empty, so there is nothing to edit. Give source instead."));
+  assert.deepEqual(await draw({ node: slime, from: null, source: SLIME }), nothing("with node, draw changes that node in place, so leave from and attached out."));
+  const edits = [{ old_string: "8b", new_string: "cc" }, { old_string: "nope", new_string: "x" }, { old_string: "b8", new_string: "cc" }];
+  assert.deepEqual(await draw({ from: slime, title: "a blue slime", edits }), nothing("edit 2 of 3: old_string was not found in art.js. Call look with source and copy the text exactly, including spaces and line breaks."));
+  assert.deepEqual(await draw({ node: slime, edits: [{ old_string: "8", new_string: "9" }] }), nothing("edit 1 of 1: old_string occurs 3 times in art.js. Add surrounding text to make it unique, or set replace_all."));
+  assert.deepEqual(await draw({ from: "gone", title: "a slime", source: SLIME }), { error: true, content: ["Node gone is not on the board. Call read_board for the nodes it has."] });
+  assert.deepEqual(holdings(board), before);
+});
+
+test("draw from a style makes a new piece linked to the style and to the nodes it brings in", async () => {
+  const board = await setup();
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const look = lastStyle(board);
+  const desk = board.store.addArt({ title: "a desk", source: DESK });
+  const result = readBuilt(await call(board, "draw", { from: look, title: "a slime", source: SLIME, attached: [desk] }));
+  const id = nodeIds(board)[2];
+  assert.equal(result.content[0].split("\n")[0], `Drew art ${id} "a slime" from style ${look} "Kairosoft".`);
+  await until(() => board.node(desk)?.data.built !== null);
+  assert.deepEqual(read(await call(board, "read_board", {})).content[0].split("\n").slice(3), [
+    `style ${look} "Kairosoft": "16x16"`,
+    `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.`,
+    `art ${id} "a slime": made without a prompt. 1 assets, 0 errors. Style ${look}. Uses ${desk}.`,
+  ]);
 });
