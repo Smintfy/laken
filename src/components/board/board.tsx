@@ -2,6 +2,7 @@
 
 import { Library, Package, Palette, SquarePlus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
@@ -50,9 +51,14 @@ const STORAGE_PROBLEM: Record<Exclude<LiveSnapshot["storage"], "ok">, { title: s
   },
 };
 
+const OUTDATED = {
+  title: "Laken was updated",
+  text: "Reload this page to keep working. Changes made since the update are not sent.",
+};
+
 export function BoardPage() {
   const projects = useProjects();
-  if (projects.status === "loading") { return <BoardLoading />; }
+  if (projects.status === "loading") { return <BoardLoading problem={projects.problem} />; }
   // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
   return <ProjectBoard key={projects.current} projects={projects} />;
 }
@@ -61,20 +67,28 @@ function ProjectBoard({ projects }: { projects: OpenProjects }) {
   const { current } = projects;
   useEffect(() => showInAddress(current), [current]);
   const snapshot = useBoardSnapshot();
-  if (!snapshot.ready) { return <BoardLoading />; }
+  if (!snapshot.ready) { return <BoardLoading problem={snapshot.outdated ? `${OUTDATED.title}. ${OUTDATED.text}` : null} />; }
   return <LoadedBoard snapshot={snapshot} projects={projects} />;
 }
 
-function BoardLoading() {
+/** The board is on its way; `problem` says why it is late. */
+function BoardLoading({ problem }: { problem: string | null }) {
   return (
-    <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
+    <div className="flex h-dvh flex-col items-center justify-center gap-3" data-testid="board-loading">
       <Spinner />
+      {problem !== null && <p className="max-w-sm text-center text-sm text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
     </div>
   );
 }
 
 function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects: OpenProjects }) {
   const { store } = getBoard();
+  // Said once each: what the host refused of this tab's changes, and a restart that may have lost some.
+  useEffect(() => {
+    const tell = () => { for (const text of store.refusals()) { toast.error(text); } };
+    tell();
+    return store.subscribe(tell);
+  }, [store]);
   // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
@@ -85,7 +99,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   // Held here, so the panel is open again on the way back from an open node, which has no room for it.
   const [assetsOpen, setAssetsOpen] = useState(false);
   const { doc, view, storage } = snapshot;
-  const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
+  const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
     <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg border-0 shadow-island">
       <TriangleAlert />

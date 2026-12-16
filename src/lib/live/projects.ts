@@ -18,7 +18,8 @@ export interface LiveBoard {
 }
 
 export type LiveProjectsSnapshot =
-  | { status: "loading" }
+  /** `problem` says why the host has not answered yet, while the tab keeps asking. */
+  | { status: "loading"; problem: string | null }
   | {
     status: "open";
     /** In the order the menu lists them. */
@@ -41,7 +42,8 @@ export interface LiveProjectsOptions {
 }
 
 function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
-  if (a.status !== "open" || b.status !== "open") { return a.status === b.status; }
+  if (a.status === "loading" && b.status === "loading") { return a.problem === b.problem; }
+  if (a.status !== "open" || b.status !== "open") { return false; }
   return a.current === b.current
     && a.projects.length === b.projects.length && a.projects.every((p, i) => p.id === b.projects[i].id && p.title === b.projects[i].title)
     && a.working.size === b.working.size && [...a.working].every((id) => b.working.has(id));
@@ -50,7 +52,7 @@ function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
 export class LiveProjects {
   private readonly link: Link;
   private readonly options: LiveProjectsOptions;
-  private snapshot: LiveProjectsSnapshot = { status: "loading" };
+  private snapshot: LiveProjectsSnapshot = { status: "loading", problem: null };
   private readonly listeners = new Set<() => void>();
   private shown: { board: LiveBoard; id: ProjectId; stop: () => void } | null = null;
   private list: ReadonlyArray<ProjectEntry> = [];
@@ -139,7 +141,9 @@ export class LiveProjects {
         this.working = working;
         this.enter(projects.find((p) => p.id === wanted)?.id ?? current);
         return;
-      } catch {
+      } catch (error) {
+        // A failed fetch is a TypeError whose message the browser words; the Next server's own answers say what is wrong.
+        this.show({ status: "loading", problem: error instanceof Error && !(error instanceof TypeError) ? error.message : "Laken's server cannot be reached." });
         await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
       }
     }
@@ -194,7 +198,10 @@ export class LiveProjects {
 
   private publish(): void {
     if (this.shown === null) { return; }
-    const next: LiveProjectsSnapshot = { status: "open", projects: this.list, current: this.shown.id, working: new Set(this.working) };
+    this.show({ status: "open", projects: this.list, current: this.shown.id, working: new Set(this.working) });
+  }
+
+  private show(next: LiveProjectsSnapshot): void {
     if (same(this.snapshot, next)) { return; }
     this.snapshot = next;
     for (const listener of this.listeners) { listener(); }

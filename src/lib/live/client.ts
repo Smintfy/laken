@@ -15,7 +15,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import { BOARD_VIEW, FIRST_SIGHT, sameView, surviving, viewAfter } from "../board/view.ts";
 import type { BoardView, Intent } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
-import { fieldKey, fromWire } from "./wire.ts";
+import { WIRE, fieldKey, fromWire } from "./wire.ts";
 import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
 
 /** How the tab reaches the host: `path` is "/stream", "/ops", "/ask" or "/turn", with its query. */
@@ -43,6 +43,8 @@ export interface LiveSnapshot {
   sight: Position;
   /** The project was removed. */
   gone: boolean;
+  /** The host speaks a newer wire than this page, which sends nothing more and must be loaded again. */
+  outdated: boolean;
   runs: RunStates;
 }
 
@@ -83,6 +85,7 @@ export class LiveStore {
   private runStates: RunStates = {};
   private storage: StoreSnapshot["storage"] = "ok";
   private gone = false;
+  private outdated = false;
   private readonly heard: (event: ListEvent) => void;
 
   private seq = 0;
@@ -116,7 +119,7 @@ export class LiveStore {
     this.session = session;
     this.project = project;
     this.heard = heard;
-    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false, runs: {} };
+    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false, outdated: false, runs: {} };
     void this.listen();
   }
 
@@ -127,7 +130,7 @@ export class LiveStore {
 
   getSnapshot = (): LiveSnapshot => this.snapshot;
 
-  /** Commands the host refused since the last call, with why. */
+  /** Commands the host refused since the last call, with why. A listener is told when there are some. */
   refusals(): Array<string> {
     return this.failures.splice(0);
   }
@@ -248,13 +251,13 @@ export class LiveStore {
   /** Sends what is waiting, and resolves once the host has answered it, or the project is gone. */
   async flush(): Promise<void> {
     this.pump();
-    while (!this.closed && !this.gone && (this.queue.length > 0 || this.inflight !== null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+    while (!this.closed && !this.ended() && (this.queue.length > 0 || this.inflight !== null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
   }
 
   /** Resolves once the host has answered every op, and this tab's board shows what they did. */
   async settled(): Promise<void> {
     await this.flush();
-    while (!this.closed && !this.gone && (this.pending.size > 0 || this.follows.length > 0 || this.host === null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+    while (!this.closed && !this.ended() && (this.pending.size > 0 || this.follows.length > 0 || this.host === null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
   }
 
   close(): Promise<void> {
@@ -300,24 +303,34 @@ export class LiveStore {
         for await (const text of events(response.body)) {
           failures = 0;
           this.receive(fromWire<LiveEvent>(text));
-          if (this.resync || this.gone) { break; }
+          if (this.resync || this.ended()) { break; }
         }
       } catch {
         // Lost: asked again below.
       }
       abort.abort();
-      if (this.closed || this.gone) { return; }
+      if (this.closed || this.ended()) { return; }
       await wait(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
     }
   }
 
   private receive(event: LiveEvent): void {
     switch (event.type) {
-      case "hello":
-        if (this.epoch !== null && event.epoch !== this.epoch) { this.restarted(); }
+      case "hello": {
+        if (event.wire !== WIRE) {
+          this.outdated = true;
+          this.publish();
+          return;
+        }
+        const restarted = this.epoch !== null && event.epoch !== this.epoch;
         this.epoch = event.epoch;
+        if (restarted) {
+          this.restarted();
+          this.publish();
+        }
         this.pump();
         return;
+      }
       case "projects":
       case "open":
         this.heard(event);
@@ -378,7 +391,7 @@ export class LiveStore {
   }
 
   private pump(): void {
-    if (this.closed || this.gone || this.inflight !== null || (this.queue.length === 0 && !this.looked) || this.epoch === null) { return; }
+    if (this.closed || this.ended() || this.inflight !== null || (this.queue.length === 0 && !this.looked) || this.epoch === null) { return; }
     this.looked = false;
     this.inflight = this.queue.splice(0);
     void this.post(this.inflight);
@@ -426,6 +439,11 @@ export class LiveStore {
     this.pump();
   }
 
+  /** Nothing more is sent: the project is gone, or the page is older than the host. */
+  private ended(): boolean {
+    return this.gone || this.outdated;
+  }
+
   private overlaid(): ViewDoc {
     if (this.overlay?.host === this.host && this.overlay.pending === this.pending) { return this.overlay.doc; }
     let doc = this.host ?? NOTHING;
@@ -447,11 +465,13 @@ export class LiveStore {
   private publish(): void {
     const doc = this.overlaid();
     this.view = surviving(this.view, doc);
-    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone, runs: this.runStates };
+    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone, outdated: this.outdated, runs: this.runStates };
     const was = this.snapshot;
     this.wake();
-    if (was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone && was.runs === next.runs) { return; }
-    this.snapshot = next;
+    const same = was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone && was.outdated === next.outdated && was.runs === next.runs;
+    if (same && this.failures.length === 0) { return; }
+    // Unchanged, the snapshot stays the same object, and a page renders nothing new; a listener reads the refusals.
+    if (!same) { this.snapshot = next; }
     if (was.view !== next.view || was.sight !== next.sight) {
       this.looked = true;
       this.pump();

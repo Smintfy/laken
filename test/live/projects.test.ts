@@ -107,7 +107,7 @@ test("a browser's projects move to the host under their ids, an empty one never 
   await host.close();
 });
 
-test("nodes copied in one project paste whole into another, conversation included, even once deleted; a copy the host no longer has is refused", async () => {
+test("nodes copied in one project paste whole into another, conversation included, even once deleted; a copy the host no longer has is refused, and the tab tells its page", async () => {
   const { host, project, room, engine } = await world();
   const link = direct(host);
   const tab = new LiveStore(link, "a", project);
@@ -129,9 +129,12 @@ test("nodes copied in one project paste whole into another, conversation include
   assert.equal(node?.kind === "art" && lastPrompt(node.data.turn), "a slime");
   assert.deepEqual(node?.kind === "art" && node.data.turn, original?.kind === "art" && original.data.turn, "the whole turn, as it was before the delete");
 
+  const told: Array<string> = [];
+  const stop = there.subscribe(() => told.push(...there.refusals()));
   there.paste(encodeKept({ clip: crypto.randomUUID(), ids: [made] }));
   await there.settled();
-  assert.deepEqual(there.refusals(), ["The copied nodes are gone. Copy them again."]);
+  stop();
+  assert.deepEqual(told, ["The copied nodes are gone. Copy them again."], "a listener is told, as the page that shows it is");
   await Promise.all([tab.close(), there.close()]);
   await host.close();
 });

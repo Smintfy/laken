@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import { projectFileName } from "@/lib/board/project-file";
+import type { ProjectId } from "@/lib/board/projects";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { getBoard, getProjects } from "./use-board";
 
@@ -47,8 +48,17 @@ const THEMES = [
 
 function newProject() {
   getProjects().create().catch((error: unknown) => {
-    // oxlint-disable-next-line no-console -- the menu has nowhere to show it; the console keeps the cause
+    // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
     console.error("[projects] the new project could not be made", error);
+    toast.error("Could not make a new project");
+  });
+}
+
+function removeProject(id: ProjectId) {
+  getProjects().remove(id).catch((error: unknown) => {
+    // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
+    console.error("[projects] removing the project failed", error);
+    toast.error("Could not delete the project");
   });
 }
 
@@ -205,7 +215,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
               data-testid="project-delete-confirm"
               onClick={() => {
                 setDeleting(false);
-                void getProjects().remove(current);
+                removeProject(current);
               }}
             >
               Delete
