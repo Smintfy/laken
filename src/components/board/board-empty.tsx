@@ -21,7 +21,7 @@ export function BoardEmpty() {
             <Paintbrush />
           </EmptyMedia>
           <EmptyTitle>What should we draw?</EmptyTitle>
-          <EmptyDescription>Describe a sprite, a scene or an animation below. Examples are in the Add menu.</EmptyDescription>
+          <EmptyDescription>Describe a sprite, a scene or an animation below, or open an example from the bar on the left.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="pointer-events-auto items-stretch">
           {SUGGESTIONS.map((prompt) => (

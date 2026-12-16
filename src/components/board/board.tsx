@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, Lock, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { Library, Lock, Palette, RefreshCw, SquarePlus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
+import { Island, IslandSeparator } from "@/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
 import { PromptDock } from "@/components/studio/prompt-dock";
@@ -15,7 +16,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -32,11 +32,13 @@ import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
+import { cn } from "@/lib/utils";
 import { BoardCanvas } from "./board-canvas";
+import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, getProjects, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
+import { getBoard, getProjects, showInAddress, useBoardSnapshot, useProjects, useRuns } from "./use-board";
 
 const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
@@ -142,92 +144,125 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
 
   return (
     <TooltipProvider delay={400}>
-      <div className="flex h-dvh flex-col overflow-hidden">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
-          <div className="flex items-center gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger data-testid="add-menu" render={<Button variant="ghost" />}>
-                <Plus data-icon="inline-start" />
-                Add
-                <ChevronDown data-icon="inline-end" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-52">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem data-testid="add-blank" onClick={() => store.addArt({ title: "Blank", source: "" })}>
-                    Blank
-                  </DropdownMenuItem>
-                  <DropdownMenuItem data-testid="add-style" onClick={() => store.addStyle()}>
-                    Style
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Examples</DropdownMenuLabel>
-                  {EXAMPLES.map((example) => (
-                    <DropdownMenuItem key={example.name} data-testid={`add-example-${example.name}`} onClick={() => store.addArt({ title: example.name, source: example.source })}>
-                      {example.name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {view.mode === "board" && (
-              <ToggleGroup
-                aria-label="Tools"
-                spacing={1}
-                value={[tool]}
-                onValueChange={(value) => {
-                  const next = BOARD_TOOL_IDS.find((id) => id === value[0]);
-                  if (next !== undefined) { setTool(next); }
-                }}
-              >
-                {BOARD_TOOL_IDS.map((id) => {
-                  const { label, shortcut, icon: Icon } = BOARD_TOOLS[id];
-                  return (
-                    <Hint
-                      key={id}
-                      label={label}
-                      shortcut={shortcut}
-                      side="bottom"
-                      render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} />}
-                    >
-                      <Icon />
-                    </Hint>
-                  );
-                })}
-              </ToggleGroup>
-            )}
-          </div>
-          <ProjectMenu title={doc.title} projects={projects} />
-        </header>
+      <div className="relative flex h-dvh overflow-hidden">
+        {view.mode === "focus" ? (
+          <NodeStudio
+            key={view.node}
+            id={view.node}
+            historyOpen={historyOpen}
+            onHistoryOpenChange={setHistoryOpen}
+            dock={<PromptDock draft={draft} onDraftChange={setDraft} />}
+          />
+        ) : (
+          <main className="relative min-w-0 flex-1">
+            <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
+            <Island className="absolute top-4 left-4 pr-1.5">
+              <LakenMark />
+              <ProjectMenu title={doc.title} projects={projects} />
+              <PaintingCount />
+            </Island>
+            <ToolRail tool={tool} onToolChange={setTool} />
+            <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+              <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
+            </div>
+          </main>
+        )}
         {problem !== null && (
-          <div className="shrink-0 border-b p-2">
-            <Alert variant="destructive" data-testid="storage-alert">
+          // Under the open node's islands, which take the top of the window there.
+          <div className={cn("pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4", view.mode === "focus" ? "top-17" : "top-4")}>
+            <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg shadow-island">
               <TriangleAlert />
               <AlertTitle>{problem.title}</AlertTitle>
               <AlertDescription>{problem.text}</AlertDescription>
             </Alert>
           </div>
         )}
-        <div className="flex min-h-0 flex-1">
-          {view.mode === "focus" ? (
-            <NodeStudio
-              key={view.node}
-              id={view.node}
-              historyOpen={historyOpen}
-              onHistoryOpenChange={setHistoryOpen}
-              dock={<PromptDock draft={draft} onDraftChange={setDraft} />}
-            />
-          ) : (
-            <main className="relative min-w-0 flex-1">
-              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
-              <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-                <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-              </div>
-            </main>
-          )}
-        </div>
       </div>
     </TooltipProvider>
+  );
+}
+
+/** Laken's mark: a pixel L with one lit pixel. */
+function LakenMark() {
+  return (
+    <span className="grid size-7 shrink-0 place-items-center" aria-hidden>
+      <svg width="18" height="18" viewBox="0 0 9 9" shapeRendering="crispEdges">
+        <path className="fill-foreground" d="M1 1h2v5h5v2H1z" />
+        <rect className="fill-primary" x="6" y="1" width="2" height="2" />
+      </svg>
+    </span>
+  );
+}
+
+/** How many nodes of this project Claude is painting, while there are any. */
+function PaintingCount() {
+  const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
+  if (count === 0) { return null; }
+  return (
+    <span className="ml-1 flex h-5 shrink-0 items-center gap-1.5 border-l px-2 font-mono text-[11px] text-muted-foreground" data-testid="painting-count">
+      <PaintingDots />
+      {count} painting
+    </span>
+  );
+}
+
+/** The tools, then what can be added to the board: blank art, a style, or an example. */
+function ToolRail({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
+  const { store } = getBoard();
+  return (
+    <Island className="absolute top-1/2 left-4 -translate-y-1/2 flex-col">
+      <ToggleGroup
+        aria-label="Tools"
+        orientation="vertical"
+        size="sm"
+        spacing={0.5}
+        value={[tool]}
+        onValueChange={(value) => {
+          const next = BOARD_TOOL_IDS.find((id) => id === value[0]);
+          if (next !== undefined) { onToolChange(next); }
+        }}
+      >
+        {BOARD_TOOL_IDS.map((id) => {
+          const { label, shortcut, icon: Icon } = BOARD_TOOLS[id];
+          return (
+            <Hint
+              key={id}
+              label={label}
+              shortcut={shortcut}
+              side="right"
+              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="w-7 px-0 text-muted-foreground aria-pressed:text-foreground" />}
+            >
+              <Icon />
+            </Hint>
+          );
+        })}
+      </ToggleGroup>
+      <IslandSeparator orientation="horizontal" />
+      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon-sm" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
+        <SquarePlus />
+      </Hint>
+      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon-sm" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
+        <Palette />
+      </Hint>
+      <DropdownMenu>
+        <Hint
+          label="Examples"
+          side="right"
+          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon-sm" aria-label="Examples" className="text-muted-foreground" />} />}
+        >
+          <Library />
+        </Hint>
+        <DropdownMenuContent side="right" align="start" sideOffset={8} className="w-52">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Examples</DropdownMenuLabel>
+            {EXAMPLES.map((example) => (
+              <DropdownMenuItem key={example.name} data-testid={`add-example-${example.name}`} onClick={() => store.addArt({ title: example.name, source: example.source })}>
+                {example.name}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </Island>
   );
 }
