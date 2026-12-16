@@ -142,7 +142,7 @@ function broughtIn(node: BoardNode): Link {
 
 /** What a prompt's node starts with when it is made from `parent`: its art, and the link from `parent`, if any. */
 function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
-  const empty: ArtData = { title, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null };
+  const empty: ArtData = { title, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
@@ -254,7 +254,7 @@ export class BoardStore {
   /** A new root made by hand. It becomes the active node. */
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
-    const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null };
+    const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null, lastRun: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", activating(this.snapshot.view, id, "art"));
     return id;
   }

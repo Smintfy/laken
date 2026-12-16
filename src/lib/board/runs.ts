@@ -1,11 +1,11 @@
 // Claude at work on the board: one chat per node a prompt made. Each of the prompt's nodes starts as
 // a copy of the art node it was sent from, or empty with the style it was sent from; Claude's tools
 // act on its studio, and the turn is written into the node after every step, so the document always
-// holds the conversation so far.
+// holds the conversation so far. How the run ends is written into the node too.
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
-import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
+import { MAX_ATTACHED_TITLE, NODE_HEADER } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
@@ -13,7 +13,7 @@ import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
-import type { NodeId, StyleNode } from "./doc.ts";
+import type { NodeId, RunRecord, StyleNode } from "./doc.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
@@ -55,11 +55,14 @@ export function chatErrorText(error: Error): string {
   return error.message;
 }
 
-/** The chat route. Each request carries only the recent images; the chat keeps all of them for display. */
+/**
+ * The chat route. Each request carries only the recent images; the chat keeps all of them for
+ * display. A node's chat goes by the node's id, which each request names for the server log.
+ */
 export function studioTransport(): ChatTransport<StudioUIMessage> {
   return new DefaultChatTransport<StudioUIMessage>({
     api: "/api/chat",
-    prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: dropOldImages(messages) } }),
+    prepareSendMessagesRequest: ({ id, messages }) => ({ body: { messages: dropOldImages(messages) }, headers: { [NODE_HEADER]: id } }),
   });
 }
 
@@ -130,6 +133,7 @@ export class Runs {
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
+      id,
       messages: history,
       transport: this.transport,
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
@@ -152,24 +156,34 @@ export class Runs {
         this.writeTurn(entry, id, messages);
         const continuing = !isAbort && !isError && finishReason !== "interrupted" && lastAssistantMessageIsCompleteWithToolCalls({ messages });
         if (continuing) { return; }
-        if (isError) { this.fail(entry, entry.error ?? "The model could not answer."); }
-        else { this.end(id, entry); }
+        if (isError) {
+          const error = entry.error ?? "The model could not answer.";
+          this.record(id, { outcome: "failed", started, ended: Date.now(), error });
+          this.fail(entry, error);
+        } else {
+          this.record(id, { outcome: "done", started, ended: Date.now() });
+          this.end(id, entry);
+        }
       },
     });
 
-    const entry: Entry = { run: { chat, state: { status: "working", since: Date.now() }, turnStart: history.length }, live: true, lease };
+    const started = Date.now();
+    const entry: Entry = { run: { chat, state: { status: "working", since: started }, turnStart: history.length }, live: true, lease };
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
-    // The chat holds the prompt now. Written at once, so a page closed before Claude's first step does not lose it.
+    // The chat holds the prompt now. Written at once, so a page closed before Claude's first step does not lose it, and reads as cut off.
     this.writeTurn(entry, id, chat.messages);
+    this.record(id, { outcome: "running", started });
   }
 
-  /** Stop Claude. The node keeps what the turn did so far. */
+  /** Stop Claude. The node keeps what the turn did so far. A run that failed stays failed. */
   stop(id: NodeId): void {
     const entry = this.runs.get(id);
     if (!entry) { return; }
     this.writeTurn(entry, id, entry.run.chat.messages);
+    const { state } = entry.run;
+    if (state.status === "working") { this.record(id, { outcome: "stopped", started: state.since, ended: Date.now() }); }
     this.end(id, entry);
     // Not awaited: the chat waits for a tool that is running, and a build can take 30 seconds.
     void entry.run.chat.stop();
@@ -183,6 +197,11 @@ export class Runs {
 
   private writeTurn(entry: Entry, id: NodeId, messages: Array<StudioUIMessage>): void {
     this.store.dispatch({ type: "art/patch", id, patch: { turn: messages.slice(entry.run.turnStart) } });
+  }
+
+  /** Art, so board undo never takes it back. */
+  private record(id: NodeId, lastRun: RunRecord): void {
+    this.store.dispatch({ type: "art/patch", id, patch: { lastRun } });
   }
 
   private fail(entry: Entry, error: string): void {

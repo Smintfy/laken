@@ -1,47 +1,12 @@
 // The board as an outside agent reads it: plain lines of text, one per node. Pure functions of the
 // board's snapshot and its runs.
-import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
-import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import type { Run } from "../board/runs.ts";
 import { slotsByNode } from "../board/slots.ts";
+import { artStatus } from "../board/status.ts";
+import type { ArtStatus } from "../board/status.ts";
 import type { BoardSnapshot } from "../board/store.ts";
-
-/** Where an art node stands. Derived from its run and its turn; nothing more is stored. */
-export type ArtStatus =
-  | { kind: "working" }
-  | { kind: "failed"; error: string }
-  /** `model` names the model that answered, as the composer's menu does. */
-  | { kind: "done"; model: string; reply: string }
-  /** No run, and the turn has no answer at its end: the model was stopped, or the tab reloaded mid-run. */
-  | { kind: "unfinished"; model: string }
-  /** Made by hand, or a copy: no prompt made it. */
-  | { kind: "unprompted" };
-
-/**
- * The model a turn was sent to, by its menu label; by the id it was stored under when Laken no
- * longer offers that model. A prompt from before Laken offered a choice went to Claude.
- */
-function turnModel(turn: ReadonlyArray<StudioUIMessage>): string {
-  const model = turn.findLast((m) => m.role === "user")?.metadata?.model ?? DEFAULT_MODEL;
-  return isModelId(model) ? MODELS[model].label : model;
-}
-
-/** The text the model ends its turn on: the text parts after its last tool call or other step. Null when there are none. */
-function finalReply(turn: ReadonlyArray<StudioUIMessage>): string | null {
-  const parts = turn.findLast((m) => m.role === "assistant")?.parts ?? [];
-  const reply = parts.slice(parts.findLastIndex((p) => p.type !== "text") + 1).map((p) => (p.type === "text" ? p.text : "")).join("").trim();
-  return reply === "" ? null : reply;
-}
-
-export function artStatus(node: ArtNode, run: Run | undefined): ArtStatus {
-  if (run) { return run.state.status === "working" ? { kind: "working" } : { kind: "failed", error: run.state.error }; }
-  if (node.data.turn.length === 0) { return { kind: "unprompted" }; }
-  const reply = finalReply(node.data.turn);
-  const model = turnModel(node.data.turn);
-  return reply === null ? { kind: "unfinished", model } : { kind: "done", model, reply };
-}
 
 function statusText(status: ArtStatus): string {
   switch (status.kind) {
@@ -49,6 +14,10 @@ function statusText(status: ArtStatus): string {
       return "working";
     case "failed":
       return `failed: ${status.error}`;
+    case "stopped":
+      return `stopped (before ${status.model} answered)`;
+    case "interrupted":
+      return `interrupted (the tab closed or reloaded before ${status.model} answered)`;
     case "done":
       return "done";
     case "unfinished":
@@ -123,7 +92,7 @@ function nodeLine(doc: BoardDoc, node: BoardNode, runs: ReadonlyMap<NodeId, Run>
   const uses = into(doc, node.id, "uses");
   const slots = behind.get(node.id) ?? [];
   return [
-    artHeader(node, artStatus(node, runs.get(node.id))),
+    artHeader(node, artStatus(node.data, runs.get(node.id)?.state)),
     ...(style ? [`Style ${style}.`] : []),
     ...(uses.length ? [`Uses ${uses.join(", ")}.`] : []),
     ...(slots.length ? [`In Assets as ${slots.join(", ")}.`] : []),

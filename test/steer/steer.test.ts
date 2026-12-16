@@ -101,7 +101,7 @@ test("a prompt that outlasts its wait reports the node still working, and the ru
 
   assert.deepEqual(read(await call(board, "prompt", { from: id, text: "bigger" })), { error: true, content: [`Laken could not do this: node ${id} is still working.`] });
   board.runs.stop(id);
-  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": unfinished (Claude Opus 5.5 stopped before its answer). 0 assets, 0 errors.\nAssets: none.`] });
+  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": stopped (before Claude Opus 5.5 answered). 0 assets, 0 errors.\nAssets: none.`] });
 });
 
 test("a prompt that names a node not on the board, or brings in two styles, is not sent", async () => {

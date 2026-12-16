@@ -59,6 +59,16 @@ export interface ArtPreview {
   png: Uint8Array;
 }
 
+/**
+ * How the latest run of a model on an art node ended, kept with the node so a reload still knows.
+ * "running" is written when the run starts: read back with no run in this tab, it was cut off.
+ * Times are epoch milliseconds.
+ */
+export type RunRecord =
+  | { outcome: "running"; started: number }
+  | { outcome: "done" | "stopped"; started: number; ended: number }
+  | { outcome: "failed"; started: number; ended: number; error: string };
+
 export interface ArtData {
   /** Shown on the node: the prompt that made it, or a name for one made by hand. */
   title: string;
@@ -77,6 +87,8 @@ export interface ArtData {
   preview: ArtPreview | null;
   /** Counts from the last build; null before the first. A file that does not load counts as one error. */
   built: { assets: number; errors: number } | null;
+  /** Null when no model has run on the node, or it was saved before Laken kept this. A copy keeps its original's. */
+  lastRun: RunRecord | null;
 }
 
 export interface StyleData {

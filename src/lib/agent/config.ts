@@ -26,6 +26,9 @@ export const MAX_PREVIEWS = 4;
 /** Longest ASCII dump a tool result may carry, in characters (roughly 10k tokens). */
 export const MAX_ASCII_CHARS = 30_000;
 
+/** The header a chat request names its node in, so the server log can follow each node's run. */
+export const NODE_HEADER = "x-laken-node";
+
 /** Largest chat request the route reads, in bytes. Hosting limits sit just above this. */
 export const MAX_REQUEST_BYTES = 4_000_000;
 export const MAX_MESSAGES = 400;

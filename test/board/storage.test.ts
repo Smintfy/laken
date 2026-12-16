@@ -19,7 +19,7 @@ test("a moved node writes that node without its turn, and no turn", () => {
   const next = { ...saved, doc: reduce(saved.doc, { type: "node/move", id: id("a"), position: { x: 9, y: 9 } }) };
   assert.deepEqual(diffBoards(saved, next), {
     meta: undefined,
-    nodes: [{ id: "a", kind: "art", position: { x: 9, y: 9 }, data: { title: "a", source: "", unseen: false, preview: null, built: null } }],
+    nodes: [{ id: "a", kind: "art", position: { x: 9, y: 9 }, data: { title: "a", source: "", unseen: false, preview: null, built: null, lastRun: null } }],
     turns: [],
     remove: [],
     slots: [],
@@ -42,7 +42,7 @@ test("a removal deletes the node and writes the edges that are left; the node ma
   const writes = diffBoards(saved, next);
   assert.deepEqual(writes, {
     meta: { title: "Untitled", edges: [], viewport: null, exportFolder: "" },
-    nodes: [{ id: "b", kind: "art", position: { x: 0, y: 0 }, data: { title: "b", source: "", unseen: false, preview: null, built: null } }],
+    nodes: [{ id: "b", kind: "art", position: { x: 0, y: 0 }, data: { title: "b", source: "", unseen: false, preview: null, built: null, lastRun: null } }],
     turns: [{ id: "b", turn: [], inherited: [say("user", "hi")] }],
     remove: ["a"],
     slots: [],
@@ -79,7 +79,7 @@ test("a loaded board joins each node with its turn, and trusts nothing that does
     viewport: { x: 1, y: 2, zoom: 1 },
     slots: [],
     exportFolder: "",
-    nodes: [{ ...a, data: { ...a.data, turn: [say("user", "draw a cat")], inherited: [] } }, { ...b, data: { ...b.data, turn: [], inherited: [] } }],
+    nodes: [{ ...a, data: { ...a.data, lastRun: null, turn: [say("user", "draw a cat")], inherited: [] } }, { ...b, data: { ...b.data, lastRun: null, turn: [], inherited: [] } }],
   });
 });
 
@@ -91,6 +91,23 @@ test("what a node was built on is read back with its turn; a turn saved before n
     slots: [],
   });
   assert.deepEqual(board?.nodes, [art("hat", { turn: [say("user", "a hat")], inherited: [say("user", "a cat")] }), art("dog", { turn: [say("user", "a dog")], inherited: [] })]);
+});
+
+test("how a node's last run ended is written with the node and read back", () => {
+  const failed = { outcome: "failed", started: 5, ended: 9, error: "Overloaded." } as const;
+  const writes = diffBoards(saved, { ...saved, doc: reduce(saved.doc, { type: "art/patch", id: id("b"), patch: { lastRun: failed } }) });
+  assert.deepEqual([writes?.nodes.map((n) => n.kind === "art" && n.data.lastRun), writes?.turns], [[failed], []]);
+  assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: [], slots: [] })?.nodes.map((n) => n.kind === "art" && n.data.lastRun), [failed]);
+});
+
+test("a node saved before Laken kept a run's outcome reads back with none; a record that does not fit loses only itself", () => {
+  const board = parseBoard({
+    meta: { title: "t", edges: [], viewport: null },
+    nodes: [stored("old"), stored("odd", { lastRun: { outcome: "failed", started: 5 } }), stored("cut", { lastRun: { outcome: "running", started: 5 } })],
+    turns: [],
+    slots: [],
+  });
+  assert.deepEqual(board?.nodes.map((n) => [n.id, n.kind === "art" && n.data.lastRun]), [["old", null], ["odd", null], ["cut", { outcome: "running", started: 5 }]]);
 });
 
 test("a node whose lineage points at a missing node is dropped, with everything made from it", () => {
@@ -120,7 +137,7 @@ test("a style and the edge into the piece drawn in it are written and read back;
     meta: { title: "Untitled", edges: [styleEdge("look", "chef")], viewport: null, exportFolder: "" },
     nodes: [
       { id: "look", kind: "style", position: { x: 0, y: 0 }, data: look },
-      { id: "chef", kind: "art", position: { x: 304, y: 0 }, data: { title: "chef", source: "", unseen: false, preview: null, built: null } },
+      { id: "chef", kind: "art", position: { x: 304, y: 0 }, data: { title: "chef", source: "", unseen: false, preview: null, built: null, lastRun: null } },
     ],
     turns: [{ id: "chef", turn: [], inherited: [] }],
     remove: [],
@@ -187,11 +204,11 @@ test("the old studio's file becomes one unseen node; an empty or unreadable one 
   const [node] = board.nodes;
   assert.deepEqual({ ...board, nodes: [{ ...node, id: "" }] }, {
     title: "Untitled", edges: [], viewport: null, slots: [], exportFolder: "",
-    nodes: [{ id: "", kind: "art", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, turn: [], inherited: [], unseen: true, preview: null, built: null } }],
+    nodes: [{ id: "", kind: "art", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, turn: [], inherited: [], unseen: true, preview: null, built: null, lastRun: null } }],
   });
   assert.deepEqual(writesFor(board), {
     meta: { title: "Untitled", edges: [], viewport: null, exportFolder: "" },
-    nodes: [{ id: node.id, kind: "art", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, unseen: true, preview: null, built: null } }],
+    nodes: [{ id: node.id, kind: "art", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, unseen: true, preview: null, built: null, lastRun: null } }],
     turns: [{ id: node.id, turn: [], inherited: [] }],
     remove: [],
     slots: [],
