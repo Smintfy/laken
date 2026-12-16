@@ -43,7 +43,7 @@ test("a move sends only the position, and a model's step sends the turn's digest
 
   const turn = [say("user", "draw a cat", "u1"), say("assistant", "Here is the cat.", "a1")];
   const stepped = reduce(doc, { type: "art/patch", id: id("a"), patch: { turn, versions: [{ source: "old", by: "user", at: 1 }] } });
-  assert.deepEqual(lighten(diffDocs(doc, stepped) ?? assert.fail("no delta"))?.patched, [{ id: id("a"), kind: "art", data: { digest: { messages: 2, model: "Claude Opus 5.5", reply: "Here is the cat." } } }]);
+  assert.deepEqual(lighten(diffDocs(doc, stepped) ?? assert.fail("no delta"))?.patched, [{ id: id("a"), kind: "art", data: { digest: { messages: 2, model: "Claude Opus 5.5", reply: "Here is the cat.", prompt: "draw a cat" } } }]);
 
   const versioned = reduce(doc, { type: "art/patch", id: id("a"), patch: { versions: [{ source: "old", by: "user", at: 1 }] } });
   assert.equal(lighten(diffDocs(doc, versioned) ?? assert.fail("no delta")), null);

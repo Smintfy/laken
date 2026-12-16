@@ -7,16 +7,16 @@ import type { ModelCatalog } from "../lib/agent/models.ts";
 import type { Board } from "../lib/board/board.ts";
 import { clipOf, encodeClip } from "../lib/board/clip.ts";
 import { DEFAULT_BOARD_TITLE, nodeIdSchema } from "../lib/board/doc.ts";
-import { decodeProject } from "../lib/board/project-file.ts";
+import { decodeProject, encodeProject } from "../lib/board/project-file.ts";
 import { freeTitle, listOrder, newProjectId, projectIdSchema } from "../lib/board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
-import { emptyBoard, freshIds } from "../lib/board/storage.ts";
+import { emptyBoard, freshIds, storedBoard } from "../lib/board/storage.ts";
 import type { BoardStorage } from "../lib/board/storage.ts";
 import type { Asker } from "../lib/board/store.ts";
 import { PageRuns, PageStore } from "../lib/board/page-board.ts";
 import type { PageBoard } from "../lib/board/page-board.ts";
-import { WIRE, opsBodySchema, toWire } from "../lib/live/wire.ts";
-import type { LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
+import { WIRE, askSchema, opsBodySchema, toWire } from "../lib/live/wire.ts";
+import type { AskAnswers, LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
 import { steerMcpHandler } from "../lib/steer/mcp.ts";
 import { steer } from "../lib/steer/steer.ts";
 import type { Desk } from "../lib/steer/steer.ts";
@@ -26,15 +26,6 @@ import type { Send } from "./room.ts";
 
 /** How many command results the host keeps per tab, for a tab that sends its ops again after losing an answer. */
 const KEPT_RESULTS = 256;
-
-export const askSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("clip"), project: projectIdSchema, ids: z.array(nodeIdSchema) }),
-  z.object({ kind: z.literal("create") }),
-  z.object({ kind: z.literal("import"), file: z.string() }),
-  z.object({ kind: z.literal("adopt"), id: projectIdSchema, file: z.string() }),
-  z.object({ kind: z.literal("remove"), project: projectIdSchema }),
-]);
-export type Ask = z.infer<typeof askSchema>;
 
 export interface HostOptions {
   folders: ProjectFolders;
@@ -269,13 +260,13 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     switch (asked.kind) {
       case "clip": {
         const opened = await room(asked.project);
-        return json({ text: encodeClip(clipOf(opened.board.store.getSnapshot().doc, asked.ids)) });
+        return json({ text: encodeClip(clipOf(opened.board.store.getSnapshot().doc, asked.ids)) } satisfies AskAnswers["clip"]);
       }
       case "create": {
         const id = newProjectId();
         await folders.create(id, emptyBoard(DEFAULT_BOARD_TITLE));
         await reread();
-        return json({ id });
+        return json({ id } satisfies AskAnswers["create"]);
       }
       case "import": {
         const read = decodeProject(asked.file);
@@ -284,12 +275,12 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         const title = freeTitle(read.board.title.trim() || DEFAULT_BOARD_TITLE, projects().map((p) => p.title));
         await folders.create(id, freshIds({ ...read.board, title }));
         await reread();
-        return json({ id });
+        return json({ id } satisfies AskAnswers["import"]);
       }
       case "adopt": {
         const adopted = await folders.adopt(asked.id, asked.file);
         if (adopted.kind === "adopted") { await reread(); }
-        return json(adopted);
+        return json(adopted satisfies AskAnswers["adopt"]);
       }
       case "remove": {
         if (projects().length === 1) { return refuse("the only project cannot be removed"); }
@@ -305,7 +296,20 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         }
         await folders.remove(asked.project);
         await reread();
-        return json({ removed: asked.project });
+        return json({ removed: asked.project } satisfies AskAnswers["remove"]);
+      }
+      case "projects":
+        return json({ projects: projects(), current: opened(), working: working() } satisfies AskAnswers["projects"]);
+      case "open": {
+        if (!stored.some((p) => p.id === asked.project)) { return refuse(`project ${asked.project} is gone`, 404); }
+        current = asked.project;
+        await folders.setCurrent(asked.project);
+        return json({ opened: asked.project } satisfies AskAnswers["open"]);
+      }
+      case "file": {
+        const opened = await room(asked.project).catch(() => null);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        return json({ text: encodeProject(storedBoard({ doc: opened.board.store.getSnapshot().doc, viewport: asked.viewport })) } satisfies AskAnswers["file"]);
       }
     }
   }

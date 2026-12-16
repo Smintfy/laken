@@ -10,9 +10,8 @@ import { freeTitle, listOrder, newProjectId, projectIdSchema } from "../lib/boar
 import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
 import { emptyBoard, metaTitle, writesFor } from "../lib/board/storage.ts";
 import type { BoardStorage, StoredBoard } from "../lib/board/storage.ts";
+import type { Adopted } from "../lib/live/wire.ts";
 import { fileBoardStorage, finish, isCode, isStem, readJson, replaceDurable, stage, stem, syncFolder } from "./disk.ts";
-
-export type Adopted = { kind: "adopted"; title: string } | { kind: "already" } | { kind: "refused"; error: string };
 
 export interface ProjectFolders {
   /** Every project in list order, at least one: when there is none, the first is made. */

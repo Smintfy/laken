@@ -6,7 +6,7 @@ import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
 import { slotsByNode } from "../board/slots.ts";
-import { artStatus } from "../board/status.ts";
+import { artStatus, lastPrompt } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
 import type { BoardSnapshot } from "../board/page-board.ts";
 import type { Definition } from "../engine/runtime/protocol.ts";
@@ -48,9 +48,7 @@ export function styleLine(node: StyleNode): string {
 
 /** The prompt that made an art node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
 export function promptText(node: ArtNode): string | null {
-  const parts = node.data.turn.findLast((m) => m.role === "user")?.parts ?? [];
-  const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n").trim();
-  return text === "" ? null : text;
+  return lastPrompt(node.data.turn);
 }
 
 /** `text` on one line, cut to `max` characters. */

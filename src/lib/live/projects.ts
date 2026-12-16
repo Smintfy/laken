@@ -1,0 +1,186 @@
+// The projects as a tab sees them: the host's list, and the one this tab shows, with its board. A
+// tab opens the project its address names, else the one the agent works in, and tells the host
+// when it opens another. It follows the agent to a project the agent opens, and leaves a project
+// that is removed. Runs belong to the host, so a tab holds the board of one project only.
+import type { EngineClientApi } from "../engine/runtime/client.ts";
+import type { ProjectEntry, ProjectId } from "../board/projects.ts";
+import { LiveRuns, LiveStore, ask } from "./client.ts";
+import type { Link, ListEvent } from "./client.ts";
+import { RETRY_MS, wait } from "./sse.ts";
+import { TabStudios } from "./studios.ts";
+
+export interface LiveBoard {
+  store: LiveStore;
+  runs: LiveRuns;
+  studios: TabStudios;
+  client: EngineClientApi;
+}
+
+export type LiveProjectsSnapshot =
+  | { status: "loading" }
+  | {
+    status: "open";
+    /** In the order the menu lists them. */
+    projects: ReadonlyArray<ProjectEntry>;
+    current: ProjectId;
+    /** The projects where a model is at work. */
+    working: ReadonlySet<ProjectId>;
+  };
+
+export interface LiveProjectsOptions {
+  client: EngineClientApi;
+  /** The project the address names, opened when it is listed. */
+  wanted: string | null;
+  /** Done once before the list is read, such as moving this browser's projects to the host. */
+  before?: () => Promise<void>;
+  /** Whether this tab follows the agent into a project it opens. */
+  follows?: () => boolean;
+}
+
+function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
+  if (a.status !== "open" || b.status !== "open") { return a.status === b.status; }
+  return a.current === b.current
+    && a.projects.length === b.projects.length && a.projects.every((p, i) => p.id === b.projects[i].id && p.title === b.projects[i].title)
+    && a.working.size === b.working.size && [...a.working].every((id) => b.working.has(id));
+}
+
+export class LiveProjects {
+  private readonly link: Link;
+  private readonly options: LiveProjectsOptions;
+  private snapshot: LiveProjectsSnapshot = { status: "loading" };
+  private readonly listeners = new Set<() => void>();
+  private shown: { board: LiveBoard; id: ProjectId; stop: () => void } | null = null;
+  private list: ReadonlyArray<ProjectEntry> = [];
+  private working: ReadonlyArray<ProjectId> = [];
+  /** The host has heard which project this tab opened last. */
+  private told: Promise<void> = Promise.resolve();
+  private closed = false;
+
+  constructor(link: Link, options: LiveProjectsOptions) {
+    this.link = link;
+    this.options = options;
+    void this.start();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): LiveProjectsSnapshot => this.snapshot;
+
+  /** The open project's board. Throws while the projects load. */
+  current(): LiveBoard {
+    if (this.shown === null) { throw new Error("the projects are loading"); }
+    return this.shown.board;
+  }
+
+  /** Opens project `id`, and tells the host, so the agent and a new tab open it too. */
+  switchTo(id: ProjectId): void {
+    if (!this.list.some((p) => p.id === id)) { throw new Error(`project ${id} is not listed`); }
+    if (this.shown?.id === id) { return; }
+    this.enter(id);
+  }
+
+  /** A new project with an empty board, opened once the host has it. */
+  async create(): Promise<ProjectId> {
+    const { id } = await ask(this.link, { kind: "create" });
+    this.enter(id);
+    return id;
+  }
+
+  /** A new project from project file `file`, opened once the host has it. Throws with why the file was refused. */
+  async import(file: string): Promise<ProjectId> {
+    const { id } = await ask(this.link, { kind: "import", file });
+    this.enter(id);
+    return id;
+  }
+
+  /** Removes project `id`. A tab that shows it opens another. The only project cannot be removed. */
+  async remove(id: ProjectId): Promise<void> {
+    await ask(this.link, { kind: "remove", project: id });
+  }
+
+  /** The project file of the open project, as the host keeps it, with this tab's viewport. */
+  async file(): Promise<string> {
+    const { store } = this.current();
+    await store.flush();
+    const { text } = await ask(this.link, { kind: "file", project: store.project, viewport: store.getSnapshot().viewport });
+    return text;
+  }
+
+  /** Resolves once the host has heard which project this tab opened, and has answered its ops. */
+  async settled(): Promise<void> {
+    await this.told;
+    await this.current().store.settled();
+  }
+
+  close(): void {
+    this.closed = true;
+    void this.shown?.board.store.close();
+    this.shown?.stop();
+  }
+
+  private async start(): Promise<void> {
+    await this.options.before?.().catch((error: unknown) => {
+      // oxlint-disable-next-line no-console -- the projects load all the same; the console keeps why the step before failed
+      console.error("[projects] the step before loading failed", error);
+    });
+    for (let failures = 0; !this.closed; failures++) {
+      try {
+        const { projects, current, working } = await ask(this.link, { kind: "projects" });
+        if (this.closed) { return; }
+        this.list = projects;
+        this.working = working;
+        this.enter(projects.find((p) => p.id === this.options.wanted)?.id ?? current);
+        return;
+      } catch {
+        await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
+      }
+    }
+  }
+
+  private enter(id: ProjectId): void {
+    const was = this.shown;
+    if (was) {
+      was.stop();
+      // What the tab sent last still reaches the host before its stream closes.
+      void was.board.store.flush().then(() => was.board.store.close());
+    }
+    // A session per store: the host counts each session's ops from one.
+    const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, (event) => this.heard(store, event));
+    const board: LiveBoard = { store, runs: new LiveRuns(store), studios: new TabStudios(store, this.options.client), client: this.options.client };
+    this.shown = { board, id, stop: store.subscribe(() => this.left(store)) };
+    this.told = ask(this.link, { kind: "open", project: id }).then(() => undefined, (error: unknown) => {
+      // oxlint-disable-next-line no-console -- the tab shows the project all the same; the agent stays where it was
+      console.error("[projects] the host did not hear which project opened", error);
+    });
+    this.publish();
+  }
+
+  private heard(store: LiveStore, event: ListEvent): void {
+    if (this.shown?.board.store !== store) { return; }
+    if (event.type === "projects") {
+      this.list = event.projects;
+      this.working = event.working;
+      this.publish();
+    } else if (event.project !== store.project && this.list.some((p) => p.id === event.project) && (this.options.follows?.() ?? true)) {
+      this.enter(event.project);
+    }
+  }
+
+  /** A project removed while the tab shows it: the tab opens another. */
+  private left(store: LiveStore): void {
+    if (this.shown?.board.store !== store || !store.getSnapshot().gone) { return; }
+    const next = this.list.find((p) => p.id !== store.project);
+    if (next) { this.enter(next.id); }
+  }
+
+  private publish(): void {
+    if (this.shown === null) { return; }
+    const next: LiveProjectsSnapshot = { status: "open", projects: this.list, current: this.shown.id, working: new Set(this.working) };
+    if (same(this.snapshot, next)) { return; }
+    this.snapshot = next;
+    for (const listener of this.listeners) { listener(); }
+  }
+}

@@ -12,6 +12,8 @@ export interface TurnDigest {
   model: string;
   /** The text the model ended its turn on; null when there is none. */
   reply: string | null;
+  /** The text of the turn's last prompt; null when there is none. */
+  prompt: string | null;
 }
 
 /** `model` names the model that answered, as the composer's menu does. */
@@ -45,8 +47,15 @@ function finalReply(turn: ReadonlyArray<StudioUIMessage>): string | null {
   return reply === "" ? null : reply;
 }
 
+/** The text of the last prompt in `turn`. Null when there is none. */
+export function lastPrompt(turn: ReadonlyArray<StudioUIMessage>): string | null {
+  const parts = turn.findLast((m) => m.role === "user")?.parts ?? [];
+  const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n").trim();
+  return text === "" ? null : text;
+}
+
 export function turnDigest(turn: ReadonlyArray<StudioUIMessage>): TurnDigest {
-  return { messages: turn.length, model: turnModel(turn), reply: finalReply(turn) };
+  return { messages: turn.length, model: turnModel(turn), reply: finalReply(turn), prompt: lastPrompt(turn) };
 }
 
 /**

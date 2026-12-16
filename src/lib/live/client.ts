@@ -2,13 +2,14 @@
 // writes on top until the host has them, sends its ops one batch at a time, and follows what its
 // commands made once its board has caught up with them. It never changes the board itself: the
 // host's deltas are the only way its copy changes.
+import { z } from "zod";
 import { encodeClip } from "../board/clip.ts";
 import type { Clip } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
 import type { ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, newNodeId, toNodeId } from "../board/doc.ts";
 import type { NodeId, Position, SlotName, Viewport } from "../board/doc.ts";
-import type { ProjectEntry, ProjectId } from "../board/projects.ts";
+import type { ProjectId } from "../board/projects.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, RunState } from "../board/runs.ts";
 import { FIRST_SIGHT } from "../board/store.ts";
@@ -17,10 +18,22 @@ import { BOARD_VIEW, sameView, surviving, viewAfter } from "../board/view.ts";
 import type { BoardView, Intent } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
 import { fieldKey, fromWire } from "./wire.ts";
-import type { Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
+import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
 
-/** How the tab reaches the host: `path` is "/stream", "/ops" or "/ask", with its query. */
+/** How the tab reaches the host: `path` is "/stream", "/ops", "/ask" or "/turn", with its query. */
 export type Link = (path: string, init?: RequestInit) => Promise<Response>;
+
+const refusalSchema = z.object({ error: z.string() });
+
+/** The host's answer to `asked`. Throws with the host's reason when it refuses, or when it cannot be reached. */
+export async function ask<K extends Ask["kind"]>(link: Link, asked: Extract<Ask, { kind: K }>): Promise<AskAnswers[K]> {
+  const response = await link("/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asked) });
+  if (!response.ok) {
+    const refused = refusalSchema.safeParse(await response.json().catch(() => null));
+    throw new Error(refused.success ? refused.data.error : `Laken answered ${response.status}`);
+  }
+  return fromWire<AskAnswers[K]>(await response.text());
+}
 
 export interface LiveSnapshot {
   /** The host has sent the board. */
@@ -33,6 +46,9 @@ export interface LiveSnapshot {
   /** The project was removed. */
   gone: boolean;
 }
+
+/** What the stream tells of the projects, for the list a tab keeps. */
+export type ListEvent = Extract<LiveEvent, { type: "projects" | "open" }>;
 
 const NOTHING: ViewDoc = { ...EMPTY_BOARD, nodes: {} };
 
@@ -68,9 +84,7 @@ export class LiveStore {
   private runStates: RunStates = {};
   private storage: StoreSnapshot["storage"] = "ok";
   private gone = false;
-  /** The project an outside agent opened last, which this tab may follow. */
-  private opened: ProjectId | null = null;
-  private projectList: { projects: Array<ProjectEntry>; working: Array<ProjectId> } = { projects: [], working: [] };
+  private readonly heard: (event: ListEvent) => void;
 
   private seq = 0;
   /** Field writes the tab shows before the host has them, by field. */
@@ -95,10 +109,12 @@ export class LiveStore {
   private closed = false;
   private stream: AbortController | null = null;
 
-  constructor(link: Link, session: string, project: ProjectId) {
+  /** `heard` hears each change to the list of projects, and each project an outside agent opens. */
+  constructor(link: Link, session: string, project: ProjectId, heard: (event: ListEvent) => void = () => undefined) {
     this.link = link;
     this.session = session;
     this.project = project;
+    this.heard = heard;
     this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false };
     void this.listen();
   }
@@ -112,10 +128,6 @@ export class LiveStore {
 
   runs(): RunStates {
     return this.runStates;
-  }
-
-  projects(): { projects: ReadonlyArray<ProjectEntry>; working: ReadonlyArray<ProjectId>; opened: ProjectId | null } {
-    return { ...this.projectList, opened: this.opened };
   }
 
   /** Commands the host refused since the last call, with why. */
@@ -299,8 +311,9 @@ export class LiveStore {
         this.pump();
         return;
       case "projects":
-        this.projectList = { projects: event.projects, working: event.working };
-        break;
+      case "open":
+        this.heard(event);
+        return;
       case "snapshot":
         this.host = event.doc;
         this.rev = event.rev;
@@ -319,9 +332,6 @@ export class LiveStore {
         break;
       case "follow":
         this.view = viewAfter(this.view, event.intent, this.overlaid());
-        break;
-      case "open":
-        this.opened = event.project;
         break;
       case "gone":
         this.gone = true;

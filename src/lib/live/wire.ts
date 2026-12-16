@@ -13,6 +13,7 @@ import type { NodeId } from "../board/doc.ts";
 import { projectIdSchema } from "../board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { RunState } from "../board/runs.ts";
+import { viewportSchema } from "../board/storage.ts";
 import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
@@ -86,6 +87,34 @@ const viewSchema = z.discriminatedUnion("mode", [
 /** Where a tab looks, sent with its ops: new nodes go where it looks, and undo remembers what it looked at. */
 export const presenceSchema = z.object({ view: viewSchema, sight: position });
 export type Presence = z.infer<typeof presenceSchema>;
+
+export const askSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("clip"), project: projectIdSchema, ids: z.array(nodeIdSchema) }),
+  z.object({ kind: z.literal("create") }),
+  z.object({ kind: z.literal("import"), file: z.string() }),
+  z.object({ kind: z.literal("adopt"), id: projectIdSchema, file: z.string() }),
+  z.object({ kind: z.literal("remove"), project: projectIdSchema }),
+  z.object({ kind: z.literal("projects") }),
+  /** A tab opened `project`: the agent works there from now on, and so does a new tab. */
+  z.object({ kind: z.literal("open"), project: projectIdSchema }),
+  /** The project file of `project`, with the tab's `viewport` in it. */
+  z.object({ kind: z.literal("file"), project: projectIdSchema, viewport: viewportSchema.nullable() }),
+]);
+export type Ask = z.infer<typeof askSchema>;
+
+export type Adopted = { kind: "adopted"; title: string } | { kind: "already" } | { kind: "refused"; error: string };
+
+/** What the host answers each ask. A refused ask answers `{ error }` with a status that is not ok. */
+export interface AskAnswers {
+  clip: { text: string };
+  create: { id: ProjectId };
+  import: { id: ProjectId };
+  adopt: Adopted;
+  remove: { removed: ProjectId };
+  projects: { projects: Array<ProjectEntry>; current: ProjectId; working: Array<ProjectId> };
+  open: { opened: ProjectId };
+  file: { text: string };
+}
 
 export const opsBodySchema = z.object({
   session: z.string().min(1).max(64),
