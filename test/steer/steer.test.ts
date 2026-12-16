@@ -4,7 +4,7 @@ import type { Board } from "../../src/lib/board/board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
-import type { SteerResult } from "../../src/lib/steer/contract.ts";
+import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
 import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
@@ -314,4 +314,38 @@ test("draw from a style makes a new piece linked to the style and to the nodes i
     `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.`,
     `art ${id} "a slime": made without a prompt. 1 assets, 0 errors. Style ${look}. Uses ${desk}.`,
   ]);
+});
+
+/** An export's files as the server gets them: each path, and whether its bytes start as a PNG's do. */
+const exported = (result: TabResult) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.data, "base64").subarray(1, 4).toString() === "PNG"]);
+
+test("export builds an art node's files for a game, flat and named after their assets, with a line for each output built", async () => {
+  const board = await setup();
+  const source = `${SLIME}\nanim("blink", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))\nsheet("all", ["slime", "blink"])`;
+  const art = board.store.addArt({ title: "a slime", source });
+  const all = await call(board, "export", { node: art });
+  assert.deepEqual(read(all), { error: false, content: ["sprite slime 2x2\nanim blink 1x1 (2 frames, 250ms)\nsheet all 3x3 (3 frames)"] });
+  assert.deepEqual(exported(all), [
+    ["slime.png", true], ["blink.png", true], ["blink.json", false], ["blink.lua", false], ["all.png", true], ["all.json", false], ["all.lua", false],
+  ]);
+  const some = await call(board, "export", { node: art, assets: ["blink", "nope"] });
+  assert.deepEqual(read(some), { error: false, content: ["anim blink 1x1 (2 frames, 250ms)\nerror: unknown asset or sheet 'nope'"] });
+  assert.deepEqual(exported(some), [["blink.png", true], ["blink.json", false], ["blink.lua", false]]);
+});
+
+test("export refuses a node not on the board, a style, a node still working, and art that does not load, and builds no files", async () => {
+  const board = await setup("hang");
+  await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 0 });
+  const [busy] = nodeIds(board);
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const look = lastStyle(board);
+  const broken = board.store.addArt({ title: "broken", source: `sprite("slime", ` });
+  const refusals = await Promise.all([{ node: "gone" }, { node: look }, { node: busy }, { node: broken }].map((input) => call(board, "export", input)));
+  assert.deepEqual(refusals.map((r) => ({ ...read(r), files: r.files })), [
+    { error: true, content: ["Node gone is not on the board. Call read_board for the nodes it has."], files: undefined },
+    { error: true, content: [`Nothing was exported: style ${look} "Kairosoft" is a style, which has no art. Export an art node.`], files: undefined },
+    { error: true, content: [`Nothing was exported: art ${busy} "a slime" is still working. Call look with wait_seconds to wait for it, then export it.`], files: undefined },
+    { error: true, content: ["Nothing was exported: art.js did not load: art.js:1:17: Unexpected end of input"], files: undefined },
+  ]);
+  board.runs.stop(busy);
 });

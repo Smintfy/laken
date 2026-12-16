@@ -44,11 +44,11 @@ const read = ({ content, isError = false }: SteerResult) => {
   return { error: isError, content: content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)) };
 };
 
-test("the endpoint lists the ten tools with no tab open, and a call to the tab then says to open Laken", async () => {
+test("the endpoint lists the eleven tools with no tab open, and a call to the tab then says to open Laken", async () => {
   const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
   const listed = z.object({ tools: z.array(z.object({ name: z.string(), annotations: z.object({}).loose() })) });
   const { tools } = await rpc(handler, { method: "tools/list", params: {}, result: listed });
-  assert.deepEqual(tools.map((t) => t.name), ["read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show", "draw", "draw_guide"]);
+  assert.deepEqual(tools.map((t) => t.name), ["read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show", "draw", "export", "draw_guide"]);
   assert.deepEqual(tools.find((t) => t.name === "remove")?.annotations, { readOnlyHint: false, destructiveHint: true });
   assert.deepEqual(tools.find((t) => t.name === "draw_guide")?.annotations, { readOnlyHint: true });
   assert.deepEqual(read(await callTool(handler, "read_board", {})), {

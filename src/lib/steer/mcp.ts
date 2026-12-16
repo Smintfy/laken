@@ -30,7 +30,10 @@ const UNANSWERED: Record<Exclude<CallOutcome, { ok: true }>["reason"], (app: str
 };
 
 function toolResult(outcome: CallOutcome, app: string): CallToolResult {
-  if (outcome.ok) { return outcome.result; }
+  if (outcome.ok) {
+    const { content, isError } = outcome.result;
+    return isError === undefined ? { content } : { content, isError };
+  }
   return { content: [{ type: "text", text: UNANSWERED[outcome.reason](app) }], isError: true };
 }
 

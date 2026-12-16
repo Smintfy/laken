@@ -143,6 +143,20 @@ export const STEER_TOOLS = {
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  export: {
+    description:
+      "Write an art node's files into the user's game: into the folder the user set as LAKEN_EXPORT_DIR, or dir inside it. " +
+      "Files are named after their assets and sit side by side: a PNG for each sprite and scene; for each anim a strip of its " +
+      "frames as a PNG, with its frame data in .lua (a table the game loads with love.filesystem.load or require) and in .json " +
+      "(Aseprite style); each sheet the same way; layer PNGs and normal maps where the art makes them. A file of the same name " +
+      "is replaced. With assets, only those assets and sheets. Returns the paths written and any build errors.",
+    input: z.object({
+      node: node.describe("The art node to export, as read_board gives it."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Only these assets and sheets, by name, instead of every one the art exports."),
+      dir: z.string().optional().describe("A folder inside the export folder to write into, such as assets/sprites. It is made when missing."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
 
 export type SteerToolName = keyof typeof STEER_TOOLS;
@@ -169,6 +183,12 @@ export const steerResultSchema = z.object({
 });
 export type SteerResult = z.infer<typeof steerResultSchema>;
 
+/** What the tab answers: what the agent reads, and for export the files to write, in base64. The server writes them and never passes them on. */
+export const tabResultSchema = steerResultSchema.extend({
+  files: z.array(z.object({ path: z.string(), data: z.base64() })).optional(),
+});
+export type TabResult = z.infer<typeof tabResultSchema>;
+
 export const callIdSchema = z.uuid().brand<"CallId">();
 export type CallId = z.infer<typeof callIdSchema>;
 export const newCallId = (): CallId => callIdSchema.parse(crypto.randomUUID());
@@ -179,5 +199,5 @@ export type ToTab = { id: CallId; call: SteerCall };
 export const toTabSchema = z.object({ id: callIdSchema, call: z.unknown() });
 
 /** Tab to server, one POST each: what a call came to. */
-export const fromTabSchema = z.object({ id: callIdSchema, result: steerResultSchema });
+export const fromTabSchema = z.object({ id: callIdSchema, result: tabResultSchema });
 export type FromTab = z.infer<typeof fromTabSchema>;

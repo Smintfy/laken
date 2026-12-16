@@ -1,12 +1,12 @@
 // The tab's end of the wire: it runs each call the server sends against this page's projects and
 // posts back what came of it.
 import { parseCall, toTabSchema } from "./contract.ts";
-import type { FromTab, SteerCall, SteerResult } from "./contract.ts";
+import type { FromTab, SteerCall, TabResult } from "./contract.ts";
 import { steer } from "./steer.ts";
 import type { Desk } from "./steer.ts";
 
 /** What this tab makes of one call off the wire. */
-function answer(desk: Desk, raw: unknown): Promise<SteerResult> {
+function answer(desk: Desk, raw: unknown): Promise<TabResult> {
   let call: SteerCall;
   try {
     call = parseCall(raw);

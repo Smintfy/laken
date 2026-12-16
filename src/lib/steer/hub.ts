@@ -3,9 +3,9 @@
 // takes them again once the newest is gone. Each call goes down one stream once and is settled
 // once, so a prompt never runs twice. Server only.
 import { fromTabSchema, newCallId } from "./contract.ts";
-import type { CallId, SteerCall, SteerResult, ToTab } from "./contract.ts";
+import type { CallId, SteerCall, TabResult, ToTab } from "./contract.ts";
 
-export type CallOutcome = { ok: true; result: SteerResult } | { ok: false; reason: "no-tab" | "tab-lost" | "timeout" | "cancelled" };
+export type CallOutcome = { ok: true; result: TabResult } | { ok: false; reason: "no-tab" | "tab-lost" | "timeout" | "cancelled" };
 
 export interface HubTiming {
   /** How long a call waits for a tab to connect: long enough for a reload, or a board still loading. */

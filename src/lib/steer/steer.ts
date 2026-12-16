@@ -4,6 +4,7 @@
 import { ART_FILE } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered, previewAssets } from "../agent/execute.ts";
 import type { EditMiss, StudioHost } from "../agent/execute.ts";
+import { base64 } from "../agent/reference.ts";
 import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
@@ -15,8 +16,9 @@ import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
 import type { BoardStore } from "../board/store.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
+import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
-import type { SteerCall, SteerInput, SteerResult } from "./contract.ts";
+import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
 import { artHeader, artStatus, named, outline, plural, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
@@ -57,7 +59,7 @@ function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promi
 }
 
 /** Runs `work` on the node's studio once it has built, with a lease held only for that long. */
-async function withBuild<T>(board: Board, id: NodeId, work: (host: StudioHost, build: BuildState | null) => Promise<T>): Promise<T> {
+async function withBuild<T>(board: Board, id: NodeId, work: (studio: ArtStudio, build: BuildState | null) => Promise<T>): Promise<T> {
   const lease = board.studios.acquire(id);
   const { studio } = lease;
   try {
@@ -70,7 +72,7 @@ async function withBuild<T>(board: Board, id: NodeId, work: (host: StudioHost, b
       const stop = studio.subscribe(check);
       check();
     });
-    return await work(studio.host, studio.getSnapshot().build);
+    return await work(studio, studio.getSnapshot().build);
   } finally {
     lease.release();
   }
@@ -89,7 +91,7 @@ function buildLines(build: BuildState | null): Array<string> {
 async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
   const status = artStatus(node, board.runs.getSnapshot().get(node.id));
   if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
-  return withBuild(board, node.id, async (host, build) => {
+  return withBuild(board, node.id, async ({ host }, build) => {
     // A node never built before has just built here, after the node was read.
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
     const shown = await shownAssets(host, build, want);
@@ -239,7 +241,7 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const drawn = named(store.getSnapshot().doc.nodes[id]);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
   // Applied once the node has built, so the build report names what changed from the art the node had.
-  const content = await withBuild(board, id, async (host): Promise<Content> => {
+  const content = await withBuild(board, id, async ({ host }): Promise<Content> => {
     const state = await host.applySource(next.source);
     const shown = state.status === "loaded" ? await shownAssets(host, state, { assets: input.assets, source: false }) : { blocks: [], notes: [] };
     return [text([done, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
@@ -248,7 +250,25 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   return { content };
 }
 
-async function run(desk: Desk, call: SteerCall): Promise<SteerResult> {
+/** An art node's game files, built in this tab, for the server to write: art files run only here, never on the server. */
+async function exportArt(board: Board, input: SteerInput<"export">): Promise<TabResult> {
+  const { doc } = board.store.getSnapshot();
+  const refused = missing(doc, [input.node]);
+  if (refused) { return refused; }
+  const node = doc.nodes[input.node];
+  if (node.kind === "style") { return refuse(`Nothing was exported: ${named(node)} is a style, which has no art. Export an art node.`); }
+  if (working(board.runs.getSnapshot(), node.id)) { return refuse(`Nothing was exported: ${named(node)} is still working. Call look with wait_seconds to wait for it, then export it.`); }
+  return withBuild(board, node.id, async (studio, build): Promise<TabResult> => {
+    if (build?.status !== "loaded") { return refuse(`Nothing was exported: ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`); }
+    const out = await studio.exportFiles(input.assets);
+    return {
+      content: [text([...out.lines, ...out.errors.map((e) => `error: ${e.message}`)])],
+      files: out.files.map((f) => ({ path: f.path, data: base64(f.bytes) })),
+    };
+  });
+}
+
+async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
   const board = await loaded(desk.projects.current());
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
@@ -345,13 +365,16 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerResult> {
     case "draw":
       return draw(board, call.input);
 
+    case "export":
+      return exportArt(board, call.input);
+
     default:
       return call satisfies never;
   }
 }
 
 /** Runs `call` on the open project's board. Never throws: a call the board refuses is an error result that says why. */
-export async function steer(desk: Desk, call: SteerCall): Promise<SteerResult> {
+export async function steer(desk: Desk, call: SteerCall): Promise<TabResult> {
   try {
     return await run(desk, call);
   } catch (error) {
