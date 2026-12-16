@@ -99,6 +99,8 @@ test("a recolor that names no assets changes the pal() entries that set the key,
   const source = `pal({ k: "#000000", s: "#FFCCAA" })\nsprite("a", "ks")\npal({ k: 0 })\nsprite("b", "k")`;
   assert.deepEqual(engine.retouch(source, [{ op: "recolor", from: "k", to: "#112233" }]), { source: source.replace(`k: "#000000"`, `k: "#112233"`).replace("k: 0", `k: "#112233"`) });
   assert.deepEqual(engine.retouch(source, [{ op: "recolor", from: "#ffccaa", to: "#aabbcc" }]), { source: source.replace(`"#FFCCAA"`, `"#aabbcc"`) });
+  const computed = `const k = "s"\npal({ k: "#000000", [k]: "#FFCCAA" })\nsprite("a", "ks")`;
+  assert.deepEqual(engine.retouch(computed, [{ op: "recolor", from: "k", to: "#112233" }]), { source: computed.replace(`k: "#000000"`, `k: "#112233"`) });
   assert.deepEqual(retouched([{ op: "recolor", from: "8", to: "#112233" }]), { problem: `op 1 (recolor): no pal() entry of the art file sets "8". Name the assets to recolor instead.` });
   assert.deepEqual(retouched([{ op: "recolor", from: "k", to: "s" }]), { problem: `op 1 (recolor): a recolor without assets changes the pal() entry, so give to as "#rrggbb".` });
   assert.deepEqual(retouched([{ op: "recolor", from: "k", to: "#123456", frames: [0] }]), {
