@@ -7,10 +7,9 @@ import { newNodeId } from "./doc.ts";
 import type { NodeId, Position, SlotName, Viewport } from "./doc.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import type { Prompt, Run, Runs } from "./runs.ts";
-import { FIRST_SIGHT } from "./store.ts";
 import type { Actor, Asker, BoardStore, Committed, StoreSnapshot } from "./store.ts";
 import type { Studios } from "./studios.ts";
-import { BOARD_VIEW, sameView, surviving, viewAfter } from "./view.ts";
+import { BOARD_VIEW, FIRST_SIGHT, sameView, surviving, viewAfter } from "./view.ts";
 import type { BoardView, Intent } from "./view.ts";
 
 export interface BoardSnapshot extends StoreSnapshot {

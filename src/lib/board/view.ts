@@ -1,7 +1,8 @@
 // What one viewer looks at on a board, and how a change to the board moves it. Each tab has a view
 // of its own, and so does an outside agent; a change says what it made, and every viewer applies
 // these same rules to its own view.
-import type { NodeId, NodeKind } from "./doc.ts";
+import { NODE_SIZE } from "./doc.ts";
+import type { NodeId, NodeKind, Position } from "./doc.ts";
 
 /**
  * Only an art node opens: the focus view is its studio. On the board any number of nodes are
@@ -11,6 +12,9 @@ import type { NodeId, NodeKind } from "./doc.ts";
 export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
 export const BOARD_VIEW: BoardView = { mode: "board", selected: [] };
+
+/** Until the board is measured, a new root goes at the origin. */
+export const FIRST_SIGHT: Position = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
 
 /** What a view needs of a board: which nodes are on it, and of what kind. */
 type Nodes = { nodes: Readonly<Record<NodeId, { kind: NodeKind }>> };

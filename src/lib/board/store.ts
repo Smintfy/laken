@@ -6,7 +6,7 @@
 import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
+import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
@@ -16,7 +16,7 @@ import type { BoardAction, SlotAction } from "./reduce.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
-import { BOARD_VIEW } from "./view.ts";
+import { BOARD_VIEW, FIRST_SIGHT } from "./view.ts";
 import type { BoardView, Intent } from "./view.ts";
 
 /** Who changes a board: a tab, an outside agent, or the server itself (a model's run, a build). */
@@ -26,8 +26,6 @@ function actorKey(by: Actor): string {
   return by.kind === "tab" ? `tab:${by.session}` : by.kind;
 }
 
-/** Until the board is measured, a new root goes at the origin. */
-export const FIRST_SIGHT: Position = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
 
 /**
  * Who asks for a change, what they were looking at, which undo goes back to, and the board point
