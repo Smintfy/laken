@@ -144,29 +144,22 @@ async function showAssets(client: EngineClientApi, source: string, names: Readon
 
 const imageBlocks = (image: ViewImage): Content => [text([image.caption]), { type: "image", mimeType: "image/png", data: base64(image.png) }];
 
-/** Each asset as palette keys, one after another (the engine answers one call at a time): every frame, or the frames asked for. */
+/** Each asset as palette keys: every frame, or the frames asked for. */
 async function dumps(client: EngineClientApi, source: string, names: ReadonlyArray<string>, { frames, region }: ViewOptions): Promise<{ blocks: Content; notes: Array<string> }> {
-  const shown: { blocks: Content; notes: Array<string> } = { blocks: [], notes: [] };
   const engine = { ascii: (name: string, frame?: number, cut?: Rect) => client.ascii(source, name, frame, cut) };
-  for (const name of names) {
-    for (const frame of frames ?? [undefined]) {
-      const dump = await asciiDump(engine, name, { frame, region });
-      if (dump.ok) { shown.blocks.push(text([`${name}, as palette keys:`, dump.text])); } else { shown.notes.push(`Could not print '${name}': ${dump.error}`); }
-    }
-  }
-  return shown;
+  const asked = names.flatMap((name) => (frames ?? [undefined]).map((frame) => ({ name, frame })));
+  const printed = await Promise.all(asked.map(async ({ name, frame }) => ({ name, dump: await asciiDump(engine, name, { frame, region }) })));
+  return {
+    blocks: printed.flatMap(({ name, dump }) => (dump.ok ? [text([`${name}, as palette keys:`, dump.text])] : [])),
+    notes: printed.flatMap(({ name, dump }) => (dump.ok ? [] : [`Could not print '${name}': ${dump.error}`])),
+  };
 }
 
 /** Each asset's stats as one JSON line. */
 async function stats(client: EngineClientApi, source: string, names: ReadonlyArray<string>, frames: Array<number> | undefined): Promise<{ blocks: Content; notes: Array<string> }> {
-  const lines: Array<string> = [], notes: Array<string> = [];
-  for (const name of names) {
-    try {
-      lines.push(JSON.stringify(await client.stats(source, name, frames)));
-    } catch (error) {
-      notes.push(`Could not count '${name}': ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
+  const counted = await Promise.allSettled(names.map((name) => client.stats(source, name, frames)));
+  const lines = counted.flatMap((c) => (c.status === "fulfilled" ? [JSON.stringify(c.value)] : []));
+  const notes = counted.flatMap((c, i) => (c.status === "rejected" ? [`Could not count '${names[i]}': ${c.reason instanceof Error ? c.reason.message : String(c.reason)}`] : []));
   return { blocks: lines.length > 0 ? [text(lines)] : [], notes };
 }
 
