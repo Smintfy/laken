@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2, Upload } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AlertDialog,
@@ -14,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { download } from "@/components/download";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +32,9 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
+import { decodeProject, encodeProject, projectFileName } from "@/lib/board/project-file";
 import type { OpenProjects } from "@/lib/board/projects";
+import { storedBoard } from "@/lib/board/storage";
 import { getBoard, getProjects } from "./use-board";
 
 const THEMES = [
@@ -46,10 +50,34 @@ function newProject() {
   });
 }
 
+/** Downloads the open project as a file, as it is in the page: what is not saved yet is in it too. */
+function exportProject() {
+  const { doc, viewport } = getBoard().store.getSnapshot();
+  download(new Blob([encodeProject(storedBoard({ doc, viewport }))], { type: "application/json" }), projectFileName(doc.title, new Date()));
+}
+
+/** Makes the project in `file` a new project and opens it, or says why it could not. A file refused writes nothing. */
+async function importProject(file: File) {
+  const refused = (description: string) => toast.error(`Could not import ${file.name}`, { description });
+  try {
+    const read = decodeProject(await file.text());
+    if (!read.ok) {
+      refused(read.error);
+      return;
+    }
+    await getProjects().import(read.board);
+  } catch (error) {
+    // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
+    console.error("[projects] importing a project failed", error);
+    refused("It could not be read, or saved in this browser.");
+  }
+}
+
 /** The open project's title, renamed in place, with the menu of every project at its end. It reads as text until hovered or focused. */
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
   const input = useRef<HTMLInputElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   // Rename closes the menu into the title, so the menu sends focus nowhere when it is gone.
   const renaming = useRef(false);
   const [deleting, setDeleting] = useState(false);
@@ -116,6 +144,14 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
                   <Pencil />
                   Rename
                 </DropdownMenuItem>
+                <DropdownMenuItem data-testid="project-export" onClick={exportProject}>
+                  <Download />
+                  Export project…
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={() => file.current?.click()}>
+                  <Upload />
+                  Import project…
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"
                   data-testid="project-delete"
@@ -147,6 +183,19 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           </DropdownMenu>
         </InputGroupAddon>
       </InputGroup>
+      {/* Outside the menu, which is gone by the time a file is picked. */}
+      <input
+        ref={file}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        data-testid="project-import-input"
+        onChange={(event) => {
+          const picked = event.target.files?.[0];
+          event.target.value = "";
+          if (picked) { void importProject(picked); }
+        }}
+      />
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
