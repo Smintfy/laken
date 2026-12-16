@@ -32,7 +32,6 @@ import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
-import { cn } from "@/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
@@ -136,6 +135,13 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const [tool, setTool] = useState<BoardTool>("select");
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
+  const storageAlert = problem !== null && (
+    <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg shadow-island">
+      <TriangleAlert />
+      <AlertTitle>{problem.title}</AlertTitle>
+      <AlertDescription>{problem.text}</AlertDescription>
+    </Alert>
+  );
 
   function toggleInPrompt(id: NodeId) {
     const current = store.getSnapshot();
@@ -152,6 +158,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
             historyOpen={historyOpen}
             onHistoryOpenChange={setHistoryOpen}
             dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
+            alert={storageAlert}
           />
         ) : (
           <main className="relative min-w-0 flex-1">
@@ -165,17 +172,11 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
             <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
               <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
             </div>
+            {storageAlert && (
+              // Under the islands, so a narrow window does not cover the project menu.
+              <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+            )}
           </main>
-        )}
-        {problem !== null && (
-          // Under the open node's islands, which take the top of the window there.
-          <div className={cn("pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4", view.mode === "focus" ? "top-17" : "top-4")}>
-            <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg shadow-island">
-              <TriangleAlert />
-              <AlertTitle>{problem.title}</AlertTitle>
-              <AlertDescription>{problem.text}</AlertDescription>
-            </Alert>
-          </div>
         )}
       </div>
     </TooltipProvider>

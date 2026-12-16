@@ -272,8 +272,8 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         minZoom={0.1}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
-        {/* Placed by style: the library's own margin would win over a class. */}
-        <Panel position="bottom-left" style={{ margin: 16 }}>
+        {/* Top right, where a narrow window's composer cannot cover it. Placed by style: the library's own margin would win over a class. */}
+        <Panel position="top-right" style={{ margin: 16 }}>
           <ZoomIsland />
         </Panel>
         <SelectionToolbar />
@@ -289,17 +289,17 @@ function ZoomIsland() {
   const { zoom } = useViewport();
   return (
     <Island>
-      <Hint label="Zoom out" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
+      <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
         <Minus className="size-3.5" />
       </Hint>
       <span className="w-11 text-center font-mono text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
         {Math.round(zoom * 100)}%
       </span>
-      <Hint label="Zoom in" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
+      <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
         <Plus className="size-3.5" />
       </Hint>
       <IslandSeparator />
-      <Hint label="Fit to view" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
+      <Hint label="Fit to view" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
         <Scan className="size-3.5" />
       </Hint>
     </Island>

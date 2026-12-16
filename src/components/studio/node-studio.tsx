@@ -24,7 +24,7 @@ import type { ExportTarget } from "./export-menu";
 import { NodeHistory } from "./node-history";
 import { Notice } from "./notice";
 import { StageEmpty } from "./stage-empty";
-import { StageStatus } from "./stage-status";
+import { StageError, StageStatus } from "./stage-status";
 import { Transport } from "./transport";
 import type { Display } from "./transport";
 import { usePlayback } from "./use-playback";
@@ -48,6 +48,8 @@ type NodeStudioProps = {
   onHistoryOpenChange: (open: boolean) => void;
   /** The composer, floating over the bottom of the stage. */
   dock: ReactNode;
+  /** A problem with the whole board, shown above the stage's own messages. */
+  alert: ReactNode;
 };
 
 /** One art node, open: its replay stage or code, its history and assets, a composer, and a way back to the board. */
@@ -56,7 +58,7 @@ export function NodeStudio({ id, ...rest }: NodeStudioProps) {
   return studio === null ? null : <OpenNode id={id} studio={studio} {...rest} />;
 }
 
-function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeStudioProps & { studio: ArtStudio }) {
+function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }: NodeStudioProps & { studio: ArtStudio }) {
   const { store } = getBoard();
   const node = useBoardSnapshot().doc.nodes[id];
   const state = useStudioSnapshot(studio);
@@ -169,7 +171,11 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
           panelOpen={panelOpen}
           onPanelOpenChange={setPanelOpen}
         />
-        {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
+        <div className="pointer-events-none absolute inset-x-4 top-17 z-10 flex flex-col items-center gap-2">
+          {alert}
+          {mode === "canvas" && <StageError build={build} info={info} />}
+          {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
+        </div>
         <div ref={controls} className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4">
           {mode === "canvas" && payload !== null && (
             <Transport
@@ -253,7 +259,7 @@ function CanvasMode({ playback, stageView, display, hover, onHover, snapshot, in
         onPan={stageView.pan}
         onZoom={stageView.zoom}
       />
-      <StageStatus build={snapshot.build} info={info} building={snapshot.building} />
+      <StageStatus build={snapshot.build} building={snapshot.building} />
       {empty && <StageEmpty />}
     </>
   );
