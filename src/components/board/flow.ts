@@ -6,7 +6,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, StyleData } from "../../lib/board/doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, StyleData } from "../../lib/board/doc.ts";
+import { inputSpec, outputSpec } from "../../lib/board/graph.ts";
 
 /** What every card shows besides its node: whether the next prompt brings it in, and the ports an edge uses, which are the only ones drawn. */
 type CardData = { attached: boolean; wired: ReadonlyArray<string> };
@@ -14,6 +15,13 @@ type CardData = { attached: boolean; wired: ReadonlyArray<string> };
 export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
+
+/**
+ * An edge's wire: coloured by what it carries, dashed for art brought into a prompt rather than
+ * built on, and named by its input unless that is the fixed one, the lineage.
+ */
+export type WireData = { type: PortType; label: string | null; dashed: boolean };
+export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
 /** Matches `.react-flow__handle` in the library's stylesheet. */
 const HANDLE = 6;
@@ -57,13 +65,21 @@ function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFl
   }
 }
 
-function toFlowEdge(edge: Edge): FlowEdge {
+function wire(doc: BoardDoc, edge: Edge): WireData {
+  const type = outputSpec(doc.nodes[edge.from.node], edge.from.port)?.type ?? "art";
+  const lineage = inputSpec(doc.nodes[edge.to.node], edge.to.port)?.fixed === true;
+  return { type, label: lineage ? null : edge.to.port, dashed: !lineage && type === "art" };
+}
+
+function toFlowEdge(doc: BoardDoc, edge: Edge): WireFlowEdge {
   return {
     id: edge.id,
+    type: "wire",
     source: edge.from.node,
     sourceHandle: edge.from.port,
     target: edge.to.node,
     targetHandle: edge.to.port,
+    data: wire(doc, edge),
     selectable: false,
     deletable: false,
     focusable: false,
@@ -85,7 +101,8 @@ const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.lengt
 /** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
 export function createFlowMapping() {
   const nodes = new WeakMap<BoardNode, BoardFlowNode>();
-  const edges = new WeakMap<Edge, FlowEdge>();
+  // An edge's wire never changes: a node keeps its kind, so its ports keep their types.
+  const edges = new WeakMap<Edge, WireFlowEdge>();
   return {
     nodes(doc: BoardDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
       const wired = wiredPorts(doc);
@@ -102,11 +119,11 @@ export function createFlowMapping() {
         return flow;
       });
     },
-    edges(doc: BoardDoc): Array<FlowEdge> {
+    edges(doc: BoardDoc): Array<WireFlowEdge> {
       return doc.edges.map((edge) => {
         let flow = edges.get(edge);
         if (!flow) {
-          flow = toFlowEdge(edge);
+          flow = toFlowEdge(doc, edge);
           edges.set(edge, flow);
         }
         return flow;

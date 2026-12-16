@@ -5,8 +5,8 @@ import type { BoardDoc, BoardNode, Edge, InputSpec, NodeId, PortRef, Position } 
 
 const GAP = { x: 96, y: 96 } as const;
 
-const inputSpec = (node: BoardNode, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
-const outputSpec = (node: BoardNode, port: string) => KINDS[node.kind].outputs.find((o) => o.id === port);
+export const inputSpec = (node: BoardNode, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
+export const outputSpec = (node: BoardNode, port: string) => KINDS[node.kind].outputs.find((o) => o.id === port);
 
 /** The edge into a node's fixed input, which makes it part of a lineage. */
 function intoFixed(doc: BoardDoc, edge: Edge): boolean {

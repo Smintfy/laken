@@ -27,7 +27,7 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     ariaLabel: "a",
   });
   assert.deepEqual(mapping.edges(doc), [
-    { id: "a->b", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", selectable: false, deletable: false, focusable: false },
+    { id: "a->b", type: "wire", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", data: { type: "art", label: null, dashed: false }, selectable: false, deletable: false, focusable: false },
   ]);
 });
 
@@ -48,7 +48,15 @@ test("a style becomes a style flow node with its one output, and its edge into a
     ariaLabel: "look",
   });
   assert.deepEqual(mapping.edges(doc), [
-    { id: "look~>chef", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", selectable: false, deletable: false, focusable: false },
+    { id: "look~>chef", type: "wire", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", data: { type: "style", label: "style", dashed: false }, selectable: false, deletable: false, focusable: false },
+  ]);
+});
+
+test("a wire takes the colour of what it carries; art brought in is dashed, and every input but the lineage names its wire", () => {
+  const used = reduce(doc, { type: "edge/add", edge: usesEdge("c", "b") });
+  assert.deepEqual(createFlowMapping().edges(used).map((e) => [e.id, e.data]), [
+    ["a->b", { type: "art", label: null, dashed: false }],
+    ["c=>b", { type: "art", label: "uses", dashed: true }],
   ]);
 });
 

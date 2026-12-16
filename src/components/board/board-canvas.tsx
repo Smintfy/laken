@@ -1,12 +1,13 @@
 "use client";
 
-import { Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewportStore } from "@xyflow/react";
+import { Background, BackgroundVariant, Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
-import { Maximize, Minus, Plus } from "lucide-react";
+import { Minus, Plus, Scan } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { Hint } from "@/components/editor/hint";
+import { Island, IslandSeparator } from "@/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
@@ -15,15 +16,17 @@ import { activeNode } from "@/lib/board/store";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
-import type { BoardFlowNode } from "./flow";
+import type { BoardFlowNode, WireFlowEdge } from "./flow";
 import { revealViewport } from "./reveal";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
 import { boardToolForKey } from "./tools";
 import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
+import { WireEdge } from "./wire-edge";
 
 const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
+const edgeTypes = { wire: WireEdge };
 
 /** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
@@ -220,10 +223,11 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         if (event.key.startsWith("Arrow") && !event.repeat && !handlesOwnKeys(event.target)) { store.seal(); }
       }}
     >
-      <ReactFlow<BoardFlowNode>
+      <ReactFlow<BoardFlowNode, WireFlowEdge>
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={(event, node) => {
           const { kind, dragged } = gesture.current;
@@ -267,22 +271,37 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         fitViewOptions={FIT}
         minZoom={0.1}
       >
-        <Panel position="bottom-left">
-          <div className="flex flex-col gap-1">
-            <Hint label="Zoom in" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => void flow.zoomIn()} />}>
-              <Plus />
-            </Hint>
-            <Hint label="Zoom out" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => void flow.zoomOut()} />}>
-              <Minus />
-            </Hint>
-            <Hint label="Fit to view" side="right" render={<Button variant="outline" size="icon-sm" aria-label="Fit to view" onClick={() => void flow.fitView(FIT)} />}>
-              <Maximize />
-            </Hint>
-          </div>
+        <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
+        {/* Placed by style: the library's own margin would win over a class. */}
+        <Panel position="bottom-left" style={{ margin: 16 }}>
+          <ZoomIsland />
         </Panel>
         <SelectionToolbar />
       </ReactFlow>
       {empty && <BoardEmpty />}
     </div>
+  );
+}
+
+/** Zoom out, the zoom now, zoom in, and fit. */
+function ZoomIsland() {
+  const flow = useReactFlow();
+  const { zoom } = useViewport();
+  return (
+    <Island>
+      <Hint label="Zoom out" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
+        <Minus className="size-3.5" />
+      </Hint>
+      <span className="w-11 text-center font-mono text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
+        {Math.round(zoom * 100)}%
+      </span>
+      <Hint label="Zoom in" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
+        <Plus className="size-3.5" />
+      </Hint>
+      <IslandSeparator />
+      <Hint label="Fit to view" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
+        <Scan className="size-3.5" />
+      </Hint>
+    </Island>
   );
 }
