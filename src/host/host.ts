@@ -62,6 +62,37 @@ const closed = () => new Response(toWire({ error: "Laken's host is restarting." 
 /** An MCP stream that stays open for notifications, which a reload does not wait for. */
 const LISTEN = z.object({ method: z.literal("subscriptions/listen") });
 
+/**
+ * An event stream that `join` sends into until the request is aborted or the reader cancels,
+ * either of which may come before `join` is done.
+ */
+function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promise<() => void>): Response {
+  const encoder = new TextEncoder();
+  let leave: (() => void) | null = null;
+  let ended = false;
+  const stop = () => {
+    ended = true;
+    leave?.();
+    leave = null;
+  };
+  const body = new ReadableStream<Uint8Array>({
+    start: async (controller) => {
+      const end = () => {
+        stop();
+        try { controller.close(); } catch { /* cancelled */ }
+      };
+      leave = await join((text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)));
+      if (ended || signal.aborted) {
+        end();
+        return;
+      }
+      signal.addEventListener("abort", end, { once: true });
+    },
+    cancel: stop,
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+}
+
 export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
   const rooms = new Map<ProjectId, Promise<Room>>();
   const clips = new KeptClips();
@@ -221,29 +252,18 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const since = url.searchParams.get("epoch") === epoch ? z.coerce.number().int().nullable().catch(null).parse(url.searchParams.get("since")) : null;
     const opened = project === null ? null : await present(project);
     if (closing) { return closed(); }
-    const encoder = new TextEncoder();
-    let stop: (() => void) | undefined;
-    const body = new ReadableStream<Uint8Array>({
-      start: async (controller) => {
-        const send: Send = (text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`));
-        send(toWire({ type: "hello", wire: WIRE, epoch } satisfies LiveEvent));
-        await started;
-        send(toWire({ type: "projects", projects: projects(), working: working() } satisfies LiveEvent));
-        if (project !== null && opened === null) { send(toWire({ type: "gone" } satisfies LiveEvent)); }
-        const leave = opened?.join(since, send);
-        streams.add(send);
-        stop = () => {
-          leave?.();
-          streams.delete(send);
-        };
-        signal.addEventListener("abort", () => {
-          stop?.();
-          try { controller.close(); } catch { /* closed already */ }
-        });
-      },
-      cancel: () => stop?.(),
+    return events(signal, async (send) => {
+      send(toWire({ type: "hello", wire: WIRE, epoch } satisfies LiveEvent));
+      await started;
+      send(toWire({ type: "projects", projects: projects(), working: working() } satisfies LiveEvent));
+      if (project !== null && opened === null) { send(toWire({ type: "gone" } satisfies LiveEvent)); }
+      const leave = opened?.join(since, send);
+      streams.add(send);
+      return () => {
+        leave?.();
+        streams.delete(send);
+      };
     });
-    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
   }
 
   /** The stream of one node's turn, for the tab that shows its history. */
@@ -254,19 +274,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const opened = await present(project.data);
     if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project.data} is gone`, 404); }
-    const encoder = new TextEncoder();
-    let stop: (() => void) | undefined;
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        stop = opened.watch(node.data, (text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)));
-        signal.addEventListener("abort", () => {
-          stop?.();
-          try { controller.close(); } catch { /* closed already */ }
-        });
-      },
-      cancel: () => stop?.(),
-    });
-    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+    return events(signal, (send) => opened.watch(node.data, send));
   }
 
   async function ops(request: Request): Promise<Response> {

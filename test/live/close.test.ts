@@ -1,5 +1,5 @@
 // A host that closes, as it does when the code changes: no op it acked is lost, and a reload waits
-// for every answer in flight.
+// for every answer in flight. And a stream whose request ends before it opens ends too.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoard } from "../../src/lib/board/board.ts";
@@ -8,6 +8,7 @@ import { serverImages } from "../../src/lib/agent/server-images.ts";
 import { createHost } from "../../src/host/host.ts";
 import { CLOSING_HEADER } from "../../src/lib/host/protocol.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
+import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { AGENT, model, world } from "./world.ts";
 
@@ -74,5 +75,17 @@ test("a reload waits for an ask and an MCP tool call in flight, and for the tool
   assert.equal(await settled(host.idle()), false, "a tool call whose answer is unread holds the reload");
   assert.match(await call.text(), /"result"/);
   assert.equal(await settled(host.idle()), true, "the answer was read");
+  await host.close();
+});
+
+test("a stream whose request ends before the stream opens ends too, for the project's events and for a node's turn", async () => {
+  const { host, project } = await world();
+  for (const path of [`/stream?project=${project}`, `/turn?project=${project}&node=${newNodeId()}`]) {
+    const gone = new AbortController();
+    const answered = host.fetch(new Request(`http://laken.test${path}`, { signal: gone.signal }));
+    gone.abort();
+    const read = (await answered).text().then(() => "ended");
+    assert.equal(await Promise.race([read, pause(1000).then(() => "still open")]), "ended", path.split("?")[0]);
+  }
   await host.close();
 });
