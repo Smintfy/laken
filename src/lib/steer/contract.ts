@@ -32,6 +32,8 @@ const slotName = slotNameSchema.describe(
 );
 const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
+const frame = z.number().int().min(0);
+const region = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 /** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
@@ -101,17 +103,38 @@ export const STEER_TOOLS = {
         "layers, opaque bbox, transparent and partly transparent pixels, each color with its key and count, and for an animated " +
         "asset its durations and each frame's bbox and the pixels changed from the frame before.",
       ),
-      frames: z.array(z.number().int().min(0)).min(1).max(MAX_LOOK_FRAMES).optional().describe("Frames of each animated asset to show, 0-based, instead of the frames chosen for you."),
+      frames: z.array(frame).min(1).max(MAX_LOOK_FRAMES).optional().describe("Frames of each animated asset to show, 0-based, instead of the frames chosen for you."),
       layout: z.enum(["strip", "grid", "sheet"]).optional().describe(
         "For images. strip: an image per asset, its frames in a row. grid: frames wrapped in rows, so more fit larger. Left out, " +
         "whichever of the two draws them larger. sheet: one labelled image of every asset of every node named, a row each: a " +
         "contact sheet of directions or variations.",
       ),
-      region: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]).optional()
-        .describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
+      region: region.optional().describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
       rulers: z.boolean().optional().describe("Number the art pixels along each image's top and left. True when left out."),
       onion: z.boolean().optional().describe("Show each frame over a faint red ghost of the frame before it, to see what moved."),
       source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  compare: {
+    description:
+      "Compare art, as built: two nodes, two assets, or two frames. Answers in JSON lines: first both nodes with their rev, how many " +
+      "pairs were compared and differ, and assets only one node has; then a line per pair, with each side's size and frame count, " +
+      "the pixels that differ and their bbox, each frame that differs, and the colors B adds and drops, with key and count. Then " +
+      "one image of the pairs that differ, a row each: A, B, and B faded with every pixel that differs from A in magenta. An " +
+      "animated asset is compared frame by frame, and its row shows the frame that differs most.",
+    input: z.object({
+      a: z.object({
+        node,
+        asset: z.string().min(1).optional().describe("Left out, every asset both nodes have."),
+        frame: frame.optional().describe("Left out, every frame."),
+      }),
+      b: z.object({
+        node: node.optional().describe("A's node when left out."),
+        asset: z.string().min(1).optional().describe("A's asset when left out."),
+        frame: frame.optional().describe("A's frame when left out."),
+      }),
+      region: region.optional().describe("Only this rectangle, [x, y, w, h] in art pixels. The image zooms in on it."),
     }),
     annotations: { readOnlyHint: true },
   },

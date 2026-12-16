@@ -299,6 +299,58 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
 }
 
 /** An art node's game files, built in this tab, for the server to write: art files run only here, never on the server. */
+const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
+
+/** Compares the assets of one or two art nodes as each last built: JSON lines, then one image of the pairs that differ. */
+async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<TabResult> {
+  if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
+  const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame };
+  if (b.node === a.node && b.asset === a.asset && b.frame === a.frame) { return refuse("A and B are the same art. Give B another node, asset or frame."); }
+  const { doc } = board.store.getSnapshot();
+  const refused = missing(doc, [a.node, b.node]);
+  if (refused) { return refused; }
+  for (const id of new Set([a.node, b.node])) {
+    const node = doc.nodes[id];
+    if (node.kind === "style") { return refuse(`${named(node)} is a style, which has no art. Compare art nodes.`); }
+    if (working(board.runs.getSnapshot(), id)) { return refuse(`${named(node)} is still working. Call look with wait_seconds to wait for it.`); }
+  }
+  const [sa, sb] = await Promise.all([a.node, b.node].map((id) => withBuild(board, id, async (studio, build) => ({ id, source: studio.builtSource(), build, rev: revOf(studio.host.getSource()) }))));
+  const art = (side: typeof sa) => (side.source !== null && side.build?.status === "loaded" ? { source: side.source, names: side.build.assets.map((asset) => asset.name) } : null);
+  const inA = art(sa), inB = art(sb);
+  if (inA === null || inB === null) {
+    const side = inA === null ? sa : sb;
+    return refuse(`${named(doc.nodes[side.id])} has no art to compare. ${buildLines(side.build).join(" ") || `${ART_FILE} has not built.`}`);
+  }
+  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : inA.names.filter((n) => inB.names.includes(n)).map((n) => [n, n]);
+  const onlyA = a.asset === undefined ? inA.names.filter((n) => !inB.names.includes(n)) : [];
+  const onlyB = a.asset === undefined ? inB.names.filter((n) => !inA.names.includes(n)) : [];
+  const label = (side: "A" | "B", name: string) => (names.length === 1 ? side : `${side} ${name}`);
+  const { pairs, image } = await board.client.compare(names.map(([na, nb]) => ({
+    a: { source: inA.source, name: na, label: label("A", na), ...at(a.frame) },
+    b: { source: inB.source, name: nb, label: label("B", nb), ...at(b.frame) },
+  })), region);
+  const same = names.flatMap(([na, nb], i) => { const p = pairs[i]; return "error" in p || p.changed > 0 ? [] : [na === nb ? na : `${na}/${nb}`]; });
+  const differ = pairs.filter((p) => !("error" in p) && p.changed > 0).length;
+  const shown = pairs.filter((p) => !("error" in p) && p.shown).length;
+  // A line for each pair that differs or could not be compared; the header names the pairs that match.
+  const lines = pairs.flatMap((p, i) => {
+    const [na, nb] = names[i];
+    if ("error" in p) { return [JSON.stringify({ a: { asset: na }, b: { asset: nb }, error: p.error })]; }
+    if (p.changed === 0) { return []; }
+    const { a: da, b: db, ...rest } = p;
+    return [JSON.stringify({ a: { asset: na, ...at(a.frame), ...da }, b: { asset: nb, ...at(b.frame), ...db }, ...rest })];
+  });
+  const header = {
+    a: { node: sa.id, rev: sa.rev }, b: { node: sb.id, rev: sb.rev }, compared: names.length, differ,
+    ...(same.length > 0 && { same }), ...(onlyA.length > 0 && { onlyA }), ...(onlyB.length > 0 && { onlyB }),
+  };
+  const notes = [
+    ...(names.length === 0 ? ["The two nodes have no asset of the same name. Name A's asset and B's."] : []),
+    ...(differ > shown && image !== null ? [`${differ - shown} more pairs differ than the image shows. Name an asset to see one.`] : []),
+  ];
+  return { content: [text([JSON.stringify(header), ...lines, ...notes]), ...(image ? imageBlocks(image) : [])] };
+}
+
 async function exportArt(board: Board, input: SteerInput<"export">): Promise<TabResult> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [input.node]);
@@ -484,6 +536,9 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "draw":
       return draw(board, call.input);
+
+    case "compare":
+      return compareArt(board, call.input);
 
     case "export":
       return exportArt(board, call.input);

@@ -7,6 +7,7 @@ import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
 import { TRANSPARENT } from "../core/color.ts";
 import { change, colorCounts, colorUses, keyFrames, opaqueBox, union } from "../core/inspect.ts";
+import type { Pictures } from "../core/inspect.ts";
 import { ascii, onion, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
 import type { Tile } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
@@ -25,7 +26,7 @@ export const PREVIEW_TARGET_SIDE = 1568;
 const PREVIEW_MAX_SIDE = 2000;
 const PREVIEW_MAX_FRAMES = 8;
 /** A preview of a region is a zoom, so it may go past previewScale's usual most to show single pixels large. */
-const ZOOM_MAX_SCALE = 32;
+export const ZOOM_MAX_SCALE = 32;
 /** Colors stats lists before it only counts the rest. */
 const MAX_STATS_COLORS = 48;
 /** An anim this long or shorter has each of its frames listed by stats; a longer one its key frames. */
@@ -33,7 +34,7 @@ const MAX_STATS_FRAMES = 64;
 const KEY_FRAMES = 16;
 
 /** The whole pixels of a w x h image that `region` covers. Throws when it covers none. */
-function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
+export function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
   const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
   const x1 = Math.min(iw, x0 + Math.max(0, Math.floor(w))), y1 = Math.min(ih, y0 + Math.max(0, Math.floor(h)));
   if (x1 <= x0 || y1 <= y0) { throw new ArtError(`region [${x}, ${y}, ${w}, ${h}] is outside the ${iw}x${ih} image`); }
@@ -52,6 +53,12 @@ function cropAscii(text: string, img: Img, region: Rect): string {
   // A row's margin is its number padded to 3 and a space, so rows from 1000 on have a wider one.
   const rows = lines.slice(rulers + y0, rulers + y1).map((line, i) => cut(line, String(y0 + i).padStart(3).length + 1));
   return [`region x ${x0}..${x1 - 1}, y ${y0}..${y1 - 1}`, ...lines.slice(0, rulers).map((line) => cut(line, 4)), ...rows].join("\n");
+}
+
+/** Throws unless `frame` is one of the `n` frames of `name`, or 0 of a still asset. */
+function frameCheck(name: string, n: number, frame: number): void {
+  if (frame < Math.max(1, n)) { return; }
+  throw new ArtError(n > 0 ? `'${name}' has frames 0 to ${n - 1}, not ${frame}` : `'${name}' is not animated, so it has no frame ${frame}`);
 }
 
 export function errInfo(e: unknown): ErrInfo {
@@ -247,6 +254,16 @@ export class Session {
     return stats;
   }
 
+  /** What a comparison looks at in `name`: the frame asked for, else every frame of an animated asset, else its one image. */
+  pictures(name: string, frame?: number): Pictures {
+    const { b, def, frames } = this.loop(name);
+    if (frame !== undefined) {
+      frameCheck(name, frames.length, frame);
+      return { images: [frames[frame]?.img ?? b.img], pal: def.pal };
+    }
+    return frames.length > 0 ? { images: frames.map((f) => f.img), pal: def.pal, frames: frames.length } : { images: [b.img], pal: def.pal };
+  }
+
   /**
    * The tiles that show `name` for view: its one image, or the frames asked for, else every frame
    * up to `most` and the key frames past that. A caption says what they are.
@@ -260,7 +277,7 @@ export class Session {
       throw new ArtError(`${cut ? `the region of '${name}'` : `'${name}'`} is ${cw}x${ch}, too large to show as one image (the limit is ${PREVIEW_MAX_SIDE} pixels a side)`);
     }
     const n = frames.length;
-    for (const f of asked ?? []) { if (f >= Math.max(1, n)) { throw new ArtError(n > 0 ? `'${name}' has frames 0 to ${n - 1}, not ${f}` : `'${name}' is not animated, so it has no frame ${f}`); } }
+    for (const f of asked ?? []) { frameCheck(name, n, f); }
     const picked = n === 0 ? [null] : (asked ?? keyFrames(frames.map((f) => f.img), most));
     const part = (img: Img) => (cut ? img.sub(cx, cy, cw, ch) : img);
     const tiles = picked.map((i): Tile => {

@@ -3,7 +3,7 @@
 // long animation differ most.
 import { TRANSPARENT, toHex } from "./color.ts";
 import type { Color } from "./color.ts";
-import type { Img } from "./image.ts";
+import { Img } from "./image.ts";
 import type { Palette } from "./palette.ts";
 
 /** A rectangle in art pixels: [x, y, w, h]. Null where there is nothing to bound. */
@@ -60,20 +60,71 @@ export interface Change {
   box: Box;
 }
 
-/** The pixels that differ between `a` and `b`, which must be the same size. */
+/** The pixels that differ between `a` and `b`, laid over each other from the top left: past one image's edge, its pixels are transparent. */
 export function change(a: Img, b: Img): Change {
   let count = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
-  const { w } = a, ad = a.data, bd = b.data;
-  for (let i = 0; i < ad.length; i++) {
-    if (ad[i] === bd[i]) { continue; }
-    count++;
-    const x = i % w, y = (i - x) / w;
-    if (x < x0) { x0 = x; }
-    if (x > x1) { x1 = x; }
-    if (y < y0) { y0 = y; }
-    y1 = y;
+  const w = Math.max(a.w, b.w), h = Math.max(a.h, b.h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (pixel(a, x, y) === pixel(b, x, y)) { continue; }
+      count++;
+      if (x < x0) { x0 = x; }
+      if (x > x1) { x1 = x; }
+      if (y < y0) { y0 = y; }
+      y1 = y;
+    }
   }
   return { count, box: count === 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1] };
+}
+
+/** The pixel at x, y; transparent past the image's edge. */
+export const pixel = (img: Img, x: number, y: number): Color => (x < img.w && y < img.h ? img.data[y * img.w + x] : TRANSPARENT);
+
+/** What one side of a comparison holds: an asset's frames (or its one image), and the palette that names its colors. */
+export interface Pictures {
+  images: ReadonlyArray<Img>;
+  pal: Palette;
+  /** The frame count, when every frame of an animated asset is compared. */
+  frames?: number;
+}
+
+export interface FrameChange extends Change {
+  frame: number;
+}
+
+/** How `b` differs from `a`, frame by frame, and the colors one of them uses and the other does not. */
+export interface Difference {
+  each: Array<FrameChange>;
+  count: number;
+  box: Box;
+  added: Array<ColorUse>;
+  removed: Array<ColorUse>;
+  /** The frame that differs most: the first of them when several tie. */
+  most: number;
+}
+
+/**
+ * Compares two sides frame by frame. A side with one image is compared with every frame of the
+ * other; a frame only one side has is compared with nothing, so all its pixels count.
+ */
+export function difference(a: Pictures, b: Pictures): Difference {
+  const n = Math.max(a.images.length, b.images.length);
+  const each = Array.from({ length: n }, (_, i): FrameChange => ({ frame: i, ...change(frameOf(a, i), frameOf(b, i)) }));
+  const ca = colorCounts(a.images), cb = colorCounts(b.images);
+  return {
+    each, count: each.reduce((sum, e) => sum + e.count, 0), box: union(each.map((e) => e.box)),
+    added: colorUses(only(cb, ca), b.pal), removed: colorUses(only(ca, cb), a.pal),
+    most: each.reduce((best, e) => (e.count > each[best].count ? e.frame : best), 0),
+  };
+}
+
+/** The colors of `counts` that `other` lacks. */
+const only = (counts: Map<Color, number>, other: Map<Color, number>) => new Map([...counts].filter(([c]) => !other.has(c)));
+
+/** Frame `i` of a side: its one image when it has one, nothing past its last frame. */
+export function frameOf(side: Pictures, i: number): Img {
+  if (side.images.length === 1) { return side.images[0]; }
+  return side.images[i] ?? new Img(side.images[0].w, side.images[0].h);
 }
 
 function differing(a: Img, b: Img): number {

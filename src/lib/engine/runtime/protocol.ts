@@ -193,6 +193,47 @@ export interface ViewResult {
   notes: Array<string>;
 }
 
+/** One side of a comparison: an asset of one art file, at one frame or every frame. */
+export interface CompareSide {
+  source: string;
+  name: string;
+  frame?: number;
+  /** What its tile is labelled with, before any frame number. */
+  label: string;
+}
+
+export interface ComparePair {
+  a: CompareSide;
+  b: CompareSide;
+}
+
+/** How b differs from a, counted. Images of different sizes are laid over each other from the top left. */
+export interface PairDiff {
+  a: { size: [w: number, h: number]; frames?: number };
+  b: { size: [w: number, h: number]; frames?: number };
+  /** Pixels that differ, summed over the frames compared, and the box around all of them. */
+  changed: number;
+  bbox: Box;
+  /** When frames are compared one by one: the frames that differ (those that differ most past the limit), in order. */
+  each?: Array<{ frame: number; changed: number; bbox: Box }>;
+  moreFrames?: number;
+  /** Colors only b uses, counted in b, and colors only a uses, counted in a. */
+  added: Array<ColorUse>;
+  removed: Array<ColorUse>;
+  moreAdded?: number;
+  moreRemoved?: number;
+  /** Whether the image has a row for this pair, and for frames compared one by one, the frame it shows: the one that differs most. */
+  shown?: { frame?: number };
+}
+
+export interface CompareResult {
+  /** Each pair's difference in the order asked, or why it could not be compared. */
+  pairs: Array<PairDiff | { error: string }>;
+  /** A row for each pair that differs, up to a limit: a, b, and b again with the pixels that differ from a highlighted. Null when nothing differs. */
+  image: ViewImage | null;
+  notes: Array<string>;
+}
+
 /** What an art file defines, read without building anything: each asset and sheet by name, in definition order. */
 export interface Definition {
   name: string;
@@ -242,6 +283,8 @@ export interface EngineApi {
   stats(source: string, name: string, frames?: Array<number>): AssetStats;
   /** Previews of `parts` for an outside agent: frames as tiles with rulers and labels, one image per part or one sheet of all. */
   view(parts: Array<ViewPart>, options: ViewOptions): ViewResult;
+  /** How each pair's b differs from its a: counts, the box around the change and colors gained or lost, and one image of those that differ. */
+  compare(pairs: Array<ComparePair>, region?: Rect): CompareResult;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };

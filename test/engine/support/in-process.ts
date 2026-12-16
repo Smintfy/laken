@@ -35,6 +35,7 @@ export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
     preview: call("preview"),
     stats: call("stats"),
     view: call("view"),
+    compare: call("compare"),
     exportAsset: call("exportAsset"),
     exportAll: call("exportAll"),
     exportFiles: call("exportFiles"),

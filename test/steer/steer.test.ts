@@ -220,6 +220,55 @@ test("look shows the frames asked for, in a grid, with an onion skin or without 
   ]);
 });
 
+/** A compare answer as the agent parses it: its JSON lines, and the rest as `read` gives it. */
+const compared = (result: SteerResult) => {
+  const [lines, ...rest] = read(result).content;
+  return { lines: lines.split("\n").map((line) => (line.startsWith("{") ? z.looseObject({}).parse(JSON.parse(line)) : line)), rest };
+};
+
+const EDITED_WALK = WALK.replace(`frame(px(1, 0, "7"))`, `frame(px(1, 0, "c"))`).replace(`sprite("idle", "8.\\n.8")`, `sprite("rock", "8")`);
+
+test("compare two nodes pairs the assets they share, counts what differs frame by frame, and names the assets only one has", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const edited = board.store.addArt({ title: "a walk, recolored", source: EDITED_WALK });
+  const { lines, rest } = compared(await call(board, "compare", { a: { node: walk }, b: { node: edited } }));
+  assert.deepEqual(lines, [
+    { a: { node: walk, rev: revOf(WALK) }, b: { node: edited, rev: revOf(EDITED_WALK) }, compared: 1, differ: 1, onlyA: ["idle"], onlyB: ["rock"] },
+    {
+      a: { asset: "walk", size: [2, 2], frames: 3 }, b: { asset: "walk", size: [2, 2], frames: 3 }, changed: 1, bbox: [1, 0, 1, 1],
+      each: [{ frame: 1, changed: 1, bbox: [1, 0, 1, 1] }], added: [{ color: "#29adff", key: "c", count: 1 }], removed: [{ color: "#fff1e8", key: "7", count: 1 }], shown: { frame: 1 },
+    },
+  ]);
+  assert.deepEqual(rest, ["A, then B, then B again faded with every pixel that differs from A in magenta; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"]);
+});
+
+test("compare two frames of one asset, and art that matches, which has a line and no image", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const copy = board.store.addArt({ title: "the same walk", source: WALK });
+  const frames = compared(await call(board, "compare", { a: { node: walk, asset: "walk", frame: 0 }, b: { frame: 1 } }));
+  assert.deepEqual(frames.lines.slice(1), [{
+    a: { asset: "walk", frame: 0, size: [2, 2] }, b: { asset: "walk", frame: 1, size: [2, 2] }, changed: 1, bbox: [1, 0, 1, 1],
+    added: [{ color: "#fff1e8", key: "7", count: 1 }], removed: [], shown: {},
+  }]);
+  const same = compared(await call(board, "compare", { a: { node: walk }, b: { node: copy } }));
+  assert.deepEqual([same.lines, same.rest], [[{ a: { node: walk, rev: revOf(WALK) }, b: { node: copy, rev: revOf(WALK) }, compared: 2, differ: 0, same: ["walk", "idle"] }], []]);
+});
+
+test("compare refuses the same art twice, B's asset without A's, a style, a node not on the board, and art that does not load", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const broken = board.store.addArt({ title: "broken", source: `sprite(` });
+  const style = board.store.addStyle();
+  const refusal = async (input: object) => { const r = read(await call(board, "compare", input)); assert.equal(r.error, true); return r.content[0]; };
+  assert.equal(await refusal({ a: { node: walk }, b: {} }), "A and B are the same art. Give B another node, asset or frame.");
+  assert.equal(await refusal({ a: { node: walk }, b: { asset: "walk" } }), "Name A's asset too, or leave B's out to compare every asset both nodes have.");
+  assert.match(await refusal({ a: { node: walk }, b: { node: style } }), /is a style, which has no art\. Compare art nodes\.$/);
+  assert.match(await refusal({ a: { node: walk }, b: { node: "f0000000-0000-4000-8000-000000000000" } }), /is not on the board\. Call read_board/);
+  assert.match(await refusal({ a: { node: walk }, b: { node: broken } }), /^art \S+ "broken" has no art to compare\. art\.js did not load: /);
+});
+
 test("duplicate names each copy, and show points the user at nodes or opens one", async () => {
   const board = await setup();
   const desk = board.store.addArt({ title: "a desk", source: DESK });

@@ -3,6 +3,7 @@ import { TRANSPARENT, darken, pack } from "./color.ts";
 import type { Color } from "./color.ts";
 import { glyph, lineWidth } from "./font.ts";
 import { Img } from "./image.ts";
+import { pixel } from "./inspect.ts";
 import type { Palette } from "./palette.ts";
 
 const LIGHT = pack(0xe4, 0xe4, 0xe4), DARK = pack(0xc8, 0xc8, 0xc8);
@@ -134,6 +135,20 @@ export function onion(img: Img, under: Img, [ox, oy]: Point): Img {
     if (out.data[i] !== TRANSPARENT || below === TRANSPARENT || (below & 255) === 0) { continue; }
     const x = i % img.w, y = (i - x) / img.w;
     out.data[i] = mix((x + ox + y + oy) % 2 === 0 ? LIGHT : DARK, mix(below, GHOST, 0.5), 0.5);
+  }
+  return out;
+}
+
+const CHANGED = pack(0xff, 0x00, 0xff), FADED = pack(0xff, 0xff, 0xff);
+
+/** `b` faded toward white, with each pixel that differs from `a` in solid magenta; on a canvas both fit, laid from the top left. */
+export function changes(a: Img, b: Img): Img {
+  const out = new Img(Math.max(a.w, b.w), Math.max(a.h, b.h));
+  for (let y = 0; y < out.h; y++) {
+    for (let x = 0; x < out.w; x++) {
+      const before = pixel(a, x, y), after = pixel(b, x, y);
+      if (before !== after) { out.data[y * out.w + x] = CHANGED; } else if (after !== TRANSPARENT) { out.data[y * out.w + x] = mix(after, FADED, 0.7); }
+    }
   }
   return out;
 }

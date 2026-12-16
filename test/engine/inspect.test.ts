@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { pack, toHex } from "../../src/lib/engine/core/color.ts";
+import { Img } from "../../src/lib/engine/core/image.ts";
+import { changes } from "../../src/lib/engine/core/render.ts";
 import { Engine } from "../../src/lib/engine/runtime/engine.ts";
 import type { ViewOptions } from "../../src/lib/engine/runtime/protocol.ts";
 
@@ -81,4 +84,64 @@ test("view zooms into a region, can leave the rulers out, and an onion skin chan
   const skinned = view(["blink"], { frames: [2], onion: true }).images[0].png;
   assert.notDeepEqual(skinned, plain);
   assert.deepEqual(view(["dot"], { onion: true }).images[0].png, view(["dot"]).images[0].png);
+});
+
+const EDITED = ART
+  .replace(`pal({ k: "#000000", r: "#ff0000" })`, `pal({ k: "#000000", r: "#ff0000", g: "#00ff00" })`)
+  .replace(`px(1, 1, "k"), px(2, 1, "r")`, `px(1, 1, "r"), px(2, 1, "r"), px(0, 0, "g")`)
+  .replace(`frame(px(0, 0, "r"), px(2, 0, "r"))`, `frame(px(0, 0, "r"))`);
+const side = (source: string, name: string, label: string, frame?: number) => ({ source, name, label, ...(frame === undefined ? null : { frame }) });
+
+test("compare counts the pixels that differ, boxes them, lists colors gained and lost, and shows A, B and the change", () => {
+  const { pairs, image, notes } = engine.compare([{ a: side(ART, "dot", "A"), b: side(EDITED, "dot", "B") }]);
+  assert.deepEqual(pairs, [{
+    a: { size: [4, 3] }, b: { size: [4, 3] }, changed: 2, bbox: [0, 0, 2, 2],
+    added: [{ color: "#00ff00", key: "g", count: 1 }], removed: [{ color: "#000000", key: "k", count: 1 }], shown: {},
+  }]);
+  assert.deepEqual(notes, []);
+  assert.equal(image?.caption, "A, then B, then B again faded with every pixel that differs from A in magenta; shown at 16x, rulers in art pixels");
+  const same = engine.compare([{ a: side(ART, "dot", "A"), b: side(ART, "dot", "B") }]);
+  assert.deepEqual([same.pairs[0], same.image], [{ a: { size: [4, 3] }, b: { size: [4, 3] }, changed: 0, bbox: null, added: [], removed: [] }, null]);
+});
+
+test("compare takes two frames of one anim, or two anims frame by frame, and shows the frame that differs most", () => {
+  assert.deepEqual(engine.compare([{ a: side(ART, "blink", "A", 1), b: side(ART, "blink", "B", 3) }]).pairs, [{
+    a: { size: [3, 3] }, b: { size: [3, 3] }, changed: 3, bbox: [0, 0, 3, 1], added: [], removed: [], shown: {},
+  }]);
+  assert.deepEqual(engine.compare([{ a: side(ART, "blink", "A"), b: side(EDITED, "blink", "B") }]).pairs, [{
+    a: { size: [3, 3], frames: 4 }, b: { size: [3, 3], frames: 4 }, changed: 1, bbox: [2, 0, 1, 1],
+    each: [{ frame: 3, changed: 1, bbox: [2, 0, 1, 1] }], added: [], removed: [], shown: { frame: 3 },
+  }]);
+});
+
+test("compare lays images of different sizes over each other, a still against every frame, and says which pairs it could not compare", () => {
+  const { pairs } = engine.compare([
+    { a: side(ART, "dot", "A"), b: side(ART, "blink", "B") },
+    { a: side(ART, "dot", "A"), b: side(ART, "nope", "B") },
+    { a: side(ART, "dot", "A", 2), b: side(ART, "dot", "B") },
+  ]);
+  const [mixed, ...failed] = pairs;
+  assert.ok(!("error" in mixed));
+  assert.deepEqual([mixed.a, mixed.b, mixed.each?.map((e) => e.frame)], [{ size: [4, 3] }, { size: [3, 3], frames: 4 }, [0, 1, 2, 3]]);
+  assert.deepEqual(failed, [{ error: "unknown asset 'nope'" }, { error: "'dot' is not animated, so it has no frame 2" }]);
+});
+
+const dots = (region: [number, number, number, number]) => engine.compare([{ a: side(ART, "dot", "A"), b: side(EDITED, "dot", "B") }], region);
+
+test("compare of a region counts only the pixels inside it, boxed in the asset's own pixels, and zooms in on it", () => {
+  const corner = dots([1, 0, 3, 2]);
+  assert.deepEqual(corner.pairs.map((p) => ("error" in p ? p : [p.changed, p.bbox])), [[1, [1, 1, 1, 1]]]);
+  assert.equal(corner.image?.scale, 32);
+  assert.deepEqual([dots([2, 1, 2, 2]).pairs.map((p) => ("error" in p ? p : p.changed)), dots([2, 1, 2, 2]).image], [[0], null]);
+});
+
+test("the change tile marks each pixel that differs in magenta, fades the rest of B, and covers both sizes", () => {
+  const a = new Img(2, 1), b = new Img(3, 1);
+  a.set(0, 0, pack(0, 0, 0));
+  b.set(0, 0, pack(0, 0, 0));
+  b.set(1, 0, pack(0, 0, 0));
+  b.set(2, 0, pack(0, 0, 0));
+  const tile = changes(a, b);
+  assert.deepEqual([tile.w, tile.h], [3, 1]);
+  assert.deepEqual([0, 1, 2].map((x) => toHex(tile.get(x, 0))), ["#b2b2b2", "#ff00ff", "#ff00ff"]);
 });
