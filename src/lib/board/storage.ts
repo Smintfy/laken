@@ -210,10 +210,11 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);
     if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
-  doc = { ...doc, edges };
+  // The slots first, so a slot whose node goes with its lineage keeps a copy of its art.
+  doc = { ...doc, edges, slots: parseSlots(raw.slots, doc) };
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
-  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: parseSlots(raw.slots, doc), exportFolder: meta.exportFolder, viewport: meta.viewport };
+  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, viewport: meta.viewport };
 }
 
 /** The title a stored meta record gives its board, as parseBoard reads it. */

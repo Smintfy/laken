@@ -99,7 +99,7 @@ Each project has an Assets panel of named slots, one for each asset that your ga
 `export_slots` writes every filled slot, or only the slots that the agent names. It uses the same `LAKEN_EXPORT_DIR` as `export`.
 
 - **Folder.** Each project writes into its own export folder inside `LAKEN_EXPORT_DIR`, for example `assets/sprites`. Because each game has its own project, each game gets its own files. You set the export folder in the Assets panel. The agent can read it with `read_slots`, but it cannot change it. If you do not set a folder, the project writes into `LAKEN_EXPORT_DIR` itself.
-- **File names.** The files have the name of the slot. Slot names use the same characters as asset names and have at most 64 characters. Names that differ only in case count as one slot.
+- **File names.** The files have the name of the slot. Slot names are made of letters, digits, `_`, `-`, `.` and spaces, do not start with a dot, and have at most 64 characters. Names that differ only in case count as one slot.
 - **Slot and asset names that differ.** Laken writes the asset under the name of the slot. For example, a slot `worker_blink` that holds the animation `blink` writes `worker_blink.png`, `worker_blink.lua` and `worker_blink.json`. The image that these files point at, the tag and the frame names (`worker_blink_0`, `worker_blink_1`) also use the name of the slot. A sheet keeps the names of its frames and tags, because they are the names of its entries. Only its files take the name of the slot.
 
 Laken skips a slot that is empty, whose node is still drawing, or whose art does not build or no longer has that asset. The agent gets the reason for each slot that it skips, and the other slots are written.

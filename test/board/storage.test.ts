@@ -103,6 +103,16 @@ test("a node whose lineage points at a missing node is dropped, with everything 
   assert.deepEqual([board?.nodes.map((n) => n.id), board?.edges], [["a", "d"], [baseEdge("a", "d")]]);
 });
 
+test("a slot whose node is dropped with its lineage keeps a copy of that node's art", () => {
+  const board = parseBoard({
+    meta: { title: "t", edges: [baseEdge("gone", "b")], viewport: null },
+    nodes: [stored("b", { source: "sprite('desk', '1')" })],
+    turns: [],
+    slots: [{ name: "desk", fill: { node: "b", asset: "desk", kept: null } }],
+  });
+  assert.deepEqual([board?.nodes, board?.slots], [[], [{ name: "desk", fill: { node: "b", asset: "desk", kept: { title: "b", source: "sprite('desk', '1')", preview: null } } }]]);
+});
+
 test("a style and the edge into the piece drawn in it are written and read back; a style has no turn", () => {
   const look = { title: "Kairosoft", text: "16x16, black outline" };
   const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc: styled(look), viewport: null });
