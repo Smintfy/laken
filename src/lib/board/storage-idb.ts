@@ -1,5 +1,5 @@
 // The projects in IndexedDB: database `laken`, a meta record for each project under its id, and
-// the nodes and their turns apart from them, each tagged with its project and found by it. Which
+// the nodes, their turns and the slots apart from them, each tagged with its project and found by it. Which
 // project was open last is in localStorage. The tabs tell each other of a change to the list over a
 // BroadcastChannel. Every decision about what to write or trust is in storage.ts and projects.ts;
 // this file only moves records.
@@ -10,7 +10,7 @@ import { LEGACY_KEY, emptyBoard, legacyBoard, metaTitle, parseBoard, writesFor }
 import type { BoardWrites } from "./storage.ts";
 
 const DB = "laken";
-const STORES = ["meta", "nodes", "turns"];
+const STORES = ["meta", "nodes", "turns", "slots"];
 /** Where version 1, which kept one board, kept its meta record. */
 const BOARD_KEY = "board";
 const LAST_OPEN_KEY = "laken:project";
@@ -31,7 +31,7 @@ function committed(transaction: IDBTransaction): Promise<void> {
 }
 
 /** Queues `writes` to the board of `project` in `transaction`. */
-function put(transaction: IDBTransaction, project: ProjectId, { meta, nodes, turns, remove }: BoardWrites): void {
+function put(transaction: IDBTransaction, project: ProjectId, { meta, nodes, turns, remove, slots, unslot }: BoardWrites): void {
   if (meta) { transaction.objectStore("meta").put(meta, project); }
   for (const node of nodes) { transaction.objectStore("nodes").put({ ...node, project }); }
   for (const turn of turns) { transaction.objectStore("turns").put({ ...turn, project }); }
@@ -39,6 +39,8 @@ function put(transaction: IDBTransaction, project: ProjectId, { meta, nodes, tur
     transaction.objectStore("nodes").delete(id);
     transaction.objectStore("turns").delete(id);
   }
+  for (const slot of slots) { transaction.objectStore("slots").put({ ...slot, project }); }
+  for (const name of unslot) { transaction.objectStore("slots").delete([project, name]); }
 }
 
 /** Tags every record of `store` with `project`, then tells `done` whether there were any. */
@@ -81,18 +83,20 @@ function boardToProject(transaction: IDBTransaction): void {
 }
 
 function connect(events: ProjectsEvents): Promise<IDBDatabase> {
-  const request = indexedDB.open(DB, 2);
+  const request = indexedDB.open(DB, 3);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
     if (oldVersion === 0) {
       db.createObjectStore("meta");
       db.createObjectStore("nodes", { keyPath: "id" }).createIndex("project", "project");
       db.createObjectStore("turns", { keyPath: "id" }).createIndex("project", "project");
-      return;
+    } else if (oldVersion === 1) {
+      // Thrown, the upgrade is aborted and version 1 stays as it was.
+      if (request.transaction === null) { throw new Error("the upgrade has no transaction"); }
+      boardToProject(request.transaction);
     }
-    // Thrown, the upgrade is aborted and version 1 stays as it was.
-    if (request.transaction === null) { throw new Error("the upgrade has no transaction"); }
-    boardToProject(request.transaction);
+    // Version 3 keeps the Assets panel's slots, each under its project and name.
+    if (oldVersion < 3) { db.createObjectStore("slots", { keyPath: ["project", "name"] }).createIndex("project", "project"); }
   };
   // A tab on an older version keeps the database open at it. The upgrade goes on once that tab reloads or closes.
   request.onblocked = () => events.blocked();
@@ -138,24 +142,25 @@ export function idbProjects(): ProjectsStorage {
     },
     async remove(id) {
       const tx = (await db()).transaction(STORES, "readwrite");
-      const nodes = tx.objectStore("nodes");
-      const turns = tx.objectStore("turns");
       tx.objectStore("meta").delete(id);
-      const [nodeKeys, turnKeys] = await Promise.all([result(nodes.index("project").getAllKeys(id)), result(turns.index("project").getAllKeys(id))]);
-      for (const key of nodeKeys) { nodes.delete(key); }
-      for (const key of turnKeys) { turns.delete(key); }
+      const tagged = ["nodes", "turns", "slots"].map((name) => tx.objectStore(name));
+      const keys = await Promise.all(tagged.map((store) => result(store.index("project").getAllKeys(id))));
+      for (const [i, store] of tagged.entries()) {
+        for (const key of keys[i]) { store.delete(key); }
+      }
       await committed(tx);
       changed();
     },
     board: (id) => ({
       async load() {
         const tx = (await db()).transaction(STORES, "readonly");
-        const [meta, nodes, turns] = await Promise.all([
+        const [meta, nodes, turns, slots] = await Promise.all([
           result<unknown>(tx.objectStore("meta").get(id)),
           result<Array<unknown>>(tx.objectStore("nodes").index("project").getAll(id)),
           result<Array<unknown>>(tx.objectStore("turns").index("project").getAll(id)),
+          result<Array<unknown>>(tx.objectStore("slots").index("project").getAll(id)),
         ]);
-        return parseBoard({ meta, nodes, turns });
+        return parseBoard({ meta, nodes, turns, slots });
       },
       async write(writes) {
         const tx = (await db()).transaction(STORES, "readwrite");

@@ -72,7 +72,7 @@ export function decodeClip(text: string): Clip | null {
     const parsed = wire.safeParse(JSON.parse(text));
     if (!parsed.success) { return null; }
     const { edges, nodes, turns } = parsed.data;
-    board = parseBoard({ meta: { edges }, nodes, turns });
+    board = parseBoard({ meta: { edges }, nodes, turns, slots: [] });
   } catch {
     return null;
   }

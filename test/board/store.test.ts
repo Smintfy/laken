@@ -37,7 +37,7 @@ async function ready(stored: StoredBoard | null = null) {
 
 const preview = { asset: "cat", w: 1, h: 1, png: new Uint8Array([1]) };
 const saved: StoredBoard = {
-  title: "Cats", viewport: { x: 0, y: 0, zoom: 2 },
+  title: "Cats", viewport: { x: 0, y: 0, zoom: 2 }, slots: [], exportFolder: "",
   nodes: [
     { ...art("root", { source: "s", turn: [say("user", "draw")], unseen: true, preview, built: { assets: 1, errors: 0 } }) },
     art("kid", {}, { x: 336, y: 0 }),
@@ -205,7 +205,7 @@ test("removing several nodes is one change that takes only those nodes, and the 
 
 // Game Dev styles the floor, and a smaller floor is made from it.
 const flow: StoredBoard = {
-  title: "Office", viewport: null,
+  title: "Office", viewport: null, slots: [], exportFolder: "",
   nodes: [
     style("look", { title: "Game Dev", text: "cozy" }),
     art("floor", { source: "f", turn: [say("user", "a floor")], preview, built: { assets: 1, errors: 0 } }, { x: 336, y: 0 }),
@@ -218,7 +218,7 @@ const flow: StoredBoard = {
 const into = (store: BoardStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
 
 const chain: StoredBoard = {
-  title: "Chain", viewport: null,
+  title: "Chain", viewport: null, slots: [], exportFolder: "",
   nodes: ["1", "2", "3", "4"].map((n, i) => art(n, { turn: talk(n) }, { x: i * 336, y: 0 })),
   edges: [baseEdge("1", "2"), baseEdge("2", "3"), baseEdge("3", "4")],
 };
@@ -333,7 +333,7 @@ test("a run of changes is saved once, after a short pause", async () => {
   assert.deepEqual(writes.map((w) => [w.meta, w.nodes.map((n) => [n.id, n.position]), w.turns, w.remove]), [[undefined, [["kid", { x: 20, y: 0 }]], [], []]]);
   store.setViewport({ x: 5, y: 5, zoom: 1 });
   await store.flush();
-  assert.deepEqual(writes.at(-1)?.meta, { title: "Cats", edges: [baseEdge("root", "kid")], viewport: { x: 5, y: 5, zoom: 1 } });
+  assert.deepEqual(writes.at(-1)?.meta, { title: "Cats", edges: [baseEdge("root", "kid")], viewport: { x: 5, y: 5, zoom: 1 }, exportFolder: "" });
   await store.flush();
   assert.equal(writes.length, 2);
 });
@@ -441,7 +441,7 @@ test("typing a style's name, down to the name it falls back to on blur, is one s
 
 // Game Dev styles the hat and the desk; the hat is made from the cat, and the desk uses the hat.
 const office: StoredBoard = {
-  title: "Office", viewport: null,
+  title: "Office", viewport: null, slots: [], exportFolder: "",
   nodes: [
     style("look", { title: "Game Dev" }),
     art("cat", { source: "c" }),

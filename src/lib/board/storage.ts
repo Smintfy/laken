@@ -2,10 +2,11 @@
 // trust what was read back, and the import of the single-file studio that came before the board.
 // storage-idb.ts does the IndexedDB calls.
 import { z } from "zod";
-import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, newNodeId, nodeIdSchema } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, StyleNode, Viewport } from "./doc.ts";
+import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
+import { compareSlotNames, sameSlotName } from "./slots.ts";
 
 /** An art node's conversation: its turn, and what it was built on. Either can be megabytes, so they live in a store of their own. */
 type Said = Pick<ArtData, "turn" | "inherited">;
@@ -17,6 +18,7 @@ export interface BoardMeta {
   title: string;
   edges: ReadonlyArray<Edge>;
   viewport: Viewport | null;
+  exportFolder: string;
 }
 
 /** A board as read back, nodes joined with their conversations. */
@@ -24,6 +26,9 @@ export interface StoredBoard {
   title: string;
   edges: Array<Edge>;
   nodes: Array<BoardNode>;
+  /** As the document holds them: in slot-name order, and a kept copy exactly in a fill whose node is not among `nodes`. */
+  slots: Array<Slot>;
+  exportFolder: string;
   viewport: Viewport | null;
 }
 
@@ -33,6 +38,10 @@ export interface BoardWrites {
   turns: Array<{ id: NodeId } & Said>;
   /** Nodes to delete, with their turns. */
   remove: Array<NodeId>;
+  /** Slots to write whole. A kept copy holds a whole art file, so they live in a store of their own, apart from the meta record every pan rewrites. */
+  slots: Array<Slot>;
+  /** Slots to delete, by name. */
+  unslot: Array<SlotName>;
 }
 
 export interface BoardStorage {
@@ -62,10 +71,11 @@ export function storedNode(node: BoardNode): StoredNode {
 
 /** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
 export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | null {
-  const meta = saved.doc.title !== next.doc.title || saved.doc.edges !== next.doc.edges || saved.viewport !== next.viewport
-    ? { title: next.doc.title, edges: next.doc.edges, viewport: next.viewport }
+  const { title, edges, exportFolder } = next.doc;
+  const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.viewport !== next.viewport || saved.doc.exportFolder !== exportFolder
+    ? { title, edges, viewport: next.viewport, exportFolder }
     : undefined;
-  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [] };
+  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [], slots: [], unslot: [] };
   for (const node of Object.values(next.doc.nodes)) {
     const before = saved.doc.nodes[node.id];
     if (before === node) { continue; }
@@ -75,25 +85,28 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
     }
   }
   for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
-  return meta || writes.nodes.length || writes.remove.length ? writes : null;
+  const before = new Map(saved.doc.slots.map((slot) => [slot.name, slot]));
+  for (const slot of next.doc.slots) { if (before.get(slot.name) !== slot) { writes.slots.push(slot); } }
+  const kept = new Set(next.doc.slots.map((slot) => slot.name));
+  for (const { name } of saved.doc.slots) { if (!kept.has(name)) { writes.unslot.push(name); } }
+  return meta || writes.nodes.length || writes.remove.length || writes.slots.length || writes.unslot.length ? writes : null;
 }
 
 /** Everything to write to store `board` from nothing. */
 export function writesFor(board: StoredBoard): BoardWrites {
   const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, boardState(board));
-  return { nodes: [], turns: [], remove: [], ...writes, meta: { title: board.title, edges: board.edges, viewport: board.viewport } };
+  const { title, edges, viewport, exportFolder } = board;
+  return { nodes: [], turns: [], remove: [], slots: [], unslot: [], ...writes, meta: { title, edges, viewport, exportFolder } };
 }
 
 /** A board with nothing on it yet. */
 export function emptyBoard(title: string): StoredBoard {
-  return { title, edges: [], nodes: [], viewport: null };
+  return { title, edges: [], nodes: [], slots: [], exportFolder: "", viewport: null };
 }
 
 export function boardState(stored: StoredBoard): BoardState {
-  return {
-    doc: { ...EMPTY_BOARD, title: stored.title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges: stored.edges },
-    viewport: stored.viewport,
-  };
+  const { title, edges, slots, exportFolder, viewport } = stored;
+  return { doc: { title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges, slots, exportFolder }, viewport };
 }
 
 const position = z.object({ x: z.number(), y: z.number() });
@@ -103,7 +116,10 @@ const metaSchema = z.object({
   title: z.string().catch(DEFAULT_BOARD_TITLE),
   edges: z.array(z.unknown()).catch([]),
   viewport: position.extend({ zoom: z.number().positive() }).nullable().catch(null),
+  // Saved before the Assets panel: the slots export into the export folder itself.
+  exportFolder: exportFolderSchema.catch(""),
 });
+const previewSchema = z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) });
 const nodeSchema = z.discriminatedUnion("kind", [
   z.object({
     id: nodeIdSchema,
@@ -113,7 +129,7 @@ const nodeSchema = z.discriminatedUnion("kind", [
       title: z.string(),
       source: z.string(),
       unseen: z.boolean(),
-      preview: z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) }).nullable(),
+      preview: previewSchema.nullable(),
       built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
     }),
   }),
@@ -122,16 +138,45 @@ const nodeSchema = z.discriminatedUnion("kind", [
 const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
 // Saved before a node could outlive its parent: it was built on nothing.
 const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]) });
+const slotSchema = z.object({
+  name: slotNameSchema,
+  fill: z.object({
+    node: nodeIdSchema,
+    asset: z.string().min(1),
+    kept: z.object({ title: z.string(), source: z.string(), preview: previewSchema.nullable() }).nullable(),
+  }).nullable(),
+});
 
 /**
- * The board from what the three stores held, or null when they hold no board. Records that do
+ * The slots from their records, for a board whose nodes are settled: each name once ignoring case,
+ * the first kept, in slot-name order. A fill whose node is on the board reads it, so it keeps no
+ * copy; a fill whose node is gone without a copy has nothing to give, so its slot is empty again.
+ */
+function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot> {
+  const settled = (fill: SlotFill): SlotFill | null => {
+    const node = doc.nodes[fill.node];
+    if (node === undefined) { return fill.kept && fill; }
+    return node.kind === "art" ? { ...fill, kept: null } : null;
+  };
+  const slots: Array<Slot> = [];
+  for (const record of records) {
+    const parsed = slotSchema.safeParse(record);
+    if (!parsed.success || slots.some((s) => sameSlotName(s.name, parsed.data.name))) { continue; }
+    const { name, fill } = parsed.data;
+    slots.push({ name, fill: fill && settled(fill) });
+  }
+  return slots.sort((a, b) => compareSlotNames(a.name, b.name));
+}
+
+/**
+ * The board from what the four stores held, or null when they hold no board. Records that do
  * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
  * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
  */
-export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown> }): StoredBoard | null {
+export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }): StoredBoard | null {
   if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
-  const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? { title: DEFAULT_BOARD_TITLE, edges: [], viewport: null };
+  const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? { title: DEFAULT_BOARD_TITLE, edges: [], viewport: null, exportFolder: "" };
   const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
     const parsed = turnSchema.safeParse(record);
@@ -168,7 +213,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
   doc = { ...doc, edges };
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
-  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), viewport: meta.viewport };
+  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: parseSlots(raw.slots, doc), exportFolder: meta.exportFolder, viewport: meta.viewport };
 }
 
 /** The title a stored meta record gives its board, as parseBoard reads it. */
@@ -191,9 +236,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
   if (!parsed.success || parsed.data.source === "") { return null; }
   const { title, source } = parsed.data;
   return {
-    title: DEFAULT_BOARD_TITLE,
-    edges: [],
-    viewport: null,
+    ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
       id: newNodeId(), kind: "art", position: { x: 0, y: 0 },
       data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null },
