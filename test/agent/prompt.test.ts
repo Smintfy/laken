@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
 import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, promptModel, referenceContent, shownReferences, variationNote, withSearchesAsText, withStudioNotes } from "../../src/lib/agent/messages.ts";
-import { systemPrompt } from "../../src/lib/agent/prompt.ts";
+import { drawGuide, systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
@@ -15,6 +15,17 @@ test("system prompt carries the studio guide and the three DSL docs, in order", 
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
   assert.equal(prompt.match(/_preview\/|include\(|--only/gi), null);
   assert.ok(prompt.includes("Each request starts a new version of the piece on the user's board, as a copy of the version they chose, and earlier versions are kept."));
+});
+
+test("the guide to drawing by hand carries its own preface, then the three DSL docs in order, and none of the studio guide", () => {
+  const guide = drawGuide();
+  const headings = ["# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "# Lighting", "## Normal maps (relief)"];
+  const at = headings.map((heading) => guide.indexOf(`\n${heading}\n`));
+  assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
+  assert.ok(guide.startsWith("# Drawing in Laken by hand\n\nEach art node holds one file, art.js: plain JavaScript"));
+  assert.ok(guide.slice(0, at[0]).includes("\n- A build that runs longer than 30 seconds is stopped. Keep loops bounded and canvases reasonable.\n"));
+  assert.equal(guide.indexOf("# How the studio works"), -1);
 });
 
 const user = (id: string, text: string, artChanged?: boolean): StudioUIMessage =>

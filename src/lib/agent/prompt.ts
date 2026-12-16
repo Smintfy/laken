@@ -1,9 +1,13 @@
 // The system prompt: how the studio works, then the DSL docs, which live next to the engine and
-// change with it.
+// change with it. An outside agent that draws by hand reads the same docs after a preface of its own.
 import GUIDE from "../engine/docs/guide.md" with { type: "text" };
 import LIGHTING from "../engine/docs/lighting.md" with { type: "text" };
 import REFERENCE from "../engine/docs/reference.md" with { type: "text" };
 import { ART_FILE } from "./config.ts";
+
+/** How an art file runs, for Laken's model and for an outside agent that draws by hand. */
+const RUNNING = `- The file runs in strict mode with no network and no DOM. console.log output shows up in the build report.
+- A build that runs longer than 30 seconds is stopped. Keep loops bounded and canvases reasonable.`;
 
 const STUDIO = `You are the pixel artist inside Laken, a pixel-art studio that runs in the browser. The user describes what they want. You make it by writing an art file, and they watch it being painted on the canvas next to this chat.
 
@@ -52,10 +56,23 @@ If trace_reference fails, its error says why. Then draw from the reference by ey
 
 # Running and exporting
 
-- The file runs in strict mode with no network and no DOM. console.log output shows up in the build report.
-- A build that runs longer than 30 seconds is stopped. Keep loops bounded and canvases reasonable.
+${RUNNING}
 - The user exports PNGs, GIFs and a zip of everything from the Export menu. A sheet() you define is included in that zip with its JSON.`;
 
+const BY_HAND = `# Drawing in Laken by hand
+
+Each art node holds one file, ${ART_FILE}: plain JavaScript evaluated with the pixel-art DSL below as globals. Laken builds it whenever it changes, and the node shows its main asset: a scene if there is one, otherwise the largest asset that is not a part.
+
+${RUNNING}
+- The docs below name view_assets and ascii_asset, the tools of Laken's own model. Use look instead: as an image, or with as: "text" for palette keys.`;
+
+const joined = (parts: ReadonlyArray<string>) => parts.map((part) => part.trim()).join("\n\n");
+
 export function systemPrompt(): string {
-  return [STUDIO, GUIDE, REFERENCE, LIGHTING].map((part) => part.trim()).join("\n\n");
+  return joined([STUDIO, GUIDE, REFERENCE, LIGHTING]);
+}
+
+/** What an outside agent reads before it draws by hand: a preface for it, then the DSL docs. */
+export function drawGuide(): string {
+  return joined([BY_HAND, GUIDE, REFERENCE, LIGHTING]);
 }
