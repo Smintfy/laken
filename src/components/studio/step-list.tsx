@@ -11,7 +11,7 @@ type StepListProps = {
   onSeek: (step: number) => void;
 };
 
-const ROW = 26;
+const ROW = 22;
 const OVERSCAN = 8;
 
 /** Only the rows in view are rendered: an asset can have thousands of steps. */

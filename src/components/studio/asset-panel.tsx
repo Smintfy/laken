@@ -69,6 +69,7 @@ export function AssetPanel({
             <Search />
           </InputGroupAddon>
           <InputGroupInput
+            className="text-xs md:text-xs"
             value={filter}
             placeholder="Filter assets"
             aria-label="Filter assets"
