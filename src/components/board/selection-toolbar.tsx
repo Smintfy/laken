@@ -1,30 +1,49 @@
 "use client";
 
 import { NodeToolbar, Position } from "@xyflow/react";
-import { BrushCleaning, Copy, Maximize2, Trash2 } from "lucide-react";
+import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Maximize2, MessageSquareText, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Island } from "@/components/island";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { activeNode } from "@/lib/board/store";
-import { getBoard, useBoardSnapshot } from "./use-board";
+import { nodeContext, promptText } from "@/lib/steer/outline";
+import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
 const OFFSET = 10;
+
+/** Puts `text` on the clipboard and says in a toast how that went. `what` names it: "Prompt". */
+function copy(text: string, what: string): void {
+  navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`), () => toast.error(`Could not copy the ${what.toLowerCase()}`));
+}
 
 /** The room the toolbar takes over the selection, in pixels at any zoom: its `sm` buttons, which are h-7, the island's padding and border, and the gap under them. */
 export const TOOLBAR_ROOM = 28 + 2 * 4 + 2 + OFFSET;
 
 /**
  * What can be done with the selected nodes, over all of them. Only one art node opens, and only
- * several are tidied up. Delete does not ask: undo brings the nodes back. It has to be rendered
- * inside React Flow.
+ * several are tidied up. The rest waits in the menu: copy the prompt of one art node, copy a short
+ * note that names the selection for an outside agent, and delete. Delete does not ask: undo brings
+ * the nodes back. It has to be rendered inside React Flow.
  */
 export function SelectionToolbar() {
   const { store } = getBoard();
   const { doc, view } = useBoardSnapshot();
+  const projects = useProjects();
   if (view.mode !== "board" || view.selected.length === 0) { return null; }
   const { selected } = view;
   const active = activeNode(view);
-  const opens = active !== null && doc.nodes[active]?.kind === "art" ? active : null;
+  const node = active === null ? undefined : doc.nodes[active];
+  const art = node?.kind === "art" ? node : null;
+  const prompt = art ? promptText(art) : null;
+  const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
 
   return (
     <NodeToolbar nodeId={[...selected]} isVisible position={Position.Top} offset={OFFSET}>
@@ -35,8 +54,8 @@ export function SelectionToolbar() {
             Tidy up
           </Button>
         )}
-        {opens !== null && (
-          <Button variant="ghost" size="sm" data-testid="node-open" onClick={() => store.focus(opens)}>
+        {art !== null && (
+          <Button variant="ghost" size="sm" data-testid="node-open" onClick={() => store.focus(art.id)}>
             <Maximize2 data-icon="inline-start" />
             Open
           </Button>
@@ -45,10 +64,34 @@ export function SelectionToolbar() {
           <Copy data-icon="inline-start" />
           Duplicate
         </Button>
-        <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-delete" onClick={() => store.remove(selected)}>
-          <Trash2 data-icon="inline-start" />
-          Delete
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            data-testid="node-more"
+            aria-label="More"
+            render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" />}
+          >
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuItem data-testid="node-copy-prompt" disabled={prompt === null} onClick={() => prompt !== null && copy(prompt, "Prompt")}>
+              <MessageSquareText />
+              Copy prompt
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              data-testid="node-copy-context"
+              disabled={project === undefined}
+              onClick={() => project && copy(nodeContext(doc, project, selected), "Context")}
+            >
+              <ClipboardCopy />
+              Copy context
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" data-testid="node-delete" onClick={() => store.remove(selected)}>
+              <Trash2 />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </Island>
     </NodeToolbar>
   );

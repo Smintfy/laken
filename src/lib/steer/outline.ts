@@ -71,6 +71,34 @@ export function styleLine(node: StyleNode): string {
   return `${named(node)}: ${JSON.stringify(node.data.text)}`;
 }
 
+/** The prompt that made an art node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
+export function promptText(node: ArtNode): string | null {
+  const parts = node.data.turn.findLast((m) => m.role === "user")?.parts ?? [];
+  const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n").trim();
+  return text === "" ? null : text;
+}
+
+/** `text` on one line, cut to `max` characters. */
+function clip(text: string, max: number): string {
+  const line = text.replaceAll(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/**
+ * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
+ * then one short line per node with its kind, id, title, place on the board and the node it was made from.
+ */
+export function nodeContext(doc: BoardDoc, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
+  const lines = ids.flatMap((id) => {
+    const node = doc.nodes[id];
+    if (!node) { return []; }
+    const base = baseOf(doc, id);
+    const { x, y } = node.position;
+    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))} at (${Math.round(x)}, ${Math.round(y)})${base ? `, made from ${base}` : ""}.`];
+  });
+  return [`Laken project ${JSON.stringify(project.title)} ${project.id}:`, ...lines].join("\n");
+}
+
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** Where the board stands with the user: what is open or selected. */
