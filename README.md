@@ -58,7 +58,8 @@ For clients that use an `mcpServers` JSON object and call the transport `http`, 
 | Create variations | `prompt` asks Laken's drawing model to make new art nodes. Each variation spends credits with the model's provider. |
 | Draw directly | When you explicitly ask the agent to draw by hand, it reads `draw_guide` and uses `draw` to write the art file. It can revise its own node in place. To revise a prompted node, it creates a new node from it. |
 | Manage the board | `write_style` creates or edits a style. `duplicate` copies nodes, `remove` deletes them, and `show` selects nodes or opens one in the studio. |
-| Export to a game | `export` writes an art node's files into your game's folder. See [Export art into a game](#export-art-into-a-game). |
+| Fill the project's asset slots | `read_slots` lists the slots in the project's Assets panel and what fills each one. `add_slots` adds empty slots, `fill_slot` puts an art node's asset or sheet into a slot, and `clear_slots` empties or removes slots. |
+| Export to a game | `export` writes an art node's files into your game's folder. `export_slots` writes the files of the project's slots. See [Export art into a game](#export-art-into-a-game) and [Export the Assets panel](#export-the-assets-panel). |
 
 The agent can pass `model` to `prompt` to choose a drawing model from Laken's composer. If it omits `model`, Laken uses Claude Opus regardless of which agent is connected. Billing goes through the selected model's provider (Anthropic or OpenRouter).
 
@@ -90,6 +91,20 @@ Laken refuses an export, and writes nothing, in these cases:
 - An asset name contains characters other than letters, digits, `_`, `-`, `.` and spaces.
 
 If two assets would write the same file name, the first one keeps the name. The other one is not written, and the agent gets an error that tells it to rename one of them. Names that differ only in case count as the same name.
+
+### Export the Assets panel
+
+Each project has an Assets panel of named slots, one for each asset that your game loads. A slot holds an asset or sheet of an art node. The slot follows its node, so each export writes the art that the node has at that time. If you delete the node, Laken keeps a copy of its art for the slot.
+
+`export_slots` writes every filled slot, or only the slots that the agent names. It uses the same `LAKEN_EXPORT_DIR` as `export`.
+
+- **Folder.** Each project writes into its own export folder inside `LAKEN_EXPORT_DIR`, for example `assets/sprites`. Because each game has its own project, each game gets its own files. You set the export folder in the Assets panel. The agent can read it with `read_slots`, but it cannot change it. If you do not set a folder, the project writes into `LAKEN_EXPORT_DIR` itself.
+- **File names.** The files have the name of the slot. Slot names use the same characters as asset names and have at most 64 characters. Names that differ only in case count as one slot.
+- **Slot and asset names that differ.** Laken writes the asset under the name of the slot. For example, a slot `worker_blink` that holds the animation `blink` writes `worker_blink.png`, `worker_blink.lua` and `worker_blink.json`. The image that these files point at, the tag and the frame names (`worker_blink_0`, `worker_blink_1`) also use the name of the slot. A sheet keeps the names of its frames and tags, because they are the names of its entries. Only its files take the name of the slot.
+
+Laken skips a slot that is empty, whose node is still drawing, or whose art does not build or no longer has that asset. The agent gets the reason for each slot that it skips, and the other slots are written.
+
+If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds a file, and writes nothing. The agent gets the same message as for `export`: "Nothing was exported: no export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken."
 
 ### Connection tips
 
