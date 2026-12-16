@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Palette, Shapes, Square, SquareDashedMousePointer, X } from "lucide-react";
+import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Square, SquareDashedMousePointer, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
 import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
+import { usePreviewRef } from "@/components/board/use-preview-ref";
 import { Hint } from "@/components/editor/hint";
+import { IslandSeparator } from "@/components/island";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +28,7 @@ import type { ModelCatalog, ModelId } from "@/lib/agent/models";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
 import type { Prompt } from "@/lib/board/runs";
+import { cn } from "@/lib/utils";
 import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 
@@ -38,20 +41,45 @@ export type PromptDraft = { text: string; references: Array<ReferenceImage>; att
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
+/** A node the composer shows: its title, and its preview when it is art that has one. */
+type ShownNode = { kind: NodeKind; title: string; png: Uint8Array | null };
+
 /**
  * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
  * until one or none is selected.
  */
-type Target = { kind: NodeKind; title: string } | { kind: "selection"; count: number };
+type Target = ShownNode | { kind: "selection"; count: number };
 
 /** How the composer shows what a prompt is aimed at, and what letting go of it does. */
-const TARGETS: Record<Target["kind"], { Icon: LucideIcon; placeholder: string; clear: string }> = {
-  art: { Icon: CornerDownRight, placeholder: "Describe a change…", clear: "Start a new piece instead" },
-  style: { Icon: Palette, placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
-  selection: { Icon: SquareDashedMousePointer, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
+const TARGETS: Record<Target["kind"], { Icon: LucideIcon; lead: string | null; placeholder: string; clear: string }> = {
+  art: { Icon: CornerDownRight, lead: "From", placeholder: "Describe a change…", clear: "Start a new piece instead" },
+  style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
+  selection: { Icon: SquareDashedMousePointer, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
-const ATTACHED_ICONS: Record<NodeKind, LucideIcon> = { art: Shapes, style: Palette };
+/** What a node brought in is to the prompt, as the edge it makes will be named. */
+const ATTACHED_TAGS: Record<NodeKind, string> = { art: "uses", style: "style" };
+
+/** A small picture of a node: its art fitted on the checker, or for a style, a square in the style colour. */
+function NodeThumb({ node }: { node: ShownNode }) {
+  const previewRef = usePreviewRef(node.png);
+  return (
+    <span className={cn("grid size-[22px] shrink-0 place-items-center overflow-hidden border", node.kind === "art" ? "bg-checker" : "bg-card")}>
+      {node.kind === "style" ? (
+        <span className="size-2 bg-port-style" />
+      ) : (
+        node.png && (
+          // The source is an object URL set by the ref; next/image has nothing to optimize.
+          // oxlint-disable-next-line nextjs/no-img-element
+          <img ref={previewRef} alt="" className="max-h-full max-w-full [image-rendering:pixelated]" />
+        )
+      )}
+    </span>
+  );
+}
+
+/** Composer buttons read quiet until hovered. */
+const BAR_BUTTON = "h-7 px-2 text-[12.5px] text-muted-foreground";
 
 type ChatComposerProps = {
   draft: PromptDraft;
@@ -59,7 +87,7 @@ type ChatComposerProps = {
   /** Null starts a new piece. */
   target: Target | null;
   /** The nodes of `draft.attached` the prompt brings in; the prompt is sent with these. */
-  attached: ReadonlyArray<{ id: NodeId; title: string; kind: NodeKind }>;
+  attached: ReadonlyArray<ShownNode & { id: NodeId }>;
   /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
   /** The efforts each model offers. */
@@ -79,7 +107,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const error = attachError(attaching);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection";
-  const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title };
+  const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title, node: target.kind === "selection" ? null : target };
 
   function submit() {
     if (!ready) { return; }
@@ -105,9 +133,8 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           </AlertAction>
         </Alert>
       )}
-      {/* Opaque, because the composer floats over the board. */}
       <form
-        className="rounded-lg bg-background"
+        className="border border-input bg-popover shadow-island"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -133,12 +160,17 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             event.target.value = "";
           }}
         />
-        <InputGroup>
+        {/* The form draws the frame, and the caret shows focus: the group's own border and ring stay off. */}
+        <InputGroup className="border-0 dark:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
           {aim && (
-            <InputGroupAddon align="block-start">
-              <InputGroupText className="min-w-0" title={aim.title} data-testid="composer-target">
-                <aim.Icon />
-                <span className="truncate">{aim.title}</span>
+            <InputGroupAddon align="block-start" className="gap-2 pt-[9px] pb-0 text-xs font-normal">
+              <InputGroupText className="min-w-0 gap-2 text-xs">
+                <aim.Icon className="size-3.5" />
+                {aim.lead !== null && <span className="text-faint">{aim.lead}</span>}
+                {aim.node && <NodeThumb node={aim.node} />}
+                <span className="truncate font-medium text-foreground" title={aim.title} data-testid="composer-target">
+                  {aim.title}
+                </span>
               </InputGroupText>
               {onClearTarget && (
                 <Hint
@@ -148,7 +180,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                       size="icon-xs"
                       aria-label={aim.clear}
                       data-testid="clear-target"
-                      className="ml-auto"
+                      className="ml-auto text-faint"
                       onClick={onClearTarget}
                     />
                   }
@@ -159,26 +191,30 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </InputGroupAddon>
           )}
           {attached.length > 0 && (
-            <InputGroupAddon align="block-start" className="flex-wrap gap-x-3 gap-y-1" data-testid="composer-attached">
-              {attached.map((node) => {
-                const Icon = ATTACHED_ICONS[node.kind];
-                return (
-                  <div key={node.id} className="flex max-w-48 min-w-0 items-center gap-0.5" data-testid="attached-chip" data-title={node.title}>
-                    <InputGroupText className="min-w-0" title={node.title}>
-                      <Icon />
-                      <span className="truncate">{node.title}</span>
-                    </InputGroupText>
-                    <InputGroupButton
-                      size="icon-xs"
-                      aria-label={`Leave ${node.title} out of this prompt`}
-                      data-testid="remove-attached"
-                      onClick={() => onDraftChange((d) => ({ ...d, attached: d.attached.filter((id) => id !== node.id) }))}
-                    >
-                      <X />
-                    </InputGroupButton>
-                  </div>
-                );
-              })}
+            <InputGroupAddon align="block-start" className="flex-wrap gap-1.5 pt-2 pb-0 font-normal" data-testid="composer-attached">
+              {attached.map((node) => (
+                <span
+                  key={node.id}
+                  className="inline-flex h-7 max-w-56 min-w-0 items-center gap-[7px] border bg-secondary pr-0.5 pl-[3px] text-xs text-foreground"
+                  data-testid="attached-chip"
+                  data-title={node.title}
+                >
+                  <NodeThumb node={node} />
+                  <span className="truncate" title={node.title}>
+                    {node.title}
+                  </span>
+                  <span className="font-mono text-[10px] text-muted-foreground">{ATTACHED_TAGS[node.kind]}</span>
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={`Leave ${node.title} out of this prompt`}
+                    data-testid="remove-attached"
+                    className="text-faint"
+                    onClick={() => onDraftChange((d) => ({ ...d, attached: d.attached.filter((id) => id !== node.id) }))}
+                  >
+                    <X />
+                  </InputGroupButton>
+                </span>
+              ))}
             </InputGroupAddon>
           )}
           {references.length > 0 && (
@@ -205,7 +241,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             aria-label="Prompt"
             data-testid="composer"
             placeholder={aim?.placeholder ?? "Describe a sprite, a scene or an animation…"}
-            className="max-h-48"
+            className="max-h-48 min-h-[54px] px-3 pt-2.5 pb-1.5 leading-[1.45]"
             onChange={(event) => onDraftChange((d) => ({ ...d, text: event.target.value }))}
             onPaste={(event) => {
               const images = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
@@ -220,7 +256,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
               }
             }}
           />
-          <InputGroupAddon align="block-end">
+          <InputGroupAddon align="block-end" className="gap-0.5 px-1.5 pb-1.5">
             <Hint
               label={`Attach reference images (up to ${MAX_ATTACHMENTS})`}
               render={
@@ -229,6 +265,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   size="icon-xs"
                   aria-label="Attach reference images"
                   data-testid="attach"
+                  className="size-7 text-muted-foreground"
                   onClick={() => (references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : dispatchAttach({ type: "full" }))}
                 />
               }
@@ -237,7 +274,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </Hint>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<InputGroupButton size="xs" className="ml-auto" aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
+                render={<InputGroupButton size="xs" className={cn("ml-auto", BAR_BUTTON)} aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
               >
                 <Bot />
                 {MODELS[model].label}
@@ -270,7 +307,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             {choice !== null && effort !== undefined && (
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={<InputGroupButton size="xs" aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
+                  render={<InputGroupButton size="xs" className={BAR_BUTTON} aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
                 >
                   <Brain />
                   {EFFORT_LABELS[effort]}
@@ -298,7 +335,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             )}
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<InputGroupButton size="xs" aria-label={`Variations: ${variations}`} data-testid="variations" />}
+                render={<InputGroupButton size="xs" className={BAR_BUTTON} aria-label={`Variations: ${variations}`} data-testid="variations" />}
               >
                 <Layers />
                 {variations}
@@ -323,15 +360,16 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+            <IslandSeparator />
             {busy ? (
-              <InputGroupButton variant="default" size="icon-xs" aria-label="Stop" data-testid="stop" onClick={onStop}>
+              <InputGroupButton variant="default" size="icon-sm" aria-label="Stop" data-testid="stop" onClick={onStop}>
                 <Square />
               </InputGroupButton>
             ) : (
               <InputGroupButton
                 type="submit"
                 variant="default"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label="Send"
                 data-testid="send"
               >

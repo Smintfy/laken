@@ -60,7 +60,7 @@ function Status({ art, painting }: { art: ArtData; painting: boolean }) {
 
 function Preview({ art, painting }: { art: ArtData; painting: boolean }) {
   const { preview } = art;
-  const previewRef = usePreviewRef(preview?.png);
+  const previewRef = usePreviewRef(preview?.png ?? null);
   return (
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-checker">
       {preview && (
