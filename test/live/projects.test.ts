@@ -9,7 +9,9 @@ import { legacyProjects } from "../../src/lib/board/storage-idb.ts";
 import type { KeptProjects } from "../../src/lib/board/storage-idb.ts";
 import { lastPrompt } from "../../src/lib/board/status.ts";
 import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
+import type { Link } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
+import { TurnWatch } from "../../src/lib/live/turn.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -190,5 +192,44 @@ test("two tabs that move the same single-file board at once make one project of 
   const kept = await Promise.all([legacyProjects(text), legacyProjects(text)]);
   const moved = await Promise.all(kept.map((projects) => (projects === null ? -1 : adopt(link, projects))));
   assert.deepEqual([moved.toSorted((a, b) => a - b), (await host.projects()).length], [[0, 1], 2]);
+  await host.close();
+});
+
+test("two quick switches tell the host in order, so the agent ends where the tab did", async () => {
+  const { host, project } = await world();
+  const { id: garden } = await ask(direct(host), { kind: "create" });
+  let opens = 0;
+  const asks: Array<Promise<unknown>> = [];
+  const link: Link = async (path, init) => {
+    const delayed = path === "/ask" && String(init?.body).includes(`"kind":"open"`) && opens++ === 1;
+    const answer = (delayed ? pause(50) : Promise.resolve()).then(() => direct(host)(path, init));
+    if (path === "/ask") { asks.push(answer); }
+    return answer;
+  };
+  const tab = new LiveProjects(link, { client, wanted: project });
+  await until(tab, () => shown(tab) === project);
+  await tab.settled();
+  tab.switchTo(garden);
+  tab.switchTo(project);
+  await tab.settled();
+  await Promise.all(asks);
+  assert.equal(host.desk.projects()?.current, project);
+  tab.close();
+  await host.close();
+});
+
+test("a node's turn on a project that is gone is asked for once", async () => {
+  const { host } = await world();
+  const link = direct(host);
+  const { id: garden } = await ask(link, { kind: "create" });
+  await ask(link, { kind: "remove", project: garden });
+  let asked = 0;
+  const watch = new TurnWatch(async (path, init) => {
+    asked++;
+    return link(path, init);
+  }, garden, newNodeId());
+  await pause(400);
+  watch.close();
+  assert.equal(asked, 1);
   await host.close();
 });

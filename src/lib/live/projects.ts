@@ -171,7 +171,8 @@ export class LiveProjects {
       this.left(store);
     });
     this.shown = { board, id, stop };
-    this.told = ask(this.link, { kind: "open", project: id }).then(() => undefined, (error: unknown) => {
+    // In order: a quick second switch must not reach the host before the first.
+    this.told = this.told.then(() => ask(this.link, { kind: "open", project: id })).then(() => undefined, (error: unknown) => {
       // oxlint-disable-next-line no-console -- the tab shows the project all the same; the agent stays where it was
       console.error("[projects] the host did not hear which project opened", error);
     });

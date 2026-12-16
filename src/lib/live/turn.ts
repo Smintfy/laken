@@ -75,6 +75,8 @@ export class TurnWatch {
     for (let failures = 0; !this.abort.signal.aborted; failures++) {
       try {
         const response = await link(path, { signal: this.abort.signal });
+        // The project is gone, and stays gone.
+        if (response.status === 404) { return; }
         if (!response.ok || response.body === null) { throw new Error(`the turn answered ${response.status}`); }
         // Each stream starts with the turn whole.
         let messages: Array<StudioUIMessage> = [];

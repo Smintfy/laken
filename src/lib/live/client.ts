@@ -412,7 +412,7 @@ export class LiveStore {
           if (this.inflight !== ops) { return; }
           if ("epoch" in answer) {
             // The host restarted: the stream's hello says so, and sends again what is to be sent.
-            await wait(RETRY_MS[0]);
+            await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
             continue;
           }
           this.acks.push({ seq: answer.applied, rev: answer.rev });
