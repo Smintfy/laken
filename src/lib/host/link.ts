@@ -3,7 +3,7 @@
 import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { delimiter, join } from "node:path";
-import { TOKEN_HEADER, hostMessageSchema } from "./protocol.ts";
+import { CLOSING_HEADER, TOKEN_HEADER, hostMessageSchema } from "./protocol.ts";
 
 type Reached = { kind: "up"; port: number; token: string } | { kind: "held"; url: string };
 
@@ -74,8 +74,9 @@ const ends = (started: Started) => Promise.race([started.gone.then(() => true), 
 
 /**
  * Sends `request` to the host at `path`, starting the host first when none runs. A request that
- * failed because its host ended, as a host does when the code changes, goes once to the host started
- * after it. A host that cannot be reached answers through `refuse`.
+ * failed because its host ended, as a host does when the code changes, or that a closing host
+ * refused, goes once to the host started after it. A host that cannot be reached answers through
+ * `refuse`.
  */
 export async function forward(request: Request, path: string, refuse: (message: string) => Response = unavailable): Promise<Response> {
   const url = new URL(request.url);
@@ -91,14 +92,18 @@ export async function forward(request: Request, path: string, refuse: (message: 
     }
     if (reached.kind === "held") { return refuse(`Your projects are open in Laken at ${reached.url}.`); }
     headers.set(TOKEN_HEADER, reached.token);
+    let answer: Response | null = null;
     try {
-      const answer = await fetch(`http://127.0.0.1:${reached.port}${path}${url.search}`, { method: request.method, headers, body, signal: request.signal, cache: "no-store" });
-      return new Response(answer.body, { status: answer.status, headers: kept(answer.headers, ANSWERED) });
+      answer = await fetch(`http://127.0.0.1:${reached.port}${path}${url.search}`, { method: request.method, headers, body, signal: request.signal, cache: "no-store" });
     } catch (error) {
       if (request.signal.aborted) { throw error; }
-      // The next host can take the folder only once this one has gone.
-      if (attempt > 0 || !(await ends(started))) { return refuse("Laken's host stopped. Try again."); }
-      if (link.current === started) { link.current = null; }
     }
+    if (answer !== null && !answer.headers.has(CLOSING_HEADER)) {
+      return new Response(answer.body, { status: answer.status, headers: kept(answer.headers, ANSWERED) });
+    }
+    await answer?.body?.cancel();
+    // The next host can take the folder only once this one has gone.
+    if (attempt > 0 || !(await ends(started))) { return refuse("Laken's host stopped. Try again."); }
+    if (link.current === started) { link.current = null; }
   }
 }

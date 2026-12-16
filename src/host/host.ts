@@ -18,6 +18,7 @@ import { WIRE, askSchema, opsBodySchema, toWire } from "../lib/live/wire.ts";
 import type { AskAnswers, LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
 import { steerMcpHandler } from "../lib/steer/mcp.ts";
 import type { Desk } from "../lib/steer/steer.ts";
+import { CLOSING_HEADER } from "../lib/host/protocol.ts";
 import type { ProjectFolders } from "./projects.ts";
 import { destination, exportSlots } from "./export.ts";
 import { KeptClips, Room, loaded } from "./room.ts";
@@ -45,14 +46,21 @@ export interface Host {
   /** The open room of project `id`, opened when no one has asked for it yet. */
   room(id: ProjectId): Promise<Room>;
   projects(): Promise<Array<ProjectEntry>>;
-  /** Resolves once no run works. */
+  /** Resolves once no run works and no request is being answered, streams aside. */
   idle(): Promise<void>;
-  /** Saves every board, keeps none from then on, and closes the streams. A run cut off here reads as interrupted. */
+  /**
+   * Refuses every request from now on, saves every board, keeps none from then on, and closes the
+   * streams. A run cut off here reads as interrupted.
+   */
   close(): Promise<void>;
 }
 
 const json = (body: unknown, status = 200) => new Response(toWire(body), { status, headers: { "content-type": "application/json" } });
 const refuse = (error: string, status = 400) => json({ error }, status);
+/** The answer of a host that is closing: the request did nothing, so the Next server sends it to the next host. */
+const closed = () => new Response(toWire({ error: "Laken's host is restarting." }), { status: 503, headers: { "content-type": "application/json", [CLOSING_HEADER]: "1" } });
+/** An MCP stream that stays open for notifications, which a reload does not wait for. */
+const LISTEN = z.object({ method: z.literal("subscriptions/listen") });
 
 export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
   const rooms = new Map<ProjectId, Promise<Room>>();
@@ -65,6 +73,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   const sessions = new Map<string, { applied: number; results: Map<number, OpResult> }>();
   /** The projects as the folders were last read. */
   let stored: Array<ProjectEntry> = [];
+  let closing = false;
   /** The project an outside agent works in and a new tab opens; it may be gone since. */
   let current: ProjectId | null = null;
   const started = (async () => {
@@ -83,23 +92,39 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return [...open].flatMap(([id, opened]) => ([...opened.board.runs.getSnapshot().values()].some((run) => run.state.status === "working") ? [id] : []));
   }
 
-  /** Who waits for no run to work. */
+  /** Requests being answered, streams aside. */
+  let busy = 0;
+  /** Who waits for no run to work and no request to be in flight. */
   const quiet = new Set<() => void>();
+  const still = () => busy === 0 && working().length === 0;
   function idle(): Promise<void> {
-    if (working().length === 0) { return Promise.resolve(); }
+    if (still()) { return Promise.resolve(); }
     const { promise, resolve } = Promise.withResolvers<void>();
     quiet.add(resolve);
     return promise;
+  }
+  function settle(): void {
+    if (!still()) { return; }
+    for (const resolve of quiet) { resolve(); }
+    quiet.clear();
+  }
+  /** Counts a request until the returned function is called, once. */
+  function begin(): () => void {
+    busy++;
+    let ended = false;
+    return () => {
+      if (ended) { return; }
+      ended = true;
+      busy--;
+      settle();
+    };
   }
 
   /** What the list shows, to compare before telling every tab. */
   let shown = "";
   function relisted(): void {
+    settle();
     const now = working();
-    if (now.length === 0) {
-      for (const resolve of quiet) { resolve(); }
-      quiet.clear();
-    }
     const event: LiveEvent = { type: "projects", projects: projects(), working: now };
     const text = toWire(event);
     if (text === shown) { return; }
@@ -160,6 +185,8 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   function room(id: ProjectId): Promise<Room> {
     let opening = rooms.get(id);
     if (opening === undefined) {
+      // close() saves the rooms open when it starts; none opens after.
+      if (closing) { return Promise.reject(new Error("Laken's host is closing")); }
       opening = (async () => {
         await started;
         if (!stored.some((p) => p.id === id)) { throw new Error(`project ${id} is not listed`); }
@@ -182,6 +209,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const project = projectIdSchema.nullable().catch(null).parse(url.searchParams.get("project"));
     const since = url.searchParams.get("epoch") === epoch ? z.coerce.number().int().nullable().catch(null).parse(url.searchParams.get("since")) : null;
     const opened = project === null ? null : await room(project).catch(() => null);
+    if (closing) { return closed(); }
     const encoder = new TextEncoder();
     let stop: (() => void) | undefined;
     const body = new ReadableStream<Uint8Array>({
@@ -213,6 +241,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const node = nodeIdSchema.safeParse(url.searchParams.get("node"));
     if (!project.success || !node.success) { return refuse("a turn needs a project and a node"); }
     const opened = await room(project.data).catch(() => null);
+    if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project.data} is gone`, 404); }
     const encoder = new TextEncoder();
     let stop: (() => void) | undefined;
@@ -235,6 +264,8 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const { session, project, presence, ops: sent } = parsed.data;
     if (parsed.data.epoch !== epoch) { return json({ epoch } satisfies OpsAnswer, 409); }
     const opened = await room(project).catch(() => null);
+    // Past this point the ops are on the board before close() saves it; refused, they are sent again to the next host.
+    if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project} is gone`, 404); }
     const kept = sessions.get(session) ?? { applied: 0, results: new Map<number, OpResult>() };
     sessions.set(session, kept);
@@ -251,6 +282,20 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     kept.applied = Math.max(kept.applied, ...sent.map((op) => op.seq));
     const results = sent.flatMap((op) => kept.results.get(op.seq) ?? []);
     return json({ applied: kept.applied, rev: opened.revision(), results } satisfies OpsAnswer);
+  }
+
+  async function answer(request: Request, url: URL): Promise<Response> {
+    try {
+      await started;
+      if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, request.signal); }
+      if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, request.signal); }
+      if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
+      if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
+      if (url.pathname === "/mcp") { return await mcp.fetch(request); }
+      return refuse("not found", 404);
+    } catch (error) {
+      return refuse(error instanceof Error ? error.message : String(error), 500);
+    }
   }
 
   async function ask(request: Request): Promise<Response> {
@@ -327,23 +372,25 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     },
 
     async fetch(request: Request): Promise<Response> {
+      if (closing) { return closed(); }
       const url = new URL(request.url);
-      try {
-        await started;
-        if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, request.signal); }
-        if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, request.signal); }
-        if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
-        if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
-        if (url.pathname === "/mcp") { return await mcp.fetch(request); }
-        return refuse("not found", 404);
-      } catch (error) {
-        return refuse(error instanceof Error ? error.message : String(error), 500);
+      if (request.method === "GET" && (url.pathname === "/stream" || url.pathname === "/turn")) { return await answer(request, url); }
+      const end = begin();
+      const peek = url.pathname === "/mcp" ? request.clone() : null;
+      const response = await answer(request, url);
+      if (peek === null || response.body === null || LISTEN.safeParse(await peek.json().catch(() => null)).success) {
+        end();
+        return response;
       }
+      // An MCP answer streams while its tool works: counted until it ends. (TypeScript's DOM types lack a transformer's cancel.)
+      const counted = { flush: end, cancel: end };
+      return new Response(response.body.pipeThrough(new TransformStream(counted)), response);
     },
 
     idle,
 
     async close(): Promise<void> {
+      closing = true;
       await Promise.all([...rooms.values()].map(async (opening) => {
         const opened = await opening.catch(() => null);
         if (!opened) { return; }
