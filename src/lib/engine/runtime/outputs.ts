@@ -1,10 +1,10 @@
-// Builds a project's output files in memory: PNGs, layer PNGs, sheets + JSON, previews.
+// Builds a project's output files in memory: PNGs, layer PNGs, sheets + JSON and Lua, previews.
 import { ArtError, didYouMean, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import { normalImage } from "../core/normals.ts";
 import type { Project } from "../core/project.ts";
-import { packSheet, preview, previewScale, sheetJson } from "../core/render.ts";
-import type { FrameTag } from "../core/render.ts";
+import { packSheet, preview, previewScale, sheetJson, sheetLua } from "../core/render.ts";
+import type { FrameTag, SheetFrame } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
 import { encodePng } from "./png.ts";
 
@@ -15,6 +15,10 @@ export interface OutputOptions {
   preview?: boolean;
   /** Fixed preview scale (default: auto). */
   scale?: number;
+  /** Include a GIF of each animated asset (default true). */
+  gif?: boolean;
+  /** Put sprites, anims and scenes in a folder by kind (default true). Without, every file but a layer sits at the root. */
+  folders?: boolean;
 }
 
 export interface OutputFile {
@@ -46,6 +50,23 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
   const files: Array<OutputFile> = [], lines: Array<string> = [], errors: Array<ArtError> = [];
   const png = (path: string, img: Img) => files.push({ path, bytes: encodePng(img) });
   const text = (path: string, body: string) => files.push({ path, bytes: new TextEncoder().encode(body) });
+  const frameData = (stem: string, image: string, sheet: Img, frames: Array<SheetFrame>, tags: Array<FrameTag>) => {
+    text(`${stem}.json`, sheetJson(image, sheet, frames, tags));
+    text(`${stem}.lua`, sheetLua(image, sheet, frames, tags));
+  };
+  // Without kind folders a sheet and a sprite of one name would write one file, and so would two
+  // names that differ only in case on a case-blind disk. The first to write a path keeps it.
+  const taken = new Set<string>();
+  const own = (from: number, path: Array<string> = [], loc?: string) => {
+    if (opts.folders !== false) { return; }
+    const written = files.slice(from);
+    const clash = written.find((f) => taken.has(f.path.toLowerCase()));
+    if (clash) {
+      files.length = from;
+      throw new ArtError(`${clash.path} is already written by another asset or sheet (names that differ only in case clash too); rename one of them`, loc, path);
+    }
+    for (const f of written) { taken.add(f.path.toLowerCase()); }
+  };
 
   const sheetNames = new Set(p.sheets.map((s) => s.name));
   if (opts.only) {
@@ -60,25 +81,26 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
   const names = want ? p.order.filter((n) => want.has(n)) : p.exported();
   for (const n of names) {
     const def = p.assetDef(n);
+    const from = files.length;
     try {
       const b = p.build(n);
-      const dir = def.kind === "scene" ? "scenes" : def.kind === "anim" ? "anims" : "sprites";
+      const dir = opts.folders === false ? "" : `${def.kind === "scene" ? "scenes" : def.kind === "anim" ? "anims" : "sprites"}/`;
       const frames = b.anim ? p.frames(n) : [];
       let info = "";
       if (def.kind === "anim") {
-        // Anims: a horizontal strip of frames + Aseprite-style JSON, plus a GIF.
+        // Anims: a horizontal strip of frames + Aseprite-style JSON and a Lua table, plus a GIF.
         const { sheet, frames: fr } = packSheet(frames.map((f, i) => ({ name: `${n}_${i}`, img: f.img, ms: f.ms })), frames.length);
-        png(`${dir}/${n}.png`, sheet);
-        text(`${dir}/${n}.json`, sheetJson(n + ".png", sheet, fr, [{ name: n, from: 0, to: fr.length - 1 }]));
+        png(`${dir}${n}.png`, sheet);
+        frameData(`${dir}${n}`, n + ".png", sheet, fr, [{ name: n, from: 0, to: fr.length - 1 }]);
       } else {
-        png(`${dir}/${n}.png`, b.img);
-        if (b.img.norm) { png(`${dir}/${n}_n.png`, normalImage(b.img)); } // for engine lights
+        png(`${dir}${n}.png`, b.img);
+        if (b.img.norm) { png(`${dir}${n}_n.png`, normalImage(b.img)); } // for engine lights
       }
       if (b.anim && frames.length) {
-        files.push({ path: `${dir}/${n}.gif`, bytes: encodeGif(frames) });
+        if (opts.gif !== false) { files.push({ path: `${dir}${n}.gif`, bytes: encodeGif(frames) }); }
         info = ` (${frames.length} frames, ${b.anim.loop}ms)`;
       }
-      if (def.opts.layers) { for (const l of b.layers) { png(`${dir}/${n}/${l.name}.png`, l.img); } }
+      if (def.opts.layers) { for (const l of b.layers) { png(`${dir}${n}/${l.name}.png`, l.img); } }
       let pv = "";
       if (opts.preview !== false) {
         // Previews: anims show every frame side by side; anything animated also gets a GIF.
@@ -87,6 +109,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
         if (frames.length) { files.push({ path: `_preview/${n}.gif`, bytes: encodeGif(frames.map((f) => ({ img: preview(f.img, shown.scale), ms: f.ms }))) }); }
         pv = ` @${shown.scale}x`;
       }
+      own(from, [`${def.kind} '${n}'`], def.loc);
       lines.push(`${def.kind} ${n} ${b.img.w}x${b.img.h}${info}${pv}`);
     } catch (error) {
       errors.push(wrap(error));
@@ -95,6 +118,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
 
   for (const s of p.sheets) {
     if (want && !want.has(s.name)) { continue; }
+    const from = files.length;
     try {
       // Animated entries expand to one frame each (name_0, name_1, ...) with durations and a tag.
       const items: Array<{ name: string; img: Img; ms?: number }> = [], tags: Array<FrameTag> = [];
@@ -107,13 +131,14 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
       if (!items.length) { throw new ArtError("sheet is empty (no entries matched)"); }
       const { sheet, frames } = packSheet(items, s.opts.cols, s.opts.pad);
       png(`${s.name}.png`, sheet);
-      text(`${s.name}.json`, sheetJson(s.name + ".png", sheet, frames, tags));
+      frameData(s.name, s.name + ".png", sheet, frames, tags);
       let pv = "";
       if (opts.preview !== false) {
         const scale = opts.scale ?? previewScale(sheet);
         png(`_preview/${s.name}.png`, preview(sheet, scale));
         pv = ` @${scale}x`;
       }
+      own(from);
       lines.push(`sheet ${s.name} ${sheet.w}x${sheet.h} (${frames.length} frames)${pv}`);
     } catch (error) {
       errors.push(wrap(error).within(`sheet '${s.name}'`, s.loc));
@@ -121,3 +146,4 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
   }
   return { files, lines, errors };
 }
+

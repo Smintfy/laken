@@ -212,3 +212,39 @@ export function sheetJson(image: string, sheet: Img, frames: Array<SheetFrame>, 
   };
   return JSON.stringify({ frames: out, meta }, null, 1) + "\n";
 }
+
+/** `text` as the inside of a Lua string literal. JSON's \uXXXX is not valid in LuaJIT, so control characters go as \ddd. */
+function luaText(text: string): string {
+  let out = "";
+  for (const c of text) {
+    const code = c.charCodeAt(0);
+    if (c === "\\" || c === "\"") { out += `\\${c}`; }
+    else if (c === "\n") { out += String.raw`\n`; }
+    else if (c === "\r") { out += String.raw`\r`; }
+    else if (code < 0x20 || code === 0x7f) { out += `\\${String(code).padStart(3, "0")}`; }
+    else { out += c; }
+  }
+  return out;
+}
+
+/**
+ * The frames of a packed sheet as a Lua table, for a LÖVE game to load with love.filesystem.load
+ * or require. Lua counts from 1, so a tag's from and to are 1-based indexes into frames.
+ */
+export function sheetLua(image: string, sheet: Img, frames: Array<SheetFrame>, tags: Array<FrameTag> = []): string {
+  const frameLines = frames.map((f) => `\t\t{ name = "${luaText(f.name)}", x = ${f.x}, y = ${f.y}, w = ${f.img.w}, h = ${f.img.h}${f.ms !== undefined ? `, duration = ${f.ms}` : ""} },`);
+  const tagLines = tags.map((t) => `\t\t["${luaText(t.name)}"] = { from = ${t.from + 1}, to = ${t.to + 1} },`);
+  return [
+    `-- Frames of ${luaText(image)}. Tag numbers count from 1, into frames.`,
+    "return {",
+    `\timage = "${luaText(image)}",`,
+    `\twidth = ${sheet.w},`,
+    `\theight = ${sheet.h},`,
+    "\tframes = {",
+    ...frameLines,
+    "\t},",
+    tagLines.length > 0 ? ["\ttags = {", ...tagLines, "\t},"].join("\n") : "\ttags = {},",
+    "}",
+    "",
+  ].join("\n");
+}

@@ -115,7 +115,7 @@ test("ascii, preview and exports read the build", () => {
 
   const all = s.exportAll();
   assert.equal(all.file.filename, "art.zip");
-  assert.deepEqual(Object.keys(unzipSync(all.file.bytes)).sort(), ["anims/spin.gif", "anims/spin.json", "anims/spin.png", "sprites/a.png"]);
+  assert.deepEqual(Object.keys(unzipSync(all.file.bytes)).sort(), ["anims/spin.gif", "anims/spin.json", "anims/spin.lua", "anims/spin.png", "sprites/a.png"]);
   assert.deepEqual(all.lines, ["sprite a 2x1", "anim spin 1x1 (2 frames, 250ms)"]);
   assert.deepEqual(all.errors, []);
 });
