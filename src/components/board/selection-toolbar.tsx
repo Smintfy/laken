@@ -1,7 +1,7 @@
 "use client";
 
 import { NodeToolbar, Position } from "@xyflow/react";
-import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Maximize2, MessageSquareText, Trash2 } from "lucide-react";
+import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Files, Maximize2, MessageSquareText, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Island } from "@/components/island";
@@ -11,10 +11,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { activeNode } from "@/lib/board/store";
 import { nodeContext, promptText } from "@/lib/steer/outline";
+import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
 const OFFSET = 10;
@@ -29,9 +31,9 @@ export const TOOLBAR_ROOM = 28 + 2 * 4 + 2 + OFFSET;
 
 /**
  * What can be done with the selected nodes, over all of them. Only one art node opens, and only
- * several are tidied up. The rest waits in the menu: copy the prompt of one art node, copy a short
- * note that names the selection for an outside agent, and delete. Delete does not ask: undo brings
- * the nodes back. It has to be rendered inside React Flow.
+ * several are tidied up. The rest waits in the menu: copy the nodes to paste in any project, copy
+ * the prompt of one art node, copy a short note that names the selection for an outside agent, and
+ * delete. Delete does not ask: undo brings the nodes back. It has to be rendered inside React Flow.
  */
 export function SelectionToolbar() {
   const { store } = getBoard();
@@ -73,6 +75,11 @@ export function SelectionToolbar() {
             <Ellipsis />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuItem data-testid="node-copy" onClick={() => copyNodes(doc, selected)}>
+              <Files />
+              Copy
+              <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
+            </DropdownMenuItem>
             <DropdownMenuItem data-testid="node-copy-prompt" disabled={prompt === null} onClick={() => prompt !== null && copy(prompt, "Prompt")}>
               <MessageSquareText />
               Copy prompt

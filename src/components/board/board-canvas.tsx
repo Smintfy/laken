@@ -17,6 +17,7 @@ import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode, WireFlowEdge } from "./flow";
+import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
@@ -201,6 +202,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+  useEffect(() => listenToClipboard(store), [store]);
 
   return (
     <div
