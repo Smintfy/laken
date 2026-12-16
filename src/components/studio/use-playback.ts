@@ -9,7 +9,7 @@ import type { Speed } from "./playback";
 import { useAsset } from "./use-asset";
 
 /** The selected asset's painting, stepped through: play, pause, seek, and a fresh replay each time Claude repaints it. */
-export function usePlayback(studio: ArtStudio, { selected, version, replay: cue }: ArtStudioSnapshot) {
+export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue }: ArtStudioSnapshot) {
   const [playback, dispatch] = useReducer(playbackReducer, cue, createPlayback);
   // Claude repainted the selected asset: replay it from the first step.
   if (playback.cue !== cue) { dispatch({ type: "replay", target: selected, cue }); }

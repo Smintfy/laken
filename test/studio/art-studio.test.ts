@@ -47,7 +47,7 @@ const data = (node: { data: Slice | null }) => node.data!;
 test("builds the node's source at once and shows its main asset", async () => {
   const { studio } = setup();
   const snap = await settled(studio);
-  assert.deepEqual([snap.version, snap.selected, snap.replay, snap.build?.status], [1, "slime", 0, "loaded"]);
+  assert.deepEqual([snap.version, snap.selected, snap.repaint, snap.build?.status], [1, "slime", 0, "loaded"]);
 });
 
 test("after a build it writes the counts, and the main asset as a 1x PNG once the build loaded", async () => {
@@ -92,16 +92,16 @@ test("typing writes the source at once, flags it unseen, and builds once after a
   assert.equal(after.version, 2);
 });
 
-test("Claude's edits build immediately, move the canvas to the edited asset and cue a replay; typing does not", async () => {
+test("Claude's edits build immediately, move the canvas to the edited asset and cue a repaint; typing does not", async () => {
   const { studio, node } = setup();
   await settled(studio);
   const state = await studio.host.applySource(STARTER.replace('"cat", "9"', '"cat", "a"'));
   assert.equal(state.status, "loaded");
-  assert.deepEqual([studio.getSnapshot().selected, studio.getSnapshot().replay, studio.getSnapshot().version], ["cat", 1, 2]);
+  assert.deepEqual([studio.getSnapshot().selected, studio.getSnapshot().repaint, studio.getSnapshot().version], ["cat", 1, 2]);
 
   studio.edit(data(node).source.replace('"slime", "8"', '"slime", "7"'));
   const typed = await settled(studio);
-  assert.deepEqual([typed.selected, typed.replay], ["slime", 1]);
+  assert.deepEqual([typed.selected, typed.repaint], ["slime", 1]);
 });
 
 test("unseen: a typed edit or a write sets it, and only seeing the current source clears it", async () => {
