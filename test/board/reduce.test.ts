@@ -41,6 +41,16 @@ test("style/patch changes a style, and returns the same board for an art node, a
   assert.equal(reduce(doc, { type: "art/patch", id: id("look"), patch: { source: "x" } }), doc);
 });
 
+test("art/component marks an art node or takes the mark away, and returns the same board for a style, a missing node, or no change", () => {
+  const marked = reduce(doc, { type: "art/component", id: id("a"), component: true });
+  assert.deepEqual([marked.nodes[id("a")], marked.nodes[id("b")] === doc.nodes[id("b")], marked.edges === doc.edges], [art("a", { component: true }), true, true]);
+  assert.deepEqual(reduce(marked, { type: "art/component", id: id("a"), component: false }).nodes[id("a")], art("a"));
+  assert.equal(reduce(marked, { type: "art/component", id: id("a"), component: true }), marked);
+  assert.equal(reduce(doc, { type: "art/component", id: id("gone"), component: true }), doc);
+  const drawn = styled();
+  assert.equal(reduce(drawn, { type: "art/component", id: id("look"), component: true }), drawn);
+});
+
 test("removing a style keeps the art drawn in it, which loses only the edge from it and keeps its thread", () => {
   let doc = reduce(styled(), { type: "art/patch", id: id("chef"), patch: { turn: talk("chef") } });
   doc = reduce(doc, { type: "node/add", node: art("knight", { turn: talk("knight") }), edges: [styleEdge("look", "knight")] });

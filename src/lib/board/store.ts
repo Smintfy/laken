@@ -74,7 +74,7 @@ type Moment = { doc: BoardDoc; view: BoardView };
 /**
  * How an action enters the history. Art is written by Claude, by builds and in the code editor,
  * which has an undo of its own; the board's undo takes back structure only, so art is never a step.
- * What a node was built on is structure: only removing and adding nodes write it.
+ * What a node was built on is structure: only removing and adding nodes write it. So is being a component.
  */
 function entryOf(action: BoardAction): Entry {
   switch (action.type) {
@@ -95,6 +95,7 @@ function entryOf(action: BoardAction): Entry {
     case "slot/clear":
     case "slot/remove":
     case "slot/rename":
+    case "art/component":
     case "node/add":
     case "node/remove":
     case "edge/add":
@@ -107,13 +108,15 @@ function entryOf(action: BoardAction): Entry {
  * `doc` with the art its nodes have on `live`. A node not on `live` keeps the art it had when it
  * went, as nothing can write to it while it is gone. What a node was built on stays as `doc` has
  * it, to match the edges `doc` has: a node linked to its parent again must not hold its parent's
- * conversation too.
+ * conversation too. Whether it is a component stays as `doc` has it too.
  */
 function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   const nodes: Record<NodeId, BoardNode> = {};
   for (const node of Object.values(doc.nodes)) {
     const now = live.nodes[node.id];
-    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: { ...now.data, inherited: node.data.inherited } } : node;
+    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data
+      ? { ...node, data: { ...now.data, inherited: node.data.inherited, component: node.data.component } }
+      : node;
   }
   return { ...doc, nodes };
 }
@@ -142,7 +145,7 @@ function broughtIn(node: BoardNode): Link {
 
 /** What a prompt's node starts with when it is made from `parent`: its art, and the link from `parent`, if any. */
 function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
-  const empty: ArtData = { title, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
+  const empty: ArtData = { title, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
@@ -254,7 +257,7 @@ export class BoardStore {
   /** A new root made by hand. It becomes the active node. */
   addArt(seed: { title: string; source: string }): NodeId {
     const id = newNodeId();
-    const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
+    const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", position: placeInSight(this.snapshot.doc, this.snapshot.sight, 1)[0], data } }], "step", activating(this.snapshot.view, id, "art"));
     return id;
   }
@@ -308,6 +311,11 @@ export class BoardStore {
   paste(clip: Clip): Array<NodeId> {
     const { doc, sight } = this.snapshot;
     return this.addCopies(clip, placeShapeInSight(doc, sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id));
+  }
+
+  /** Marks art node `id` as a component, or takes the mark away, as one step. */
+  setComponent(id: NodeId, component: boolean): void {
+    this.dispatch({ type: "art/component", id, component });
   }
 
   /** Removes the nodes, and only them, in one change. A node made from one of them keeps the conversation it was built on. */

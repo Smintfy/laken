@@ -91,6 +91,8 @@ export interface ArtData {
    * from: its parent was deleted, or it was copied without it. Empty while it has a parent.
    */
   inherited: ReadonlyArray<StudioUIMessage>;
+  /** A component: a prompt from it makes a new piece that starts from its art, not its next version. */
+  component: boolean;
   /** The source has content Claude has not seen: written by hand, or edited since Claude last read or wrote it. */
   unseen: boolean;
   /** From the last build that loaded, so the board can draw the node without building it. */

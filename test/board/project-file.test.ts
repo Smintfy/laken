@@ -16,15 +16,16 @@ import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.t
 const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...bytes]);
 
 /**
- * A project with one of everything a file must keep: art with its conversation, versions, run and
- * preview; a node made from it; a style and a node drawn in it that uses the first; slots filled
- * from the board, kept from a deleted node, and empty.
+ * A project with one of everything a file must keep: art marked as a component with its
+ * conversation, versions, run and preview; a node made from it; a style and a node drawn in it that
+ * uses the first; slots filled from the board, kept from a deleted node, and empty.
  */
 const game: StoredBoard = {
   title: "Startup Story",
   nodes: [
     art("desk", {
       source: "desk v2",
+      component: true,
       turn: talk("desk"),
       preview: { asset: "desk", w: 2, h: 1, png: png(1, 2) },
       built: { assets: 1, errors: 0 },
@@ -115,6 +116,13 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     { ok: false, error: "The file is damaged at slots[4]." },
     { ok: false, error: "The file is damaged at slots[3].fill." },
   ]);
+});
+
+test("a file saved before components reads every art node as none; a mark that is not true or false is damage", () => {
+  const text = encodeProject(game);
+  const old = decodeProject(changed(text, (json) => { for (const node of json.nodes) { delete node.data.component; } }));
+  assert.deepEqual(old.ok && old.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.component : n.kind]), [["desk", false], ["red desk", false], ["look", "style"], ["chair", false]]);
+  assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.component = "yes"; })), { ok: false, error: "The file is damaged at nodes[0].data.component." });
 });
 
 test("an imported title is the file's, or the first number free after it", () => {
