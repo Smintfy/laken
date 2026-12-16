@@ -183,10 +183,11 @@ export const steerResultSchema = z.object({
 });
 export type SteerResult = z.infer<typeof steerResultSchema>;
 
-/** What the tab answers: what the agent reads, and for export the files to write, in base64. The server writes them and never passes them on. */
-export const tabResultSchema = steerResultSchema.extend({
-  files: z.array(z.object({ path: z.string(), data: z.base64() })).optional(),
-});
+/** Files a Laken tab built for the server to write into the export folder: each path inside it, and the bytes in base64. */
+export const exportedFilesSchema = z.array(z.object({ path: z.string(), data: z.base64() }));
+
+/** What the tab answers: what the agent reads, and for export the files to write. The server writes them and never passes them on. */
+export const tabResultSchema = steerResultSchema.extend({ files: exportedFilesSchema.optional() });
 export type TabResult = z.infer<typeof tabResultSchema>;
 
 export const callIdSchema = z.uuid().brand<"CallId">();
