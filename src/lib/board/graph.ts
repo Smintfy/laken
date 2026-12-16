@@ -157,7 +157,18 @@ function nearestFree(doc: BoardDoc, shape: ReadonlyArray<Position>): Array<Posit
 
 /** Where `count` new roots go: a column centered on `center`, or the nearest spot to it with room for all of them. */
 export function placeInSight(doc: BoardDoc, center: Position, count: number): Array<Position> {
-  return nearestFree(doc, column({ x: center.x - NODE_SIZE.width / 2, y: center.y - (count * ROW - GAP.y) / 2 }, count));
+  return placeShapeInSight(doc, center, column({ x: 0, y: 0 }, count));
+}
+
+/**
+ * Where nodes laid out as `shape` go, in the same order: moved together so the middle of the room
+ * they take is at `center`, or to the nearest spot to it with room for all of them.
+ */
+export function placeShapeInSight(doc: BoardDoc, center: Position, shape: ReadonlyArray<Position>): Array<Position> {
+  const xs = shape.map((p) => p.x), ys = shape.map((p) => p.y);
+  const dx = center.x - (Math.min(...xs) + Math.max(...xs) + NODE_SIZE.width) / 2;
+  const dy = center.y - (Math.min(...ys) + Math.max(...ys) + NODE_SIZE.height) / 2;
+  return nearestFree(doc, shape.map((p) => ({ x: p.x + dx, y: p.y + dy })));
 }
 
 /**

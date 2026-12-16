@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
@@ -544,4 +545,27 @@ test("only the last 100 steps can be undone", async () => {
   assert.equal(store.getSnapshot().doc.title, "Cats 1");
   store.undo();
   assert.equal(store.getSnapshot().doc.title, "Cats 1");
+});
+
+test("pasting a clip into another board adds copies with fresh ids, linked only among themselves, around the middle of the view and clear of the nodes there; one undo takes them away", async () => {
+  const source = await ready(chain);
+  const clip = decodeClip(encodeClip(clipOf(source.store.getSnapshot().doc, [id("3"), id("2")])));
+  assert.notEqual(clip, null);
+  if (clip === null) { return; }
+  const { store, node } = await ready(saved);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  const [two, three] = store.paste(clip);
+  // Centered on the view the two would cover root and kid, so they go down a row.
+  assert.deepEqual([two, three].map(node), [
+    { id: two, kind: "art", position: { x: -168, y: 360 }, data: { title: "2", source: "", turn: talk("2"), inherited: talk("1"), unseen: false, preview: null, built: null } },
+    { id: three, kind: "art", position: { x: 168, y: 360 }, data: { title: "3", source: "", turn: talk("3"), inherited: [], unseen: false, preview: null, built: null } },
+  ]);
+  assert.deepEqual([[two, three].some((n) => n === id("2") || n === id("3")), into(store, two), into(store, three)], [false, [], [[{ node: two, port: "art" }, "base"]]]);
+  assert.deepEqual([thread(store.getSnapshot().doc, three), store.getSnapshot().view, changes], [talk("1", "2", "3"), { mode: "board", selected: [two, three], reveal: [two, three] }, 1]);
+
+  store.undo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges], [["root", "kid"], [baseEdge("root", "kid")]]);
+  store.setSight({ x: 1000, y: 500 });
+  assert.deepEqual(store.paste(clip).map((n) => node(n).position), [{ x: 712, y: 368 }, { x: 1048, y: 368 }]);
 });

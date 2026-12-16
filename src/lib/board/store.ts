@@ -3,16 +3,17 @@
 // the document goes through `reduce`; undo and redo go back to documents it made.
 import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
+import { clipOf } from "./clip.ts";
+import type { Clip } from "./clip.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
-import { baseOf, placeChildren, placeCopies, placeInSight, tidied, upstreamFirst } from "./graph.ts";
+import { placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction } from "./reduce.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
-import { builtOn } from "./thread.ts";
 
 /**
  * Only an art node opens: the focus view is its studio. On the board any number of nodes are
@@ -287,25 +288,17 @@ export class BoardStore {
    */
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
     const { doc } = this.snapshot;
-    const missing = ids.find((id) => !doc.nodes[id]);
-    if (missing !== undefined) { throw new Error(`node ${missing} is not on the board`); }
-    // A node is added with the edges into it, so the copies it takes from come first.
-    const order = upstreamFirst(doc, ids);
-    const positions = placeCopies(doc, order);
-    const copies = new Map(order.map((id) => [id, newNodeId()]));
-    const copied = (id: NodeId) => copies.get(id) ?? id;
-    const adds = order.map((id, i): BoardAction => {
-      const copy = { ...doc.nodes[id], id: copied(id), position: positions[i] };
-      const parent = baseOf(doc, id);
-      return {
-        type: "node/add",
-        node: copy.kind === "art" && parent !== null && !copies.has(parent) ? { ...copy, data: { ...copy.data, inherited: builtOn(doc, id) } } : copy,
-        edges: doc.edges.filter((e) => e.to.node === id && copies.has(e.from.node)).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(id) } })),
-      };
-    });
-    const made = [...new Set(ids)].map(copied);
-    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { reveal: made }) });
-    return made;
+    const clip = clipOf(doc, ids);
+    return this.addCopies(clip, placeCopies(doc, clip.nodes.map((n) => n.id)), [...new Set(ids)]);
+  }
+
+  /**
+   * A copy of each node of `clip`, made in one change as a duplicate is, laid out as the clip and
+   * moved together to the middle of what the user can see, or the nearest spot with room for them.
+   */
+  paste(clip: Clip): Array<NodeId> {
+    const { doc, sight } = this.snapshot;
+    return this.addCopies(clip, placeShapeInSight(doc, sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id));
   }
 
   /** Removes the nodes, and only them, in one change. A node made from one of them keeps the conversation it was built on. */
@@ -351,6 +344,23 @@ export class BoardStore {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     return this.writing;
+  }
+
+  /**
+   * Adds a copy of each node of `clip` at `positions`, in the same order, with the clip's edges
+   * between the copies, in one change. Gives the copies of `shown`, which the board shows selected.
+   */
+  private addCopies(clip: Clip, positions: ReadonlyArray<Position>, shown: ReadonlyArray<NodeId>): Array<NodeId> {
+    const copies = new Map(clip.nodes.map((n) => [n.id, newNodeId()]));
+    const copied = (id: NodeId) => copies.get(id) ?? id;
+    const adds = clip.nodes.map((node, i): BoardAction => ({
+      type: "node/add",
+      node: { ...node, id: copied(node.id), position: positions[i] },
+      edges: clip.edges.filter((e) => e.to.node === node.id).map((e) => ({ id: newEdgeId(), from: { ...e.from, node: copied(e.from.node) }, to: { ...e.to, node: copied(node.id) } })),
+    }));
+    const made = shown.map(copied);
+    this.commit(adds, "step", { mode: "board", selected: made, ...(made.length > 1 && { reveal: made }) });
+    return made;
   }
 
   /** Applies `actions` as one change, which enters the history as `entry` and shows `view` without the nodes that are gone. */

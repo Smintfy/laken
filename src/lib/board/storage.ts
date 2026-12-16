@@ -48,7 +48,8 @@ export interface BoardState {
   viewport: Viewport | null;
 }
 
-function storedNode(node: BoardNode): StoredNode {
+/** `node` as stored: an art node without its conversation. */
+export function storedNode(node: BoardNode): StoredNode {
   switch (node.kind) {
     case "art": {
       const { title, source, unseen, preview, built } = node.data;

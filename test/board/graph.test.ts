@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, BoardNode, Edge } from "../../src/lib/board/doc.ts";
-import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight, tidied } from "../../src/lib/board/graph.ts";
+import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, baseEdge, board, id, style, styleEdge, styled, usesEdge } from "./support.ts";
 
@@ -118,6 +118,11 @@ test("new roots that do not fit at that point go to the nearest spot with room f
   assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 2), [{ x: 336, y: -180 }, { x: 336, y: 180 }]);
   // A node off the grid still blocks every spot it comes near.
   assert.deepEqual(placeInSight(board([art("a", {}, { x: 100, y: 50 })]), { x: 120, y: 132 }, 1), [{ x: 0, y: -360 }]);
+});
+
+test("nodes laid out as a shape keep their layout, with the middle of the room they take at the point", () => {
+  assert.deepEqual(placeShapeInSight(EMPTY_BOARD, { x: 1000, y: 500 }, [{ x: 0, y: 0 }, { x: 336, y: 360 }]), [{ x: 712, y: 188 }, { x: 1048, y: 548 }]);
+  assert.deepEqual(placeShapeInSight(board([art("a", {}, { x: 712, y: 188 })]), { x: 1000, y: 500 }, [{ x: 0, y: 0 }, { x: 336, y: 360 }]), [{ x: 712, y: 548 }, { x: 1048, y: 908 }]);
 });
 
 /** Where the nodes named go when they are tidied up. */
