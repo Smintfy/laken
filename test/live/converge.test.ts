@@ -255,3 +255,17 @@ test("a field written again after a later command keeps its place: the command s
   await tab.close();
   await host.close();
 });
+
+test("a failed run the tab dismisses goes from the tab's runs, and the tab says so to its page", async () => {
+  const { host, project } = await world({ transport: { sendMessages: async () => { throw new Error("no credits"); }, reconnectToStream: async () => null } });
+  const tab = new LiveStore(direct(host), "a", project);
+  await ready(tab);
+  const runs = new LiveRuns(tab);
+  const [made] = runs.prompt(null, { text: "a slime" });
+  await when(() => runs.getSnapshot().get(made)?.state.status === "failed", [runs.subscribe]);
+  runs.dismiss(made);
+  const told = when(() => !runs.getSnapshot().has(made), [runs.subscribe]).then(() => "told");
+  assert.equal(await Promise.race([told, pause(1000).then(() => "not told")]), "told");
+  await tab.close();
+  await host.close();
+});

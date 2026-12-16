@@ -43,6 +43,7 @@ export interface LiveSnapshot {
   sight: Position;
   /** The project was removed. */
   gone: boolean;
+  runs: RunStates;
 }
 
 /** What the stream tells of the projects, for the list a tab keeps. */
@@ -115,7 +116,7 @@ export class LiveStore {
     this.session = session;
     this.project = project;
     this.heard = heard;
-    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false };
+    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false, runs: {} };
     void this.listen();
   }
 
@@ -125,10 +126,6 @@ export class LiveStore {
   };
 
   getSnapshot = (): LiveSnapshot => this.snapshot;
-
-  runs(): RunStates {
-    return this.runStates;
-  }
 
   /** Commands the host refused since the last call, with why. */
   refusals(): Array<string> {
@@ -450,10 +447,10 @@ export class LiveStore {
   private publish(): void {
     const doc = this.overlaid();
     this.view = surviving(this.view, doc);
-    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone };
+    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone, runs: this.runStates };
     const was = this.snapshot;
     this.wake();
-    if (was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone) { return; }
+    if (was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone && was.runs === next.runs) { return; }
     this.snapshot = next;
     if (was.view !== next.view || was.sight !== next.sight) {
       this.looked = true;
@@ -476,7 +473,7 @@ export class LiveRuns {
   subscribe = (listener: () => void): (() => void) => this.store.subscribe(listener);
 
   getSnapshot = (): ReadonlyMap<NodeId, { state: RunState }> => {
-    const states = this.store.runs();
+    const states = this.store.getSnapshot().runs;
     if (states !== this.states) {
       this.states = states;
       this.snapshot = new Map(Object.entries(states).map(([id, state]) => [toNodeId(id), { state }]));
