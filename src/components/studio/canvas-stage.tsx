@@ -1,11 +1,12 @@
 "use client";
 
+import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
 import type { AssetPayload, PaintStep } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/replay";
-import { drawStage } from "./draw-stage";
+import { drawStage, STAGE_INK } from "./draw-stage";
 import { cellAt } from "./viewport";
 import type { Geometry, StageSize, Vec } from "./viewport";
 
@@ -51,6 +52,8 @@ export function CanvasStage({
   const dragRef = useRef<{ pointerId: number; last: Vec } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [frame, setFrame] = useState(0);
+  const { resolvedTheme } = useTheme();
+  const ink = STAGE_INK[resolvedTheme === "light" ? "light" : "dark"];
 
   const animating = frames.length > 1;
   const shown = useMemo<Pic | null>(
@@ -111,8 +114,8 @@ export function CanvasStage({
     const height = Math.round(stage.height * stage.dpr);
     if (canvas.width !== width) { canvas.width = width; }
     if (canvas.height !== height) { canvas.height = height; }
-    drawStage(canvas, { pic: shown, geo, dpr: stage.dpr, grid, change: animating ? null : change });
-  }, [shown, geo, stage, grid, change, animating]);
+    drawStage(canvas, { pic: shown, geo, dpr: stage.dpr, grid, change: animating ? null : change, ink });
+  }, [shown, geo, stage, grid, change, animating, ink]);
 
   const zoomFromWheel = useEffectEvent((direction: 1 | -1, anchor: Vec) => onZoom(direction, anchor));
   useEffect(() => {
