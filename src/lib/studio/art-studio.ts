@@ -4,7 +4,9 @@
 import type { StudioHost } from "../agent/execute.ts";
 import { ART_FILE } from "../agent/config.ts";
 import { buildReport } from "../agent/report.ts";
-import type { ArtData, ArtPreview } from "../board/doc.ts";
+import type { ArtData, ArtPreview, Author } from "../board/doc.ts";
+import { written } from "../board/versions.ts";
+import type { Written } from "../board/versions.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import type { AssetPayload, BuildState, ErrInfo, ExportFile, GameFiles } from "../engine/runtime/protocol.ts";
 import { EMPTY_BASELINE, trackChanges } from "./changes.ts";
@@ -14,8 +16,8 @@ import { mainAsset, pickSelection } from "./selection.ts";
 /** The node's slice of the board document. */
 export interface ArtFile {
   /** Null once the node is gone. */
-  read(): { source: string } | null;
-  write(patch: Partial<Pick<ArtData, "source" | "unseen" | "preview" | "built">>): void;
+  read(): Written | null;
+  write(patch: Partial<Pick<ArtData, "source" | "versions" | "wrote" | "unseen" | "preview" | "built">>): void;
 }
 
 export interface ArtStudioSnapshot {
@@ -64,7 +66,7 @@ export class ArtStudio {
   edit(source: string): void {
     const current = this.file.read();
     if (this.disposed || !current || current.source === source) { return; }
-    this.write({ source, unseen: true });
+    this.write({ ...written(current, source, "user", Date.now()), unseen: true });
     this.patch({ building: true });
     clearTimeout(this.typing);
     this.typing = setTimeout(() => void this.run(source, false), TYPING_PAUSE_MS);
@@ -108,16 +110,20 @@ export class ArtStudio {
     return this.loadedSource;
   }
 
+  /** Makes `source`, written by Laken's model or an outside agent, the node's art, keeping the art it replaces, and waits for its build. */
+  apply(source: string, by: Exclude<Author, "user">): Promise<BuildState> {
+    clearTimeout(this.typing);
+    const current = this.file.read();
+    this.write({ ...(current ? written(current, source, by, Date.now()) : { source }), unseen: true });
+    this.patch({ building: true });
+    return this.run(source, true);
+  }
+
   /** What Claude's tools act on. */
   readonly host: StudioHost = {
     file: ART_FILE,
     getSource: () => this.file.read()?.source ?? "",
-    applySource: (source) => {
-      clearTimeout(this.typing);
-      this.write({ source, unseen: true });
-      this.patch({ building: true });
-      return this.run(source, true);
-    },
+    applySource: (source) => this.apply(source, "model"),
     markSeen: (source) => {
       if (this.file.read()?.source === source) { this.write({ unseen: false }); }
     },

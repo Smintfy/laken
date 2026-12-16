@@ -2,14 +2,14 @@
 // trust what was read back, and the import of the single-file studio that came before the board.
 // storage-idb.ts does the IndexedDB calls.
 import { z } from "zod";
-import { DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
 
-/** An art node's conversation: its turn, and what it was built on. Either can be megabytes, so they live in a store of their own. */
-type Said = Pick<ArtData, "turn" | "inherited">;
+/** An art node's conversation (its turn, and what it was built on) and the art it had before. Any can be megabytes, so they live in a store of their own. */
+type Said = Pick<ArtData, "turn" | "inherited" | "versions">;
 
 /** A node as stored, without its conversation. */
 export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, keyof Said> }) | StyleNode;
@@ -61,8 +61,8 @@ export interface BoardState {
 export function storedNode(node: BoardNode): StoredNode {
   switch (node.kind) {
     case "art": {
-      const { title, source, unseen, preview, built, lastRun } = node.data;
-      return { ...node, data: { title, source, unseen, preview, built, lastRun } };
+      const { title, source, unseen, preview, built, lastRun, wrote } = node.data;
+      return { ...node, data: { title, source, unseen, preview, built, lastRun, wrote } };
     }
     case "style":
       return node;
@@ -80,8 +80,8 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
     const before = saved.doc.nodes[node.id];
     if (before === node) { continue; }
     writes.nodes.push(storedNode(node));
-    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn || before.data.inherited !== node.data.inherited)) {
-      writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited });
+    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn || before.data.inherited !== node.data.inherited || before.data.versions !== node.data.versions)) {
+      writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
     }
   }
   for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
@@ -139,13 +139,16 @@ const nodeSchema = z.discriminatedUnion("kind", [
       built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
       // Saved before Laken kept a run's outcome; a record that does not fit loses only itself.
       lastRun: runRecord.nullable().catch(null),
+      // Saved before versions were kept: nobody is known to have written the art.
+      wrote: z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable().catch(null),
     }),
   }),
   z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
 ]);
 const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
-// Saved before a node could outlive its parent: it was built on nothing.
-const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]) });
+const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
+// Saved before a node could outlive its parent: it was built on nothing. Saved before versions were kept: it has none.
+const turnSchema = z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: z.array(versionSchema).catch([]) });
 const slotSchema = z.object({
   name: slotNameSchema,
   fill: z.object({
@@ -189,9 +192,9 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
   for (const record of raw.turns) {
     const parsed = turnSchema.safeParse(record);
     if (!parsed.success) { continue; }
-    const { id, turn, inherited } = parsed.data;
+    const { id, turn, inherited, versions } = parsed.data;
     // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- checking parts against today's tool schemas would drop a node's history whenever a tool changes; the chat route validates every message before Claude sees it
-    said.set(id, { turn, inherited } as unknown as Said);
+    said.set(id, { turn, inherited, versions } as unknown as Said);
   }
 
   let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title };
@@ -199,7 +202,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     const parsed = nodeSchema.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
     const stored = parsed.data;
-    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [] }) } } : stored;
+    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [], versions: [] }) } } : stored;
     doc = reduce(doc, { type: "node/add", node });
   }
 
@@ -248,7 +251,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
     ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
       id: newNodeId(), kind: "art", position: { x: 0, y: 0 },
-      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null, lastRun: null },
+      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null },
     }],
   };
 }

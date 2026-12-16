@@ -68,7 +68,7 @@ export class Studios {
     return {
       read: () => {
         const node = this.store.getSnapshot().doc.nodes[id];
-        return node?.kind === "art" ? { source: node.data.source } : null;
+        return node?.kind === "art" ? { source: node.data.source, versions: node.data.versions, wrote: node.data.wrote } : null;
       },
       write: (patch) => this.store.dispatch({ type: "art/patch", id, patch }),
     };

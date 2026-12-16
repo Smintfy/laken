@@ -5,6 +5,8 @@ import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, slotNameSchema } from "../board/doc.ts";
+import { revSchema } from "../board/revision.ts";
+import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
 import { CHECKS } from "../engine/core/validate.ts";
 
@@ -37,6 +39,7 @@ const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
 const frame = z.number().int().min(0);
 const region = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
+const rev = revSchema.describe("A rev, as read_board, look or history gives it.");
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 /** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
@@ -132,18 +135,21 @@ export const STEER_TOOLS = {
       "pairs were compared and differ, and assets only one node has; then a line per pair, with each side's size and frame count, " +
       "the pixels that differ and their bbox, each frame that differs, and the colors B adds and drops, with key and count. Then " +
       "one image of the pairs that differ, a row each: A, B, and B faded with every pixel that differs from A in magenta. An " +
-      "animated asset is compared frame by frame, and its row shows the frame that differs most.",
+      "animated asset is compared frame by frame, and its row shows the frame that differs most. A side with a rev is that " +
+      "earlier version of its node's art: give A a rev and leave B out to see what changed since.",
     input: z.object({
       a: z.object({
         node,
         asset: z.string().min(1).optional().describe("Left out, every asset both nodes have."),
         frame: frame.optional().describe("Left out, every frame."),
+        rev: rev.optional().describe("A version of the node's art, from history. Its current art when left out."),
       }),
       b: z.object({
         node: node.optional().describe("A's node when left out."),
         asset: z.string().min(1).optional().describe("A's asset when left out."),
         frame: frame.optional().describe("A's frame when left out."),
-      }),
+        rev: rev.optional().describe("A version of the node's art, from history. Its current art when left out."),
+      }).default({}).describe("Left out, A's node, asset and frame as they are now."),
       region: region.optional().describe("Only this rectangle, [x, y, w, h] in art pixels. The image zooms in on it."),
     }),
     annotations: { readOnlyHint: true },
@@ -222,6 +228,22 @@ export const STEER_TOOLS = {
         `For a new node: up to ${MAX_ATTACHED_NODES} other nodes it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
       ),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
+      rev: rev.optional().describe(
+        "The rev of the art draw starts from, the node's or from's, as you last read it. If that art has changed since, nothing is drawn.",
+      ),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  history: {
+    description:
+      `The versions of an art node's ${ART_FILE}, newest first, as JSON lines: its art now, then the last ${MAX_VERSIONS} it had, ` +
+      "each with its rev, who wrote it (model, agent or user) and when, and its size. Every write by Laken's model or an outside " +
+      "agent keeps the art it replaces, and so does each typing session of the user. Compare a rev with the art now, or restore " +
+      "it: in place on a node no prompt made, otherwise on a new node drawn from the node.",
+    input: z.object({
+      node,
+      restore: rev.optional().describe("Make this version the node's art again. The art it replaces is kept as a version."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("With restore: assets to preview by name, instead of the main asset."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },

@@ -289,7 +289,7 @@ test("compare refuses the same art twice, B's asset without A's, a style, a node
   const broken = board.store.addArt({ title: "broken", source: `sprite(` });
   const style = board.store.addStyle();
   const refusal = async (input: object) => { const r = read(await call(board, "compare", input)); assert.equal(r.error, true); return r.content[0]; };
-  assert.equal(await refusal({ a: { node: walk }, b: {} }), "A and B are the same art. Give B another node, asset or frame.");
+  assert.equal(await refusal({ a: { node: walk }, b: {} }), "A and B are the same art. Give B another node, asset, frame or rev.");
   assert.equal(await refusal({ a: { node: walk }, b: { asset: "walk" } }), "Name A's asset too, or leave B's out to compare every asset both nodes have.");
   assert.match(await refusal({ a: { node: walk }, b: { node: style } }), /is a style, which has no art\. Compare art nodes\.$/);
   assert.match(await refusal({ a: { node: walk }, b: { node: "f0000000-0000-4000-8000-000000000000" } }), /is not on the board\. Call read_board/);
@@ -426,7 +426,7 @@ test("draw with a title and source makes a new node, selected and unseen, withou
   const [id] = nodeIds(board);
   assert.deepEqual(result, {
     error: false,
-    content: [`Drew art ${id} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+    content: [`Drew art ${id} "a slime".\nrev ${revOf(SLIME)}\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
   });
   assert.deepEqual(board.store.getSnapshot().view, { mode: "board", selected: [id] });
   assert.deepEqual([board.node(id)?.data.source, board.node(id)?.data.unseen, board.requests], [SLIME, true, []]);
@@ -439,10 +439,10 @@ test("draw from an art node starts from its art, applies the edits in order, rep
   const edits = [{ old_string: "8b", new_string: "cc" }, { old_string: String.raw`cc\nb8`, new_string: String.raw`cc\ncc` }];
   const result = readBuilt(await call(board, "draw", { from: parent, title: "a blue slime", edits }));
   const kid = nodeIds(board)[1];
-  assert.equal(result.content[0], `Drew art ${kid} "a blue slime" from art ${parent} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`);
+  assert.equal(result.content[0], `Drew art ${kid} "a blue slime" from art ${parent} "a slime".\nrev ${revOf(`use("pico8")\nsprite("slime", "cc\\ncc")`)}\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`);
   assert.deepEqual([board.node(kid)?.data.source, baseOf(board.store.getSnapshot().doc, kid)], [`use("pico8")\nsprite("slime", "cc\\ncc")`, parent]);
   const noted = readBuilt(await call(board, "draw", { from: parent, title: "a noted slime", edits: [{ old_string: `use("pico8")`, new_string: `// noted\nuse("pico8")` }] }));
-  assert.equal(noted.content[0], `Drew art ${nodeIds(board)[2]} "a noted slime" from art ${parent} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.`);
+  assert.equal(noted.content[0], `Drew art ${nodeIds(board)[2]} "a noted slime" from art ${parent} "a slime".\nrev ${revOf(`// noted\n${SLIME}`)}\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.`);
   assert.equal(board.node(parent)?.data.source, SLIME);
 });
 
@@ -453,12 +453,12 @@ test("draw with node changes that node in place and renames it, and a change tha
   const changed = readBuilt(await call(board, "draw", { node: id, title: "a green slime", edits: [{ old_string: String.raw`8b\nb8`, new_string: String.raw`3b\nb3` }] }));
   assert.deepEqual(changed, {
     error: false,
-    content: [`Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+    content: [`Changed art ${id} "a green slime" in place.\nrev ${revOf(`use("pico8")\nsprite("slime", "3b\\nb3")`)}\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
   });
   assert.deepEqual([nodeIds(board), board.node(id)?.data.title, board.node(id)?.data.source], [[id], "a green slime", `use("pico8")\nsprite("slime", "3b\\nb3")`]);
   const commented = readBuilt(await call(board, "draw", { node: id, edits: [{ old_string: `use("pico8")`, new_string: `// green\nuse("pico8")` }], assets: ["slime", "nope"] }));
   assert.deepEqual(commented.content, [
-    `Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.\nCould not show 'nope': unknown asset 'nope'`,
+    `Changed art ${id} "a green slime" in place.\nrev ${revOf(`// green\nuse("pico8")\nsprite("slime", "3b\\nb3")`)}\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.\nCould not show 'nope': unknown asset 'nope'`,
     "slime: 2x2; shown at 16x, rulers in art pixels",
     "image/png iVBORw0KGgo",
   ]);
@@ -527,6 +527,95 @@ test("draw from a style makes a new piece linked to the style and to the nodes i
 });
 
 /** An export's files as the server gets them: each path, and whether its bytes start as a PNG's do. */
+const GREEN = `use("pico8")\nsprite("slime", "3b\\nb3")`;
+const TYPED = `use("pico8")\nsprite("slime", "3b\\nbb")`;
+
+/** A history answer as the agent parses it: the header, then a record per version, each time checked as ISO and left out. */
+const versionsOf = (result: SteerResult) => {
+  const [header, ...lines] = read(result).content[0].split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
+  return { header, lines: lines.map(({ at, ...line }) => { if (at !== null) { assert.match(String(at), /^\d{4}-\d\d-\d\dT[\d:.]+Z$/); } return { ...line, at: at === null ? null : "iso" }; }) };
+};
+const version = (source: string, by: string | null, current?: true) => ({ rev: revOf(source), ...(current && { current }), by, at: by === null ? null : "iso", lines: source.split("\n").length, chars: source.length });
+
+/** The user types `source` into a node, as the code editor does, and the node builds once they pause. */
+async function type(board: Board, id: NodeId, source: string) {
+  const lease = board.studios.acquire(id);
+  lease.studio.edit(source);
+  await until(() => !lease.studio.getSnapshot().building);
+  lease.release();
+}
+
+test("history lists a node's art now and the versions it had, newest first, with who wrote each; restore puts one back in place on a node no prompt made", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  await call(board, "draw", { node: id, source: GREEN });
+  await type(board, id, TYPED);
+  assert.deepEqual(versionsOf(await call(board, "history", { node: id })), {
+    header: { node: id, versions: 2, keeps: 20 },
+    lines: [version(TYPED, "user", true), version(GREEN, "agent"), version(SLIME, "agent")],
+  });
+  const restored = readBuilt(await call(board, "history", { node: id, restore: revOf(SLIME) }));
+  assert.deepEqual(restored, {
+    error: false,
+    content: [`Restored art ${id} "a slime" to ${revOf(SLIME)} in place.\nrev ${revOf(SLIME)}\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+  });
+  assert.deepEqual([nodeIds(board), board.node(id)?.data.source], [[id], SLIME]);
+  assert.deepEqual(versionsOf(await call(board, "history", { node: id })).lines, [version(SLIME, "agent", true), version(TYPED, "user"), version(GREEN, "agent"), version(SLIME, "agent")]);
+});
+
+test("restore on a node a prompt made draws a new node from it with that art, and leaves the node as it was", async () => {
+  const board = await setup(writeArt(SLIME), writeArt(GREEN), say("A green slime."));
+  await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 5 });
+  const [prompted] = nodeIds(board);
+  assert.deepEqual(versionsOf(await call(board, "history", { node: prompted })).lines, [version(GREEN, "model", true), version(SLIME, "model")]);
+  const restored = readBuilt(await call(board, "history", { node: prompted, restore: revOf(SLIME), assets: ["slime"] }));
+  const [, kid] = nodeIds(board);
+  assert.equal(restored.content[0], `Drew art ${kid} "a slime" from art ${prompted} "a slime" with its art at ${revOf(SLIME)}. A prompt made art ${prompted} "a slime", so it was not changed.\nrev ${revOf(SLIME)}\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`);
+  assert.deepEqual([board.node(prompted)?.data.source, board.node(kid)?.data.source, baseOf(board.store.getSnapshot().doc, kid)], [GREEN, SLIME, prompted]);
+});
+
+test("history refuses a style, a rev the node has now, a rev it never had, and a node still working", async () => {
+  const board = await setup(writeArt(SLIME), say("A red slime."), "hang");
+  await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 5 });
+  const [prompted] = nodeIds(board);
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const refusal = async (input: object) => { const r = read(await call(board, "history", input)); assert.equal(r.error, true); return r.content[0]; };
+  assert.equal(await refusal({ node: lastStyle(board) }), `style ${lastStyle(board)} "Kairosoft" is a style, which keeps no versions. Give an art node.`);
+  assert.equal(await refusal({ node: prompted, restore: revOf(SLIME) }), `Nothing was restored: ${revOf(SLIME)} is the art art ${prompted} "a slime" has now.`);
+  assert.equal(await refusal({ node: prompted, restore: revOf(DESK) }), `Nothing was restored: art ${prompted} "a slime" has no version ${revOf(DESK)}. Call history without restore for the revs it has.`);
+  await call(board, "prompt", { from: prompted, text: "bigger", wait_seconds: 0 });
+  assert.match(await refusal({ node: nodeIds(board).at(-1), restore: revOf(SLIME) }), /^Nothing was restored: art \S+ ".*" is still working\. Call look with wait_seconds to wait for it\.$/);
+});
+
+test("draw with the rev it read changes the art; with a rev the art has moved on from, or none to check, it draws nothing and says why", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  assert.equal(read(await call(board, "draw", { node: id, rev: revOf(SLIME), source: GREEN })).error, false);
+  const moved = nothing(`art ${id} "a slime" has changed since rev ${revOf(SLIME)}: it is ${revOf(GREEN)} now. Call look with source to read it again, or history for who changed it.`);
+  assert.deepEqual(read(await call(board, "draw", { node: id, rev: revOf(SLIME), source: TYPED })), moved);
+  assert.deepEqual(read(await call(board, "draw", { from: id, title: "a copy", rev: revOf(SLIME), source: TYPED })), moved);
+  assert.equal(read(await call(board, "draw", { from: id, title: "a copy", rev: revOf(GREEN), source: TYPED })).error, false);
+  assert.deepEqual(read(await call(board, "draw", { title: "a new piece", rev: revOf(SLIME), source: SLIME })), nothing("this draw starts from no art, so there is no rev to check. Leave rev out."));
+  assert.deepEqual([nodeIds(board).length, board.node(id)?.data.source], [2, GREEN]);
+});
+
+test("compare a node with an earlier version of its art by rev, and refuse a rev it never had", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  await call(board, "draw", { node: id, source: GREEN });
+  const { lines, rest } = compared(await call(board, "compare", { a: { node: id, rev: revOf(SLIME) } }));
+  assert.deepEqual(lines, [
+    { a: { node: id, rev: revOf(SLIME) }, b: { node: id, rev: revOf(GREEN) }, compared: 1, differ: 1 },
+    { a: { asset: "slime", size: [2, 2] }, b: { asset: "slime", size: [2, 2] }, changed: 2, bbox: [0, 0, 2, 2], added: [{ color: "#008751", key: "3", count: 2 }], removed: [{ color: "#ff004d", key: "8", count: 2 }], shown: {} },
+  ]);
+  assert.equal(rest.length, 2);
+  const unknown = read(await call(board, "compare", { a: { node: id, rev: revOf(DESK) } }));
+  assert.deepEqual(unknown, { error: true, content: [`art ${id} "a slime" has no version ${revOf(DESK)}. Call history for the revs it has.`] });
+});
+
 const exported = (result: TabResult) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.data, "base64").subarray(1, 4).toString() === "PNG"]);
 
 test("export builds an art node's files for a game, flat and named after their assets, with a line for each output built", async () => {

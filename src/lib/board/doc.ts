@@ -68,6 +68,16 @@ export type RunRecord =
   | { outcome: "running"; started: number }
   | { outcome: "done" | "stopped"; started: number; ended: number }
   | { outcome: "failed"; started: number; ended: number; error: string };
+/** Who wrote an art file: Laken's model, an outside agent, or the user typing. */
+export const AUTHORS = ["model", "agent", "user"] as const;
+export type Author = (typeof AUTHORS)[number];
+
+/** Art a node had before, and who wrote it when: both null for art written before versions were kept. */
+export interface ArtVersion {
+  source: string;
+  by: Author | null;
+  at: number | null;
+}
 
 export interface ArtData {
   /** Shown on the node: the prompt that made it, or a name for one made by hand. */
@@ -89,6 +99,10 @@ export interface ArtData {
   built: { assets: number; errors: number } | null;
   /** Null when no model has run on the node, or it was saved before Laken kept this. A copy keeps its original's. */
   lastRun: RunRecord | null;
+  /** The art this node had before, oldest first: see versions.ts. */
+  versions: ReadonlyArray<ArtVersion>;
+  /** Who wrote `source` and when; null before anyone did, or before this was kept. */
+  wrote: { by: Author; at: number } | null;
 }
 
 export interface StyleData {

@@ -10,8 +10,10 @@ import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
-import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
+import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
 import { revOf } from "../board/revision.ts";
+import type { Rev } from "../board/revision.ts";
+import { MAX_VERSIONS } from "../board/versions.ts";
 import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
@@ -288,6 +290,33 @@ function drawOn(store: BoardStore, canvas: Canvas): NodeId {
   return canvas.node.id;
 }
 
+/** Why a rev given with a write does not match the art it names, as a sentence, or null when it does. */
+function stale(node: ArtNode, rev: Rev): string | null {
+  const now = revOf(node.data.source);
+  return now === rev ? null : `${named(node)} has changed since rev ${rev}: it is ${now} now. Call look with source to read it again, or history for who changed it.`;
+}
+
+/**
+ * Writes `source` as the outside agent's art on `id` once the node has built, so the build report
+ * names what changed from the art it had, then shows its main asset or `assets`. Null, and nothing
+ * written, when `expected` is given and the node's art changed from it while the build ran.
+ */
+async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, expected?: string): Promise<Content | null> {
+  const content = await withBuild(board, id, async (studio): Promise<Content | null> => {
+    if (expected !== undefined && studio.host.getSource() !== expected) { return null; }
+    const state = await studio.apply(source, "agent");
+    const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
+    const names = assets ?? (main ? [main.name] : []);
+    const shown = state.status === "loaded" && names.length > 0 ? await showAssets(board.client, source, names, AT_A_GLANCE) : { blocks: [], notes: [] };
+    return [text([done, `rev ${revOf(source)}`, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
+  });
+  await board.store.flush();
+  return content;
+}
+
+/** Refuses a write whose node's art changed while it waited for the node to build. */
+const changedMeanwhile = (what: string, node: string) => refuse(`${what}: ${node} changed while its build ran. Call look with source to read it again.`);
+
 /**
  * The outside agent's own drawing: every check first, so a refused call changes nothing, then the
  * node, its build and previews. The art stays unseen: Laken's model has not read it, so a prompt
@@ -300,48 +329,98 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   if (refused) { return refused; }
   const canvas = canvasOf(doc, runs.getSnapshot(), input);
   if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
-  const base = canvas.kind === "in place" ? canvas.node.data.source : canvas.from?.kind === "art" ? canvas.from.data.source : "";
+  const start = canvas.kind === "in place" ? canvas.node : canvas.from?.kind === "art" ? canvas.from : null;
+  if (input.rev !== undefined) {
+    const problem = start === null ? "this draw starts from no art, so there is no rev to check. Leave rev out." : stale(start, input.rev);
+    if (problem !== null) { return refuse(`Nothing was drawn: ${problem}`); }
+  }
+  const base = start?.data.source ?? "";
   const next = drawnSource(base, input);
   if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
 
   const id = drawOn(store, canvas);
   const drawn = named(store.getSnapshot().doc.nodes[id]);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
-  // Applied once the node has built, so the build report names what changed from the art the node had.
-  const content = await withBuild(board, id, async ({ host }): Promise<Content> => {
-    const state = await host.applySource(next.source);
-    const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
-    const names = input.assets ?? (main ? [main.name] : []);
-    const shown = state.status === "loaded" && names.length > 0 ? await showAssets(board.client, next.source, names, AT_A_GLANCE) : { blocks: [], notes: [] };
-    return [text([done, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
-  });
-  await store.flush();
-  return { content };
+  const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? base : undefined);
+  return content === null ? changedMeanwhile("Nothing was drawn", drawn) : { content };
+}
+
+/** A version as history lists it: its rev, who wrote it and when, and its size. */
+function versionLine({ source, by, at: when }: ArtVersion, current: boolean): string {
+  const lines = source === "" ? 0 : source.split("\n").length;
+  return JSON.stringify({ rev: revOf(source), ...(current && { current }), by, at: when === null ? null : new Date(when).toISOString(), lines, chars: source.length });
+}
+
+/**
+ * Lists an art node's versions, newest first, or restores one: in place on a node no prompt made,
+ * otherwise on a new node drawn from it, as draw would. The art a restore replaces is kept.
+ */
+async function history(board: Board, { node: id, restore, assets }: SteerInput<"history">): Promise<SteerResult> {
+  const { store, runs } = board;
+  const { doc } = store.getSnapshot();
+  const refused = missing(doc, [id]);
+  if (refused) { return refused; }
+  const node = doc.nodes[id];
+  if (node.kind === "style") { return refuse(`${named(node)} is a style, which keeps no versions. Give an art node.`); }
+  const { source, versions, wrote } = node.data;
+  if (restore === undefined) {
+    const now = { source, by: wrote?.by ?? null, at: wrote?.at ?? null };
+    return answer(JSON.stringify({ node: id, versions: versions.length, keeps: MAX_VERSIONS }), versionLine(now, true), ...versions.toReversed().map((v) => versionLine(v, false)));
+  }
+  if (working(runs.getSnapshot(), id)) { return refuse(`Nothing was restored: ${named(node)} is still working. Call look with wait_seconds to wait for it.`); }
+  if (revOf(source) === restore) { return refuse(`Nothing was restored: ${restore} is the art ${named(node)} has now.`); }
+  const version = versions.find((v) => revOf(v.source) === restore);
+  if (version === undefined) { return refuse(`Nothing was restored: ${named(node)} has no version ${restore}. Call history without restore for the revs it has.`); }
+  const inPlace = node.data.turn.length === 0;
+  const target = inPlace ? id : store.branch(id, node.data.title, 1)[0];
+  const done = inPlace ? `Restored ${named(node)} to ${restore} in place.` : `Drew ${named(store.getSnapshot().doc.nodes[target])} from ${named(node)} with its art at ${restore}. A prompt made ${named(node)}, so it was not changed.`;
+  const content = await writeArt(board, target, version.source, done, assets, inPlace ? source : undefined);
+  return content === null ? changedMeanwhile("Nothing was restored", named(node)) : { content };
 }
 
 /** An art node's game files, built in this tab, for the server to write: art files run only here, never on the server. */
 const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
 
-/** Compares the assets of one or two art nodes as each last built: JSON lines, then one image of the pairs that differ. */
+/** One side of compare, built: the node's art as last built, or the earlier version `rev` names. */
+interface Side { node: NodeId; rev: Rev; source: string; names: Array<string> }
+
+const assets = (build: { assets: ReadonlyArray<{ name: string }> }) => build.assets.map((asset) => asset.name);
+
+/** The art one side of compare names, or why it has none, as a sentence. */
+async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promise<Side | string> {
+  if (rev === undefined || rev === revOf(node.data.source)) {
+    return withBuild(board, node.id, async (studio, build) => {
+      const source = studio.builtSource();
+      if (source === null || build?.status !== "loaded") { return `${named(node)} has no art to compare. ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`; }
+      return { node: node.id, rev: revOf(studio.host.getSource()), source, names: assets(build) };
+    });
+  }
+  const version = node.data.versions.find((v) => revOf(v.source) === rev);
+  if (version === undefined) { return `${named(node)} has no version ${rev}. Call history for the revs it has.`; }
+  const build = await board.client.build(version.source);
+  if (build.status !== "loaded") { return `${named(node)} at ${rev} did not load: ${build.error.message}`; }
+  return { node: node.id, rev, source: version.source, names: assets(build) };
+}
+
+/** Compares the assets of one or two art nodes as each last built, or as an earlier version: JSON lines, then one image of the pairs that differ. */
 async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<TabResult> {
   if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
-  const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame };
-  if (b.node === a.node && b.asset === a.asset && b.frame === a.frame) { return refuse("A and B are the same art. Give B another node, asset or frame."); }
+  const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame, rev: given.rev };
+  if (b.node === a.node && b.asset === a.asset && b.frame === a.frame && b.rev === a.rev) { return refuse("A and B are the same art. Give B another node, asset, frame or rev."); }
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [a.node, b.node]);
   if (refused) { return refused; }
-  for (const id of new Set([a.node, b.node])) {
+  const art = (id: NodeId): ArtNode | string => {
     const node = doc.nodes[id];
-    if (node.kind === "style") { return refuse(`${named(node)} is a style, which has no art. Compare art nodes.`); }
-    if (working(board.runs.getSnapshot(), id)) { return refuse(`${named(node)} is still working. Call look with wait_seconds to wait for it.`); }
-  }
-  const [sa, sb] = await Promise.all([a.node, b.node].map((id) => withBuild(board, id, async (studio, build) => ({ id, source: studio.builtSource(), build, rev: revOf(studio.host.getSource()) }))));
-  const art = (side: typeof sa) => (side.source !== null && side.build?.status === "loaded" ? { source: side.source, names: side.build.assets.map((asset) => asset.name) } : null);
-  const inA = art(sa), inB = art(sb);
-  if (inA === null || inB === null) {
-    const side = inA === null ? sa : sb;
-    return refuse(`${named(doc.nodes[side.id])} has no art to compare. ${buildLines(side.build).join(" ") || `${ART_FILE} has not built.`}`);
-  }
+    if (node.kind === "style") { return `${named(node)} is a style, which has no art. Compare art nodes.`; }
+    return working(board.runs.getSnapshot(), id) ? `${named(node)} is still working. Call look with wait_seconds to wait for it.` : node;
+  };
+  const nodeA = art(a.node), nodeB = art(b.node);
+  if (typeof nodeA === "string") { return refuse(nodeA); }
+  if (typeof nodeB === "string") { return refuse(nodeB); }
+  const [inA, inB] = await Promise.all([sideOf(board, nodeA, a.rev), sideOf(board, nodeB, b.rev)]);
+  if (typeof inA === "string") { return refuse(inA); }
+  if (typeof inB === "string") { return refuse(inB); }
   const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : inA.names.filter((n) => inB.names.includes(n)).map((n) => [n, n]);
   const onlyA = a.asset === undefined ? inA.names.filter((n) => !inB.names.includes(n)) : [];
   const onlyB = a.asset === undefined ? inB.names.filter((n) => !inA.names.includes(n)) : [];
@@ -362,7 +441,7 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
     return [JSON.stringify({ a: { asset: na, ...at(a.frame), ...da }, b: { asset: nb, ...at(b.frame), ...db }, ...rest })];
   });
   const header = {
-    a: { node: sa.id, rev: sa.rev }, b: { node: sb.id, rev: sb.rev }, compared: names.length, differ,
+    a: { node: inA.node, rev: inA.rev }, b: { node: inB.node, rev: inB.rev }, compared: names.length, differ,
     ...(same.length > 0 && { same }), ...(onlyA.length > 0 && { onlyA }), ...(onlyB.length > 0 && { onlyB }),
   };
   const notes = [
@@ -603,6 +682,9 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "draw":
       return draw(board, call.input);
+
+    case "history":
+      return history(board, call.input);
 
     case "compare":
       return compareArt(board, call.input);
