@@ -78,6 +78,11 @@
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px;
 }
 
+/* Light moving across a picture while Claude paints it. */
+@utility painting-sheen {
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--port-art) 14%, transparent) 50%, transparent 70%) 0 0 / 300% 100%;
+}
+
 /* A dot every 16px. Fixed, so every surface that shows it lines its dots up. */
 @utility bg-dot-grid {
   background:
@@ -180,8 +185,15 @@
   --xy-attribution-background-color: var(--muted);
 }
 
+/* A port: a square in its type's colour, which port-handles.tsx sets, ringed by the board. */
 .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
   border-radius: 0;
+  box-shadow: 0 0 0 2px var(--background);
 }
 
 /* Empty board shows the arrow in the Select tool, as in Figma, not a pointing hand. */

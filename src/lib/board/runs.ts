@@ -18,7 +18,8 @@ import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
 
-export type RunState = { status: "working" } | { status: "failed"; error: string };
+/** `since` is when Claude started, in epoch milliseconds. */
+export type RunState = { status: "working"; since: number } | { status: "failed"; error: string };
 
 /**
  * What the user sends: text and reference images, either of which may be empty but not both, and
@@ -156,7 +157,7 @@ export class Runs {
       },
     });
 
-    const entry: Entry = { run: { chat, state: { status: "working" }, turnStart: history.length }, live: true, lease };
+    const entry: Entry = { run: { chat, state: { status: "working", since: Date.now() }, turnStart: history.length }, live: true, lease };
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);

@@ -178,7 +178,7 @@ test("a project switched away from keeps its board: Claude keeps working there, 
   projects.switchTo(id("b"));
   const b = projects.current();
   await ready(b);
-  assert.deepEqual([shown(projects).current, shown(projects).working, a.runs.getSnapshot().get(cat)?.state, b === a], ["b", new Set(["a"]), { status: "working" }, false]);
+  assert.deepEqual([shown(projects).current, shown(projects).working, a.runs.getSnapshot().get(cat)?.state.status, b === a], ["b", new Set(["a"]), "working", false]);
 
   projects.switchTo(id("a"));
   assert.equal(projects.current(), a);

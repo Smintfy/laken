@@ -23,11 +23,20 @@ export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 export type WireData = { type: PortType; label: string | null; dashed: boolean };
 export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
-/** Matches `.react-flow__handle` in the library's stylesheet. */
-const HANDLE = 6;
+/** The row over each card with the node's title. The card and its ports are under it. */
+export const LABEL_ROW = 25;
 
-/** How far down a side `length` long port `index` of `count` sits: each side spaces its ports evenly. */
-export const portOffset = (length: number, index: number, count: number) => (length * (index + 1)) / (count + 1);
+/** The footer along the bottom of each card. */
+export const CARD_FOOTER = 30;
+
+/** The box inside a card over its footer, less the card's border and the footer's. */
+export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - LABEL_ROW - 2 - CARD_FOOTER - 1 };
+
+/** The size globals.css draws a port at. An edge ends on its outer edge. */
+const HANDLE = 8;
+
+/** How far down the node port `index` of `count` on a side sits: each side spaces its ports evenly along the card, on whole pixels. */
+export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
 
 /** Inputs on the left edge, outputs on the right. */
 function handles(node: BoardNode): Array<NodeHandle> {
@@ -38,7 +47,7 @@ function handles(node: BoardNode): Array<NodeHandle> {
       type,
       position,
       x,
-      y: portOffset(NODE_SIZE.height, i, ports.length) - HANDLE / 2,
+      y: portY(i, ports.length) - HANDLE / 2,
       width: HANDLE,
       height: HANDLE,
     }));
