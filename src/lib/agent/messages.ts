@@ -11,7 +11,7 @@ type Part = StudioUIMessage["parts"][number];
 
 /** What the studio itself puts in a message. Anything else did not come from it. */
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style", "data-art"]),
+  user: new Set(["text", "data-reference", "data-style", "data-component", "data-art"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -160,6 +160,12 @@ export const ART_CHANGED_NOTE =
 const styleNoteText = ({ title, text }: StyleNote) =>
   `[Style "${title}" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n${text}]`;
 
+const componentText = ({ title, source }: AttachedArt) =>
+  `[Component "${title}" from the user's board. ${ART_FILE} starts as a copy of its art file, below. Make a new piece from it as the ` +
+  "prompt asks: keep what pieces made from this component share, such as body, proportions, palette and animation names, change " +
+  "only what the prompt asks for, and name the assets for the new piece.]\n" +
+  `\`\`\`js\n${source}\n\`\`\``;
+
 const attachedArtText = ({ title, source }: AttachedArt) =>
   `[Art file "${title}" from another node on the user's board, brought into this prompt. None of it is in ${ART_FILE} yet: copy the ` +
   `definitions you need into ${ART_FILE}, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
@@ -177,9 +183,10 @@ export function variationNote(index: number, of: number): string {
 
 /**
  * Spell out for Claude what the studio put on a user message: the style it was sent with, the art
- * file of each node brought into it, a caption before each reference image, a note when the art
- * changed, and one when the prompt is a variation. The notes are derived from the stored message
- * every time, so the history Claude sees stays identical from request to request.
+ * file of the component it makes a new piece from, the art file of each node brought into it, a
+ * caption before each reference image, a note when the art changed, and one when the prompt is a
+ * variation. The notes are derived from the stored message every time, so the history Claude sees
+ * stays identical from request to request.
  */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
   return messages.map((m) => {
@@ -188,6 +195,8 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
       switch (part.type) {
         case "data-style":
           return [{ type: "text", text: styleNoteText(part.data) }];
+        case "data-component":
+          return [{ type: "text", text: componentText(part.data) }];
         case "data-art":
           return [{ type: "text", text: attachedArtText(part.data) }];
         case "data-reference":
