@@ -4,8 +4,11 @@ import type { NodeProps } from "@xyflow/react";
 import { memo, useSyncExternalStore } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toNodeId } from "@/lib/board/doc";
 import type { ArtData, ArtPreview } from "@/lib/board/doc";
+import { artStatus } from "@/lib/board/status";
+import type { ArtStatus } from "@/lib/board/status";
 import { cn } from "@/lib/utils";
 import { CARD_BODY } from "./flow";
 import type { ArtFlowNode } from "./flow";
@@ -66,14 +69,39 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-function Status({ art, painting }: { art: ArtData; painting: boolean }) {
-  if (painting) {
-    return (
-      <span className="flex items-center gap-1.5">
-        <PaintingDots />
-        Painting
-      </span>
-    );
+/** How a run ended, with what happened on hover. A failure stands out; the rest stay quiet. */
+function Outcome({ label, detail, failed = false }: { label: string; detail: string; failed?: boolean }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={failed ? <Badge variant="destructive" /> : <span />} data-testid="node-outcome">
+        {label}
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-64 [overflow-wrap:anywhere]" data-testid="node-outcome-detail">
+        {detail}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Status({ art, status }: { art: ArtData; status: ArtStatus }) {
+  switch (status.kind) {
+    case "working":
+      return (
+        <span className="flex items-center gap-1.5">
+          <PaintingDots />
+          Painting
+        </span>
+      );
+    case "failed":
+      return <Outcome label="Failed" detail={status.error} failed />;
+    case "stopped":
+      return <Outcome label="Stopped" detail={`Stopped before ${status.model} answered.`} />;
+    case "interrupted":
+      return <Outcome label="Interrupted" detail={`The page closed or reloaded before ${status.model} answered.`} />;
+    case "done":
+    case "unfinished":
+    case "unprompted":
+      break;
   }
   if (art.built === null) { return "Not built yet"; }
   if (art.built.errors > 0) { return <Badge variant="destructive">{plural(art.built.errors, "error")}</Badge>; }
@@ -111,8 +139,8 @@ function Preview({ art, painting }: { art: ArtData; painting: boolean }) {
 export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selected }: NodeProps<ArtFlowNode>) {
   const id = toNodeId(flowId);
   const { art } = data;
-  const state = useRuns().get(id)?.state;
-  const painting = state?.status === "working";
+  const status = artStatus(art, useRuns().get(id)?.state);
+  const painting = status.kind === "working";
   const size = art.preview ? `${art.preview.w}×${art.preview.h}` : null;
 
   return (
@@ -132,9 +160,9 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
         footer={
           <>
             <span className="flex min-w-0 items-center" data-testid="node-status">
-              <Status art={art} painting={painting} />
+              <Status art={art} status={status} />
             </span>
-            {state?.status === "working" ? <Elapsed since={state.since} /> : <span className="font-mono text-[10.5px] text-faint">{size}</span>}
+            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="font-mono text-[10.5px] text-faint">{size}</span>}
           </>
         }
       >
