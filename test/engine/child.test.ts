@@ -37,6 +37,18 @@ test("an art file cannot write files, start processes, open the network or read 
   assert.match(message, /write ERR_ACCESS_DENIED \| read ERR_ACCESS_DENIED \| exec ERR_ACCESS_DENIED \| net denied \| secret undefined$/);
 });
 
+test("an art file cannot signal or reprioritize another process, nor undo the lock", async (t) => {
+  const client = createChildEngineClient();
+  t.after(() => client.dispose());
+  const message = await outcome(client, escape(`
+    try { p.kill(p.ppid, 0); out.push("signalled") } catch (e) { out.push(e.message) }
+    try { p._kill(p.ppid, 0); out.push("signalled raw") } catch (e) { out.push(e.message) }
+    try { p.getBuiltinModule("node:os").setPriority(p.ppid, 0); out.push("reprioritized") } catch (e) { out.push(e.message) }
+    try { delete p.kill; Object.defineProperty(p, "kill", { value: () => true }); out.push("unlocked") } catch (e) { out.push("still locked") }
+  `));
+  assert.match(message, /process\.kill is off in the engine \| process\._kill is off in the engine \| os\.setPriority is off in the engine \| still locked$/);
+});
+
 test("a file that never ends is stopped, and the next call runs on a fresh child", async (t) => {
   const client = createChildEngineClient({ timeoutMs: 1500 });
   t.after(() => client.dispose());
