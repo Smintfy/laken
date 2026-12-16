@@ -19,7 +19,8 @@ import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
-import type { BoardStore } from "../board/store.ts";
+import { promptPage } from "../board/store.ts";
+import type { BoardSnapshot, BoardStore } from "../board/store.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import { CHECKS } from "../engine/core/validate.ts";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
@@ -245,7 +246,8 @@ type Canvas =
   | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId> };
 
 /** Where a draw call puts its art, or why it may not, as a sentence. Its node and from are on the board. */
-function canvasOf(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+  const { doc } = snapshot;
   const { node: id, from = null, title, attached = [] } = input;
   if (id !== undefined) {
     if (input.from !== undefined || input.attached !== undefined) { return "with node, draw changes that node in place, so leave from and attached out."; }
@@ -258,7 +260,7 @@ function canvasOf(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>, input: SteerInp
   if (title === undefined) { return "a new node needs a title. Give title, or node to change a node no prompt made in place."; }
   const parent = from === null ? null : doc.nodes[from];
   if (parent !== null && working(runs, parent.id)) { return `${named(parent)} is still working. Call look with wait_seconds to wait for it.`; }
-  const problem = attachedProblem(doc, from, attached);
+  const problem = attachedProblem(doc, from, attached, promptPage(snapshot, from));
   if (problem !== null) { return `${problem}.`; }
   return { kind: "new", from: parent, title, attached };
 }
@@ -350,7 +352,7 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const { doc } = store.getSnapshot();
   const refused = missing(doc, [input.node, input.from].filter((id) => id !== undefined && id !== null));
   if (refused) { return refused; }
-  const canvas = canvasOf(doc, runs.getSnapshot(), input);
+  const canvas = canvasOf(store.getSnapshot(), runs.getSnapshot(), input);
   if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
   const start = canvas.kind === "in place" ? canvas.node : canvas.from?.kind === "art" ? canvas.from : null;
   if (input.rev !== undefined) {
@@ -685,7 +687,7 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
       const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, wait_seconds } = call.input;
       const refused = missing(doc, from === null ? [] : [from]);
       if (refused) { return refused; }
-      const problem = attachedProblem(doc, from, attached);
+      const problem = attachedProblem(doc, from, attached, promptPage(store.getSnapshot(), from));
       if (problem !== null) { return refuse(`The prompt was not sent: ${problem}.`); }
       const { label } = MODELS[model];
       const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);

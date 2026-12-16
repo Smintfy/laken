@@ -1,16 +1,16 @@
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
-import { EMPTY_BOARD, toEdgeId, toNodeId } from "../../src/lib/board/doc.ts";
-import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE_ID, toEdgeId, toNodeId } from "../../src/lib/board/doc.ts";
+import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 
 export const id = toNodeId;
 
-export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }): ArtNode {
-  return { id: id(name), kind: "art", position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
+export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): ArtNode {
+  return { id: id(name), kind: "art", page, position, data: { title: name, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
 }
 
-export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }): StyleNode {
-  return { id: id(name), kind: "style", position, data: { title: name, text: "", ...data } };
+export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): StyleNode {
+  return { id: id(name), kind: "style", page, position, data: { title: name, text: "", ...data } };
 }
 
 /** The data of art node `nid` on `doc`. Throws for a node of another kind. */

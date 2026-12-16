@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ChatTransport } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
-import { toSlotName } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE_ID, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { decodeProject, encodeProject, projectFileName } from "../../src/lib/board/project-file.ts";
 import { Projects, freeTitle, toProjectId } from "../../src/lib/board/projects.ts";
@@ -18,7 +18,7 @@ const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...by
 /**
  * A project with one of everything a file must keep: art with its conversation, versions, run and
  * preview; a node made from it; a style and a node drawn in it that uses the first; slots filled
- * from the board, kept from a deleted node, and empty.
+ * from the board, kept from a deleted node, and empty; and a second page, open, with a style of its own.
  */
 const game: StoredBoard = {
   title: "Startup Story",
@@ -35,7 +35,11 @@ const game: StoredBoard = {
     art("red desk", { source: "red", turn: talk("red desk"), lastRun: { outcome: "failed", started: 4, ended: 5, error: "overloaded" } }, { x: 304, y: 0 }),
     style("look", { text: "warm office pixels" }, { x: 0, y: 300 }),
     art("chair", { source: "chair", turn: talk("chair"), inherited: talk("seat"), unseen: true }, { x: 304, y: 300 }),
+    style("menus", { text: "flat UI, 9-slice frames" }, { x: 40, y: 0 }, toPageId("ui")),
   ],
+  pages: [{ id: FIRST_PAGE_ID, title: "Office" }, { id: toPageId("ui"), title: "UI" }],
+  page: toPageId("ui"),
+  viewports: { [FIRST_PAGE_ID]: { x: 10, y: -20, zoom: 1.5 }, [toPageId("ui")]: { x: 0, y: 0, zoom: 1 } },
   edges: [baseEdge("desk", "red desk"), styleEdge("look", "chair"), usesEdge("desk", "chair")],
   slots: [
     { name: toSlotName("chair"), fill: { node: id("chair"), asset: "chair", kept: null } },
@@ -44,15 +48,14 @@ const game: StoredBoard = {
     { name: toSlotName("window"), fill: null },
   ],
   exportFolder: "assets/sprites",
-  viewport: { x: 10, y: -20, zoom: 1.5 },
 };
 
 test("a project file is plain JSON that reads back as the project it was written from, ids and all", () => {
   const text = encodeProject(game);
   const json = JSON.parse(text);
   assert.deepEqual(
-    [json.laken, json.version, json.title, json.exportFolder, json.nodes[0].data.preview.png, json.slots[2].fill.kept.preview.png, json.turns.length],
-    ["project", 1, "Startup Story", "assets/sprites", "iVBORwEC", "iVBORwk=", 3],
+    [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[2].fill.kept.preview.png, json.turns.length],
+    ["project", 2, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 3],
   );
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
@@ -79,7 +82,7 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     "a sprite sheet, not JSON",
     JSON.stringify({ laken: "nodes", version: 1, edges: [], nodes: [], turns: [] }),
     JSON.stringify([1, 2]),
-    changed(text, (json) => { json.version = 2; }),
+    changed(text, (json) => { json.version = 3; }),
     text.slice(0, text.length / 2),
     changed(text, (json) => { json.nodes[1].data.source = 5; }),
     changed(text, (json) => { json.nodes[0].data.preview.png = "not base64!"; }),
@@ -94,6 +97,13 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     changed(text, (json) => { json.turns = []; }),
     changed(text, (json) => { json.slots[4] = { name: "Chair", fill: null }; }),
     changed(text, (json) => { json.slots[3].fill = { node: "nobody", asset: "window", kept: null }; }),
+    changed(text, (json) => { json.pages = []; }),
+    changed(text, (json) => { json.pages[1].id = FIRST_PAGE_ID; }),
+    changed(text, (json) => { json.page = "npcs"; }),
+    changed(text, (json) => { json.viewports.npcs = { x: 0, y: 0, zoom: 1 }; }),
+    changed(text, (json) => { json.nodes[1].page = "npcs"; }),
+    changed(text, (json) => { json.nodes[3].page = "ui"; }),
+    changed(text, (json) => { delete json.viewports; }),
   ].map(decodeProject);
   assert.deepEqual(refusals, [
     { ok: false, error: "This file is not a Laken project." },
@@ -114,7 +124,33 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     { ok: false, error: "The file is damaged at turns." },
     { ok: false, error: "The file is damaged at slots[4]." },
     { ok: false, error: "The file is damaged at slots[3].fill." },
+    { ok: false, error: "The file is damaged at pages." },
+    { ok: false, error: "The file is damaged at pages[1]." },
+    { ok: false, error: "The file is damaged at page." },
+    { ok: false, error: "The file is damaged at viewports.npcs." },
+    { ok: false, error: "The file is damaged at nodes[1].page." },
+    { ok: false, error: "The file is damaged at edges[1]." },
+    { ok: false, error: "The file is damaged at viewports." },
   ]);
+});
+
+test("a file saved before pages reads back with every node on one page, open at the view the file kept", () => {
+  const v1 = changed(encodeProject(game), (json) => {
+    json.version = 1;
+    json.viewport = { x: 10, y: -20, zoom: 1.5 };
+    delete json.pages;
+    delete json.page;
+    delete json.viewports;
+    json.nodes.length = 4;
+    for (const node of json.nodes) { delete node.page; }
+  });
+  const read = decodeProject(v1);
+  assert.ok(read.ok);
+  assert.deepEqual(
+    [read.board.pages, read.board.page, read.board.viewports, read.board.nodes.map((n) => [n.id, n.page]), read.board.edges.length],
+    [[{ id: "page-1", title: "Page 1" }], "page-1", { "page-1": { x: 10, y: -20, zoom: 1.5 } }, [["desk", "page-1"], ["red desk", "page-1"], ["look", "page-1"], ["chair", "page-1"]], 3],
+  );
+  assert.deepEqual(decodeProject(changed(v1, (json) => { json.viewport = "wide"; })), { ok: false, error: "The file is damaged at viewport." });
 });
 
 test("an imported title is the file's, or the first number free after it", () => {
