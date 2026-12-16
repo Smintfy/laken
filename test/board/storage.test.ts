@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, legacyBoard, parseBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardState } from "../../src/lib/board/storage.ts";
-import { art, baseEdge, board, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
+import { art, baseEdge, board, componentEdge, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 const saved: BoardState = { doc: board([art("a", { turn: [say("user", "hi")] })], [art("b"), "a"]), viewport: null };
 
@@ -202,6 +202,15 @@ test("art brought in from two nodes is written and read back; a second edge into
   assert.deepEqual(writes?.meta?.edges, edges);
   const read = parseBoard({ meta: { ...writes?.meta, edges: [...edges, { ...usesEdge("desk", "lit"), id: "again" }, baseEdge("desk", "lit")] }, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] });
   assert.deepEqual([read?.nodes.map((n) => n.id), read?.edges], [["desk", "lamp", "room", "lit"], edges]);
+});
+
+test("a new piece's edge from its component is written and read back; with the component gone, the piece stays without it", () => {
+  const doc = reduce(board([art("hero", { component: true })]), { type: "node/add", node: art("knight"), edges: [componentEdge("hero", "knight")] });
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc, viewport: null });
+  const read = parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] });
+  assert.deepEqual([read?.nodes, read?.edges], [[art("hero", { component: true }), art("knight")], [componentEdge("hero", "knight")]]);
+  const alone = parseBoard({ meta: writes?.meta, nodes: writes?.nodes.filter((n) => n.id !== id("hero")) ?? [], turns: writes?.turns ?? [], slots: [] });
+  assert.deepEqual([alone?.nodes, alone?.edges], [[art("knight")], []]);
 });
 
 test("a board saved before nodes could be brought into a prompt reads back unchanged", () => {

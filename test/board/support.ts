@@ -28,6 +28,10 @@ export function styleEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}~>${to}`), from: { node: id(from), port: "style" }, to: { node: id(to), port: "style" } };
 }
 
+export function componentEdge(from: string, to: string): Edge {
+  return { id: toEdgeId(`${from}#>${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "component" } };
+}
+
 export function usesEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}=>${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "uses" } };
 }

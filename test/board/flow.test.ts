@@ -19,9 +19,10 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -4, y: 81, width: 8, height: 8 },
-      { id: "style", type: "target", position: "left", x: -4, y: 141, width: 8, height: 8 },
-      { id: "uses", type: "target", position: "left", x: -4, y: 200, width: 8, height: 8 },
+      { id: "base", type: "target", position: "left", x: -4, y: 69, width: 8, height: 8 },
+      { id: "component", type: "target", position: "left", x: -4, y: 117, width: 8, height: 8 },
+      { id: "style", type: "target", position: "left", x: -4, y: 164, width: 8, height: 8 },
+      { id: "uses", type: "target", position: "left", x: -4, y: 212, width: 8, height: 8 },
       { id: "art", type: "source", position: "right", x: 236, y: 141, width: 8, height: 8 },
     ],
     selected: true,

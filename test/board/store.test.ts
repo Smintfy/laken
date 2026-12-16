@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
+import { lineage } from "../../src/lib/board/graph.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
 import { thread } from "../../src/lib/board/thread.ts";
@@ -88,6 +89,17 @@ test("a branch of several children is made in one change, below the parent's chi
   const hats = store.branch(id("kid"), "a hat", 2);
   assert.deepEqual(hats.map((h) => node(h).position), [{ x: 672, y: -180 }, { x: 672, y: 180 }]);
   assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: ["kid"], reveal: hats });
+});
+
+test("a branch from a component makes new pieces that start as a copy of its art, wired into their component input and built on nothing", async () => {
+  const { store, node } = await ready(saved);
+  store.setComponent(id("root"), true);
+  const pieces = store.branch(id("root"), "a dog", 2);
+  const copy = { title: "a dog", source: "s", preview, built: { assets: 1, errors: 0 }, unseen: false, turn: [], inherited: [], component: false, versions: [], lastRun: null, wrote: null };
+  assert.deepEqual(pieces.map((p) => [node(p).position, node(p).data]), [[{ x: 336, y: 360 }, copy], [{ x: 336, y: 720 }, copy]]);
+  const { doc, view } = store.getSnapshot();
+  assert.deepEqual(doc.edges.slice(1).map((e) => [e.from, e.to]), pieces.map((p) => [{ node: "root", port: "art" }, { node: p, port: "component" }]));
+  assert.deepEqual([pieces.map((p) => lineage(doc, p).map((n) => n.id)), view], [pieces.map((p) => [p]), { mode: "board", selected: ["root"], reveal: pieces }]);
 });
 
 test("a branch of several new pieces is a column of unlinked roots, and nothing becomes selected", async () => {

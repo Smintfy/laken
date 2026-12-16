@@ -43,6 +43,8 @@ export interface InputSpec extends PortSpec {
   fixed?: boolean;
   /** Takes any number of edges. */
   multiple?: boolean;
+  /** Starts a new piece from the art on it. */
+  template?: boolean;
 }
 
 export interface KindSpec {
@@ -134,8 +136,14 @@ export type NodeKind = BoardNode["kind"];
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
-    // `uses` is the art of other nodes brought into the prompt that made the node. Not a lineage: deleting one keeps the node.
-    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }, { id: "uses", type: "art", multiple: true }],
+    // `component` is the component the node is a new piece of, and `uses` the art of other nodes brought into the prompt that
+    // made it. Neither is a lineage: deleting one keeps the node.
+    inputs: [
+      { id: "base", type: "art", fixed: true },
+      { id: "component", type: "art", template: true },
+      { id: "style", type: "style" },
+      { id: "uses", type: "art", multiple: true },
+    ],
     outputs: [{ id: "art", type: "art" }],
   },
   style: {

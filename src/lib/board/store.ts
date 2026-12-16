@@ -149,8 +149,12 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
-      const { source, preview, built, unseen } = parent.data;
-      return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
+      const { source, preview, built, unseen, component } = parent.data;
+      const from = { node: parent.id, port: "art" };
+      // A new piece from a component starts no conversation from it: its art goes to Claude with the prompt, so none of it is unseen.
+      return component
+        ? { data: { ...empty, source, preview, built }, link: { from, input: "component" } }
+        : { data: { ...empty, source, preview, built, unseen }, link: { from, input: "base" } };
     }
     case "style":
       return { data: empty, link: broughtIn(parent) };
@@ -271,7 +275,8 @@ export class BoardStore {
 
   /**
    * The nodes a prompt makes, one per run: children of art `from` that start as a copy of its art
-   * with no turn of their own, empty pieces wired from style `from`, or empty roots. Each is also
+   * with no turn of their own, new pieces of component `from` that start as a copy of its art with
+   * none of its conversation, empty pieces wired from style `from`, or empty roots. Each is also
    * wired from the nodes of `attached` the prompt brings in. One node becomes the active one. Of
    * several, none does: the view goes to the board with `from` selected, so all of them are in sight.
    */
