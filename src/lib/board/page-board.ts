@@ -23,6 +23,10 @@ export interface BoardSnapshot extends StoreSnapshot {
 /** The page is one tab. */
 const PAGE: Actor = { kind: "tab", session: "page" };
 
+/**
+ * The store as one asker sees it: the page, or on the host an outside agent. `tell` hears each
+ * move of this view that others should follow: what its changes made, and what it shows.
+ */
 export class PageStore {
   private view: BoardView = BOARD_VIEW;
   private sight: Position = FIRST_SIGHT;
@@ -31,9 +35,13 @@ export class PageStore {
   /** A change of this tab's is under way: the store's notice of it waits until the view has followed. */
   private changing = false;
   private readonly store: BoardStore;
+  private readonly actor: Actor;
+  private readonly tell?: (intent: Intent) => void;
 
-  constructor(store: BoardStore) {
+  constructor(store: BoardStore, actor: Actor = PAGE, tell?: (intent: Intent) => void) {
     this.store = store;
+    this.actor = actor;
+    this.tell = tell;
     this.snapshot = { ...store.getSnapshot(), view: this.view, sight: this.sight };
     store.subscribe(() => { if (!this.changing) { this.publish(); } });
   }
@@ -47,7 +55,14 @@ export class PageStore {
 
   /** This tab, as the store needs it to ask for a change. */
   asker(): Asker {
-    return { by: PAGE, view: this.view, sight: this.sight };
+    return { by: this.actor, view: this.view, sight: this.sight };
+  }
+
+  /** Looks where `look` does: the user's tab, which an agent's view starts from. */
+  adopt(look: { view: BoardView; sight: Position }): void {
+    this.view = look.view;
+    this.sight = look.sight;
+    this.publish();
   }
 
   /** Runs `change`, then moves the view as it asks when it changed the board, and tells listeners once. */
@@ -62,7 +77,10 @@ export class PageStore {
     }
     const intent = made && "kind" in made ? made : made?.intent;
     const { doc } = this.store.getSnapshot();
-    if (intent && doc !== before) { this.view = viewAfter(this.view, intent, doc); }
+    if (intent && doc !== before) {
+      this.view = viewAfter(this.view, intent, doc);
+      this.tell?.(intent);
+    }
     this.publish();
     return made && "value" in made ? made.value : undefined;
   }
@@ -97,12 +115,16 @@ export class PageStore {
    * already: the board shows the user what someone points them at.
    */
   show(ids: ReadonlyArray<NodeId>): void {
-    this.view = viewAfter(this.view, { kind: "shown", ids }, this.store.getSnapshot().doc);
+    const intent: Intent = { kind: "shown", ids };
+    this.view = viewAfter(this.view, intent, this.store.getSnapshot().doc);
+    this.tell?.(intent);
     this.publish();
   }
 
   focus(id: NodeId): void {
-    this.setView(viewAfter(this.view, { kind: "opened", node: id }, this.store.getSnapshot().doc));
+    const intent: Intent = { kind: "opened", node: id };
+    this.setView(viewAfter(this.view, intent, this.store.getSnapshot().doc));
+    this.tell?.(intent);
   }
 
   /** Back to the board, with the node that was open selected. */

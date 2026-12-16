@@ -14,7 +14,7 @@ import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, SlotName } from 
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
-import type { Projects } from "../board/projects.ts";
+import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { Run } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
@@ -32,9 +32,14 @@ type Content = SteerResult["content"];
 
 /** What the tools work on: the tab's projects, the open one's board above all, and what each model offers. */
 export interface Desk {
-  projects: Pick<Projects, "current" | "getSnapshot" | "switchTo">;
+  /** The open project's board, loaded. */
+  board(): Promise<Board>;
+  /** The projects in list order, the open one, and the ones a model works in. Null while they are not read yet. */
+  projects(): { list: ReadonlyArray<ProjectEntry>; current: ProjectId; working: ReadonlySet<ProjectId> } | null;
+  /** Opens project `id`, which is listed. */
+  open(id: ProjectId): Promise<void>;
   /** The efforts each model offers. */
-  catalog: () => Promise<ModelCatalog>;
+  catalog(): Promise<ModelCatalog>;
 }
 /** What look shows of each art node, defaults filled in. prompt and draw show main assets as images, without the source. */
 interface Want {
@@ -206,18 +211,6 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
 }
 
 /** `board` once it has loaded: a project opened just now is still reading its board. */
-function loaded(board: Board): Promise<Board> {
-  const ready = () => board.store.getSnapshot().ready;
-  if (ready()) { return Promise.resolve(board); }
-  return new Promise((resolve) => {
-    const stop = board.store.subscribe(() => {
-      if (!ready()) { return; }
-      stop();
-      resolve(board);
-    });
-  });
-}
-
 /** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
 async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, since }: SteerInput<"read_board">): Promise<string> {
   const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
@@ -226,9 +219,9 @@ async function boardRead(desk: Desk, board: Board, { detail, search, selected, b
   // Read after the definitions: the board may have changed while they loaded.
   const query = { detail, search, selected, branch, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
   const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
-  const projects = desk.projects.getSnapshot();
-  const listed = projects.status === "open"
-    ? projects.projects.map((p) => ({ id: p.id, title: p.title, ...(p.id === projects.current && { open: true }), ...(projects.working.has(p.id) && { working: true }) }))
+  const projects = desk.projects();
+  const listed = projects
+    ? projects.list.map((p) => ({ id: p.id, title: p.title, ...(p.id === projects.current && { open: true }), ...(projects.working.has(p.id) && { working: true }) }))
     : [];
   return [JSON.stringify({ projects: listed, ...header, cursor: remember(board, prints) }), ...records.map((record) => JSON.stringify(record))].join("\n");
 }
@@ -661,7 +654,7 @@ async function exportSlots(board: Board, { names }: SteerInput<"export_slots">):
 }
 
 async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
-  const board = await loaded(desk.projects.current());
+  const board = await desk.board();
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
   switch (call.tool) {
@@ -672,12 +665,11 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "open_project": {
       const { id } = call.input;
-      const projects = desk.projects.getSnapshot();
-      if (projects.status !== "open" || !projects.projects.some((p) => p.id === id)) {
+      if (!desk.projects()?.list.some((p) => p.id === id)) {
         return refuse(`Project ${id} is not one of the user's projects. Call read_board for the projects there are.`);
       }
-      desk.projects.switchTo(id);
-      return answer(await boardRead(desk, await loaded(desk.projects.current()), { detail: "compact" }));
+      await desk.open(id);
+      return answer(await boardRead(desk, await desk.board(), { detail: "compact" }));
     }
 
     case "prompt": {

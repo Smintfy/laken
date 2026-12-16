@@ -30,7 +30,7 @@ import type { NodeId } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/view";
 import type { BoardSnapshot } from "@/lib/board/page-board";
-import { connectSteering } from "@/lib/steer/tab";
+import { connectSteering, pageDesk } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
@@ -55,7 +55,7 @@ export function BoardPage() {
   const projects = useProjects();
   const open = projects.status === "open";
   // Here and not per project: an outside agent steers whichever project is open, and opens others.
-  useEffect(() => (open ? connectSteering({ projects: getProjects(), catalog: modelCatalog }) : undefined), [open]);
+  useEffect(() => (open ? connectSteering(pageDesk(getProjects(), modelCatalog)) : undefined), [open]);
   switch (projects.status) {
     case "loading":
       return <BoardLoading />;

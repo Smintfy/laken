@@ -1,9 +1,37 @@
 // The tab's end of the wire: it runs each call the server sends against this page's projects and
 // posts back what came of it.
+import type { ModelCatalog } from "../agent/models.ts";
+import type { PageBoard as Board } from "../board/page-board.ts";
+import type { Projects } from "../board/projects.ts";
 import { parseCall, toTabSchema } from "./contract.ts";
 import type { FromTab, SteerCall, TabResult } from "./contract.ts";
 import { steer } from "./steer.ts";
 import type { Desk } from "./steer.ts";
+
+/** The desk of this page's projects. */
+export function pageDesk(projects: Projects, catalog: () => Promise<ModelCatalog>): Desk {
+  return {
+    board: () => loaded(projects.current()),
+    projects: () => {
+      const shown = projects.getSnapshot();
+      return shown.status === "open" ? { list: shown.projects, current: shown.current, working: shown.working } : null;
+    },
+    open: async (id) => projects.switchTo(id),
+    catalog,
+  };
+}
+
+function loaded(board: Board): Promise<Board> {
+  const ready = () => board.store.getSnapshot().ready;
+  if (ready()) { return Promise.resolve(board); }
+  return new Promise((resolve) => {
+    const stop = board.store.subscribe(() => {
+      if (!ready()) { return; }
+      stop();
+      resolve(board);
+    });
+  });
+}
 
 /** What this tab makes of one call off the wire. */
 function answer(desk: Desk, raw: unknown): Promise<TabResult> {

@@ -55,7 +55,7 @@ const isExport = (call: SteerCall): call is ExportCall => call.tool === "export"
  * them. The export folder is read first, so a call that cannot be written never reaches the tab.
  * A slots export names no dir: the tab puts the project's export folder in front of each path.
  */
-async function exportArt(hub: Hub, call: ExportCall, exportDir: string | undefined, signal: AbortSignal, app: string): Promise<CallToolResult> {
+async function exportArt(hub: Caller, call: ExportCall, exportDir: string | undefined, signal: AbortSignal, app: string): Promise<CallToolResult> {
   const target = await exportTarget(exportDir, call.tool === "export" ? call.input.dir : undefined);
   if (!target.ok) { return refusal(`Nothing was exported: ${target.problem}`); }
   const outcome = await hub.call(call, signal);
@@ -72,8 +72,11 @@ export interface SteerOptions {
   exportDir?: string;
 }
 
+/** What runs a call: the hub, which relays it to a tab, or the host, which runs it on its own board. */
+export type Caller = Pick<Hub, "call">;
+
 /** The MCP endpoint over `hub`: a fresh server per request, with every tool of the contract, then draw_guide. */
-export function steerMcpHandler(hub: Hub, { exportDir }: SteerOptions = {}): McpHttpHandler {
+export function steerMcpHandler(hub: Caller, { exportDir }: SteerOptions = {}): McpHttpHandler {
   return createMcpHandler(({ requestInfo }) => {
     const app = requestInfo ? new URL(requestInfo.url).origin : "Laken";
     const server = new McpServer({ name: "laken", version: "0.1.0" }, { instructions: INSTRUCTIONS });

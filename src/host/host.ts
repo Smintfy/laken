@@ -2,6 +2,8 @@
 // Tabs reach it with web requests: a stream of events per tab, ops a tab sends in order, and
 // asks that answer at once. The same handler serves a TCP port and, in tests, a call in process.
 import { z } from "zod";
+import { STATIC_CATALOG } from "../lib/agent/models.ts";
+import type { ModelCatalog } from "../lib/agent/models.ts";
 import type { Board } from "../lib/board/board.ts";
 import { clipOf, encodeClip } from "../lib/board/clip.ts";
 import { DEFAULT_BOARD_TITLE, nodeIdSchema } from "../lib/board/doc.ts";
@@ -11,8 +13,13 @@ import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
 import { emptyBoard, freshIds } from "../lib/board/storage.ts";
 import type { BoardStorage } from "../lib/board/storage.ts";
 import type { Asker } from "../lib/board/store.ts";
+import { PageRuns, PageStore } from "../lib/board/page-board.ts";
+import type { PageBoard } from "../lib/board/page-board.ts";
 import { WIRE, opsBodySchema, toWire } from "../lib/live/wire.ts";
-import type { LiveEvent, OpResult, OpsAnswer } from "../lib/live/wire.ts";
+import type { LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
+import { steerMcpHandler } from "../lib/steer/mcp.ts";
+import { steer } from "../lib/steer/steer.ts";
+import type { Desk } from "../lib/steer/steer.ts";
 import type { ProjectFolders } from "./projects.ts";
 import { Room, loaded } from "./room.ts";
 import type { Send } from "./room.ts";
@@ -34,11 +41,17 @@ export interface HostOptions {
   makeBoard: (storage: BoardStorage) => Board;
   /** Names this run of the host, so a tab can tell it restarted. */
   epoch?: string;
+  /** The efforts each model offers. */
+  catalog?: () => Promise<ModelCatalog>;
+  /** LAKEN_EXPORT_DIR: the folder export writes into, absolute. Unset, export refuses. */
+  exportDir?: string;
 }
 
 export interface Host {
   readonly epoch: string;
   fetch(request: Request): Promise<Response>;
+  /** What an outside agent works on: the open project, on the host's own boards. */
+  readonly desk: Desk;
   /** The open room of project `id`, opened when no one has asked for it yet. */
   room(id: ProjectId): Promise<Room>;
   projects(): Promise<Array<ProjectEntry>>;
@@ -49,7 +62,7 @@ export interface Host {
 const json = (body: unknown, status = 200) => new Response(toWire(body), { status, headers: { "content-type": "application/json" } });
 const refuse = (error: string, status = 400) => json({ error }, status);
 
-export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: HostOptions): Host {
+export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
   const rooms = new Map<ProjectId, Promise<Room>>();
   /** The rooms opened so far. */
   const open = new Map<ProjectId, Room>();
@@ -59,7 +72,14 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
   const sessions = new Map<string, { applied: number; results: Map<number, OpResult> }>();
   /** The projects as the folders were last read. */
   let stored: Array<ProjectEntry> = [];
-  const started = folders.open().then((found) => { stored = found; });
+  /** The project an outside agent works in and a new tab opens; it may be gone since. */
+  let current: ProjectId | null = null;
+  const started = (async () => {
+    stored = await folders.open();
+    // Pinned at start: a project made later that sorts first does not take the agent elsewhere.
+    const kept = await folders.current();
+    current = stored.find((p) => p.id === kept)?.id ?? listOrder(stored)[0].id;
+  })();
 
   /** Every project in list order, under the title its board has when it is open. */
   function projects(): Array<ProjectEntry> {
@@ -79,6 +99,51 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
     shown = text;
     for (const send of streams) { send(text); }
   }
+
+  function tellAll(event: LiveEvent): void {
+    const text = toWire(event);
+    for (const send of streams) { send(text); }
+  }
+
+  /** The open project: the one kept when it is listed, else the first. */
+  function opened(): ProjectId {
+    const list = projects();
+    return list.find((p) => p.id === current)?.id ?? list[0].id;
+  }
+
+  /** Each room's board as the agent sees it, and the tab's look it last took. */
+  const agents = new Map<Room, { board: PageBoard; took: Presence | null }>();
+  function agentBoard(opened: Room): PageBoard {
+    let agent = agents.get(opened);
+    if (agent === undefined) {
+      const store = new PageStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
+      agent = { board: { store, runs: new PageRuns(opened.board.runs, store), studios: opened.board.studios, client: opened.board.client }, took: null };
+      agents.set(opened, agent);
+    }
+    // The agent sees what the user looks at, and its own moves from there.
+    const look = opened.presence();
+    if (look !== null && look !== agent.took) {
+      agent.took = look;
+      agent.board.store.adopt(look);
+    }
+    return agent.board;
+  }
+
+  const desk: Desk = {
+    board: async () => {
+      await started;
+      return agentBoard(await room(opened()));
+    },
+    projects: () => (stored.length === 0 ? null : { list: projects(), current: opened(), working: new Set(working()) }),
+    open: async (id) => {
+      await started;
+      current = id;
+      await folders.setCurrent(id);
+      tellAll({ type: "open", project: id });
+    },
+    catalog,
+  };
+  const mcp = steerMcpHandler({ call: async (call) => ({ ok: true, result: await steer(desk, call) }) }, { exportDir });
 
   async function reread(): Promise<void> {
     stored = await folders.open();
@@ -144,11 +209,13 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
     if (opened === null) { return refuse(`project ${project} is gone`, 404); }
     const kept = sessions.get(session) ?? { applied: 0, results: new Map<number, OpResult>() };
     sessions.set(session, kept);
+    opened.see(presence);
     const fresh = sent.filter((op) => op.seq > kept.applied);
+    const kinds = new Map(fresh.map((op) => [op.seq, op.kind]));
     const asker: Asker = { by: { kind: "tab", session }, view: presence.view, sight: presence.sight };
     const rev = (results: ReturnType<Room["apply"]>) => results.map((r): OpResult => (r.ok ? { ...r, rev: opened.revision() } : r));
     for (const result of rev(opened.apply(fresh, asker))) {
-      if (fresh.find((op) => op.seq === result.seq)?.kind === "set") { continue; }
+      if (kinds.get(result.seq) === "set") { continue; }
       kept.results.set(result.seq, result);
       if (kept.results.size > KEPT_RESULTS) { kept.results.delete(kept.results.keys().next().value ?? 0); }
     }
@@ -207,6 +274,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
 
   return {
     epoch,
+    desk,
     room,
     projects: async () => {
       await started;
@@ -220,6 +288,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
         if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, request.signal); }
         if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
         if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
+        if (url.pathname === "/mcp") { return await mcp.fetch(request); }
         return refuse("not found", 404);
       } catch (error) {
         return refuse(error instanceof Error ? error.message : String(error), 500);
@@ -227,13 +296,13 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID() }: 
     },
 
     async close(): Promise<void> {
-      for (const opening of rooms.values()) {
+      await Promise.all([...rooms.values()].map(async (opening) => {
         const opened = await opening.catch(() => null);
-        if (!opened) { continue; }
+        if (!opened) { return; }
         for (const node of opened.board.runs.getSnapshot().keys()) { opened.board.runs.stop(node); }
         await opened.board.store.flush();
         opened.close();
-      }
+      }));
       streams.clear();
     },
   };

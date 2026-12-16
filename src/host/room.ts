@@ -9,7 +9,7 @@ import type { RunState } from "../lib/board/runs.ts";
 import type { Asker, StoreSnapshot } from "../lib/board/store.ts";
 import type { Intent } from "../lib/board/view.ts";
 import { toWire } from "../lib/live/wire.ts";
-import type { BoardEvent, Command, FieldWrite, LiveEvent, Op, RunStates } from "../lib/live/wire.ts";
+import type { BoardEvent, Command, FieldWrite, LiveEvent, Op, Presence, RunStates } from "../lib/live/wire.ts";
 
 /** How many deltas, and how many bytes of them, a room keeps for a tab to catch up from. */
 const RING_EVENTS = 256;
@@ -51,6 +51,8 @@ export class Room {
   private readonly streams = new Set<Send>();
   private scheduled = false;
   private readonly stops: Array<() => void>;
+  /** Where the tab that sent ops last looks: an outside agent starts there. */
+  private looked: Presence | null = null;
 
   /** `board` must be loaded. */
   constructor(board: Board) {
@@ -79,6 +81,22 @@ export class Room {
     }
     this.streams.add(send);
     return () => this.streams.delete(send);
+  }
+
+  /** Takes note of where a tab looks, as it says with its ops. */
+  see(presence: Presence): void {
+    this.looked = presence;
+  }
+
+  /** Where the tab that sent ops last looks, or null when none has. */
+  presence(): Presence | null {
+    return this.looked;
+  }
+
+  /** Every tab follows `intent`, once it has the change that made it. */
+  follow(intent: Intent): void {
+    this.publish();
+    this.tell({ type: "follow", intent });
   }
 
   /** Sends `event` to every tab of the project, kept nowhere. */

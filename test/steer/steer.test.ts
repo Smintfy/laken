@@ -97,7 +97,7 @@ test("read_board lists the projects, and open_project opens another one for the 
   assert.deepEqual(board.header.projects, [{ id: "p0", title: "Untitled", open: true }, { id: "p1", title: "Untitled" }]);
   assert.deepEqual(read(await call(desk, "open_project", { id: "p9" })), { error: true, content: ["Project p9 is not one of the user's projects. Call read_board for the projects there are."] });
   const opened = board_(await call(desk, "open_project", { id: "p1" }));
-  assert.deepEqual([desk.open(), opened.header, opened.nodes], [1, {
+  assert.deepEqual([desk.opened(), opened.header, opened.nodes], [1, {
     projects: [{ id: "p0", title: "Untitled" }, { id: "p1", title: "Untitled", open: true }],
     board: "Untitled", slots: 0, storage: "ok", view: { selected: [] }, nodes: 0, shown: 0,
   }, []]);

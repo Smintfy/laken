@@ -15,7 +15,7 @@ import { projectIdSchema } from "../board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
-import type { BoardView, Intent } from "../board/view.ts";
+import type { Intent } from "../board/view.ts";
 
 /** Raised whenever a tab of this version would misread the host, or the host the tab. */
 export const WIRE = 1;
@@ -110,12 +110,13 @@ export type LiveEvent =
   | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"] }
   | { type: "delta"; rev: number; delta: DocDelta<ArtCard> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
   | { type: "turn"; node: NodeId; messages: Array<StudioUIMessage> }
+  /** An outside agent made or showed something on this project: the tab's view follows it. */
+  | { type: "follow"; intent: Intent }
+  /** An outside agent opened project `project`. */
+  | { type: "open"; project: ProjectId }
   | { type: "gone" };
 
 export type BoardEvent = Extract<LiveEvent, { type: "snapshot" | "delta" }>;
-
-/** What one tab looks at, as the host is told it. */
-export type Look = { view: BoardView; sight: Presence["sight"] };
 
 /** JSON for the wire: bytes travel as base64. */
 export function toWire(value: unknown): string {

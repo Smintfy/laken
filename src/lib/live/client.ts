@@ -88,6 +88,8 @@ export class LiveStore {
   private runStates: RunStates = {};
   private storage: StoreSnapshot["storage"] = "ok";
   private gone = false;
+  /** The project an outside agent opened last, which this tab may follow. */
+  private opened: ProjectId | null = null;
   private projectList: { projects: Array<ProjectEntry>; working: Array<ProjectId> } = { projects: [], working: [] };
 
   private seq = 0;
@@ -132,8 +134,8 @@ export class LiveStore {
     return this.runStates;
   }
 
-  projects(): { projects: ReadonlyArray<ProjectEntry>; working: ReadonlyArray<ProjectId> } {
-    return this.projectList;
+  projects(): { projects: ReadonlyArray<ProjectEntry>; working: ReadonlyArray<ProjectId>; opened: ProjectId | null } {
+    return { ...this.projectList, opened: this.opened };
   }
 
   /** Commands the host refused since the last call, with why. */
@@ -337,6 +339,12 @@ export class LiveStore {
         break;
       case "turn":
         return;
+      case "follow":
+        this.view = viewAfter(this.view, event.intent, this.overlaid());
+        break;
+      case "open":
+        this.opened = event.project;
+        break;
       case "gone":
         this.gone = true;
         break;
