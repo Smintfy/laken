@@ -16,12 +16,13 @@ import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
+import { artStatus } from "../board/status.ts";
 import type { BoardStore } from "../board/store.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
-import { artHeader, artStatus, fillText, named, outline, plural, slotsOutline, styleLine } from "./outline.ts";
+import { artHeader, fillText, named, outline, plural, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -91,7 +92,7 @@ function buildLines(build: BuildState | null): Array<string> {
 
 /** One art node for the agent to review: where it stands, the model's answer, its build, and its previews. */
 async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
-  const status = artStatus(node, board.runs.getSnapshot().get(node.id));
+  const status = artStatus(node.data, board.runs.getSnapshot().get(node.id)?.state);
   if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
   return withBuild(board, node.id, async ({ host }, build) => {
     // A node never built before has just built here, after the node was read.

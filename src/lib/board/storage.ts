@@ -61,8 +61,8 @@ export interface BoardState {
 export function storedNode(node: BoardNode): StoredNode {
   switch (node.kind) {
     case "art": {
-      const { title, source, unseen, preview, built } = node.data;
-      return { ...node, data: { title, source, unseen, preview, built } };
+      const { title, source, unseen, preview, built, lastRun } = node.data;
+      return { ...node, data: { title, source, unseen, preview, built, lastRun } };
     }
     case "style":
       return node;
@@ -120,6 +120,12 @@ const metaSchema = z.object({
   exportFolder: exportFolderSchema.catch(""),
 });
 const previewSchema = z.object({ asset: z.string(), w: z.number(), h: z.number(), png: z.instanceof(Uint8Array) });
+const ended = { started: z.number(), ended: z.number() };
+const runRecord = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("running"), started: z.number() }),
+  z.object({ outcome: z.enum(["done", "stopped"]), ...ended }),
+  z.object({ outcome: z.literal("failed"), ...ended, error: z.string() }),
+]);
 const nodeSchema = z.discriminatedUnion("kind", [
   z.object({
     id: nodeIdSchema,
@@ -131,6 +137,8 @@ const nodeSchema = z.discriminatedUnion("kind", [
       unseen: z.boolean(),
       preview: previewSchema.nullable(),
       built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
+      // Saved before Laken kept a run's outcome; a record that does not fit loses only itself.
+      lastRun: runRecord.nullable().catch(null),
     }),
   }),
   z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
@@ -240,7 +248,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
     ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
       id: newNodeId(), kind: "art", position: { x: 0, y: 0 },
-      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null },
+      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null, lastRun: null },
     }],
   };
 }

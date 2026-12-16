@@ -2,9 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
+import type { ArtNode, BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
+import { artStatus } from "../../src/lib/board/status.ts";
+import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
 import { CAT, say, setup, until, writeArt } from "./chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
+
+/** Art node `id` as a reload reads it back from `doc` saved whole. */
+function reloaded(doc: BoardDoc, id: NodeId): ArtNode {
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc, viewport: null });
+  const node = parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: writes?.slots ?? [] })?.nodes.find((n) => n.id === id);
+  if (node?.kind !== "art") { throw new Error(`art node ${id} did not read back`); }
+  return node;
+}
 
 /** Each message as its role and part types, with the text of its text parts. */
 const outline = (messages: ReadonlyArray<StudioUIMessage>) =>
@@ -170,6 +182,48 @@ test("a request that fails leaves a failed run, and the node keeps the prompt", 
   runs.dismiss(id);
   assert.equal(runs.getSnapshot().size, 0);
   assert.notEqual(node(id), undefined);
+});
+
+test("a run's outcome is written into its node: running from the moment it is sent, then done, with when it started and ended", async () => {
+  const { runs, node } = await setup(writeArt(SLIME), say("A red slime."));
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  const running = node(id).data.lastRun;
+  assert.equal(running?.outcome, "running");
+  await until(() => runs.getSnapshot().size === 0);
+  const done = node(id).data.lastRun;
+  assert.deepEqual([done?.outcome, done?.started === running?.started, done?.outcome === "done" && done.ended >= done.started], ["done", true, true]);
+});
+
+test("a failed run is kept failed with its error, after it is dismissed, after a stop, and after a reload", async () => {
+  const error = "This conversation has grown too large to send. Duplicate the node to start a fresh conversation from its art.";
+  const { runs, store, node } = await setup(new Error(JSON.stringify({ error })));
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  runs.stop(id);
+  assert.deepEqual([node(id).data.lastRun?.outcome, artStatus(node(id).data, runs.getSnapshot().get(id)?.state)], ["failed", { kind: "failed", error }]);
+  assert.deepEqual(artStatus(reloaded(store.getSnapshot().doc, id).data, undefined), { kind: "failed", error });
+});
+
+test("stop keeps the run as stopped; a page closed mid-run leaves it running, which reads as cut off after a reload", async () => {
+  const { runs, store, requests } = await setup("hang", "hang");
+  const [stopped] = runs.prompt(null, { text: "draw a slime" });
+  const [cut] = runs.prompt(null, { text: "draw a cat" });
+  await until(() => requests.length === 2);
+  runs.stop(stopped);
+  const { doc } = store.getSnapshot();
+  assert.deepEqual([stopped, cut].map((n) => artStatus(reloaded(doc, n).data, undefined)), [{ kind: "stopped", model: "Claude Opus 5.5" }, { kind: "interrupted", model: "Claude Opus 5.5" }]);
+  runs.stop(cut);
+});
+
+test("board undo never takes back how a run ended", async () => {
+  const { runs, store, requests, node } = await setup("hang");
+  const [id] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => requests.length === 1);
+  const at = node(id).position;
+  store.dispatch({ type: "node/move", id, position: { x: at.x + 50, y: at.y } });
+  runs.stop(id);
+  store.undo();
+  assert.deepEqual([node(id).position, node(id).data.lastRun?.outcome], [at, "stopped"]);
 });
 
 test("stop ends the run mid-turn and keeps the node with what it has", async () => {
