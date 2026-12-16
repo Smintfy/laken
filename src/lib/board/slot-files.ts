@@ -2,7 +2,7 @@
 // writes them into the folder the user set as LAKEN_EXPORT_DIR.
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import type { OutputFile } from "../engine/runtime/outputs.ts";
-import type { EngineBuild } from "../engine/runtime/protocol.ts";
+import type { BuildState, EngineBuild } from "../engine/runtime/protocol.ts";
 import type { BoardDoc, NodeId, Slot } from "./doc.ts";
 import { findSlot, sameSlotName, slotArt } from "./slots.ts";
 
@@ -15,9 +15,9 @@ export interface SlotFiles {
   skipped: Array<{ slot: string; why: string }>;
 }
 
-/** Whether `build` exports `name`: an asset that is not a part, or a sheet. */
-function exports(build: EngineBuild, name: string): boolean {
-  return build.status === "loaded" && (build.assets.some((a) => a.name === name && !a.part) || build.sheets.some((s) => s.name === name));
+/** What a slot can name in a build: each asset that is not a part, and each sheet. None in a file that does not load. */
+export function exportedNames(build: EngineBuild | BuildState): Array<string> {
+  return build.status === "loaded" ? [...build.assets.filter((a) => !a.part).map((a) => a.name), ...build.sheets.map((s) => s.name)] : [];
 }
 
 /**
@@ -38,7 +38,7 @@ export async function slotFiles(client: Pick<EngineClientApi, "build" | "exportF
     if (art.node && painting(art.node.id)) { return "is still painting"; }
     const build = await client.build(art.source);
     if (build.status === "failed") { return `did not build: ${build.error.message}`; }
-    if (!exports(build, fill.asset)) { return `names ${fill.asset}, which its art no longer exports`; }
+    if (!exportedNames(build).includes(fill.asset)) { return `names ${fill.asset}, which its art no longer exports`; }
     const game = await client.exportFiles(art.source, [fill.asset], fill.asset === name ? undefined : new Map([[fill.asset, name]]));
     if (game.errors.length > 0) { return `did not build: ${game.errors.map((e) => e.message).join("; ")}`; }
     return { files: game.files.map((f) => ({ ...f, path: `${prefix}${f.path}` })), lines: game.lines };

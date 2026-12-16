@@ -2,9 +2,10 @@
 // board's snapshot and its runs.
 import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { ArtNode, BoardDoc, BoardNode, NodeId, StyleNode } from "../board/doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import type { Run } from "../board/runs.ts";
+import { slotsByNode } from "../board/slots.ts";
 import type { BoardSnapshot } from "../board/store.ts";
 
 /** Where an art node stands. Derived from its run and its turn; nothing more is stored. */
@@ -116,26 +117,54 @@ const STORAGE: Record<BoardSnapshot["storage"], string> = {
 /** The edges into `id`'s input `port`, by the node they come from. */
 const into = (doc: BoardDoc, id: NodeId, port: string) => doc.edges.filter((e) => e.to.node === id && e.to.port === port).map((e) => e.from.node);
 
-function nodeLine(doc: BoardDoc, node: BoardNode, runs: ReadonlyMap<NodeId, Run>): string {
+function nodeLine(doc: BoardDoc, node: BoardNode, runs: ReadonlyMap<NodeId, Run>, behind: ReadonlyMap<NodeId, ReadonlyArray<SlotName>>): string {
   if (node.kind === "style") { return styleLine(node); }
   const [style] = into(doc, node.id, "style");
   const uses = into(doc, node.id, "uses");
-  return [artHeader(node, artStatus(node, runs.get(node.id))), ...(style ? [`Style ${style}.`] : []), ...(uses.length ? [`Uses ${uses.join(", ")}.`] : [])].join(" ");
+  const slots = behind.get(node.id) ?? [];
+  return [
+    artHeader(node, artStatus(node, runs.get(node.id))),
+    ...(style ? [`Style ${style}.`] : []),
+    ...(uses.length ? [`Uses ${uses.join(", ")}.`] : []),
+    ...(slots.length ? [`In Assets as ${slots.join(", ")}.`] : []),
+  ].join(" ");
 }
 
-/** The whole board: its title and save state, what the user looks at, then every node, each under the one it was made from. */
+/** The whole board: its title, slots and save state, what the user looks at, then every node, each under the one it was made from. */
 export function outline(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>): string {
   const { doc } = snapshot;
   const all = Object.values(doc.nodes);
+  const slots = doc.slots.length === 0 ? "" : `, ${plural(doc.slots.length, "slot")} in Assets`;
   const lines = [
-    `Board ${JSON.stringify(doc.title)}: ${all.length === 0 ? "no nodes yet" : plural(all.length, "node")}. ${STORAGE[snapshot.storage]}`,
+    `Board ${JSON.stringify(doc.title)}: ${all.length === 0 ? "no nodes yet" : plural(all.length, "node")}${slots}. ${STORAGE[snapshot.storage]}`,
     viewLine(snapshot),
   ];
+  const behind = slotsByNode(doc);
   const children = Map.groupBy(all, (node) => baseOf(doc, node.id));
   const walk = (node: BoardNode, depth: number) => {
-    lines.push(`${"  ".repeat(depth)}${nodeLine(doc, node, runs)}`);
+    lines.push(`${"  ".repeat(depth)}${nodeLine(doc, node, runs, behind)}`);
     for (const child of children.get(node.id) ?? []) { walk(child, depth + 1); }
   };
   for (const root of children.get(null) ?? []) { walk(root, 0); }
   return lines.join("\n");
+}
+
+/** What fills a slot: an asset or sheet of an art node on the board, or of a deleted node whose art the slot keeps. */
+export function fillText(doc: BoardDoc, fill: SlotFill): string {
+  const node = doc.nodes[fill.node];
+  if (node?.kind === "art") { return `${fill.asset} of ${named(node)}`; }
+  return `${fill.asset} of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its art)`;
+}
+
+/** The Assets panel: how many slots, where they export to, then one line per slot with what fills it. */
+export function slotsOutline(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>): string {
+  const filled = doc.slots.filter((slot) => slot.fill !== null).length;
+  const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;
+  const folder = doc.exportFolder === "" ? "LAKEN_EXPORT_DIR itself" : `${doc.exportFolder}, inside LAKEN_EXPORT_DIR`;
+  const lines = doc.slots.map(({ name, fill }) => {
+    if (fill === null) { return `${name}: empty.`; }
+    const painting = runs.get(fill.node)?.state.status === "working" ? ", which is still painting" : "";
+    return `${name}: ${fillText(doc, fill)}${painting}.`;
+  });
+  return [`Assets of ${JSON.stringify(doc.title)}: ${counts}. Export folder: ${folder}.`, ...lines].join("\n");
 }

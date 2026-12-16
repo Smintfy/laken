@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Board } from "../../src/lib/board/board.ts";
+import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
@@ -348,4 +349,142 @@ test("export refuses a node not on the board, a style, a node still working, and
     { error: true, content: ["Nothing was exported: art.js did not load: art.js:1:17: Unexpected end of input"], files: undefined },
   ]);
   board.runs.stop(busy);
+});
+
+const OFFICE = `use("pico8")\nsprite("desk", "44\\n44")\nanim("walk", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))\nsheet("all", ["desk", "walk"])`;
+
+/** Each slot on the board as its name and what fills it: the asset, its node, and whether it keeps a copy. */
+const slotsOn = (board: Board) => board.store.getSnapshot().doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept !== null]]);
+
+test("read_slots gives the export folder and each slot: empty, an asset of a node, a deleted node's kept copy, or a node still painting", async () => {
+  const board = await setup("hang");
+  assert.deepEqual(read(await call(board, "read_slots", {})), { error: false, content: [`Assets of "Untitled": no slots yet. Export folder: LAKEN_EXPORT_DIR itself.`] });
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  const old = board.store.addArt({ title: "an old desk", source: DESK });
+  await call(board, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
+  const busy = nodeIds(board)[2];
+  board.store.changeSlots([
+    { type: "slot/add", name: toSlotName("chair") },
+    { type: "slot/fill", name: toSlotName("worker_walk"), node: office, asset: "walk" },
+    { type: "slot/fill", name: toSlotName("old_desk"), node: old, asset: "desk" },
+    { type: "slot/fill", name: toSlotName("chef"), node: busy, asset: "chef" },
+  ]);
+  board.store.dispatch({ type: "export/folder", folder: "assets/office" });
+  board.store.remove([old]);
+  assert.deepEqual(read(await call(board, "read_slots", {})), {
+    error: false,
+    content: [[
+      `Assets of "Untitled": 4 slots, 3 filled, 1 empty. Export folder: assets/office, inside LAKEN_EXPORT_DIR.`,
+      "chair: empty.",
+      `chef: chef of art ${busy} "a chef", which is still painting.`,
+      `old_desk: desk of deleted node ${old} "an old desk" (Laken keeps a copy of its art).`,
+      `worker_walk: walk of art ${office} "an office".`,
+    ].join("\n")],
+  });
+  board.runs.stop(busy);
+});
+
+test("add_slots adds empty slots in one step and names those already there, whatever their case", async () => {
+  const board = await setup();
+  await call(board, "add_slots", { names: ["lamp"] });
+  assert.deepEqual(read(await call(board, "add_slots", { names: ["desk", "Chair", "DESK", "LAMP"] })), { error: false, content: ["Added 2 slots: desk, Chair. Already in Assets: lamp."] });
+  assert.deepEqual(slotsOn(board), [["Chair", null], ["desk", null], ["lamp", null]]);
+  board.store.undo();
+  assert.deepEqual(slotsOn(board), [["lamp", null]]);
+  assert.deepEqual(read(await call(board, "add_slots", { names: ["lamp"] })), { error: false, content: ["Already in Assets: lamp."] });
+  assert.throws(() => parseCall({ tool: "add_slots", input: { names: ["desk", "../desk"] } }), /must match pattern/);
+});
+
+test("fill_slot puts an asset behind a slot, by the slot's name or the asset named, making the slot when it is missing", async () => {
+  const board = await setup();
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: office })), { error: false, content: [`desk holds desk of art ${office} "an office".`] });
+  await call(board, "add_slots", { names: ["Worker_Walk"] });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "worker_walk", node: office, asset: "walk" })), { error: false, content: [`Worker_Walk holds walk of art ${office} "an office".`] });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: office })), { error: false, content: [`desk already holds desk of art ${office} "an office".`] });
+  assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["Worker_Walk", ["walk", office, false]]]);
+  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n").at(-1), `art ${office} "an office": made without a prompt. 2 assets, 0 errors. In Assets as desk, Worker_Walk.`);
+  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n")[1], `Board "Untitled": 1 node, 2 slots in Assets. Saved.`);
+});
+
+test("fill_slot replaces other art only when asked, and says what the slot holds and that the board keeps that node", async () => {
+  const board = await setup();
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  const other = board.store.addArt({ title: "a desk", source: DESK });
+  await call(board, "fill_slot", { name: "desk", node: office });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: other })), {
+    error: true,
+    content: [`Nothing was filled: desk holds desk of art ${office} "an office". To put desk of art ${other} "a desk" there instead, call again with replace: true; that node stays on the board.`],
+  });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "DESK", node: other, replace: true })), { error: false, content: [`desk holds desk of art ${other} "a desk", in place of desk of art ${office} "an office".`] });
+  board.store.remove([other]);
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: office })), {
+    error: true,
+    content: [`Nothing was filled: desk holds desk of deleted node ${other} "a desk" (Laken keeps a copy of its art). To put desk of art ${office} "an office" there instead, call again with replace: true; the copy it keeps goes, though the user can undo that.`],
+  });
+  assert.deepEqual(slotsOn(board), [["desk", ["desk", other, true]]]);
+});
+
+test("fill_slot refuses an asset the art does not have, naming those it has, a style, a node still working, or art that does not load", async () => {
+  const board = await setup("hang");
+  const office = board.store.addArt({ title: "an office", source: `${OFFICE}\nsprite("_leg", "4")` });
+  const broken = board.store.addArt({ title: "broken", source: `sprite("x", ` });
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const look = lastStyle(board);
+  await call(board, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
+  const busy = nodeIds(board)[3];
+  const refusals = await Promise.all([
+    { name: "chair", node: office },
+    { name: "leg", node: office, asset: "_leg" },
+    { name: "x", node: broken },
+    { name: "look", node: look },
+    { name: "chef", node: busy },
+    { name: "desk", node: "gone" },
+  ].map(async (input) => read(await call(board, "fill_slot", input)).content[0]));
+  assert.deepEqual(refusals, [
+    `Nothing was filled: art ${office} "an office" has no asset or sheet chair. Its art has desk, walk, all; give one of them as asset.`,
+    `Nothing was filled: art ${office} "an office" has no asset or sheet _leg. Its art has desk, walk, all; give one of them as asset.`,
+    `Nothing was filled: art ${broken} "broken" has not built. Call look on it for its errors.`,
+    `Nothing was filled: style ${look} "Kairosoft" is a style, which has no art. Fill the slot from an art node.`,
+    `Nothing was filled: art ${busy} "a chef" is still working. Call look with wait_seconds to wait for it, then fill the slot.`,
+    "Node gone is not on the board. Call read_board for the nodes it has.",
+  ]);
+  assert.deepEqual(slotsOn(board), []);
+  board.runs.stop(busy);
+});
+
+test("clear_slots empties slots or takes them away in one step, keeps the nodes, and changes nothing when a name is no slot", async () => {
+  const board = await setup();
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  await call(board, "fill_slot", { name: "desk", node: office });
+  await call(board, "fill_slot", { name: "walk", node: office });
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["desk", "rug", "lamp"] })), { error: true, content: ["Nothing was changed: rug, lamp are not slots in Assets. Call read_slots for the slots there are."] });
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["DESK", "walk"] })), { error: false, content: ["Emptied 2 slots: desk, walk. The nodes behind them stay on the board."] });
+  assert.deepEqual(slotsOn(board), [["desk", null], ["walk", null]]);
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["walk"], remove: true })), { error: false, content: ["Removed 1 slot: walk. The nodes behind them stay on the board."] });
+  assert.deepEqual([slotsOn(board), nodeIds(board)], [[["desk", null]], [office]]);
+  board.store.undo();
+  board.store.undo();
+  assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["walk", ["walk", office, false]]]);
+});
+
+test("export_slots builds each slot's files named after it, inside the project's export folder, and says which slots it skipped", async () => {
+  const board = await setup();
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  await call(board, "fill_slot", { name: "worker_walk", node: office, asset: "walk" });
+  await call(board, "fill_slot", { name: "desk", node: office });
+  await call(board, "add_slots", { names: ["chair"] });
+  board.store.dispatch({ type: "export/folder", folder: "art" });
+  const all = await call(board, "export_slots", {});
+  assert.deepEqual(read(all), { error: false, content: ["sprite desk 2x2\nanim walk as worker_walk 1x1 (2 frames, 250ms)\nSkipped: chair is empty."] });
+  assert.deepEqual(exported(all), [["art/desk.png", true], ["art/worker_walk.png", true], ["art/worker_walk.json", false], ["art/worker_walk.lua", false]]);
+  const some = await call(board, "export_slots", { names: ["DESK", "rug"] });
+  assert.deepEqual([read(some), exported(some)], [{ error: false, content: ["sprite desk 2x2\nSkipped: rug is not in Assets."] }, [["art/desk.png", true]]]);
+  const none = await call(board, "export_slots", { names: ["chair"] });
+  assert.deepEqual({ ...read(none), files: none.files }, { error: true, content: ["Nothing was exported: chair is empty."], files: undefined });
+});
+
+test("export_slots with no slots says how to make them", async () => {
+  const board = await setup();
+  assert.deepEqual(read(await call(board, "export_slots", {})), { error: true, content: ["Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."] });
 });

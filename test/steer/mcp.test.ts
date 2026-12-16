@@ -49,12 +49,17 @@ const read = ({ content, isError = false }: SteerResult) => {
   return { error: isError, content: content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)) };
 };
 
-test("the endpoint lists the eleven tools with no tab open, and a call to the tab then says to open Laken", async () => {
+test("the endpoint lists the sixteen tools with no tab open, and a call to the tab then says to open Laken", async () => {
   const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
   const listed = z.object({ tools: z.array(z.object({ name: z.string(), annotations: z.object({}).loose() })) });
   const { tools } = await rpc(handler, { method: "tools/list", params: {}, result: listed });
-  assert.deepEqual(tools.map((t) => t.name), ["read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show", "draw", "export", "draw_guide"]);
+  assert.deepEqual(tools.map((t) => t.name), [
+    "read_board", "open_project", "prompt", "look", "write_style", "duplicate", "remove", "show", "draw", "export",
+    "read_slots", "add_slots", "fill_slot", "clear_slots", "export_slots", "draw_guide",
+  ]);
   assert.deepEqual(tools.find((t) => t.name === "remove")?.annotations, { readOnlyHint: false, destructiveHint: true });
+  assert.deepEqual(tools.find((t) => t.name === "clear_slots")?.annotations, { readOnlyHint: false, destructiveHint: true });
+  assert.deepEqual(tools.find((t) => t.name === "read_slots")?.annotations, { readOnlyHint: true });
   assert.deepEqual(tools.find((t) => t.name === "draw_guide")?.annotations, { readOnlyHint: true });
   assert.deepEqual(read(await callTool(handler, "read_board", {})), {
     error: true,
@@ -199,4 +204,36 @@ test("an export answer with a path out of the folder, or with no files, writes n
   });
   none.abort();
   assert.deepEqual(readdirSync(root), []);
+});
+
+test("export_slots with no export folder set refuses at once, before it reaches the tab", async () => {
+  const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
+  assert.deepEqual(read(await callTool(handler, "export_slots", {})), {
+    error: true,
+    content: ["Nothing was exported: no export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken."],
+  });
+});
+
+test("export_slots writes each slot's files, named after the slot, into the project's folder inside the export folder", async (t) => {
+  const board = await setup();
+  const id = board.store.addArt({ title: "a slime", source: `${SLIME}\nanim("blink", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))` });
+  board.store.dispatch({ type: "export/folder", folder: "art/slimes" });
+  const root = exportFolder(t);
+  const hub = createHub({ tabWaitMs: 1000 });
+  const handler = steerMcpHandler(hub, { exportDir: root });
+  const closed = new AbortController();
+  t.after(() => closed.abort());
+  steeringTab(hub, board, closed.signal);
+
+  assert.deepEqual(read(await callTool(handler, "fill_slot", { name: "slime_idle", node: id, asset: "blink" })), { error: false, content: [`slime_idle holds blink of art ${id} "a slime".`] });
+  await callTool(handler, "add_slots", { names: ["hat"] });
+  const result = await callRaw(handler, "export_slots", {});
+  const folder = join(root, "art", "slimes");
+  assert.deepEqual(result, {
+    content: [
+      { type: "text", text: "anim blink as slime_idle 1x1 (2 frames, 250ms)\nSkipped: hat is empty." },
+      { type: "text", text: `Wrote 3 files: ${["slime_idle.png", "slime_idle.json", "slime_idle.lua"].map((name) => join(folder, name)).join(", ")}.` },
+    ],
+  });
+  assert.deepEqual(readFileSync(join(folder, "slime_idle.lua"), "utf8").split("\n").slice(2, 7), ['\timage = "slime_idle.png",', "\twidth = 2,", "\theight = 1,", "\tframes = {", '\t\t{ name = "slime_idle_0", x = 0, y = 0, w = 1, h = 1, duration = 125 },']);
 });
