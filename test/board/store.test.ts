@@ -51,7 +51,7 @@ test("loads the stored board; until then nothing can change it", async () => {
   await loaded(store);
   const snap = store.getSnapshot();
   assert.deepEqual([snap.doc.title, Object.keys(snap.doc.nodes), snap.viewport, snap.view], ["Cats", ["root", "kid"], { x: 0, y: 0, zoom: 2 }, { mode: "board", selected: [] }]);
-  assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [] });
+  assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [], slots: [], exportFolder: "" });
 });
 
 test("branch copies the parent's art, links it, and makes it the active node", async () => {

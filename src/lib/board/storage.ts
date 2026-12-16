@@ -91,7 +91,7 @@ export function emptyBoard(title: string): StoredBoard {
 
 export function boardState(stored: StoredBoard): BoardState {
   return {
-    doc: { title: stored.title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges: stored.edges },
+    doc: { ...EMPTY_BOARD, title: stored.title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges: stored.edges },
     viewport: stored.viewport,
   };
 }

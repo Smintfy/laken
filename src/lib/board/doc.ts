@@ -2,6 +2,7 @@
 // and reduced. Everything the board shows is here or derived from here.
 import { z } from "zod";
 import type { StudioUIMessage } from "../agent/tools.ts";
+import { FILE_NAME, pathNames } from "../file-name.ts";
 
 /** Ids are non-empty strings; the brands keep node ids and edge ids apart. */
 export const nodeIdSchema = z.string().min(1).brand<"NodeId">();
@@ -127,13 +128,48 @@ export interface Edge {
   to: PortRef;
 }
 
+/** The name a game loads an asset by, and the stem of every file its slot exports. */
+export const slotNameSchema = z.string().max(64).regex(FILE_NAME).brand<"SlotName">();
+export type SlotName = z.infer<typeof slotNameSchema>;
+export const toSlotName = (name: string): SlotName => slotNameSchema.parse(name);
+
+/** Where a project's slots export to inside LAKEN_EXPORT_DIR: "" for that folder itself, else a relative path of file names such as assets/sprites. */
+export const exportFolderSchema = z.string().refine((folder) => folder === "" || pathNames(folder) !== null);
+
+/** What a slot keeps of its art once the node behind it is gone, so a delete on the board never loses a final. */
+export interface KeptArt {
+  title: string;
+  source: string;
+  preview: ArtPreview | null;
+}
+
+/**
+ * One asset or sheet of an art node, by its name in the node's art file. `kept` is set exactly
+ * while the node is not on the board; while it is, the slot reads the node.
+ */
+export interface SlotFill {
+  node: NodeId;
+  asset: string;
+  kept: KeptArt | null;
+}
+
+/** A name the game loads, and the art behind it: null while it waits for art. */
+export interface Slot {
+  name: SlotName;
+  fill: SlotFill | null;
+}
+
 export interface BoardDoc {
   title: string;
   nodes: Readonly<Record<NodeId, BoardNode>>;
   edges: ReadonlyArray<Edge>;
+  /** The Assets panel, in slot-name order (numeric, case and accents ignored, then by code unit), each name once ignoring case. */
+  slots: ReadonlyArray<Slot>;
+  /** Where the slots export to inside LAKEN_EXPORT_DIR: "" for that folder, else a relative path such as assets/sprites. */
+  exportFolder: string;
 }
 
 export const DEFAULT_BOARD_TITLE = "Untitled";
 export const DEFAULT_STYLE_TITLE = "Style";
 
-export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, nodes: {}, edges: [] };
+export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, nodes: {}, edges: [], slots: [], exportFolder: "" };

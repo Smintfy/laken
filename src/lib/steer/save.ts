@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { pathNames } from "../file-name.ts";
 
 /** Where an export goes: the export folder as it really is on disk, and the folders inside it the agent named. */
 export interface Target {
@@ -15,21 +16,12 @@ export interface Target {
 export type Problem = { ok: false; problem: string };
 export type Saved = { ok: true; written: Array<string> } | Problem;
 
-/** One folder or file name. No leading dot, so no `..`, no hidden files, and no separators of any system. */
-const SAFE_NAME = /^[\w-][\w. -]*$/;
-
 const RESTART = "Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.";
 
 /** Whether `path` is `root` or inside it. Both are real paths. */
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-/** The names in a relative path, or null when one is not a safe name. */
-function names(path: string): Array<string> | null {
-  const parts = path.split("/");
-  return parts.every((part) => SAFE_NAME.test(part)) ? parts : null;
 }
 
 /**
@@ -45,7 +37,7 @@ export async function exportTarget(configured: string | undefined, dir: string |
   const root = await realpath(configured);
   const trimmed = (dir ?? "").replace(/\/+$/, "");
   if (trimmed === "") { return { ok: true, target: { root, dir: [] } }; }
-  const parts = trimmed.startsWith("/") ? null : names(trimmed);
+  const parts = trimmed.startsWith("/") ? null : pathNames(trimmed);
   if (parts === null) {
     return { ok: false, problem: `dir ${JSON.stringify(dir)} is not a folder inside the export folder. Give a relative path such as assets/sprites, of names made of letters, digits, _, -, . and spaces, without ..` };
   }
@@ -89,7 +81,7 @@ export async function saveFiles(target: Target, files: ReadonlyArray<{ path: str
   if (files.length === 0) { return { ok: false, problem: "the art built no files." }; }
   const placed: Array<{ folders: Array<string>; name: string; bytes: Uint8Array }> = [];
   for (const file of files) {
-    const parts = names(file.path);
+    const parts = pathNames(file.path);
     const name = parts?.pop();
     if (parts === null || name === undefined) {
       return { ok: false, problem: `${JSON.stringify(file.path)} is not a file name Laken writes: names are letters, digits, _, -, . and spaces. Rename that asset or sheet, or leave it out with assets.` };
