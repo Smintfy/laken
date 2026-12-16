@@ -16,7 +16,7 @@ export function pickSelection(
   current: string | null,
   state: BuildState,
   firstBuild: boolean,
-): { selected: string | null; /** The selected asset was repainted and can be replayed. */ repainted: boolean } {
+): { selected: string | null; /** The selected asset was repainted, so the stage shows it afresh. */ repainted: boolean } {
   // A file that does not load has no assets; keep the name so the view returns once it is fixed.
   if (state.status === "failed") { return { selected: current, repainted: false }; }
   const { assets } = state;

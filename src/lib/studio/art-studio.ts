@@ -1,4 +1,4 @@
-// One art node, live: its latest build, the asset on the canvas, and the replay cue. The node's
+// One art node, live: its latest build, the asset on the canvas, and the repaint cue. The node's
 // source lives in the board document; this is the one writer of its source, `unseen`, preview
 // and build counts. The React layer subscribes to it; Claude's tools act on it through `host`.
 import type { StudioHost } from "../agent/execute.ts";
@@ -28,8 +28,8 @@ export interface ArtStudioSnapshot {
   /** Counts finished builds. Changes exactly when `build` does. */
   version: number;
   selected: string | null;
-  /** Bumped each time Claude repaints the selected asset, as the cue to replay its steps. */
-  replay: number;
+  /** Bumped each time Claude repaints the selected asset, so the stage shows it afresh from its first frame. */
+  repaint: number;
 }
 
 const TYPING_PAUSE_MS = 250;
@@ -51,7 +51,7 @@ export class ArtStudio {
     this.client = client;
     this.file = file;
     const doc = file.read();
-    this.snapshot = { build: null, building: doc !== null, version: 0, selected: null, replay: 0 };
+    this.snapshot = { build: null, building: doc !== null, version: 0, selected: null, repaint: 0 };
     if (doc) { void this.run(doc.source, false); }
   }
 
@@ -161,7 +161,7 @@ export class ArtStudio {
     this.loadedSource = state.status === "loaded" ? source : null;
     this.patch({
       build: state, building: false, version: this.snapshot.version + 1, selected,
-      replay: this.snapshot.replay + (byClaude && repainted ? 1 : 0),
+      repaint: this.snapshot.repaint + (byClaude && repainted ? 1 : 0),
     });
     const { assets, errors } = buildReport(state, ART_FILE);
     this.write({ built: { assets, errors } });

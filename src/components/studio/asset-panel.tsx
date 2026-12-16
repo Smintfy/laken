@@ -24,8 +24,8 @@ type AssetPanelProps = {
   onFilterChange: (filter: string) => void;
   onNavigate: (direction: 1 | -1) => void;
   payload: AssetPayload | null;
-  step: number;
-  onSeek: (step: number) => void;
+  step: number | null;
+  onInspect: (step: number | null) => void;
   pic: Pic | null;
   hover: Vec | null;
 };
@@ -52,7 +52,7 @@ export function AssetPanel({
   onNavigate,
   payload,
   step,
-  onSeek,
+  onInspect,
   pic,
   hover,
 }: AssetPanelProps) {
@@ -101,7 +101,7 @@ export function AssetPanel({
       <section className="flex min-h-24 flex-[2] flex-col gap-2.5 border-t px-3.5 py-3">
         <Heading title="Steps" aside={steps.length > 0 ? steps.length : undefined} />
         {steps.length > 0 ? (
-          <StepList steps={steps} current={step} onSeek={onSeek} />
+          <StepList steps={steps} current={step} onInspect={onInspect} />
         ) : (
           <p className="text-xs text-muted-foreground">Select an asset to see how it was painted.</p>
         )}
