@@ -26,7 +26,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
-import type { NodeId, Slot } from "@/lib/board/doc";
+import type { NodeId } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
@@ -139,7 +139,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
-    <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg shadow-island">
+    <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg border-0 shadow-island">
       <TriangleAlert />
       <AlertTitle>{problem.title}</AlertTitle>
       <AlertDescription>{problem.text}</AlertDescription>
@@ -168,11 +168,10 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
             <main className="relative min-w-0 flex-1">
               <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
               <Island className="absolute top-4 left-4">
-                <LakenMark />
                 <ProjectMenu title={doc.title} projects={projects} />
                 <PaintingCount />
                 <IslandSeparator />
-                <AssetsToggle slots={doc.slots} open={assetsOpen} onOpenChange={setAssetsOpen} />
+                <AssetsToggle open={assetsOpen} onOpenChange={setAssetsOpen} />
               </Island>
               <ToolRail tool={tool} onToolChange={setTool} />
               <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
@@ -191,18 +190,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   );
 }
 
-/** Laken's mark: a pixel L with one lit pixel. */
-function LakenMark() {
-  return (
-    <span className="grid size-7 shrink-0 place-items-center" aria-hidden>
-      <svg width="18" height="18" viewBox="0 0 9 9" shapeRendering="crispEdges">
-        <path className="fill-foreground" d="M1 1h2v5h5v2H1z" />
-        <rect className="fill-primary" x="6" y="1" width="2" height="2" />
-      </svg>
-    </span>
-  );
-}
-
 /** How many nodes of this project Claude is painting, while there are any. */
 function PaintingCount() {
   const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
@@ -215,9 +202,8 @@ function PaintingCount() {
   );
 }
 
-/** Opens and closes the Assets panel, and counts its slots: those filled, of all. */
-function AssetsToggle({ slots, open, onOpenChange }: { slots: ReadonlyArray<Slot>; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const filled = slots.filter((s) => s.fill !== null).length;
+/** Opens and closes the Assets panel. */
+function AssetsToggle({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Button
       variant="ghost"
@@ -229,11 +215,6 @@ function AssetsToggle({ slots, open, onOpenChange }: { slots: ReadonlyArray<Slot
     >
       <Package data-icon="inline-start" />
       Assets
-      {slots.length > 0 && (
-        <span className="font-mono text-[11px] text-faint tabular-nums" data-testid="assets-count">
-          {filled}/{slots.length}
-        </span>
-      )}
     </Button>
   );
 }

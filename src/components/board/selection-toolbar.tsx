@@ -27,8 +27,8 @@ function copy(text: string, what: string): void {
   navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`), () => toast.error(`Could not copy the ${what.toLowerCase()}`));
 }
 
-/** The room the toolbar takes over the selection, in pixels at any zoom: its `sm` buttons, which are h-7, the island's padding and border, and the gap under them. */
-export const TOOLBAR_ROOM = 28 + 2 * 4 + 2 + OFFSET;
+/** The room the toolbar takes over the selection, in pixels at any zoom: its `sm` buttons, which are h-7, the island's padding, and the gap under them. */
+export const TOOLBAR_ROOM = 28 + 2 * 4 + OFFSET;
 
 /**
  * What can be done with the selected nodes, over all of them. Only one art node opens and goes into

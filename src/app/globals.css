@@ -134,7 +134,8 @@
   /* Behind art, where it is transparent. */
   --checker-a: #f3f3f3;
   --checker-b: #e8e8e8;
-  --island-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px rgb(0 0 0 / 8%);
+  /* The edge is the first layer, not a border, so it and the soft shadow blend as one and do not stack into a grey band. */
+  --island-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 6%);
 }
 
 .dark {
@@ -176,7 +177,7 @@
   --dot: rgb(255 255 255 / 8.5%);
   --checker-a: #1a1a1a;
   --checker-b: #151515;
-  --island-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+  --island-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 10px 30px rgb(0 0 0 / 45%);
 }
 
 /* The board canvas draws in the theme's colours, not React Flow's own. */

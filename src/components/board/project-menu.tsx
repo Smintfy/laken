@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { download } from "@/components/download";
 import {
   DropdownMenu,
@@ -29,7 +30,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import { decodeProject, encodeProject, projectFileName } from "@/lib/board/project-file";
@@ -85,7 +86,7 @@ function pickProjectFile() {
   input.click();
 }
 
-/** The open project's title, renamed in place, with the menu of every project at its end. It reads as text until hovered or focused. */
+/** The open project's title, renamed in place, and beside it the menu of every project. The title reads as text until hovered or focused. */
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
   const input = useRef<HTMLInputElement>(null);
@@ -97,103 +98,99 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
 
   return (
     <>
-      <InputGroup className="h-7 w-auto border-transparent hover:border-input dark:bg-transparent">
-        <InputGroupInput
-          ref={input}
-          value={title}
-          aria-label="Project title"
-          data-testid="board-title"
-          placeholder={DEFAULT_BOARD_TITLE}
-          spellCheck={false}
-          autoComplete="off"
-          className="h-7 w-auto max-w-64 min-w-12 flex-none px-1.5 text-[13px] font-medium field-sizing-content md:text-[13px]"
-          onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
-          onBlur={() => {
-            if (title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
-            store.seal();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
-          }}
-        />
-        <InputGroupAddon align="inline-end">
-          <DropdownMenu
-            onOpenChange={(open) => {
-              if (open) { renaming.current = false; }
-            }}
-            onOpenChangeComplete={(open) => {
-              if (open || !renaming.current) { return; }
-              input.current?.focus();
-              input.current?.select();
+      <Input
+        ref={input}
+        value={title}
+        aria-label="Project title"
+        data-testid="board-title"
+        placeholder={DEFAULT_BOARD_TITLE}
+        spellCheck={false}
+        autoComplete="off"
+        className="h-7 w-auto max-w-64 min-w-12 flex-none border-transparent px-1.5 text-[13px] font-medium field-sizing-content hover:border-input md:text-[13px] dark:bg-transparent"
+        onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
+        onBlur={() => {
+          if (title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
+          store.seal();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
+        }}
+      />
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (open) { renaming.current = false; }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (open || !renaming.current) { return; }
+          input.current?.focus();
+          input.current?.select();
+        }}
+      >
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Projects" data-testid="project-menu" className="text-muted-foreground" />}>
+          <ChevronDown />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72" finalFocus={() => !renaming.current}>
+          <DropdownMenuRadioGroup
+            value={current}
+            onValueChange={(value) => {
+              const picked = projects.projects.find((p) => p.id === value);
+              if (picked) { getProjects().switchTo(picked.id); }
             }}
           >
-            <DropdownMenuTrigger render={<InputGroupButton size="icon-xs" aria-label="Projects" data-testid="project-menu" />}>
-              <ChevronDown />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-72" finalFocus={() => !renaming.current}>
-              <DropdownMenuRadioGroup
-                value={current}
-                onValueChange={(value) => {
-                  const picked = projects.projects.find((p) => p.id === value);
-                  if (picked) { getProjects().switchTo(picked.id); }
-                }}
-              >
-                {projects.projects.map((project) => (
-                  <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick data-testid="project-item">
-                    <span className="min-w-0 flex-1 truncate">{project.title}</span>
-                    {working.has(project.id) && <Spinner aria-label="Claude is at work" data-testid="project-working" />}
+            {projects.projects.map((project) => (
+              <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick data-testid="project-item">
+                <span className="min-w-0 flex-1 truncate">{project.title}</span>
+                {working.has(project.id) && <Spinner aria-label="Claude is at work" data-testid="project-working" />}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem data-testid="project-new" disabled={storage === "unreadable"} onClick={newProject}>
+              <Plus />
+              New project
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="project-rename" onClick={() => { renaming.current = true; }}>
+              <Pencil />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="project-export" onClick={exportProject}>
+              <Download />
+              Export project
+            </DropdownMenuItem>
+            <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={pickProjectFile}>
+              <Upload />
+              Import project…
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              data-testid="project-delete"
+              disabled={storage === "unreadable" || projects.projects.length === 1}
+              onClick={() => setDeleting(true)}
+            >
+              <Trash2 />
+              Delete project…
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-testid="theme-menu">
+              <SunMoon />
+              Theme
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-36">
+              <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
+                {THEMES.map(({ value, label, Icon }) => (
+                  <DropdownMenuRadioItem key={value} value={value} data-testid={`theme-${value}`}>
+                    <Icon />
+                    {label}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem data-testid="project-new" disabled={storage === "unreadable"} onClick={newProject}>
-                  <Plus />
-                  New project
-                </DropdownMenuItem>
-                <DropdownMenuItem data-testid="project-rename" onClick={() => { renaming.current = true; }}>
-                  <Pencil />
-                  Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem data-testid="project-export" onClick={exportProject}>
-                  <Download />
-                  Export project
-                </DropdownMenuItem>
-                <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={pickProjectFile}>
-                  <Upload />
-                  Import project…
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  data-testid="project-delete"
-                  disabled={storage === "unreadable" || projects.projects.length === 1}
-                  onClick={() => setDeleting(true)}
-                >
-                  <Trash2 />
-                  Delete project…
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger data-testid="theme-menu">
-                  <SunMoon />
-                  Theme
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-36">
-                  <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
-                    {THEMES.map(({ value, label, Icon }) => (
-                      <DropdownMenuRadioItem key={value} value={value} data-testid={`theme-${value}`}>
-                        <Icon />
-                        {label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </InputGroupAddon>
-      </InputGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>

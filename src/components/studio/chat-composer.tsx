@@ -134,7 +134,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
         </Alert>
       )}
       <form
-        className="border border-input bg-popover shadow-island"
+        className="bg-popover shadow-island"
         onSubmit={(event) => {
           event.preventDefault();
           submit();

@@ -16,7 +16,7 @@ export function Notice({ notice, onDismiss, className }: { notice: NoticeValue; 
       variant={error ? "destructive" : "default"}
       role={error ? "alert" : "status"}
       data-testid="notice"
-      className={cn("pointer-events-auto w-sm max-w-full shadow-island", className)}
+      className={cn("pointer-events-auto w-sm max-w-full border-0 shadow-island", className)}
     >
       {error ? <CircleAlert /> : <Info />}
       <AlertDescription>{notice.text}</AlertDescription>
