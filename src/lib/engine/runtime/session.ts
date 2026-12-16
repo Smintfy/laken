@@ -5,24 +5,32 @@ import { ArtError, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
-import { ascii, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
+import { TRANSPARENT } from "../core/color.ts";
+import { change, colorCounts, colorUses, keyFrames, opaqueBox, union } from "../core/inspect.ts";
+import { ascii, onion, packSheet, preview, previewScale, withRulers } from "../core/render.ts";
+import type { Tile } from "../core/render.ts";
 import { encodeGif } from "./gif.ts";
 import { loadSource } from "./load.ts";
 import type { ArtConsole } from "./load.ts";
 import { buildOutputs } from "./outputs.ts";
 import { encodePng } from "./png.ts";
-import type { AssetPayload, AssetResult, EngineAsset, EngineBuild, ErrInfo, ExportFile, GameFiles, PreviewImage, PreviewOptions, Rect, SheetInfo } from "./protocol.ts";
+import type { AssetPayload, AssetResult, AssetStats, EngineAsset, EngineBuild, ErrInfo, ExportFile, FrameStats, GameFiles, PreviewImage, PreviewOptions, Rect, SheetInfo, ViewOptions } from "./protocol.ts";
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
 /** Animation frames sent to the viewer for one asset. */
 const MAX_ANIM_FRAMES = 240;
 /** A preview is for a vision model: past these sizes the API downscales or rejects the image. */
-const PREVIEW_TARGET_SIDE = 1568;
+export const PREVIEW_TARGET_SIDE = 1568;
 const PREVIEW_MAX_SIDE = 2000;
 const PREVIEW_MAX_FRAMES = 8;
 /** A preview of a region is a zoom, so it may go past previewScale's usual most to show single pixels large. */
 const ZOOM_MAX_SCALE = 32;
+/** Colors stats lists before it only counts the rest. */
+const MAX_STATS_COLORS = 48;
+/** An anim this long or shorter has each of its frames listed by stats; a longer one its key frames. */
+const MAX_STATS_FRAMES = 64;
+const KEY_FRAMES = 16;
 
 /** The whole pixels of a w x h image that `region` covers. Throws when it covers none. */
 function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
@@ -200,6 +208,71 @@ export class Session {
       name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(img),
       ...(cut ? { region: cut } : null), ...(frame === undefined ? null : { frame }),
     };
+  }
+
+  /** Every frame of an animated asset with its duration; empty for a still one. Throws for an asset the file lacks. */
+  private loop(name: string): { b: BuildOut; def: AssetDef; frames: Array<{ img: Img; ms: number }> } {
+    const project = this.loaded();
+    const def = project.assetDef(name);
+    const b = project.build(name);
+    return { b, def, frames: b.anim ? project.frames(name) : [] };
+  }
+
+  stats(name: string, asked?: Array<number>): AssetStats {
+    const { b, def, frames } = this.loop(name);
+    const images = frames.length > 0 ? frames.map((f) => f.img) : [b.img];
+    const palette = colorUses(colorCounts(images), def.pal);
+    let semi = 0;
+    for (const img of images) { for (const c of img.data) { const a = c & 255; if (a > 0 && a < 255) { semi++; } } }
+    const stats: AssetStats = {
+      name, kind: def.kind, size: [b.img.w, b.img.h], layers: b.layers.map((l) => l.name),
+      bbox: union(images.map(opaqueBox)), transparent: b.img.data.filter((c) => c === TRANSPARENT).length, semi,
+      palette: palette.slice(0, MAX_STATS_COLORS), ...(palette.length > MAX_STATS_COLORS && { morePalette: palette.length - MAX_STATS_COLORS }),
+    };
+    if (frames.length === 0) { return stats; }
+    const n = frames.length;
+    for (const f of asked ?? []) { if (f >= n) { throw new ArtError(`'${name}' has frames 0 to ${n - 1}, not ${f}`); } }
+    const picked = asked ?? (n <= MAX_STATS_FRAMES ? frames.map((_, i) => i) : keyFrames(images, KEY_FRAMES));
+    const durations: Array<[number, number]> = [];
+    for (const { ms } of frames) {
+      const last = durations.at(-1);
+      if (last?.[0] === ms) { last[1]++; } else { durations.push([ms, 1]); }
+    }
+    const each = picked.map((i): FrameStats => {
+      const { count, box } = change(images[(i - 1 + n) % n], images[i]);
+      return { frame: i, ms: frames[i].ms, bbox: opaqueBox(images[i]), changed: count, changedBox: box };
+    });
+    const pickedHow = asked ? "asked" : picked.length < n ? "key frames" : undefined;
+    stats.anim = { frames: n, loopMs: frames.reduce((sum, f) => sum + f.ms, 0), durations, each, ...(pickedHow && { picked: pickedHow }) };
+    return stats;
+  }
+
+  /**
+   * The tiles that show `name` for view: its one image, or the frames asked for, else every frame
+   * up to `most` and the key frames past that. A caption says what they are.
+   */
+  tiles(name: string, label: string, { frames: asked, region, onion: ghosts }: Pick<ViewOptions, "frames" | "region" | "onion">, most: number, row: number): { tiles: Array<Tile>; caption: string; scale: number } {
+    const { b, frames } = this.loop(name);
+    const { w, h } = b.img;
+    const cut = region ? clip(region, w, h) : undefined;
+    const [cx, cy, cw, ch] = cut ?? [0, 0, w, h];
+    if (Math.max(cw, ch) > PREVIEW_MAX_SIDE) {
+      throw new ArtError(`${cut ? `the region of '${name}'` : `'${name}'`} is ${cw}x${ch}, too large to show as one image (the limit is ${PREVIEW_MAX_SIDE} pixels a side)`);
+    }
+    const n = frames.length;
+    for (const f of asked ?? []) { if (f >= Math.max(1, n)) { throw new ArtError(n > 0 ? `'${name}' has frames 0 to ${n - 1}, not ${f}` : `'${name}' is not animated, so it has no frame ${f}`); } }
+    const picked = n === 0 ? [null] : (asked ?? keyFrames(frames.map((f) => f.img), most));
+    const part = (img: Img) => (cut ? img.sub(cx, cy, cw, ch) : img);
+    const tiles = picked.map((i): Tile => {
+      if (i === null) { return { img: part(b.img), label, origin: [cx, cy], row }; }
+      const own = part(frames[i].img);
+      const img = ghosts && n > 1 ? onion(own, part(frames[(i - 1 + n) % n].img), [cx, cy]) : own;
+      return { img, label: label === "" ? `#${i}` : `${label} #${i}`, origin: [cx, cy], row };
+    });
+    const loopMs = frames.reduce((sum, f) => sum + f.ms, 0);
+    const shown = n === 0 ? "" : picked.length === n && !asked ? "; every frame" : `; frames ${picked.join(", ")}${asked ? "" : ` of ${n}, the ones that differ most`}`;
+    const caption = `${label === "" ? name : label}: ${w}x${h}${n > 0 ? `, ${n} frames over ${loopMs}ms` : ""}${shown}${cut ? `; region x ${cx}..${cx + cw - 1}, y ${cy}..${cy + ch - 1}` : ""}`;
+    return { tiles, caption, scale: cut ? ZOOM_MAX_SCALE : previewScale(b.img) };
   }
 
   exportAsset(name: string, format: "png" | "gif", scale: number): ExportFile {

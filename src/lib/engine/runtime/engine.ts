@@ -1,12 +1,17 @@
 // The engine as the worker runs it: a function of source text with a small cache of built files.
 // Every call builds its source if the cache does not hold it, so an answer is the same whether the
 // cache is warm, evicted, or the worker was just restarted.
+import { renderTiles } from "../core/render.ts";
+import type { Tile } from "../core/render.ts";
 import { loadSource } from "./load.ts";
-import type { Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PreviewOptions, Rect } from "./protocol.ts";
-import { Session } from "./session.ts";
+import { encodePng } from "./png.ts";
+import type { AssetStats, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PreviewOptions, Rect, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
+import { PREVIEW_TARGET_SIDE, Session, errInfo } from "./session.ts";
 
 /** A built file holds its whole traced project, which is large. */
 const CACHED_FILES = 4;
+/** Frames view shows of an anim when none are asked for: a strip or a sheet row holds fewer than a grid. */
+const VIEW_FRAMES = { auto: 8, strip: 8, grid: 16, sheet: 8 } as const;
 
 export class Engine implements EngineApi {
   /** Least recently used first. */
@@ -55,6 +60,44 @@ export class Engine implements EngineApi {
 
   preview(source: string, name: string, options?: PreviewOptions) {
     return this.session(source).preview(name, options);
+  }
+
+  stats(source: string, name: string, frames?: Array<number>): AssetStats {
+    return this.session(source).stats(name, frames);
+  }
+
+  view(parts: Array<ViewPart>, options: ViewOptions): ViewResult {
+    const notes: Array<string> = [];
+    const draw = (group: ReadonlyArray<ViewPart>, frames: number): ViewImage | null => {
+      const shown: Array<{ tiles: Array<Tile>; caption: string; scale: number }> = [];
+      for (const [row, part] of group.entries()) {
+        try {
+          shown.push(this.session(part.source).tiles(part.name, part.label, options, frames, row));
+        } catch (error) {
+          notes.push(`Could not show '${part.name}': ${errInfo(error).message}`);
+        }
+      }
+      if (shown.length === 0) { return null; }
+      const layouts = options.layout === "sheet" ? ["rows" as const] : options.layout === "auto" ? ["strip" as const, "grid" as const] : [options.layout];
+      const most = Math.max(...shown.map((s) => s.scale));
+      const tiles = shown.flatMap((s) => s.tiles);
+      // Of the layouts allowed, the one that draws the frames largest; the first when they tie.
+      const drawn = layouts.map((layout) => renderTiles(tiles, { layout, rulers: options.rulers, minStep: options.region ? 1 : 8, most, maxSide: PREVIEW_TARGET_SIDE }))
+        .reduce((best, next) => (next && (!best || next.scale > best.scale) ? next : best), null);
+      if (!drawn) {
+        // Frames picked here can be fewer; frames the agent named are what it asked for.
+        if (options.frames === undefined && frames > 1) { return draw(group, Math.floor(frames / 2)); }
+        notes.push(`${group.map((p) => `'${p.name}'`).join(", ")} ${group.length === 1 ? "is" : "are"} too large to show at once, even at 1x. Ask for fewer frames, or a region.`);
+        return null;
+      }
+      const at = `shown at ${drawn.scale}x${options.rulers ? ", rulers in art pixels" : ""}`;
+      const caption = shown.length === 1 ? `${shown[0].caption}; ${at}` : `A sheet of ${shown.length} assets, a row each, ${at}:\n${shown.map((s) => s.caption).join("\n")}`;
+      return { png: encodePng(drawn.img), scale: drawn.scale, caption };
+    };
+    const groups = options.layout === "sheet" ? [parts] : parts.map((p) => [p]);
+    const images = groups.flatMap((group) => draw(group, VIEW_FRAMES[options.layout]) ?? []);
+    // A part that cannot be shown is tried again when fewer frames are tried.
+    return { images, notes: [...new Set(notes)] };
   }
 
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number) {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Board } from "../../src/lib/board/board.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
 import { steerResultSchema, toTabSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
 import { createHub } from "../../src/lib/steer/hub.ts";
@@ -85,7 +86,7 @@ test("a prompt and a look go through the endpoint to the tab's board and come ba
 
   const prompted = read(await callTool(handler, "prompt", { from: null, text: "a slime", wait_seconds: 5 }));
   const [id] = Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
-  assert.deepEqual(prompted, { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
+  assert.deepEqual(prompted, { error: false, content: [`Made 1 node with Claude Opus 5.5: ${id}.`, `art ${id} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"] });
 
   const looked = read(await callTool(handler, "look", { nodes: [id], source: true }, true));
   assert.deepEqual(looked.content.at(-1), `art.js:\n   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")`);

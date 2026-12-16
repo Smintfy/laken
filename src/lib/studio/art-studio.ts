@@ -103,6 +103,11 @@ export class ArtStudio {
     return this.onLoaded((source) => this.client.exportFiles(source, only));
   }
 
+  /** The source of the build on screen, when it loaded: what engine calls about this node name. */
+  builtSource(): string | null {
+    return this.loadedSource;
+  }
+
   /** What Claude's tools act on. */
   readonly host: StudioHost = {
     file: ART_FILE,

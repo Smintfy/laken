@@ -92,7 +92,7 @@ export function withRulers(shown: Img, scale: number, frameW: number, { frames =
   let step = minStep;
   while (step * scale < room) { step *= 2; }
   const first = (o: number) => Math.ceil(o / step) * step;
-  const top = textH + 2 * RULER_PAD, left = width(oy + artH - 1) + 2 * RULER_PAD;
+  const { top, left } = rulerMargins(artH, oy);
   const out = new Img(left + shown.w, top + shown.h).fill(RULER_PAPER);
   for (let y = 0; y < shown.h; y++) { out.data.set(shown.data.subarray(y * shown.w, (y + 1) * shown.w), (top + y) * out.w + left); }
   const xs: Array<{ at: number; text: string }> = [];
@@ -111,6 +111,123 @@ export function withRulers(shown: Img, scale: number, frameW: number, { frames =
     if (at + RULER_PAD + textH <= out.h) { label(out, RULER_PAD, at + RULER_PAD, String(y)); }
   }
   return out;
+}
+
+const GHOST = pack(0xe0, 0x30, 0x30);
+
+/** `a` moved toward `b` by `k` (0..1), opaque. */
+function mix(a: Color, b: Color, k: number): Color {
+  const [ar, ag, ab] = [(a >>> 24) & 255, (a >>> 16) & 255, (a >>> 8) & 255];
+  const [br, bg, bb] = [(b >>> 24) & 255, (b >>> 16) & 255, (b >>> 8) & 255];
+  return pack(ar + (br - ar) * k, ag + (bg - ag) * k, ab + (bb - ab) * k);
+}
+
+/**
+ * `img` with an onion skin of `under`, the frame before it: where `img` is transparent and `under`
+ * is not, a faint red ghost of `under` on the checkerboard. `origin` keeps the checks where a
+ * preview of the same pixels puts them.
+ */
+export function onion(img: Img, under: Img, [ox, oy]: Point): Img {
+  const out = img.copy();
+  for (let i = 0; i < out.data.length; i++) {
+    const below = under.data[i];
+    if (out.data[i] !== TRANSPARENT || below === TRANSPARENT || (below & 255) === 0) { continue; }
+    const x = i % img.w, y = (i - x) / img.w;
+    out.data[i] = mix((x + ox + y + oy) % 2 === 0 ? LIGHT : DARK, mix(below, GHOST, 0.5), 0.5);
+  }
+  return out;
+}
+
+/** How far rulers push a preview's pixels right and down: the left ruler's width and the top ruler's height. */
+function rulerMargins(artH: number, oy: number): { left: number; top: number } {
+  return { left: lineWidth(String(oy + artH - 1), { scale: RULER_TEXT_SCALE }) + 2 * RULER_PAD, top: 5 * RULER_TEXT_SCALE + 2 * RULER_PAD };
+}
+
+/** One image among several in a preview: art pixels, the label over them, and where they were cut from their asset. */
+export interface Tile {
+  img: Img;
+  label: string;
+  origin: Point;
+  /** With the "rows" layout, tiles of one row go on one line, rows in the order they first appear. */
+  row?: number;
+}
+
+export interface TileOptions {
+  layout: "strip" | "grid" | "rows";
+  rulers: boolean;
+  /** The finest step between ruler numbers. */
+  minStep: number;
+  /** The largest scale to draw at. */
+  most: number;
+  /** No side of the result may be longer. */
+  maxSide: number;
+}
+
+const LABEL_H = 5 * RULER_TEXT_SCALE + 2 * RULER_PAD;
+const TILE_GAP = 6;
+
+/** The lines of tiles `layout` makes: a strip is one, rows follow `row`, a grid has `cols` to a line. */
+function lines(tiles: ReadonlyArray<Tile>, layout: TileOptions["layout"], cols: number): Array<Array<Tile>> {
+  if (layout === "rows") { return [...Map.groupBy(tiles, (t) => t.row ?? 0).values()]; }
+  const per = layout === "strip" ? tiles.length : cols;
+  return Array.from({ length: Math.ceil(tiles.length / per) }, (_, i) => tiles.slice(i * per, (i + 1) * per));
+}
+
+/** Each tile's cell at `scale`: its label's room above, its rulers, its pixels. */
+function cellSize(t: Tile, scale: number, rulers: boolean): [w: number, h: number] {
+  const m = rulers ? rulerMargins(t.img.h, t.origin[1]) : { left: 0, top: 0 };
+  const labelW = t.label === "" ? 0 : lineWidth(t.label, { scale: RULER_TEXT_SCALE }) + RULER_PAD;
+  return [Math.max(m.left + t.img.w * scale, labelW), (t.label === "" ? 0 : LABEL_H) + m.top + t.img.h * scale];
+}
+
+/** The size of `rows` laid out at `scale`. */
+function sheetSize(rows: ReadonlyArray<ReadonlyArray<Tile>>, scale: number, rulers: boolean): [w: number, h: number] {
+  let w = 0, h = 0;
+  for (const row of rows) {
+    const cells = row.map((t) => cellSize(t, scale, rulers));
+    w = Math.max(w, cells.reduce((sum, [cw]) => sum + cw, 0) + TILE_GAP * (row.length - 1));
+    h += Math.max(...cells.map(([, ch]) => ch));
+  }
+  return [w, h + TILE_GAP * (rows.length - 1)];
+}
+
+/**
+ * `tiles` in one image, each upscaled with its grid under its label, at the largest scale up to
+ * `most` that keeps every side within `maxSide`. A grid takes the number of columns that lets it
+ * grow largest. Null when even 1x is too large.
+ */
+export function renderTiles(tiles: ReadonlyArray<Tile>, { layout, rulers, minStep, most, maxSide }: TileOptions): { img: Img; scale: number } | null {
+  const columns = layout === "grid" ? Array.from({ length: tiles.length }, (_, i) => i + 1) : [tiles.length];
+  // The largest scale wins, and at one scale the squarest image.
+  let best: { rows: Array<Array<Tile>>; scale: number; side: number } | null = null;
+  for (const cols of columns) {
+    const rows = lines(tiles, layout, cols);
+    for (let scale = most; scale >= 1 && (!best || scale >= best.scale); scale--) {
+      const side = Math.max(...sheetSize(rows, scale, rulers));
+      if (side > maxSide) { continue; }
+      if (!best || scale > best.scale || side < best.side) { best = { rows, scale, side }; }
+      break;
+    }
+  }
+  if (!best) { return null; }
+  const { rows, scale } = best;
+  const [w, h] = sheetSize(rows, scale, rulers);
+  const out = new Img(w, h).fill(RULER_PAPER);
+  let y = 0;
+  for (const row of rows) {
+    let x = 0, rowH = 0;
+    for (const t of row) {
+      const [cw, ch] = cellSize(t, scale, rulers);
+      if (t.label !== "") { label(out, x + RULER_PAD, y + RULER_PAD, t.label); }
+      const grid = preview(t.img, scale, Infinity, t.origin);
+      const shown = rulers ? withRulers(grid, scale, t.img.w, { origin: t.origin, minStep }) : grid;
+      out.blit(shown, x, y + (t.label === "" ? 0 : LABEL_H));
+      x += cw + TILE_GAP;
+      rowH = Math.max(rowH, ch);
+    }
+    y += rowH + TILE_GAP;
+  }
+  return { img: out, scale };
 }
 
 /** preview() for a scale that is not a whole number, pixel by pixel. */

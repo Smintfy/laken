@@ -68,7 +68,7 @@ test("a prompt of two makes two nodes in sight, waits for Claude, and reports ea
     error: false,
     content: [
       `Made 2 nodes with Claude Opus 5.5: ${made.join(", ")}.`,
-      ...made.flatMap((id) => [`art ${id} "a slime": done. 1 assets, 0 errors.\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"]),
+      ...made.flatMap((id) => [`art ${id} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nClaude Opus 5.5: A red slime.\nAssets: sprite slime 2x2.`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"]),
     ],
   });
   assert.deepEqual([board.store.getSnapshot().view, board.runs.getSnapshot().size], [{ mode: "board", selected: [], reveal: made }, 0]);
@@ -82,7 +82,7 @@ test("a prompt goes to the model named, at the effort asked for when the model o
   const [first] = nodeIds(board);
   assert.deepEqual(lacking.content[0], `Made 1 node with GPT-6 Luna: ${first}.\nGPT-6 Luna does not offer effort max, so it ran at effort medium.`);
   assert.deepEqual(board.requests[0].at(-1)?.metadata, { model: "openai/gpt-6-luna", effort: "medium" });
-  assert.deepEqual(lacking.content[1], `art ${first} "a slime": done. 1 assets, 0 errors.\nGPT-6 Luna: A red slime.\nAssets: sprite slime 2x2.`);
+  assert.deepEqual(lacking.content[1], `art ${first} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nGPT-6 Luna: A red slime.\nAssets: sprite slime 2x2.`);
   const offered = read(await call(desk, "prompt", { from: null, text: "a slime", effort: "low", wait_seconds: 5 }));
   const second = nodeIds(board)[1];
   assert.deepEqual(offered.content[0], `Made 1 node with Claude Opus 5.5: ${second}.`);
@@ -115,7 +115,7 @@ test("a prompt that outlasts its wait reports the node still working, and the ru
 
   assert.deepEqual(read(await call(board, "prompt", { from: id, text: "bigger" })), { error: true, content: [`Laken could not do this: node ${id} is still working.`] });
   board.runs.stop(id);
-  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": stopped (before Claude Opus 5.5 answered). 0 assets, 0 errors.\nAssets: none.`] });
+  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": stopped (before Claude Opus 5.5 answered). 0 assets, 0 errors.\nrev ${revOf("")}\nAssets: none.`] });
 });
 
 test("a prompt that names a node not on the board, or brings in two styles, is not sent", async () => {
@@ -156,10 +156,10 @@ test("remove takes only the nodes named; a node made from one stays", async () =
 test("look can zoom into a region, or give each asset as rows of palette keys", async () => {
   const board = await setup();
   const desk = board.store.addArt({ title: "a desk", source: SLIME });
-  const header = `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nAssets: sprite slime 2x2.`;
+  const header = `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nAssets: sprite slime 2x2.`;
   assert.deepEqual(read(await call(board, "look", { nodes: [desk], region: [1, 0, 1, 2] })), {
     error: false,
-    content: [header, "slime: 2x2, region x 1..1, y 0..1, shown at 32x, rulers in art pixels", "image/png iVBORw0KGgo"],
+    content: [header, "slime: 2x2; region x 1..1, y 0..1; shown at 32x, rulers in art pixels", "image/png iVBORw0KGgo"],
   });
   assert.deepEqual(read(await call(board, "look", { nodes: [desk], as: "text" })), { error: false, content: [header, "slime, as palette keys:\n    01\n  0 8b\n  1 b8"] });
   assert.deepEqual(read(await call(board, "look", { nodes: [desk], as: "text", region: [1, 1, 1, 1], assets: ["slime", "nope"] })), {
@@ -176,13 +176,48 @@ test("look with source gives the art file with line numbers, and a style's title
   assert.deepEqual(read(await call(board, "look", { nodes: [desk, look], source: true })), {
     error: false,
     content: [
-      `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nAssets: sprite slime 2x2.`,
-      "slime: 2x2, shown at 16x, rulers in art pixels",
+      `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nAssets: sprite slime 2x2.`,
+      "slime: 2x2; shown at 16x, rulers in art pixels",
       "image/png iVBORw0KGgo",
       `art.js:\n   1\tuse("pico8")\n   2\tsprite("slime", "8b\\nb8")`,
       `style ${look} "Kairosoft": "16x16\\nblack outline"`,
     ],
   });
+});
+
+const WALK = `use("pico8")\nanim("walk", { w: 2, h: 2, fps: 10 }, px(0, 1, "8"), frame(), frame(px(1, 0, "7")), frame())\nsprite("idle", "8.\\n.8")`;
+
+test("look as stats gives one JSON line per asset, with its colors by key and each frame's change", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const result = read(await call(board, "look", { nodes: [walk], assets: ["walk", "idle", "nope"], as: "stats" }));
+  assert.equal(result.content.length, 2);
+  assert.match(result.content[0], /\nCould not count 'nope': unknown asset 'nope'$/);
+  const [walkStats, idleStats] = result.content[1].split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
+  assert.deepEqual(idleStats, { name: "idle", kind: "sprite", size: [2, 2], layers: [], bbox: [0, 0, 2, 2], transparent: 2, semi: 0, palette: [{ color: "#ff004d", key: "8", count: 2 }] });
+  assert.deepEqual(walkStats.anim, {
+    frames: 3, loopMs: 300, durations: [[100, 3]],
+    each: [
+      { frame: 0, ms: 100, bbox: [0, 1, 1, 1], changed: 0, changedBox: null },
+      { frame: 1, ms: 100, bbox: [0, 0, 2, 2], changed: 1, changedBox: [1, 0, 1, 1] },
+      { frame: 2, ms: 100, bbox: [0, 1, 1, 1], changed: 1, changedBox: [1, 0, 1, 1] },
+    ],
+  });
+});
+
+test("look shows the frames asked for, in a grid, with an onion skin or without rulers, and a sheet of several nodes as one image", async () => {
+  const board = await setup();
+  const walk = board.store.addArt({ title: "a walk", source: WALK });
+  const slime = board.store.addArt({ title: "a slime", source: SLIME });
+  const captions = async (input: object) => read(await call(board, "look", input)).content.filter((c) => !c.startsWith("image/png") && !c.startsWith("art "));
+  assert.deepEqual(await captions({ nodes: [walk], frames: [2, 1], layout: "grid", onion: true }), ["walk: 2x2, 3 frames over 300ms; frames 2, 1; shown at 16x, rulers in art pixels"]);
+  assert.deepEqual(await captions({ nodes: [walk], assets: ["idle"], rulers: false }), ["idle: 2x2; shown at 16x"]);
+  const sheet = read(await call(board, "look", { nodes: [walk, slime], assets: ["walk", "slime"], layout: "sheet" }));
+  assert.deepEqual(sheet.content.slice(2), [
+    `Could not show 'slime': unknown asset 'slime'\nCould not show 'walk': unknown asset 'walk'`,
+    `A sheet of 2 assets, a row each, shown at 16x, rulers in art pixels:\n${walk.slice(0, 8)} walk: 2x2, 3 frames over 300ms; every frame\n${slime.slice(0, 8)} slime: 2x2`,
+    "image/png iVBORw0KGgo",
+  ]);
 });
 
 test("duplicate names each copy, and show points the user at nodes or opens one", async () => {
@@ -282,7 +317,7 @@ test("draw with a title and source makes a new node, selected and unseen, withou
   const [id] = nodeIds(board);
   assert.deepEqual(result, {
     error: false,
-    content: [`Drew art ${id} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+    content: [`Drew art ${id} "a slime".\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
   });
   assert.deepEqual(board.store.getSnapshot().view, { mode: "board", selected: [id] });
   assert.deepEqual([board.node(id)?.data.source, board.node(id)?.data.unseen, board.requests], [SLIME, true, []]);
@@ -309,13 +344,13 @@ test("draw with node changes that node in place and renames it, and a change tha
   const changed = readBuilt(await call(board, "draw", { node: id, title: "a green slime", edits: [{ old_string: String.raw`8b\nb8`, new_string: String.raw`3b\nb3` }] }));
   assert.deepEqual(changed, {
     error: false,
-    content: [`Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2, shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
+    content: [`Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nchanged (1):\n  sprite slime 2x2`, "slime: 2x2; shown at 16x, rulers in art pixels", "image/png iVBORw0KGgo"],
   });
   assert.deepEqual([nodeIds(board), board.node(id)?.data.title, board.node(id)?.data.source], [[id], "a green slime", `use("pico8")\nsprite("slime", "3b\\nb3")`]);
   const commented = readBuilt(await call(board, "draw", { node: id, edits: [{ old_string: `use("pico8")`, new_string: `// green\nuse("pico8")` }], assets: ["slime", "nope"] }));
   assert.deepEqual(commented.content, [
     `Changed art ${id} "a green slime" in place.\nart.js built in 0ms: 1 assets, 0 errors.\nNo asset's pixels changed.\nCould not show 'nope': unknown asset 'nope'`,
-    "slime: 2x2, shown at 16x, rulers in art pixels",
+    "slime: 2x2; shown at 16x, rulers in art pixels",
     "image/png iVBORw0KGgo",
   ]);
 });

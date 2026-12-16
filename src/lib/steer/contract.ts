@@ -15,6 +15,10 @@ const MAX_DRAW_TITLE = 200;
 const MAX_EDITS = 50;
 /** Most slots one call names. */
 const MAX_SLOTS = 50;
+/** Most assets one look call shows of each node. */
+const MAX_LOOK_ASSETS = 16;
+/** Most frames one look call names. */
+const MAX_LOOK_FRAMES = 32;
 
 /** How much read_board says of each node. */
 export const DETAILS = ["compact", "normal", "full"] as const;
@@ -81,24 +85,32 @@ export const STEER_TOOLS = {
   },
   look: {
     description:
-      "Look at nodes. For an art node: its status, the last reply and the model that gave it, every asset with its kind and size, build errors, and " +
-      "upscaled previews of its main asset or of the assets you name: a checkerboard marks transparent pixels, at larger scales a " +
-      "grid line marks each art pixel, and rulers along the top and left number the art pixels (in an anim strip, x starts again " +
-      "at each frame). With region, a preview shows only that part, zoomed in further. With as text, each asset comes as rows of " +
-      `palette keys instead of an image. With source, also ${ART_FILE} with line numbers. For a style ` +
-      "node: its title and text. With wait_seconds, it first waits up to that long for nodes still working.",
+      "Look at nodes. For an art node: its status and rev, the last reply and the model that gave it, every asset with its kind and " +
+      "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
+      "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
+      "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
+      `caption saying what it shows. With source, also ${ART_FILE} with line numbers. For a style node: its title and text. With ` +
+      "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
       wait_seconds: wait(0).describe("How long to wait for nodes still working before answering."),
-      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of each node's main asset."),
+      assets: z.array(z.string().min(1)).min(1).max(MAX_LOOK_ASSETS).optional().describe("Assets to show by name, instead of each node's main asset."),
+      as: z.enum(["image", "text", "stats"]).optional().describe(
+        "image, the default: an upscaled preview. text: rows of palette keys with x and y rulers, '.' for transparent and '?' for a " +
+        "color outside the palette; exact and cheap, but large art needs a region. stats: no picture, one JSON line per asset: size, " +
+        "layers, opaque bbox, transparent and partly transparent pixels, each color with its key and count, and for an animated " +
+        "asset its durations and each frame's bbox and the pixels changed from the frame before.",
+      ),
+      frames: z.array(z.number().int().min(0)).min(1).max(MAX_LOOK_FRAMES).optional().describe("Frames of each animated asset to show, 0-based, instead of the frames chosen for you."),
+      layout: z.enum(["strip", "grid", "sheet"]).optional().describe(
+        "For images. strip: an image per asset, its frames in a row. grid: frames wrapped in rows, so more fit larger. Left out, " +
+        "whichever of the two draws them larger. sheet: one labelled image of every asset of every node named, a row each: a " +
+        "contact sheet of directions or variations.",
+      ),
       region: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]).optional()
         .describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
-      frame: z.number().int().min(0).optional().describe("For an anim: only this frame (0-based), instead of a strip of frames or, as text, every frame."),
-      as: z.enum(["image", "text"]).optional().describe(
-        `How to show each asset. image, the default: an upscaled preview. text: rows of ${ART_FILE}'s palette keys with x and y ` +
-        "rulers, '.' for transparent and '?' for a color outside the palette; exact and far cheaper than an image, but large art " +
-        "needs a region.",
-      ),
+      rulers: z.boolean().optional().describe("Number the art pixels along each image's top and left. True when left out."),
+      onion: z.boolean().optional().describe("Show each frame over a faint red ghost of the frame before it, to see what moved."),
       source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
     }),
     annotations: { readOnlyHint: true },

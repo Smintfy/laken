@@ -2,23 +2,24 @@
 // calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
 // Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
-import { applyEdit, asciiDump, numbered, previewAssets } from "../agent/execute.ts";
-import type { EditMiss, StudioHost } from "../agent/execute.ts";
+import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
+import type { EditMiss } from "../agent/execute.ts";
 import { base64 } from "../agent/reference.ts";
 import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
-import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
 import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
+import { revOf } from "../board/revision.ts";
 import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
 import type { BoardStore } from "../board/store.ts";
-import type { BuildState } from "../engine/runtime/protocol.ts";
+import type { EngineClientApi } from "../engine/runtime/client.ts";
+import type { BuildState, Rect, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
@@ -33,8 +34,16 @@ export interface Desk {
   /** The efforts each model offers. */
   catalog: () => Promise<ModelCatalog>;
 }
-/** What look shows of each art node. prompt shows its new nodes' main assets as images, without the source. */
-type Want = Pick<SteerInput<"look">, "assets" | "region" | "frame" | "as"> & { source: boolean };
+/** What look shows of each art node, defaults filled in. prompt and draw show main assets as images, without the source. */
+interface Want {
+  assets?: ReadonlyArray<string>;
+  as: "image" | "text" | "stats";
+  view: ViewOptions;
+  source: boolean;
+}
+
+/** How prompt and draw show their art: as look does when asked for nothing. */
+const AT_A_GLANCE: Want = { as: "image", view: { layout: "auto", rulers: true, onion: false }, source: false };
 
 const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: lines.join("\n") });
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
@@ -91,55 +100,90 @@ function buildLines(build: BuildState | null): Array<string> {
   return [`Assets: ${assets.length > 0 ? assets.join("; ") : "none"}.`, ...errors];
 }
 
-/** One art node for the agent to review: where it stands, the model's answer, its build, and its previews. */
-async function artReport(board: Board, node: ArtNode, want: Want): Promise<Content> {
+/** One art node for the agent to review: where it stands, the model's answer, its build, and its assets as `want` asks; for a sheet, the parts to put on it. */
+async function artReport(board: Board, node: ArtNode, want: Want, label: string | null): Promise<Shown> {
   const status = artStatus(node.data, board.runs.getSnapshot().get(node.id)?.state);
-  if (status.kind === "working") { return [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])]; }
-  return withBuild(board, node.id, async ({ host }, build) => {
+  if (status.kind === "working") { return { blocks: [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])], parts: [] }; }
+  return withBuild(board, node.id, async (studio, build) => {
     // A node never built before has just built here, after the node was read.
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
-    const shown = await shownAssets(host, build, want);
-    return [
-      text([header, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
-      ...shown.blocks,
-      ...(want.source ? [text([`${ART_FILE}:`, numbered(host.getSource(), ART_FILE)])] : []),
-    ];
+    const source = studio.host.getSource();
+    const built = studio.builtSource();
+    const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
+    const names = want.assets ?? (main ? [main.name] : []);
+    const shown = built === null || names.length === 0 ? { blocks: [], notes: [], parts: [] }
+      : label !== null ? { blocks: [], notes: [], parts: names.map((name) => ({ source: built, name, label: label === "" ? name : `${label} ${name}` })) }
+      : await showAssets(board.client, built, names, want);
+    return {
+      blocks: [
+        text([header, `rev ${revOf(source)}`, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
+        ...shown.blocks,
+        ...(want.source ? [text([`${ART_FILE}:`, numbered(source, ART_FILE)])] : []),
+      ],
+      parts: shown.parts,
+    };
   });
 }
 
-type Shown = { blocks: Content; notes: Array<string> };
+/** What a report shows, and the parts a sheet still has to show. */
+type Shown = { blocks: Content; parts: Array<ViewPart> };
 
-/** The assets `want` names, or else the build's main asset, shown as `want` asks. */
-async function shownAssets(host: StudioHost, build: BuildState | null, want: Want): Promise<Shown> {
-  const main = build?.status === "loaded" ? mainAsset(build.assets) : undefined;
-  const names = want.assets ?? (main ? [main.name] : []);
-  if (names.length === 0) { return { blocks: [], notes: [] }; }
-  return want.as === "text" ? dumps(host, names, want) : images(host, names, want);
+/** The assets `names` of the art file `source`, shown as `want` asks. */
+async function showAssets(client: EngineClientApi, source: string, names: ReadonlyArray<string>, want: Want): Promise<Shown & { notes: Array<string> }> {
+  switch (want.as) {
+    case "image": {
+      const { images, notes } = await client.view(names.map((name) => ({ source, name, label: "" })), want.view);
+      return { blocks: images.flatMap(imageBlocks), notes, parts: [] };
+    }
+    case "text":
+      return { ...(await dumps(client, source, names, want.view)), parts: [] };
+    case "stats":
+      return { ...(await stats(client, source, names, want.view.frames)), parts: [] };
+  }
 }
 
-async function images(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
-  const { previews, notes } = await previewAssets(host, names, { rulers: true, region, frame });
-  const blocks = previews.flatMap((p) => [text([`${previewCaption(p)}, rulers in art pixels`]), { type: "image" as const, mimeType: "image/png" as const, data: p.png }]);
-  return { blocks, notes };
-}
+const imageBlocks = (image: ViewImage): Content => [text([image.caption]), { type: "image", mimeType: "image/png", data: base64(image.png) }];
 
-/** Each asset as palette keys, one after another: the engine answers one call at a time. */
-async function dumps(host: StudioHost, names: ReadonlyArray<string>, { region, frame }: Want): Promise<Shown> {
-  const shown: Shown = { blocks: [], notes: [] };
+/** Each asset as palette keys, one after another (the engine answers one call at a time): every frame, or the frames asked for. */
+async function dumps(client: EngineClientApi, source: string, names: ReadonlyArray<string>, { frames, region }: ViewOptions): Promise<{ blocks: Content; notes: Array<string> }> {
+  const shown: { blocks: Content; notes: Array<string> } = { blocks: [], notes: [] };
+  const engine = { ascii: (name: string, frame?: number, cut?: Rect) => client.ascii(source, name, frame, cut) };
   for (const name of names) {
-    const dump = await asciiDump(host, name, { region, frame });
-    if (dump.ok) { shown.blocks.push(text([`${name}, as palette keys:`, dump.text])); } else { shown.notes.push(`Could not print '${name}': ${dump.error}`); }
+    for (const frame of frames ?? [undefined]) {
+      const dump = await asciiDump(engine, name, { frame, region });
+      if (dump.ok) { shown.blocks.push(text([`${name}, as palette keys:`, dump.text])); } else { shown.notes.push(`Could not print '${name}': ${dump.error}`); }
+    }
   }
   return shown;
 }
 
+/** Each asset's stats as one JSON line. */
+async function stats(client: EngineClientApi, source: string, names: ReadonlyArray<string>, frames: Array<number> | undefined): Promise<{ blocks: Content; notes: Array<string> }> {
+  const lines: Array<string> = [], notes: Array<string> = [];
+  for (const name of names) {
+    try {
+      lines.push(JSON.stringify(await client.stats(source, name, frames)));
+    } catch (error) {
+      notes.push(`Could not count '${name}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { blocks: lines.length > 0 ? [text(lines)] : [], notes };
+}
+
+/** Each node's report, then for a sheet the one image of every node's assets. */
 async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Promise<Content> {
-  const each = await Promise.all([...new Set(ids)].map(async (id): Promise<Content> => {
+  const unique = [...new Set(ids)];
+  const sheet = want.as === "image" && want.view.layout === "sheet";
+  const each = await Promise.all(unique.map(async (id): Promise<Shown> => {
     const node = board.store.getSnapshot().doc.nodes[id];
-    if (!node) { return [text([`Node ${id} is no longer on the board.`])]; }
-    return node.kind === "style" ? [text([styleLine(node)])] : artReport(board, node, want);
+    if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
+    if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
+    return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
-  return each.flat();
+  const parts = each.flatMap((r) => r.parts);
+  if (parts.length === 0) { return each.flatMap((r) => r.blocks); }
+  const { images, notes } = await board.client.view(parts, want.view);
+  return [...each.flatMap((r) => r.blocks), ...(notes.length > 0 ? [text(notes)] : []), ...images.flatMap(imageBlocks)];
 }
 
 /** `board` once it has loaded: a project opened just now is still reading its board. */
@@ -252,7 +296,9 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   // Applied once the node has built, so the build report names what changed from the art the node had.
   const content = await withBuild(board, id, async ({ host }): Promise<Content> => {
     const state = await host.applySource(next.source);
-    const shown = state.status === "loaded" ? await shownAssets(host, state, { assets: input.assets, source: false }) : { blocks: [], notes: [] };
+    const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
+    const names = input.assets ?? (main ? [main.name] : []);
+    const shown = state.status === "loaded" && names.length > 0 ? await showAssets(board.client, next.source, names, AT_A_GLANCE) : { blocks: [], notes: [] };
     return [text([done, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
   });
   await store.flush();
@@ -380,15 +426,15 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
       const lacking = effort !== undefined && runsAt !== effort ? [`${label} does not offer effort ${effort}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
-      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, { source: false }))] };
+      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, AT_A_GLANCE))] };
     }
 
     case "look": {
-      const { nodes, wait_seconds, source = false, ...show } = call.input;
+      const { nodes, wait_seconds, assets, as = "image", frames, layout = "auto", region, rulers = true, onion = false, source = false } = call.input;
       const refused = missing(doc, nodes);
       if (refused) { return refused; }
       await settled(runs, nodes, wait_seconds);
-      return { content: await reports(board, nodes, { ...show, source }) };
+      return { content: await reports(board, nodes, { assets, as, view: { frames, layout, region, rulers, onion }, source }) };
     }
 
     case "write_style": {

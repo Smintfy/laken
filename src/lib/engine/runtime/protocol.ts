@@ -1,5 +1,6 @@
 // What the studio knows about a build. Everything here is plain data that survives
 // postMessage, so the same types describe the worker boundary and the UI's state.
+import type { Box, ColorUse } from "../core/inspect.ts";
 import type { AssetKind } from "../core/model.ts";
 import type { OutputFile } from "./outputs.ts";
 
@@ -129,6 +130,69 @@ export interface PreviewImage {
 /** A rectangle in art pixels: [x, y, w, h]. */
 export type Rect = [x: number, y: number, w: number, h: number];
 
+/** One frame of an animated asset, as stats lists it. */
+export interface FrameStats {
+  frame: number;
+  ms: number;
+  /** Where its opaque pixels are; null when it has none. */
+  bbox: Box;
+  /** Pixels that differ from the frame before it (for frame 0, the last frame), and the box around them. */
+  changed: number;
+  changedBox: Box;
+}
+
+/** What an asset is made of, counted rather than shown. */
+export interface AssetStats {
+  name: string;
+  kind: AssetKind;
+  size: [w: number, h: number];
+  layers: Array<string>;
+  /** Where the opaque pixels are, over every frame. */
+  bbox: Box;
+  /** Fully transparent pixels of the first frame. */
+  transparent: number;
+  /** Pixels neither opaque nor transparent, over every frame. Hard pixel art has none. */
+  semi: number;
+  /** Every color used, over every frame, most used first. */
+  palette: Array<ColorUse>;
+  /** Colors left out of `palette` past its limit. */
+  morePalette?: number;
+  /** For an animated asset: its loop, the durations as runs of [ms, frames], and frames one by one. */
+  anim?: { frames: number; loopMs: number; durations: Array<[ms: number, count: number]>; each: Array<FrameStats>; picked?: "asked" | "key frames" };
+}
+
+/** One asset to show, from one art file. */
+export interface ViewPart {
+  source: string;
+  name: string;
+  /** What the tiles of this part are labelled with, before any frame number; "" for nothing. */
+  label: string;
+}
+
+export interface ViewOptions {
+  /** Frames of each animated asset to show (0-based). Without, every frame that fits, or the key frames of a longer anim. */
+  frames?: Array<number>;
+  /** strip: one image per asset, frames in a row; grid: frames wrapped in rows; auto: whichever of the two draws them larger; sheet: every asset in one image, a row each. */
+  layout: "auto" | "strip" | "grid" | "sheet";
+  region?: Rect;
+  rulers: boolean;
+  /** Show each frame over a faint red ghost of the frame before it. */
+  onion: boolean;
+}
+
+export interface ViewImage {
+  png: Uint8Array;
+  scale: number;
+  /** What the image shows, as the agent reads it beside it. */
+  caption: string;
+}
+
+export interface ViewResult {
+  images: Array<ViewImage>;
+  /** Parts that could not be shown, and why. */
+  notes: Array<string>;
+}
+
 /** What an art file defines, read without building anything: each asset and sheet by name, in definition order. */
 export interface Definition {
   name: string;
@@ -174,6 +238,10 @@ export interface EngineApi {
    * the top and left.
    */
   preview(source: string, name: string, options?: PreviewOptions): PreviewImage;
+  /** What `name` is made of: size, colors with counts, opaque bounds, transparency, layers and frames. */
+  stats(source: string, name: string, frames?: Array<number>): AssetStats;
+  /** Previews of `parts` for an outside agent: frames as tiles with rulers and labels, one image per part or one sheet of all. */
+  view(parts: Array<ViewPart>, options: ViewOptions): ViewResult;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };
