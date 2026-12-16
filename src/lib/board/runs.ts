@@ -5,7 +5,7 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
-import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
+import { MAX_ATTACHED_TITLE, NODE_HEADER } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
@@ -55,11 +55,14 @@ export function chatErrorText(error: Error): string {
   return error.message;
 }
 
-/** The chat route. Each request carries only the recent images; the chat keeps all of them for display. */
+/**
+ * The chat route. Each request carries only the recent images; the chat keeps all of them for
+ * display. A node's chat goes by the node's id, which each request names for the server log.
+ */
 export function studioTransport(): ChatTransport<StudioUIMessage> {
   return new DefaultChatTransport<StudioUIMessage>({
     api: "/api/chat",
-    prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: dropOldImages(messages) } }),
+    prepareSendMessagesRequest: ({ id, messages }) => ({ body: { messages: dropOldImages(messages) }, headers: { [NODE_HEADER]: id } }),
   });
 }
 
@@ -130,6 +133,7 @@ export class Runs {
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
+      id,
       messages: history,
       transport: this.transport,
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
