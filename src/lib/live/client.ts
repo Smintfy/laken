@@ -275,8 +275,9 @@ export class LiveStore {
 
   private write(write: FieldWrite): void {
     const key = fieldKey(write);
-    // A write not sent yet takes the later value in its place: a drag costs one op per answer.
-    const waiting = this.queue.find((op) => op.kind === "set" && fieldKey(op.write) === key);
+    // A write not sent yet takes the later value in its place, so a drag costs one op per answer.
+    // Not past a command: the command must see the value written before it.
+    const waiting = this.queue.slice(this.queue.findLastIndex((op) => op.kind !== "set") + 1).find((op) => op.kind === "set" && fieldKey(op.write) === key);
     const seq = waiting ? waiting.seq : ++this.seq;
     if (waiting && waiting.kind === "set") { waiting.write = write; }
     else { this.queue.push({ seq, kind: "set", write }); }

@@ -230,3 +230,28 @@ test("what a tab selects reaches the host with no change sent, and the agent sta
   await tab.close();
   await host.close();
 });
+
+test("a field written again after a later command keeps its place: the command sees the value written before it", async () => {
+  const { host, project, room } = await world();
+  let held: PromiseWithResolvers<void> | null = null;
+  const link: Link = async (path, init) => {
+    if (path === "/ops") { await held?.promise; }
+    return host.fetch(new Request(`http://laken.test${path}`, init));
+  };
+  const tab = new LiveStore(link, "a", project);
+  await ready(tab);
+  const style = tab.addStyle();
+  await tab.settled();
+  held = Promise.withResolvers();
+  tab.dispatch({ type: "board/rename", title: "Garden" });
+  tab.dispatch({ type: "style/patch", id: style, patch: { title: "first" } });
+  const [copy] = tab.duplicate([style]);
+  tab.dispatch({ type: "style/patch", id: style, patch: { title: "second" } });
+  held.resolve();
+  held = null;
+  await tab.settled();
+  const { nodes } = room.board.store.getSnapshot().doc;
+  assert.deepEqual([style, copy].map((id) => nodes[id].kind === "style" && nodes[id].data.title), ["second", "first"]);
+  await tab.close();
+  await host.close();
+});
