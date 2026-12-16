@@ -36,7 +36,8 @@ const link = (holder[LINK] ??= { current: null });
 function start(origin: string): Started {
   const token = randomBytes(32).toString("base64url");
   const root = process.cwd();
-  const child = fork(join(root, "src/host/main.ts"), [], {
+  // The host runs from source in its own process. Unmarked, Turbopack resolves the entry as a module to bundle, and next build fails.
+  const child = fork(/* turbopackIgnore: true */ join(root, "src/host/main.ts"), [], {
     execArgv: ["--experimental-import-text", "--disable-warning=ExperimentalWarning", "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"],
     env: {
       ...process.env,
