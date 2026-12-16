@@ -10,6 +10,7 @@ import { lastPrompt } from "../../src/lib/board/status.ts";
 import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
+import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { newNodeId } from "../../src/lib/board/doc.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
@@ -160,5 +161,20 @@ test("a project removed while a tab still edits it stays gone: its ops are refus
   await reader?.cancel();
   const types = [...text.matchAll(/"type":"(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(types.slice(0, 3), ["hello", "projects", "gone"]);
+  await host.close();
+});
+
+test("a tab whose project was removed finishes flushing what it wrote after, rather than waiting for good", async () => {
+  const { host } = await world();
+  const link = direct(host);
+  const { id: garden } = await ask(link, { kind: "create" });
+  const tab = new LiveStore(link, "a", garden);
+  await ready(tab);
+  await ask(link, { kind: "remove", project: garden });
+  await when(() => tab.getSnapshot().gone, [tab.subscribe]);
+  tab.dispatch({ type: "board/rename", title: "late" });
+  const flushed = tab.flush().then(() => "flushed");
+  assert.equal(await Promise.race([flushed, pause(1000).then(() => "still waiting")]), "flushed");
+  await tab.close();
   await host.close();
 });

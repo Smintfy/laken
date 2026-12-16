@@ -245,16 +245,16 @@ export class LiveStore {
     this.send({ kind: "tidy", ids: [...ids] });
   }
 
-  /** Sends what is waiting, and resolves once the host has answered it. */
+  /** Sends what is waiting, and resolves once the host has answered it, or the project is gone. */
   async flush(): Promise<void> {
     this.pump();
-    while (!this.closed && (this.queue.length > 0 || this.inflight !== null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+    while (!this.closed && !this.gone && (this.queue.length > 0 || this.inflight !== null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
   }
 
   /** Resolves once the host has answered every op, and this tab's board shows what they did. */
   async settled(): Promise<void> {
     await this.flush();
-    while (!this.closed && (this.pending.size > 0 || this.follows.length > 0 || this.host === null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
+    while (!this.closed && !this.gone && (this.pending.size > 0 || this.follows.length > 0 || this.host === null)) { await new Promise<void>((resolve) => { this.settledWaiters.push(resolve); }); }
   }
 
   close(): Promise<void> {
