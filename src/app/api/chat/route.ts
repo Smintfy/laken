@@ -2,7 +2,7 @@ import { anthropic } from "@ai-sdk/anthropic";
 import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import { openrouter } from "@openrouter/ai-sdk-provider";
 import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream, tool } from "ai";
-import type { LanguageModel, ModelMessage, TextStreamPart, ToolSet } from "ai";
+import type { LanguageModel, ModelMessage, TextStreamPart, ToolSet, UIMessageChunk } from "ai";
 import { z } from "zod";
 
 import { AGENT, MAX_REQUEST_BYTES, NODE_HEADER, WEB_SEARCHES } from "@/lib/agent/config";
@@ -81,6 +81,24 @@ const PROVIDERS: Record<Provider, { key: string; missing: string; call: (model: 
   },
 };
 
+/**
+ * How long a step waits on the model: from its response to its first output, then between two
+ * outputs. Thinking counts as output, and high effort can think a long while between summaries, so
+ * these are generous. They turn a stream that hangs into a failure the tab shows; they do not limit
+ * how long a step that keeps answering may take. A response that never starts is not theirs: fetch
+ * gives up on it after 5 minutes, and with the AI SDK's two retries the step fails after 15.
+ */
+const TIME_LIMIT = { firstChunkMs: 180_000, chunkMs: 120_000 } as const;
+
+const minutes = (ms: number) => `${ms / 60_000} minutes`;
+
+/** What the tab shows when the time limit ends a step, by whether the model had sent anything. */
+function stalled(heard: boolean): string {
+  return heard
+    ? `The model went quiet for ${minutes(TIME_LIMIT.chunkMs)} in the middle of its answer, so Laken stopped waiting. Send the prompt again.`
+    : `The model sent nothing for ${minutes(TIME_LIMIT.firstChunkMs)}, so Laken stopped waiting. Send the prompt again.`;
+}
+
 /** What the AI SDK's time limit counts as output from the model. Thinking counts; pings and empty deltas do not. */
 function isOutput(chunk: TextStreamPart<ToolSet>): boolean {
   switch (chunk.type) {
@@ -113,6 +131,10 @@ function requestLog(request: Request, model: ModelId, effort: string | undefined
   const say = (text: string) => console.info(`[chat] ${node} ${text}`);
   say(`start ${model}${effort === undefined ? "" : ` at ${effort}`}`);
   return {
+    /** Whether the model has sent any output yet. */
+    get heard() {
+      return first !== null;
+    },
     chunk(chunk: TextStreamPart<ToolSet>) {
       if (!isOutput(chunk)) { return; }
       const at = performance.now() - start;
@@ -165,6 +187,7 @@ export async function POST(request: Request) {
     maxOutputTokens: AGENT.maxOutputTokens,
     // Stop in the tab closes this request, but not the model's stream under it without this.
     abortSignal: request.signal,
+    timeout: TIME_LIMIT,
     onChunk: ({ chunk }) => log.chunk(chunk),
     onEnd: ({ finishReason }) => log.end(`end (${finishReason})`),
     onAbort: ({ reason }) => log.end(request.signal.aborted ? "client closed" : `aborted (${reason instanceof Error ? reason.message : String(reason)})`),
@@ -187,6 +210,12 @@ export async function POST(request: Request) {
               },
             }
           : undefined,
-    }),
+    }).pipeThrough(
+      // The time limit ends the stream with an abort, which the tab's chat takes for the end of a
+      // turn. An error fails the run with a reason. An abort by the tab itself reaches no one.
+      new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform: (chunk, controller) => controller.enqueue(chunk.type === "abort" ? { type: "error", errorText: stalled(log.heard) } : chunk),
+      }),
+    ),
   });
 }
