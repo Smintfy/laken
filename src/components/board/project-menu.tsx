@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2 } from "lucide-react";
+import { useTheme } from "next-themes";
 import { useRef, useState } from "react";
 
 import {
@@ -21,6 +22,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
@@ -28,6 +32,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { getBoard, getProjects } from "./use-board";
+
+const THEMES = [
+  { value: "system", label: "System", Icon: Monitor },
+  { value: "light", label: "Light", Icon: Sun },
+  { value: "dark", label: "Dark", Icon: Moon },
+] as const;
 
 function newProject() {
   getProjects().create().catch((error: unknown) => {
@@ -43,6 +53,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
   // Rename closes the menu into the title, so the menu sends focus nowhere when it is gone.
   const renaming = useRef(false);
   const [deleting, setDeleting] = useState(false);
+  const { theme, setTheme } = useTheme();
   const { current, working, storage } = projects;
 
   return (
@@ -115,6 +126,23 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
                   Delete project…
                 </DropdownMenuItem>
               </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger data-testid="theme-menu">
+                  <SunMoon />
+                  Theme
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-36">
+                  <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
+                    {THEMES.map(({ value, label, Icon }) => (
+                      <DropdownMenuRadioItem key={value} value={value} data-testid={`theme-${value}`}>
+                        <Icon />
+                        {label}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             </DropdownMenuContent>
           </DropdownMenu>
         </InputGroupAddon>

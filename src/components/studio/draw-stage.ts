@@ -1,6 +1,6 @@
 import type { PaintStep } from "@/lib/engine/runtime/protocol";
-import { rgbaBytes } from "@/lib/studio/replay";
-import type { Pic } from "@/lib/studio/replay";
+import { rgbaBytes } from "../../lib/studio/replay.ts";
+import type { Pic } from "../../lib/studio/replay.ts";
 import type { Geometry } from "./viewport";
 
 export type StageScene = {
@@ -10,23 +10,34 @@ export type StageScene = {
   grid: boolean;
   /** The step whose pixels to tint, or null. */
   change: PaintStep | null;
+  ink: StageInk;
 };
 
 export const GRID_MIN_ZOOM = 6;
 
-/** The theme's --checker-a, --checker-b, --primary and --border, as the 2D canvas cannot read CSS variables. */
-const CHECK_LIGHT = "#1a1a1a";
-const CHECK_DARK = "#151515";
-const PRIMARY = [250, 250, 250] as const;
-const BORDER = "rgb(255 255 255 / 0.08)";
+/** A theme's --checker-a, --checker-b, --primary and --border, as the 2D canvas cannot read CSS variables, and the shadow under the art. */
+export type StageInk = {
+  checkerA: string;
+  checkerB: string;
+  /** #rrggbb: its bytes tint the changed pixels. */
+  primary: string;
+  border: string;
+  shadow: string;
+};
+
+export const STAGE_INK = {
+  light: { checkerA: "#f3f3f3", checkerB: "#e8e8e8", primary: "#171717", border: "rgb(0 0 0 / 9%)", shadow: "rgb(0 0 0 / 14%)" },
+  dark: { checkerA: "#1a1a1a", checkerB: "#151515", primary: "#fafafa", border: "rgb(255 255 255 / 8%)", shadow: "rgb(0 0 0 / 50%)" },
+} satisfies Record<"light" | "dark", StageInk>;
+
 const TINT_ALPHA = 110;
 /** Mid grey shows over dark pixels and light ones alike. */
 const GRID_MINOR = "rgb(128 128 128 / 0.28)";
 const GRID_MAJOR = "rgb(128 128 128 / 0.6)";
 /** The art lifted off the stage. */
-const SHADOW = { color: "rgb(0 0 0 / 0.5)", blur: 60, y: 24 };
+const SHADOW = { blur: 60, y: 24 };
 
-let checkerTile: OffscreenCanvas | undefined;
+let checkerTile: { ink: StageInk; tile: OffscreenCanvas } | undefined;
 let gridLayer: OffscreenCanvas | undefined;
 
 function context2d(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
@@ -35,16 +46,17 @@ function context2d(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
   return ctx;
 }
 
-function checker(): OffscreenCanvas {
-  if (checkerTile) { return checkerTile; }
-  checkerTile = new OffscreenCanvas(2, 2);
-  const ctx = context2d(checkerTile);
-  ctx.fillStyle = CHECK_LIGHT;
+function checker(ink: StageInk): OffscreenCanvas {
+  if (checkerTile?.ink === ink) { return checkerTile.tile; }
+  const tile = new OffscreenCanvas(2, 2);
+  const ctx = context2d(tile);
+  ctx.fillStyle = ink.checkerA;
   ctx.fillRect(0, 0, 2, 2);
-  ctx.fillStyle = CHECK_DARK;
+  ctx.fillStyle = ink.checkerB;
   ctx.fillRect(0, 0, 1, 1);
   ctx.fillRect(1, 1, 1, 1);
-  return checkerTile;
+  checkerTile = { ink, tile };
+  return tile;
 }
 
 export function bitmap(pic: Pic): OffscreenCanvas {
@@ -53,13 +65,15 @@ export function bitmap(pic: Pic): OffscreenCanvas {
   return canvas;
 }
 
-function changeMask(step: PaintStep, changes: Uint32Array) {
+function changeMask(step: PaintStep, changes: Uint32Array, primary: string) {
+  const n = Number.parseInt(primary.slice(1), 16);
+  const tint = [n >> 16, (n >> 8) & 255, n & 255, TINT_ALPHA];
   const mask = new ImageData(step.w, step.h);
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
   for (let j = 0; j < changes.length; j += 2) {
     const i = changes[j];
     const x = i % step.w, y = Math.floor(i / step.w);
-    mask.data.set([PRIMARY[0], PRIMARY[1], PRIMARY[2], TINT_ALPHA], i * 4);
+    mask.data.set(tint, i * 4);
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
   }
   const canvas = new OffscreenCanvas(step.w, step.h);
@@ -103,7 +117,7 @@ function gridOverArt(canvas: HTMLCanvasElement, art: OffscreenCanvas, pic: Pic, 
 }
 
 /** Paints the whole stage: the 1x image is scaled up whole, never pixel by pixel. */
-export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, change }: StageScene) {
+export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, change, ink }: StageScene) {
   const ctx = canvas.getContext("2d");
   if (!ctx) { return; }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -118,15 +132,15 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, chan
   const h = pic.h * z;
 
   ctx.save();
-  ctx.shadowColor = SHADOW.color;
+  ctx.shadowColor = ink.shadow;
   ctx.shadowBlur = SHADOW.blur * dpr;
   ctx.shadowOffsetY = SHADOW.y * dpr;
-  ctx.fillStyle = CHECK_LIGHT;
+  ctx.fillStyle = ink.checkerA;
   ctx.fillRect(ox, oy, w, h);
   ctx.restore();
 
   ctx.imageSmoothingEnabled = false;
-  const pattern = ctx.createPattern(checker(), "repeat");
+  const pattern = ctx.createPattern(checker(ink), "repeat");
   if (pattern) {
     pattern.setTransform(new DOMMatrix([z, 0, 0, z, ox, oy]));
     ctx.fillStyle = pattern;
@@ -140,15 +154,15 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, chan
   }
 
   if (change?.changes?.length && change.w === pic.w && change.h === pic.h) {
-    const { canvas: mask, box } = changeMask(change, change.changes);
+    const { canvas: mask, box } = changeMask(change, change.changes, ink.primary);
     ctx.drawImage(mask, ox, oy, w, h);
     const inset = 1.5 * dpr;
     ctx.lineWidth = 1.5 * dpr;
-    ctx.strokeStyle = `rgb(${PRIMARY.join(" ")})`;
+    ctx.strokeStyle = ink.primary;
     ctx.strokeRect(ox + box.x * z - inset, oy + box.y * z - inset, box.w * z + 2 * inset, box.h * z + 2 * inset);
   }
 
   ctx.lineWidth = dpr;
-  ctx.strokeStyle = BORDER;
+  ctx.strokeStyle = ink.border;
   ctx.strokeRect(ox - dpr / 2, oy - dpr / 2, w + dpr, h + dpr);
 }
