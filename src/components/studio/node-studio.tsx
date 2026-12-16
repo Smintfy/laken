@@ -2,17 +2,17 @@
 
 import { ArrowLeft, History, PanelRight } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useLeasedStudio, useStudioSnapshot } from "@/components/board/use-board";
+import { Island, IslandSeparator } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { AssetInfo } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
-import { cn } from "@/lib/utils";
 import { groupAssets, neighbor } from "./asset-groups";
 import { AssetPanel } from "./asset-panel";
 import { CanvasStage } from "./canvas-stage";
@@ -24,7 +24,7 @@ import type { ExportTarget } from "./export-menu";
 import { NodeHistory } from "./node-history";
 import { Notice } from "./notice";
 import { StageEmpty } from "./stage-empty";
-import { StageStatus } from "./stage-status";
+import { StageError, StageStatus } from "./stage-status";
 import { Transport } from "./transport";
 import type { Display } from "./transport";
 import { usePlayback } from "./use-playback";
@@ -46,8 +46,10 @@ type NodeStudioProps = {
   id: NodeId;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
-  /** The composer, placed under the stage. */
+  /** The composer, floating over the bottom of the stage. */
   dock: ReactNode;
+  /** A problem with the whole board, shown above the stage's own messages. */
+  alert: ReactNode;
 };
 
 /** One art node, open: its replay stage or code, its history and assets, a composer, and a way back to the board. */
@@ -56,7 +58,7 @@ export function NodeStudio({ id, ...rest }: NodeStudioProps) {
   return studio === null ? null : <OpenNode id={id} studio={studio} {...rest} />;
 }
 
-function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeStudioProps & { studio: ArtStudio }) {
+function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }: NodeStudioProps & { studio: ArtStudio }) {
   const { store } = getBoard();
   const node = useBoardSnapshot().doc.nodes[id];
   const state = useStudioSnapshot(studio);
@@ -75,10 +77,21 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
   const info = assets.find((a) => a.name === selected) ?? null;
   const groups = useMemo(() => groupAssets(assets, filter), [assets, filter]);
 
+  // The transport and the composer float over the bottom of the stage; the art and the code keep clear of them.
+  const controls = useRef<HTMLDivElement>(null);
+  const [covered, setCovered] = useState(0);
+  useLayoutEffect(() => {
+    const element = controls.current;
+    if (element === null) { return; }
+    const observer = new ResizeObserver(() => setCovered(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   const playback = usePlayback(studio, state);
-  const { step, last, seek, togglePlay } = playback;
-  const stageView = useStageView(selected, playback.pic);
-  const { zoom, fit } = stageView;
+  const { step, last, seek, togglePlay, payload } = playback;
+  const stageView = useStageView(selected, playback.pic, covered);
+  const { zoom, fit, geo } = stageView;
 
   function navigate(direction: 1 | -1) {
     const name = neighbor(groups, selected, direction);
@@ -110,69 +123,100 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock }: NodeSt
     info?.result.ok === true ? { name: info.name, w: info.result.w, h: info.result.h, animated: info.result.frames > 1 } : null;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden" data-testid="node-studio">
-      <OpenNodeHeader
-        title={node?.data.title}
-        historyOpen={historyOpen}
-        onHistoryOpenChange={onHistoryOpenChange}
-        mode={mode}
-        onModeChange={setMode}
-        exportTarget={exportTarget}
-        canExportAll={assets.length > 0}
-        exporting={exported.status === "exporting"}
-        onExport={(job) => dispatchExport({ type: "export", job })}
-        panelOpen={panelOpen}
-        onPanelOpenChange={setPanelOpen}
-      />
-      <main className="flex min-h-0 flex-1 overflow-hidden">
-        {historyOpen && (
-          <aside className="flex w-80 shrink-0 flex-col border-r" data-testid="history-panel">
-            <h3 className="px-4 pt-3 text-sm font-medium">History</h3>
-            <NodeHistory id={id} className="px-4 py-3" />
-          </aside>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="relative min-h-0 min-w-0 flex-1">
-            {mode === "canvas" ? (
-              <CanvasMode
-                playback={playback}
-                stageView={stageView}
-                display={display}
-                onToggleDisplay={toggleDisplay}
-                hover={hover}
-                onHover={setHover}
-                snapshot={state}
-                info={info}
-              />
-            ) : (
-              <CodeView studio={studio} source={source} build={build} building={state.building} />
-            )}
-            {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
-          </div>
-          {/* Muted under the canvas, so the composer sits on the stage. */}
-          <div className={cn("flex shrink-0 justify-center p-3", mode === "canvas" ? "bg-muted" : "border-t")}>
-            {dock}
-          </div>
-        </div>
-        {panelOpen && (
-          <AssetPanel
-            studio={studio}
-            groups={groups}
-            total={assets.length}
-            loadFailed={build?.status === "failed"}
-            selected={selected}
-            version={version}
-            filter={filter}
-            onFilterChange={setFilter}
-            onNavigate={navigate}
-            payload={playback.payload}
-            step={step}
-            onSeek={seek}
-            pic={playback.pic}
+    <div className="flex min-w-0 flex-1 overflow-hidden" data-testid="node-studio">
+      {historyOpen && (
+        <aside className="flex w-80 shrink-0 flex-col border-r bg-popover" data-testid="history-panel">
+          <h3 className="px-3.5 pt-3 text-xs font-semibold">History</h3>
+          <NodeHistory id={id} className="px-3.5 py-3" />
+        </aside>
+      )}
+      <main className="relative min-w-0 flex-1 bg-dot-grid">
+        {mode === "canvas" ? (
+          <CanvasMode
+            playback={playback}
+            stageView={stageView}
+            display={display}
             hover={hover}
+            onHover={setHover}
+            snapshot={state}
+            info={info}
           />
+        ) : (
+          <CodeView studio={studio} source={source} build={build} building={state.building} covered={covered} />
         )}
+        <Island className="absolute top-4 left-4 max-w-[calc(50%-1.5rem)]">
+          <Button variant="ghost" size="sm" data-testid="back-to-board" onClick={() => store.unfocus()}>
+            <ArrowLeft data-icon="inline-start" />
+            Board
+          </Button>
+          <IslandSeparator />
+          <h2 className="min-w-0 truncate px-1 text-[13px] font-medium" data-testid="node-title" title={node?.data.title}>
+            {node?.data.title}
+          </h2>
+          {build?.status === "loaded" && (
+            <span className="shrink-0 pr-2 pl-1 font-mono text-[11px] text-faint tabular-nums">
+              {assets.length} asset{assets.length === 1 ? "" : "s"}
+            </span>
+          )}
+        </Island>
+        <OpenNodeActions
+          historyOpen={historyOpen}
+          onHistoryOpenChange={onHistoryOpenChange}
+          mode={mode}
+          onModeChange={setMode}
+          exportTarget={exportTarget}
+          canExportAll={assets.length > 0}
+          exporting={exported.status === "exporting"}
+          onExport={(job) => dispatchExport({ type: "export", job })}
+          panelOpen={panelOpen}
+          onPanelOpenChange={setPanelOpen}
+        />
+        <div className="pointer-events-none absolute inset-x-4 top-17 z-10 flex flex-col items-center gap-2">
+          {alert}
+          {mode === "canvas" && <StageError build={build} info={info} />}
+          {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
+        </div>
+        <div ref={controls} className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4">
+          {mode === "canvas" && payload !== null && (
+            <Transport
+              steps={payload.steps}
+              step={step}
+              playing={playback.playing}
+              speed={playback.speed}
+              animated={payload.anim.length > 1}
+              display={display}
+              zoom={geo?.level ?? null}
+              canZoomIn={geo !== null && nextZoom(geo.level, 1) !== geo.level}
+              canZoomOut={geo !== null && nextZoom(geo.level, -1) !== geo.level}
+              onSeek={seek}
+              onTogglePlay={togglePlay}
+              onSpeedChange={playback.setSpeed}
+              onDisplayChange={toggleDisplay}
+              onZoom={(direction) => zoom(direction)}
+              onFit={fit}
+            />
+          )}
+          {dock}
+        </div>
       </main>
+      {panelOpen && (
+        <AssetPanel
+          studio={studio}
+          groups={groups}
+          total={assets.length}
+          loadFailed={build?.status === "failed"}
+          selected={selected}
+          version={version}
+          filter={filter}
+          onFilterChange={setFilter}
+          onNavigate={navigate}
+          payload={payload}
+          step={step}
+          onSeek={seek}
+          pic={playback.pic}
+          hover={hover}
+        />
+      )}
     </div>
   );
 }
@@ -181,15 +225,14 @@ type CanvasModeProps = {
   playback: PlaybackControls;
   stageView: StageView;
   display: Display;
-  onToggleDisplay: (key: keyof Display) => void;
   hover: Vec | null;
   onHover: (cell: Vec | null) => void;
   snapshot: ArtStudioSnapshot;
   info: AssetInfo | null;
 };
 
-/** The selected asset painting itself on the stage, with its build status and the replay controls. */
-function CanvasMode({ playback, stageView, display, onToggleDisplay, hover, onHover, snapshot, info }: CanvasModeProps) {
+/** The selected asset painting itself on the stage, with its build status. */
+function CanvasMode({ playback, stageView, display, hover, onHover, snapshot, info }: CanvasModeProps) {
   const { payload, pic, step, playing, atEnd } = playback;
   const { geo } = stageView;
   const animated = (payload?.anim.length ?? 0) > 1;
@@ -209,40 +252,20 @@ function CanvasMode({ playback, stageView, display, onToggleDisplay, hover, onHo
         grid={display.grid}
         geo={geo}
         stage={stageView.stage}
-        label={payload ? { name: payload.name, kind: payload.kind } : null}
+        label={payload ? { name: payload.name, kind: payload.kind, frames: payload.anim.length } : null}
         hover={hover}
         onStageChange={stageView.setStage}
         onHover={onHover}
         onPan={stageView.pan}
         onZoom={stageView.zoom}
       />
-      <StageStatus build={snapshot.build} info={info} building={snapshot.building} />
+      <StageStatus build={snapshot.build} building={snapshot.building} />
       {empty && <StageEmpty />}
-      {payload !== null && (
-        <Transport
-          steps={payload.steps}
-          step={step}
-          playing={playing}
-          speed={playback.speed}
-          animated={animated}
-          display={display}
-          zoom={geo?.level ?? null}
-          canZoomIn={geo !== null && nextZoom(geo.level, 1) !== geo.level}
-          canZoomOut={geo !== null && nextZoom(geo.level, -1) !== geo.level}
-          onSeek={playback.seek}
-          onTogglePlay={playback.togglePlay}
-          onSpeedChange={playback.setSpeed}
-          onDisplayChange={onToggleDisplay}
-          onZoom={(direction) => stageView.zoom(direction)}
-          onFit={stageView.fit}
-        />
-      )}
     </>
   );
 }
 
-type OpenNodeHeaderProps = {
-  title: string | undefined;
+type OpenNodeActionsProps = {
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
   mode: Mode;
@@ -255,57 +278,64 @@ type OpenNodeHeaderProps = {
   onPanelOpenChange: (open: boolean) => void;
 };
 
-function OpenNodeHeader({ title, historyOpen, onHistoryOpenChange, mode, onModeChange, exportTarget, canExportAll, exporting, onExport, panelOpen, onPanelOpenChange }: OpenNodeHeaderProps) {
-  const { store } = getBoard();
+/** History, the view, Export, and the assets panel, at the top right of the stage. */
+function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange, exportTarget, canExportAll, exporting, onExport, panelOpen, onPanelOpenChange }: OpenNodeActionsProps) {
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-      <Button variant="ghost" data-testid="back-to-board" onClick={() => store.unfocus()}>
-        <ArrowLeft data-icon="inline-start" />
-        Board
-      </Button>
-      <h2 className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="node-title">
-        {title}
-      </h2>
+    <Island className="absolute top-4 right-4">
       <Hint
         label={historyOpen ? "Hide history" : "Show history"}
         side="bottom"
         render={
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label="Toggle history"
             aria-pressed={historyOpen}
             data-testid="toggle-history"
+            className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
             onClick={() => onHistoryOpenChange(!historyOpen)}
           />
         }
       >
         <History />
       </Hint>
+      <IslandSeparator />
       <ToggleGroup
         aria-label="View"
         variant="outline"
+        size="sm"
         spacing={0}
         value={[mode]}
+        className="border"
         onValueChange={(value) => {
           const next = MODES.find((m) => m.value === value[0]);
           if (next) { onModeChange(next.value); }
         }}
       >
         {MODES.map(({ value, label }) => (
-          <ToggleGroupItem key={value} value={value} data-testid={`mode-${value}`}>
+          <ToggleGroupItem key={value} value={value} data-testid={`mode-${value}`} className="h-[26px] border-0 text-[12.5px] text-muted-foreground aria-pressed:text-foreground">
             {label}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      <IslandSeparator />
       <ExportMenu target={exportTarget} canExportAll={canExportAll} busy={exporting} onExport={onExport} />
       <Hint
         label={panelOpen ? "Hide assets" : "Show assets"}
         side="bottom"
-        render={<Button variant="ghost" size="icon" aria-label="Toggle assets" aria-pressed={panelOpen} onClick={() => onPanelOpenChange(!panelOpen)} />}
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Toggle assets"
+            aria-pressed={panelOpen}
+            className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+            onClick={() => onPanelOpenChange(!panelOpen)}
+          />
+        }
       >
         <PanelRight />
       </Hint>
-    </div>
+    </Island>
   );
 }

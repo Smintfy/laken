@@ -7,9 +7,7 @@ import type { AssetPayload, PaintStep } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/replay";
 import { drawStage } from "./draw-stage";
 import { cellAt } from "./viewport";
-import type { Geometry, Stage, Vec } from "./viewport";
-
-export type StageSize = Stage;
+import type { Geometry, StageSize, Vec } from "./viewport";
 
 type CanvasStageProps = {
   pic: Pic | null;
@@ -19,7 +17,7 @@ type CanvasStageProps = {
   grid: boolean;
   geo: Geometry | null;
   stage: StageSize | null;
-  label: { name: string; kind: string } | null;
+  label: { name: string; kind: string; frames: number } | null;
   hover: Vec | null;
   onStageChange: (stage: StageSize) => void;
   onHover: (cell: Vec | null) => void;
@@ -160,7 +158,7 @@ export function CanvasStage({
     <div
       ref={rootRef}
       data-testid="stage"
-      className="absolute inset-0 touch-none overflow-hidden bg-muted select-none"
+      className="absolute inset-0 touch-none overflow-hidden select-none"
       style={{
         cursor: dragging ? "grabbing" : "grab",
       }}
@@ -174,14 +172,13 @@ export function CanvasStage({
       <canvas ref={canvasRef} data-testid="stage-canvas" className="absolute inset-0 size-full" />
       {geo !== null && pic !== null && label !== null && (
         <div
-          className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-1.5 pb-2 text-xs whitespace-nowrap text-muted-foreground"
+          className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-2 pb-3 text-xs whitespace-nowrap"
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
           <span className="max-w-60 truncate font-medium text-foreground">{label.name}</span>
-          <span className="tabular-nums">
-            {pic.w} × {pic.h}
+          <span className="font-mono text-[11px] text-faint tabular-nums">
+            {[`${pic.w} × ${pic.h}`, label.kind, label.frames > 1 ? `${label.frames} frames` : ""].filter(Boolean).join(" · ")}
           </span>
-          <span>{label.kind}</span>
         </div>
       )}
       {geo !== null && hover !== null && !dragging && (

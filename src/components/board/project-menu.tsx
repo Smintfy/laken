@@ -36,7 +36,7 @@ function newProject() {
   });
 }
 
-/** The open project's title, renamed in place, with the menu of every project at its end. */
+/** The open project's title, renamed in place, with the menu of every project at its end. It reads as text until hovered or focused. */
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
   const input = useRef<HTMLInputElement>(null);
@@ -47,7 +47,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
 
   return (
     <>
-      <InputGroup className="w-72">
+      <InputGroup className="h-7 w-auto border-transparent hover:border-input dark:bg-transparent">
         <InputGroupInput
           ref={input}
           value={title}
@@ -56,6 +56,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           placeholder={DEFAULT_BOARD_TITLE}
           spellCheck={false}
           autoComplete="off"
+          className="h-7 w-auto max-w-64 min-w-12 flex-none px-1.5 text-[13px] font-medium field-sizing-content md:text-[13px]"
           onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
           onBlur={() => {
             if (title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
@@ -79,7 +80,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
             <DropdownMenuTrigger render={<InputGroupButton size="icon-xs" aria-label="Projects" data-testid="project-menu" />}>
               <ChevronDown />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72" finalFocus={() => !renaming.current}>
+            <DropdownMenuContent align="start" className="w-72" finalFocus={() => !renaming.current}>
               <DropdownMenuRadioGroup
                 value={current}
                 onValueChange={(value) => {

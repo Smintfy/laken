@@ -6,7 +6,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, StyleData } from "../../lib/board/doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, StyleData } from "../../lib/board/doc.ts";
+import { inputSpec, outputSpec } from "../../lib/board/graph.ts";
 
 /** What every card shows besides its node: whether the next prompt brings it in, and the ports an edge uses, which are the only ones drawn. */
 type CardData = { attached: boolean; wired: ReadonlyArray<string> };
@@ -15,11 +16,27 @@ export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 
-/** Matches `.react-flow__handle` in the library's stylesheet. */
-const HANDLE = 6;
+/**
+ * An edge's wire: coloured by what it carries, dashed for art brought into a prompt rather than
+ * built on, and named by its input unless that is the fixed one, the lineage.
+ */
+export type WireData = { type: PortType; label: string | null; dashed: boolean };
+export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
-/** How far down a side `length` long port `index` of `count` sits: each side spaces its ports evenly. */
-export const portOffset = (length: number, index: number, count: number) => (length * (index + 1)) / (count + 1);
+/** The row over each card with the node's title. The card and its ports are under it. */
+export const LABEL_ROW = 25;
+
+/** The footer along the bottom of each card. */
+export const CARD_FOOTER = 30;
+
+/** The box inside a card over its footer, less the card's border and the footer's. */
+export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - LABEL_ROW - 2 - CARD_FOOTER - 1 };
+
+/** The size globals.css draws a port at. An edge ends on its outer edge. */
+const HANDLE = 8;
+
+/** How far down the node port `index` of `count` on a side sits: each side spaces its ports evenly along the card, on whole pixels. */
+export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
 
 /** Inputs on the left edge, outputs on the right. */
 function handles(node: BoardNode): Array<NodeHandle> {
@@ -30,7 +47,7 @@ function handles(node: BoardNode): Array<NodeHandle> {
       type,
       position,
       x,
-      y: portOffset(NODE_SIZE.height, i, ports.length) - HANDLE / 2,
+      y: portY(i, ports.length) - HANDLE / 2,
       width: HANDLE,
       height: HANDLE,
     }));
@@ -57,13 +74,21 @@ function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFl
   }
 }
 
-function toFlowEdge(edge: Edge): FlowEdge {
+function wire(doc: BoardDoc, edge: Edge): WireData {
+  const type = outputSpec(doc.nodes[edge.from.node], edge.from.port)?.type ?? "art";
+  const lineage = inputSpec(doc.nodes[edge.to.node], edge.to.port)?.fixed === true;
+  return { type, label: lineage ? null : edge.to.port, dashed: !lineage && type === "art" };
+}
+
+function toFlowEdge(doc: BoardDoc, edge: Edge): WireFlowEdge {
   return {
     id: edge.id,
+    type: "wire",
     source: edge.from.node,
     sourceHandle: edge.from.port,
     target: edge.to.node,
     targetHandle: edge.to.port,
+    data: wire(doc, edge),
     selectable: false,
     deletable: false,
     focusable: false,
@@ -85,7 +110,8 @@ const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.lengt
 /** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
 export function createFlowMapping() {
   const nodes = new WeakMap<BoardNode, BoardFlowNode>();
-  const edges = new WeakMap<Edge, FlowEdge>();
+  // An edge's wire never changes: a node keeps its kind, so its ports keep their types.
+  const edges = new WeakMap<Edge, WireFlowEdge>();
   return {
     nodes(doc: BoardDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
       const wired = wiredPorts(doc);
@@ -102,11 +128,11 @@ export function createFlowMapping() {
         return flow;
       });
     },
-    edges(doc: BoardDoc): Array<FlowEdge> {
+    edges(doc: BoardDoc): Array<WireFlowEdge> {
       return doc.edges.map((edge) => {
         let flow = edges.get(edge);
         if (!flow) {
-          flow = toFlowEdge(edge);
+          flow = toFlowEdge(doc, edge);
           edges.set(edge, flow);
         }
         return flow;

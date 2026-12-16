@@ -40,6 +40,10 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-faint: var(--faint);
+  --color-port-art: var(--port-art);
+  --color-port-style: var(--port-style);
+  --color-dot: var(--dot);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -47,6 +51,44 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@theme {
+  --shadow-island: 0 10px 30px rgb(0 0 0 / 0.45);
+  --animate-blink: blink 1.2s steps(1) infinite;
+  --animate-sheen: sheen 2.2s linear infinite;
+  --animate-slide: slide 1.6s linear infinite;
+
+  @keyframes blink {
+    0%, 60% { opacity: 1; }
+    30% { opacity: 0.2; }
+  }
+  @keyframes sheen {
+    from { background-position: 150% 0; }
+    to { background-position: -150% 0; }
+  }
+  @keyframes slide {
+    from { left: -38%; }
+    to { left: 100%; }
+  }
+}
+
+/* Behind the transparent parts of art. */
+@utility bg-checker {
+  background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px;
+}
+
+/* Light moving across a picture while Claude paints it. */
+@utility painting-sheen {
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--port-art) 14%, transparent) 50%, transparent 70%) 0 0 / 300% 100%;
+}
+
+/* A dot every 16px. Fixed, so every surface that shows it lines its dots up. */
+@utility bg-dot-grid {
+  background:
+    linear-gradient(90deg, var(--background) 15px, transparent 15px) 0 0 / 16px 16px fixed,
+    linear-gradient(var(--background) 15px, var(--dot) 15px) 0 0 / 16px 16px fixed,
+    var(--background);
 }
 
 :root {
@@ -85,42 +127,52 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  color-scheme: dark;
+  --background: #0f0f0f;
+  --foreground: #f5f5f5;
+  --card: #161616;
+  --card-foreground: #f5f5f5;
+  --popover: #171717;
+  --popover-foreground: #f5f5f5;
+  --primary: #fafafa;
+  --primary-foreground: #0f0f0f;
+  --secondary: #222222;
+  --secondary-foreground: #f5f5f5;
+  --muted: #222222;
+  --muted-foreground: #8e8e8e;
+  --accent: #222222;
+  --accent-foreground: #f5f5f5;
+  --destructive: #ff6464;
+  --border: rgb(255 255 255 / 8%);
+  --input: rgb(255 255 255 / 14%);
+  --ring: #d4d4d4;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #171717;
+  --sidebar-foreground: #f5f5f5;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0f0f0f;
+  --sidebar-accent: #222222;
+  --sidebar-accent-foreground: #f5f5f5;
+  --sidebar-border: rgb(255 255 255 / 8%);
+  --sidebar-ring: #d4d4d4;
+  /* Quieter than muted-foreground: sizes, counts and other meta beside a label. */
+  --faint: #5e5e5e;
+  /* What flows along an edge, one colour per port type: the ports, the wires and the square by a node's title. */
+  --port-art: #5b8cff;
+  --port-style: #f4c04e;
+  --dot: rgb(255 255 255 / 8.5%);
+  /* Behind art, where it is transparent. */
+  --checker-a: #1a1a1a;
+  --checker-b: #151515;
 }
 
 /* The board canvas draws in the theme's colours, not React Flow's own. */
 .react-flow {
-  --xy-background-color: var(--muted);
+  --xy-background-color: var(--background);
   --xy-edge-stroke: var(--muted-foreground);
   --xy-edge-stroke-selected: var(--foreground);
   --xy-connectionline-stroke: var(--muted-foreground);
@@ -133,8 +185,15 @@
   --xy-attribution-background-color: var(--muted);
 }
 
+/* A port: a square in its type's colour, which port-handles.tsx sets, ringed by the board. */
 .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
   border-radius: 0;
+  box-shadow: 0 0 0 2px var(--background);
 }
 
 /* Empty board shows the arrow in the Select tool, as in Figma, not a pointing hand. */

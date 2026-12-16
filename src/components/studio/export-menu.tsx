@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,8 +35,9 @@ export function ExportMenu({ target, canExportAll, busy, onExport }: ExportMenuP
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="export-menu"
-        render={<Button />}
+        render={<Button size="sm" />}
       >
+        <Download data-icon="inline-start" />
         Export
         <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>

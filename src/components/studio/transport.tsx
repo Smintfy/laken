@@ -4,6 +4,7 @@ import { ChevronDown, Film, Grid3x3, Highlighter, Minus, Pause, Play, Plus, Scan
 import type { ComponentType, ReactNode } from "react";
 
 import { Hint } from "@/components/editor/hint";
+import { Island, IslandSeparator } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -14,7 +15,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import type { PaintStep } from "@/lib/engine/runtime/protocol";
@@ -45,7 +45,7 @@ const speedLabel = (speed: Speed) => (speed === "auto" ? "Auto" : `${speed}/s`);
 
 function IconButton({ label, shortcut, disabled, onClick, children }: { label: string; shortcut?: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Hint label={label} shortcut={shortcut} render={<Button variant="ghost" size="icon" aria-label={label} disabled={disabled} onClick={onClick} />}>
+    <Hint label={label} shortcut={shortcut} render={<Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} className="text-muted-foreground" onClick={onClick} />}>
       {children}
     </Hint>
   );
@@ -58,7 +58,9 @@ function DisplayToggle({ label, shortcut, icon: Icon, pressed, disabled, onToggl
       shortcut={shortcut}
       render={
         <Toggle
+          size="sm"
           aria-label={label}
+          className="w-7 px-0 text-muted-foreground aria-pressed:text-foreground"
           pressed={pressed}
           disabled={disabled}
           onPressedChange={onToggle}
@@ -92,19 +94,16 @@ export function Transport({
   const noSteps = steps.length <= 1;
 
   return (
-    <div
-      data-testid="transport"
-      className="absolute bottom-4 left-1/2 flex w-[min(720px,calc(100%-2rem))] -translate-x-1/2 flex-col rounded-lg border bg-background"
-    >
-      <div className="flex h-8 min-w-0 items-center gap-2 border-b px-3 text-xs">
-        <span className="shrink-0 font-mono text-muted-foreground tabular-nums" data-testid="step-counter">
-          {step} / {last}
+    <Island data-testid="transport" className="pointer-events-auto w-full max-w-160 flex-col items-stretch gap-0 p-0">
+      <div className="flex h-8 min-w-0 items-center gap-3 border-b px-3 font-mono text-[11px] text-muted-foreground">
+        <span className="shrink-0 tabular-nums" data-testid="step-counter">
+          <span className="font-medium text-foreground">{step}</span> / {last}
         </span>
-        <span className="min-w-0 truncate font-mono" title={current?.label}>
+        <span className="min-w-0 truncate" title={current?.label}>
           {current?.label ?? "No painting steps"}
         </span>
         {current?.loc !== undefined && (
-          <span className="ml-auto shrink-0 font-mono text-muted-foreground">{current.loc}</span>
+          <span className="ml-auto shrink-0">{current.loc}</span>
         )}
       </div>
       <div className="flex items-center gap-0.5 p-1">
@@ -119,7 +118,7 @@ export function Transport({
           shortcut="Space"
           render={
             <Button
-              size="icon"
+              size="icon-sm"
               aria-label={playing ? "Pause" : "Play"}
               data-testid="play"
               disabled={noSteps}
@@ -150,7 +149,7 @@ export function Transport({
 
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" />}
+            render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}
           >
             {speedLabel(speed)}
             <ChevronDown data-icon="inline-end" />
@@ -175,16 +174,16 @@ export function Transport({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <Separator orientation="vertical" className="mx-1" />
+        <IslandSeparator />
         <DisplayToggle label="Animate" icon={Film} pressed={display.animate} disabled={!animated} onToggle={() => onDisplayChange("animate")} />
         <DisplayToggle label="Pixel grid" shortcut="G" icon={Grid3x3} pressed={display.grid} onToggle={() => onDisplayChange("grid")} />
         <DisplayToggle label="Highlight step" icon={Highlighter} pressed={display.highlight} onToggle={() => onDisplayChange("highlight")} />
-        <Separator orientation="vertical" className="mx-1" />
+        <IslandSeparator />
 
         <IconButton label="Zoom out" shortcut="−" disabled={!canZoomOut} onClick={() => onZoom(-1)}>
           <Minus />
         </IconButton>
-        <span className="w-9 text-center text-xs text-muted-foreground tabular-nums" data-testid="zoom">
+        <span className="w-7 text-center font-mono text-[11px] text-muted-foreground tabular-nums" data-testid="zoom">
           {zoom === null ? "–" : `${zoom}×`}
         </span>
         <IconButton label="Zoom in" shortcut="+" disabled={!canZoomIn} onClick={() => onZoom(1)}>
@@ -194,6 +193,6 @@ export function Transport({
           <Scan />
         </IconButton>
       </div>
-    </div>
+    </Island>
   );
 }

@@ -3,13 +3,10 @@
 import type { NodeProps } from "@xyflow/react";
 import { memo } from "react";
 
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { MAX_STYLE_TEXT, MAX_STYLE_TITLE } from "@/lib/agent/config";
 import { DEFAULT_STYLE_TITLE, toNodeId } from "@/lib/board/doc";
-import { cn } from "@/lib/utils";
 import type { StyleFlowNode } from "./flow";
+import { NodeFrame } from "./node-frame";
 import { PortHandles } from "./port-handles";
 import { getBoard } from "./use-board";
 
@@ -21,16 +18,11 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
 
   return (
     <>
-      <Card
-        size="sm"
-        className={cn("size-full", selected && "ring-2 ring-ring", data.attached && "outline-2 outline-offset-2 outline-ring outline-dashed")}
-        data-testid="style-node"
-        data-title={style.title}
-        data-selected={selected || undefined}
-        data-attached={data.attached || undefined}
-      >
-        <CardHeader>
-          <Input
+      <NodeFrame
+        kind="style"
+        title={
+          // Reads as the node's title until hovered or focused.
+          <input
             value={style.title}
             aria-label="Style name"
             data-testid="style-title"
@@ -38,27 +30,39 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
             maxLength={MAX_STYLE_TITLE}
             spellCheck={false}
             autoComplete="off"
-            className="nodrag"
+            className="nodrag -mx-1 h-[18px] min-w-0 flex-1 truncate bg-transparent px-1 outline-none placeholder:text-muted-foreground hover:bg-muted focus:bg-muted"
             onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { title: event.target.value } })}
             onBlur={() => {
               if (style.title.trim() === "") { store.dispatch({ type: "style/patch", id, patch: { title: DEFAULT_STYLE_TITLE } }); }
               store.seal();
             }}
           />
-        </CardHeader>
-        <CardContent className="flex min-h-0 flex-1 flex-col">
-          <Textarea
-            value={style.text}
-            aria-label="Style instructions"
-            data-testid="style-text"
-            placeholder="Size, palette, outline, shading, a game to look like…"
-            maxLength={MAX_STYLE_TEXT}
-            className="nodrag nowheel min-h-0 flex-1 resize-none"
-            onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { text: event.target.value } })}
-            onBlur={() => store.seal()}
-          />
-        </CardContent>
-      </Card>
+        }
+        meta="style"
+        selected={selected}
+        attached={data.attached}
+        data-testid="style-node"
+        data-title={style.title}
+        data-selected={selected || undefined}
+        data-attached={data.attached || undefined}
+        footer={
+          <>
+            <span>Style</span>
+            <span className="font-mono text-[10.5px] text-faint tabular-nums">{style.text.length} chars</span>
+          </>
+        }
+      >
+        <textarea
+          value={style.text}
+          aria-label="Style instructions"
+          data-testid="style-text"
+          placeholder="Size, palette, outline, shading, a game to look like…"
+          maxLength={MAX_STYLE_TEXT}
+          className="nodrag nowheel min-h-0 flex-1 resize-none bg-transparent p-3 text-[12.5px] leading-normal outline-none placeholder:text-muted-foreground"
+          onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { text: event.target.value } })}
+          onBlur={() => store.seal()}
+        />
+      </NodeFrame>
       <PortHandles kind="style" wired={data.wired} />
     </>
   );

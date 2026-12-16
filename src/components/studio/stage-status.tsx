@@ -6,12 +6,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import type { AssetInfo, BuildState } from "@/lib/engine/runtime/protocol";
 
-type StageStatusProps = {
-  build: BuildState | null;
-  info: AssetInfo | null;
-  building: boolean;
-};
-
 function ErrorCard({ title, message }: { title: string; message: string }) {
   return (
     <Alert variant="destructive" data-testid="stage-error" className="pointer-events-auto max-w-[min(640px,100%)]">
@@ -24,23 +18,22 @@ function ErrorCard({ title, message }: { title: string; message: string }) {
   );
 }
 
-export function StageStatus({ build, info, building }: StageStatusProps) {
-  const failed = build?.status === "failed" ? build.error : null;
-  const assetError = !failed && info && !info.result.ok ? info.result.error : null;
+/** Why the stage shows old art or none: the build or the selected asset failed. */
+export function StageError({ build, info }: { build: BuildState | null; info: AssetInfo | null }) {
+  if (build?.status === "failed") {
+    return <ErrorCard title="art.js did not load. The canvas shows the last good build." message={build.error.message} />;
+  }
+  if (info && !info.result.ok) {
+    return <ErrorCard title={`${info.name} failed to build`} message={info.result.error.message} />;
+  }
+  return null;
+}
 
+export function StageStatus({ build, building }: { build: BuildState | null; building: boolean }) {
   return (
     <>
-      {(failed || assetError) && (
-        <div className="pointer-events-none absolute inset-x-4 top-4 flex justify-center">
-          {failed ? (
-            <ErrorCard title="art.js did not load. The canvas shows the last good build." message={failed.message} />
-          ) : (
-            assetError && <ErrorCard title={`${info?.name} failed to build`} message={assetError.message} />
-          )}
-        </div>
-      )}
       {building && (
-        <div data-testid="building" className="pointer-events-none absolute top-4 right-4">
+        <div data-testid="building" className="pointer-events-none absolute top-17 right-4">
           <Spinner />
         </div>
       )}

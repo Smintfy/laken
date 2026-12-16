@@ -6,7 +6,7 @@ import { art, board, id, styled, usesEdge } from "./support.ts";
 
 const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
 
-test("a board node becomes a fixed-size flow node with all its handles, inputs spaced down the left, and its edge a fixed one", () => {
+test("a board node becomes a fixed-size flow node with all its handles, inputs spaced down the left of its card, and its edge a fixed one", () => {
   const mapping = createFlowMapping();
   const [a] = mapping.nodes(doc, [id("a")], []);
   assert.deepEqual(a, {
@@ -18,16 +18,16 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -3, y: 63, width: 6, height: 6 },
-      { id: "style", type: "target", position: "left", x: -3, y: 129, width: 6, height: 6 },
-      { id: "uses", type: "target", position: "left", x: -3, y: 195, width: 6, height: 6 },
-      { id: "art", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 },
+      { id: "base", type: "target", position: "left", x: -4, y: 81, width: 8, height: 8 },
+      { id: "style", type: "target", position: "left", x: -4, y: 141, width: 8, height: 8 },
+      { id: "uses", type: "target", position: "left", x: -4, y: 200, width: 8, height: 8 },
+      { id: "art", type: "source", position: "right", x: 236, y: 141, width: 8, height: 8 },
     ],
     selected: true,
     ariaLabel: "a",
   });
   assert.deepEqual(mapping.edges(doc), [
-    { id: "a->b", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", selectable: false, deletable: false, focusable: false },
+    { id: "a->b", type: "wire", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", data: { type: "art", label: null, dashed: false }, selectable: false, deletable: false, focusable: false },
   ]);
 });
 
@@ -43,12 +43,20 @@ test("a style becomes a style flow node with its one output, and its edge into a
     width: 240,
     height: 264,
     measured: { width: 240, height: 264 },
-    handles: [{ id: "style", type: "source", position: "right", x: 237, y: 129, width: 6, height: 6 }],
+    handles: [{ id: "style", type: "source", position: "right", x: 236, y: 141, width: 8, height: 8 }],
     selected: false,
     ariaLabel: "look",
   });
   assert.deepEqual(mapping.edges(doc), [
-    { id: "look~>chef", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", selectable: false, deletable: false, focusable: false },
+    { id: "look~>chef", type: "wire", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", data: { type: "style", label: "style", dashed: false }, selectable: false, deletable: false, focusable: false },
+  ]);
+});
+
+test("a wire takes the colour of what it carries; art brought in is dashed, and every input but the lineage names its wire", () => {
+  const used = reduce(doc, { type: "edge/add", edge: usesEdge("c", "b") });
+  assert.deepEqual(createFlowMapping().edges(used).map((e) => [e.id, e.data]), [
+    ["a->b", { type: "art", label: null, dashed: false }],
+    ["c=>b", { type: "art", label: "uses", dashed: true }],
   ]);
 });
 

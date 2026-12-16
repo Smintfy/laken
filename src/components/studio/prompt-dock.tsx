@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
 import { promptAttachments } from "@/lib/board/attach";
+import type { BoardNode } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/store";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
@@ -12,6 +13,8 @@ import { ChatError } from "./chat-error";
 import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
+
+const shown = (node: BoardNode) => ({ title: node.data.title, kind: node.kind, png: node.kind === "art" ? (node.data.preview?.png ?? null) : null });
 
 /**
  * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when
@@ -26,11 +29,11 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const run = active !== null ? allRuns.get(active) : undefined;
   const node = active !== null ? doc.nodes[active] : undefined;
   const held = view.mode === "board" && view.selected.length > 1;
-  const target = held ? { kind: "selection" as const, count: view.selected.length } : node ? { title: node.data.title, kind: node.kind } : null;
-  const attached = promptAttachments(doc, active, draft.attached).map((n) => ({ id: n.id, title: n.data.title, kind: n.kind }));
+  const target = held ? { kind: "selection" as const, count: view.selected.length } : node ? shown(node) : null;
+  const attached = promptAttachments(doc, active, draft.attached).map((n) => ({ id: n.id, ...shown(n) }));
 
   return (
-    <div className={cn("flex w-full max-w-xl flex-col gap-2", className)} data-testid="prompt-dock">
+    <div className={cn("flex w-full max-w-160 flex-col gap-2", className)} data-testid="prompt-dock">
       {run?.state.status === "failed" && active !== null && <ChatError text={run.state.error} onDismiss={() => runs.dismiss(active)} />}
       <ChatComposer
         draft={draft}
