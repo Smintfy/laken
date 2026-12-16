@@ -64,7 +64,8 @@ const BY_HAND = `# Drawing in Laken by hand
 Each art node holds one file, ${ART_FILE}: plain JavaScript evaluated with the pixel-art DSL below as globals. Laken builds it whenever it changes, and the node shows its main asset: a scene if there is one, otherwise the largest asset that is not a part.
 
 ${RUNNING}
-- The docs below name view_assets and ascii_asset, the tools of Laken's own model. Use look instead: as an image, or with as: "text" for palette keys.`;
+- The docs below name view_assets and ascii_asset, the tools of Laken's own model. Use look instead: as an image, or with as: "text" for palette keys.
+- To fix pixels of an asset, give draw ops in look's coordinates: Laken appends them to ${ART_FILE} as retouch() calls (see Retouch). dry_run shows what a draw would change without writing it. rev makes draw refuse if the user changed the art since you read it, and history lists and restores earlier versions.`;
 
 const joined = (parts: ReadonlyArray<string>) => parts.map((part) => part.trim()).join("\n\n");
 

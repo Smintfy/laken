@@ -12,7 +12,8 @@ import type { Point, Tile } from "../core/render.ts";
 import { parse } from "acorn";
 import { loadSource } from "./load.ts";
 import { encodePng } from "./png.ts";
-import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
+import { retouchSource } from "./retouch.ts";
+import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, RetouchOp, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
 import { PREVIEW_TARGET_SIDE, Session, ZOOM_MAX_SCALE, clip, errInfo } from "./session.ts";
 
 /** A built file holds its whole traced project, which is large. */
@@ -55,7 +56,8 @@ export class Engine implements EngineApi {
     const span = statementLines(source);
     const assets = project.order.map((name): Definition => {
       const def = project.assetDef(name);
-      return { name, kind: def.kind, part: name.startsWith("_"), loc: def.loc, ...span(def.loc) };
+      const retouched = (project.retouches.get(name) ?? []).flatMap((r) => { const { lines } = span(r.loc); return lines ? [lines] : []; });
+      return { name, kind: def.kind, part: name.startsWith("_"), loc: def.loc, ...span(def.loc), ...(retouched.length > 0 && { retouched }) };
     });
     return [...assets, ...project.sheets.map((s): Definition => ({ name: s.name, kind: "sheet", part: false, loc: s.loc, ...span(s.loc) }))];
   }
@@ -134,6 +136,16 @@ export class Engine implements EngineApi {
     if (!drawn) { return { pairs: diffs, image: null, notes: ["What differs is too large to show at once, even at 1x. Compare fewer assets, or a region."] }; }
     const caption = `A, then B, then B again faded with every pixel that differs from A in magenta; ${rows.length > 1 ? "a row per pair, " : ""}shown at ${drawn.scale}x, rulers in art pixels`;
     return { pairs: diffs, image: { png: encodePng(drawn.img), scale: drawn.scale, caption }, notes: [] };
+  }
+
+  retouch(source: string, ops: Array<RetouchOp>): { source: string } | { problem: string } {
+    let project;
+    try {
+      project = loadSource(source, this.file, { console: { log() {}, info() {}, warn() {}, error() {}, debug() {} } });
+    } catch (error) {
+      return { problem: `${this.file} does not load, so its assets cannot be edited: ${errInfo(error).message}` };
+    }
+    return retouchSource(project, source, ops);
   }
 
   validate(parts: Array<ValidatePart>, checks: Array<Check>, against?: ValidateAgainst): ValidateResult {

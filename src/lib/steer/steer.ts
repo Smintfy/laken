@@ -22,7 +22,7 @@ import { artStatus } from "../board/status.ts";
 import type { BoardStore } from "../board/store.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import { CHECKS } from "../engine/core/validate.ts";
-import type { BuildState, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
+import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
@@ -138,12 +138,16 @@ async function sourceLines(board: Board, id: NodeId, source: string, want: Exclu
     return first > total ? [`${ART_FILE} has ${total} lines, so it has no line ${first}.`] : span(first, last, "");
   }
   const definitions = await definitionsOf(board, id, source);
-  const found = want.assets.flatMap((name) => { const lines = definitions.find((d) => d.name === name)?.lines; return lines ? [{ name, lines }] : []; });
+  const found = want.assets.flatMap((name) => {
+    const def = definitions.find((d) => d.name === name);
+    if (def?.lines === undefined) { return []; }
+    return [{ name, lines: def.lines, verb: "defining" }, ...(def.retouched ?? []).map((lines) => ({ name, lines, verb: "retouching" }))];
+  });
   const unknown = want.assets.filter((name) => !found.some((f) => f.name === name));
   // Assets one statement defines (a loop over directions) share its lines, shown once.
   const spans = Map.groupBy(found.toSorted((a, b) => a.lines[0] - b.lines[0]), (f) => f.lines.join("-"));
   return [
-    ...[...spans.values()].flatMap((of) => span(of[0].lines[0], of[0].lines[1], `, defining ${of.map((f) => f.name).join(", ")}`)),
+    ...[...spans.values()].flatMap((of) => span(of[0].lines[0], of[0].lines[1], `, ${of[0].verb} ${[...new Set(of.map((f) => f.name))].join(", ")}`)),
     ...(unknown.length > 0 ? [`Not defined in ${ART_FILE}: ${unknown.join(", ")}.`] : []),
   ];
 }
@@ -269,11 +273,12 @@ function drawMiss(miss: EditMiss): string {
   }
 }
 
-/** The file draw writes: `source` whole, or `base` with each edit applied in order. Or why there is none, as a sentence. */
-function drawnSource(base: string, { source, edits }: SteerInput<"draw">): { source: string } | { problem: string } {
-  if (source !== undefined && edits === undefined) { return { source }; }
-  if (source !== undefined || edits === undefined) { return { problem: `give either source, the whole ${ART_FILE}, or edits to it.` }; }
+/** The file draw writes: `source` whole, or `base` with each edit or pixel edit applied in order. Or why there is none, as a sentence. */
+async function drawnSource(board: Board, base: string, { source, edits, ops }: SteerInput<"draw">): Promise<{ source: string } | { problem: string }> {
+  if ([source, edits, ops].filter((given) => given !== undefined).length !== 1) { return { problem: `give one of source, the whole ${ART_FILE}; edits to it; or ops on its assets.` }; }
+  if (source !== undefined) { return { source }; }
   if (base === "") { return { problem: `${ART_FILE} is empty, so there is nothing to edit. Give source instead.` }; }
+  if (edits === undefined) { return board.client.retouch(base, ops ?? []); }
   let next = base;
   for (const [i, edit] of edits.entries()) {
     const edited = applyEdit(next, edit);
@@ -335,14 +340,42 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
     if (problem !== null) { return refuse(`Nothing was drawn: ${problem}`); }
   }
   const base = start?.data.source ?? "";
-  const next = drawnSource(base, input);
+  const next = await drawnSource(board, base, input);
   if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
+  if (input.dry_run === true) { return dryRun(board, canvas, base, next.source, input.assets); }
 
   const id = drawOn(store, canvas);
   const drawn = named(store.getSnapshot().doc.nodes[id]);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
   const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? base : undefined);
   return content === null ? changedMeanwhile("Nothing was drawn", drawn) : { content };
+}
+
+/** How a build the agent has not written yet went: its counts, and each error at its line. */
+function wouldBuild(build: EngineBuild): Array<string> {
+  if (build.status === "failed") { return [`${ART_FILE} would not load: ${build.error.message}`]; }
+  const errors = [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [`error: ${a.result.error.message}`]));
+  return [`${ART_FILE} would build: ${plural(build.assets.length, "asset")}, ${plural(errors.length, "error")}.`, ...errors];
+}
+
+/**
+ * A draw that writes nothing: the rev and build of the art it would write, and how each asset would
+ * differ from the art it starts from, as compare says it. With no art to start from, previews.
+ */
+async function dryRun(board: Board, canvas: Canvas, base: string, source: string, assets: ReadonlyArray<string> | undefined): Promise<SteerResult> {
+  const where = canvas.kind === "in place" ? `change ${named(canvas.node)} in place` : `draw a new node${canvas.from ? ` from ${named(canvas.from)}` : ""}`;
+  const [after, before] = await Promise.all([board.client.build(source), base === "" ? null : board.client.build(base)]);
+  const head = [`Nothing was drawn: this is a dry run. The draw would ${where}.`, `rev ${revOf(source)}`, ...wouldBuild(after)];
+  if (after.status !== "loaded") { return answer(...head); }
+  if (before?.status !== "loaded") {
+    const main = mainAsset(after.assets);
+    const shown = await showAssets(board.client, source, assets ?? (main ? [main.name] : []), AT_A_GLANCE);
+    return { content: [text([...head, ...shown.notes]), ...shown.blocks] };
+  }
+  const found = await differences(board, { source: base, names: before.assets.map((a) => a.name) }, { source, names: after.assets.map((a) => a.name) }, {}, {});
+  const header = { compared: found.compared, differ: found.differ, ...(found.onlyA.length > 0 && { gone: found.onlyA }), ...(found.onlyB.length > 0 && { new: found.onlyB }) };
+  const notes = found.unshown > 0 ? [`${found.unshown} more assets would change than the image shows.`] : [];
+  return { content: [text([...head, JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
 }
 
 /** A version as history lists it: its rev, who wrote it and when, and its size. */
@@ -403,7 +436,7 @@ async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promis
 }
 
 /** The assets of `side` that `other` has too, or when `both` is false, those it lacks. */
-function shared(side: Side, other: Side, both: boolean): Array<string> {
+function shared(side: Pick<Side, "names">, other: Pick<Side, "names">, both: boolean): Array<string> {
   const has = new Set(other.names);
   return side.names.filter((name) => has.has(name) === both);
 }
@@ -427,6 +460,27 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   const [inA, inB] = await Promise.all([sideOf(board, nodeA, a.rev), sideOf(board, nodeB, b.rev)]);
   if (typeof inA === "string") { return refuse(inA); }
   if (typeof inB === "string") { return refuse(inB); }
+  const found = await differences(board, inA, inB, a, b, region);
+  const { compared, differ, same, onlyA, onlyB } = found;
+  const header = {
+    a: { node: inA.node, rev: inA.rev }, b: { node: inB.node, rev: inB.rev }, compared, differ,
+    ...(same.length > 0 && { same }), ...(onlyA.length > 0 && { onlyA }), ...(onlyB.length > 0 && { onlyB }),
+  };
+  const notes = [
+    ...(compared === 0 ? ["The two nodes have no asset of the same name. Name A's asset and B's."] : []),
+    ...(found.unshown > 0 ? [`${found.unshown} more pairs differ than the image shows. Name an asset to see one.`] : []),
+  ];
+  return { content: [text([JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
+}
+
+/** What compare looks at on one side: an asset, or every asset both sides have; a frame, or every frame. */
+interface Looking { asset?: string; frame?: number }
+
+/**
+ * How B's assets differ from A's: a JSON line for each pair that differs or could not be compared,
+ * the pairs that match, the assets only one side has, and one image of the pairs that differ.
+ */
+async function differences(board: Board, inA: Pick<Side, "source" | "names">, inB: Pick<Side, "source" | "names">, a: Looking, b: Looking, region?: Rect) {
   const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : shared(inA, inB, true).map((n) => [n, n]);
   const onlyA = a.asset === undefined ? shared(inA, inB, false) : [];
   const onlyB = a.asset === undefined ? shared(inB, inA, false) : [];
@@ -438,7 +492,6 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   const same = names.flatMap(([na, nb], i) => { const p = pairs[i]; return "error" in p || p.changed > 0 ? [] : [na === nb ? na : `${na}/${nb}`]; });
   const differ = pairs.filter((p) => !("error" in p) && p.changed > 0).length;
   const shown = pairs.filter((p) => !("error" in p) && p.shown).length;
-  // A line for each pair that differs or could not be compared; the header names the pairs that match.
   const lines = pairs.flatMap((p, i) => {
     const [na, nb] = names[i];
     if ("error" in p) { return [JSON.stringify({ a: { asset: na }, b: { asset: nb }, error: p.error })]; }
@@ -446,15 +499,7 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
     const { a: da, b: db, ...rest } = p;
     return [JSON.stringify({ a: { asset: na, ...at(a.frame), ...da }, b: { asset: nb, ...at(b.frame), ...db }, ...rest })];
   });
-  const header = {
-    a: { node: inA.node, rev: inA.rev }, b: { node: inB.node, rev: inB.rev }, compared: names.length, differ,
-    ...(same.length > 0 && { same }), ...(onlyA.length > 0 && { onlyA }), ...(onlyB.length > 0 && { onlyB }),
-  };
-  const notes = [
-    ...(names.length === 0 ? ["The two nodes have no asset of the same name. Name A's asset and B's."] : []),
-    ...(differ > shown && image !== null ? [`${differ - shown} more pairs differ than the image shows. Name an asset to see one.`] : []),
-  ];
-  return { content: [text([JSON.stringify(header), ...lines, ...notes]), ...(image ? imageBlocks(image) : [])] };
+  return { compared: names.length, differ, same, onlyA, onlyB, lines, image, unshown: image === null ? 0 : differ - shown };
 }
 
 /** The hex colors a style's text names, each once. */

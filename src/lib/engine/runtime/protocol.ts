@@ -131,6 +131,17 @@ export interface PreviewImage {
 /** A rectangle in art pixels: [x, y, w, h]. */
 export type Rect = [x: number, y: number, w: number, h: number];
 
+/** Frames of an animated asset an edit applies to; every frame when absent. */
+type OnAsset = { asset: string; frames?: Array<number> };
+
+/** One pixel edit an outside agent asks for, in look's pixel coordinates. */
+export type RetouchOp =
+  | (OnAsset & { op: "px"; pixels: Array<[x: number, y: number, color: string]> })
+  | (OnAsset & { op: "move"; region: Rect; by: [dx: number, dy: number] })
+  | (OnAsset & { op: "copy"; region: Rect; to: [x: number, y: number] })
+  | (OnAsset & { op: "flip"; region: Rect; axis: "x" | "y" })
+  | { op: "recolor"; from: string; to: string; assets?: Array<string>; frames?: Array<number>; region?: Rect };
+
 /** One frame of an animated asset, as stats lists it. */
 export interface FrameStats {
   frame: number;
@@ -260,6 +271,8 @@ export interface Definition {
   loc?: string;
   /** The first and last line of the top-level statement that defines it: a loop or function that makes several assets is one statement. */
   lines?: [first: number, last: number];
+  /** The lines of each retouch() statement that changes it. */
+  retouched?: Array<[first: number, last: number]>;
 }
 
 export interface ExportFile {
@@ -304,6 +317,8 @@ export interface EngineApi {
   view(parts: Array<ViewPart>, options: ViewOptions): ViewResult;
   /** How each pair's b differs from its a: counts, the box around the change and colors gained or lost, and one image of those that differ. */
   compare(pairs: Array<ComparePair>, region?: Rect): CompareResult;
+  /** `source` with pixel edits written in as retouch() calls, or a recolor as the pal() entries it changes; or why not, as a sentence. */
+  retouch(source: string, ops: Array<RetouchOp>): { source: string } | { problem: string };
   /** Runs `checks` over `parts`, directions of one family together, without a model. */
   validate(parts: Array<ValidatePart>, checks: Array<Check>, against?: ValidateAgainst): ValidateResult;
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;

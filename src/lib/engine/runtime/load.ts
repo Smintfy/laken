@@ -47,6 +47,7 @@ export function loadSource(src: string, name = "art.js", opts: LoadOptions = {})
     // Includes a SyntaxError the file throws while running (JSON.parse, new RegExp): it has a stack.
     throw wrap(error, (s) => p.locFromStack(s));
   }
+  p.checkRetouches();
   return p;
 }
 

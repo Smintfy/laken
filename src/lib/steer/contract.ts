@@ -24,6 +24,9 @@ const MAX_LOOK_ASSETS = 16;
 const MAX_LOOK_FRAMES = 32;
 /** Most assets one validate call names. */
 const MAX_VALIDATE_ASSETS = 64;
+/** Most pixel edits one draw call makes, and most pixels one px edit sets. */
+const MAX_OPS = 50;
+const MAX_PIXELS = 256;
 
 /** How much read_board says of each node. */
 export const DETAILS = ["compact", "normal", "full"] as const;
@@ -40,6 +43,31 @@ const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).
 const frame = z.number().int().min(0);
 const region = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
 const rev = revSchema.describe("A rev, as read_board, look or history gives it.");
+const int = z.number().int();
+const point = z.tuple([int, int]);
+const color = z.string().min(1).describe('A palette key of the asset, "#rrggbb", or "_" to clear the pixel.');
+const area = z.tuple([int, int, int.min(1), int.min(1)]).describe("[x, y, w, h] in the asset's pixels.");
+const onAsset = {
+  asset: z.string().min(1).describe("The asset to change."),
+  frames: z.array(frame).min(1).max(MAX_LOOK_FRAMES).optional().describe("Only these frames of an animated asset, as look numbers them. Every frame when left out."),
+};
+/** One pixel edit, in look's pixel coordinates: Laken writes it into the art file as a retouch() call. */
+const pixelEdit = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("px"), ...onAsset, pixels: z.array(z.tuple([int, int, color])).min(1).max(MAX_PIXELS).describe("Each pixel to set, as [x, y, color].") }),
+  z.object({ op: z.literal("move"), ...onAsset, region: area, by: point.describe("[dx, dy]. The region is left clear, and its opaque pixels cover what is where they land.") }),
+  z.object({ op: z.literal("copy"), ...onAsset, region: area, to: point.describe("[x, y] for the copy's top left. Its opaque pixels cover what is there.") }),
+  z.object({ op: z.literal("flip"), ...onAsset, region: area, axis: z.enum(["x", "y"]).describe("x mirrors the region left to right, y top to bottom.") }),
+  z.object({
+    op: z.literal("recolor"),
+    from: color.describe("The color to replace: a palette key or #rrggbb."),
+    to: color.describe("The color to put in its place."),
+    assets: z.array(z.string().min(1)).min(1).max(MAX_VALIDATE_ASSETS).optional().describe(
+      "The assets to recolor. Left out, the pal() entries that set from change instead, so every asset drawn in that palette changes: give to as #rrggbb.",
+    ),
+    frames: onAsset.frames,
+    region: area.optional().describe("Only pixels in [x, y, w, h]."),
+  }),
+]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 /** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
@@ -209,8 +237,9 @@ export const STEER_TOOLS = {
       "written in. Without node, draw makes a new art node, from an art node whose art it starts with, from a style, or from " +
       "nothing. With node, it changes that node in place: once you have drawn a node, keep fixing it there instead of drawing " +
       "a new node for each fix. It never changes a node a prompt made: to change one, draw a new node from it. Give source " +
-      "for the whole file, or edits to change parts of it. Returns the node, the build report with every error at its line, " +
-      "and previews of the main asset or of the assets you name.",
+      "for the whole file, edits to change parts of it, or ops to change pixels of its assets. Returns the node, its new rev, " +
+      "the build report with every error at its line, and previews of the main asset or of the assets you name. With dry_run, " +
+      "nothing is written: it reports how each asset would change, as compare does.",
     input: z.object({
       node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
       from: node.nullable().optional().describe("For a new node: an art node to start from (its art is copied first), a style to draw a new piece in, or null for a new piece. Null when left out."),
@@ -228,9 +257,14 @@ export const STEER_TOOLS = {
         `For a new node: up to ${MAX_ATTACHED_NODES} other nodes it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
       ),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
+      ops: z.array(pixelEdit).min(1).max(MAX_OPS).optional().describe(
+        `Pixel edits to the assets of the art draw starts from, in look's pixel coordinates, applied in order. Laken appends them to ${ART_FILE} ` +
+        "as retouch() calls, which run on each asset's finished image, on every frame or on those named.",
+      ),
       rev: rev.optional().describe(
         "The rev of the art draw starts from, the node's or from's, as you last read it. If that art has changed since, nothing is drawn.",
       ),
+      dry_run: z.boolean().optional().describe("Write nothing. Report the rev the art would have, its build, and how each asset would differ from the art draw starts from."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
