@@ -6,8 +6,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
-import { inputSpec, outputSpec } from "../../lib/board/graph.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, InputSpec, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import { inputSpec } from "../../lib/board/graph.ts";
 import { slotsByNode } from "../../lib/board/slots.ts";
 
 /**
@@ -22,11 +22,16 @@ export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 
+/** The colour a port is drawn in, and the wires into it: what it carries, or a component's for an input that starts a new piece from the art on it. */
+export type Tint = PortType | "component";
+
+export const tintOf = (port: Pick<InputSpec, "type" | "template">): Tint => (port.template ? "component" : port.type);
+
 /**
- * An edge's wire: coloured by what it carries, dashed for art brought into a prompt rather than
- * built on, and named by its input unless that is the fixed one, the lineage.
+ * An edge's wire: in the tint of its input, dashed for art brought into a prompt rather than built
+ * on or started from, and named by its input unless that is the fixed one, the lineage.
  */
-export type WireData = { type: PortType; label: string | null; dashed: boolean };
+export type WireData = { tint: Tint; label: string | null; dashed: boolean };
 export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
 /** The row over each card with the node's title. The card and its ports are under it. */
@@ -81,9 +86,10 @@ function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFl
 }
 
 function wire(doc: BoardDoc, edge: Edge): WireData {
-  const type = outputSpec(doc.nodes[edge.from.node], edge.from.port)?.type ?? "art";
-  const lineage = inputSpec(doc.nodes[edge.to.node], edge.to.port)?.fixed === true;
-  return { type, label: lineage ? null : edge.to.port, dashed: !lineage && type === "art" };
+  const input = inputSpec(doc.nodes[edge.to.node], edge.to.port);
+  const tint = input ? tintOf(input) : "art";
+  const lineage = input?.fixed === true;
+  return { tint, label: lineage ? null : edge.to.port, dashed: !lineage && tint === "art" };
 }
 
 function toFlowEdge(doc: BoardDoc, edge: Edge): WireFlowEdge {
