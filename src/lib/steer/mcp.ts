@@ -1,12 +1,14 @@
 // The MCP server an outside agent talks to. It holds no board: it lists the tools and relays each
 // call of the tab's tools to the tab that steers the board, then reads back what the tab answered.
-// It answers draw_guide itself. Server only.
+// It answers draw_guide itself, and writes the files an export brings back. Server only.
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { CallToolResult, McpHttpHandler, ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { drawGuide } from "../agent/prompt.ts";
 import { STEER_TOOLS, STEER_TOOL_NAMES, parseCall } from "./contract.ts";
+import type { SteerCall } from "./contract.ts";
 import type { CallOutcome, Hub } from "./hub.ts";
+import { exportTarget, saveFiles } from "./save.ts";
 
 const INSTRUCTIONS = [
   "Laken is a pixel-art studio on a node board, open in the user's browser.",
@@ -16,6 +18,7 @@ const INSTRUCTIONS = [
   "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
   "Use the ids that read_board, prompt, duplicate and draw give.",
   "The user sees every change on their board as it happens, and show points them at nodes.",
+  "To put art into the user's game, export writes a node's files into the folder the user set as LAKEN_EXPORT_DIR.",
 ].join(" ");
 
 /** Answered here, not by the tab: the guide needs no board, and the docs it carries stay out of the browser's bundle. */
@@ -37,15 +40,42 @@ function toolResult(outcome: CallOutcome, app: string): CallToolResult {
   return { content: [{ type: "text", text: UNANSWERED[outcome.reason](app) }], isError: true };
 }
 
+const refusal = (text: string): CallToolResult => ({ content: [{ type: "text", text }], isError: true });
+
+/**
+ * Export: the tab builds the files, since art files run only in the browser, and the server writes
+ * them. The export folder is read first, so a call that cannot be written never reaches the tab.
+ */
+async function exportArt(hub: Hub, call: Extract<SteerCall, { tool: "export" }>, exportDir: string | undefined, signal: AbortSignal, app: string): Promise<CallToolResult> {
+  const target = await exportTarget(exportDir, call.input.dir);
+  if (!target.ok) { return refusal(`Nothing was exported: ${target.problem}`); }
+  const outcome = await hub.call(call, signal);
+  if (!outcome.ok || outcome.result.isError === true) { return toolResult(outcome, app); }
+  const { content, files = [] } = outcome.result;
+  const saved = await saveFiles(target.target, files.map((f) => ({ path: f.path, bytes: Buffer.from(f.data, "base64") })));
+  const line = saved.ok ? `Wrote ${saved.written.length === 1 ? "1 file" : `${saved.written.length} files`}: ${saved.written.join(", ")}.` : `Nothing was written: ${saved.problem}`;
+  return { content: [...content, { type: "text", text: line }], ...(!saved.ok && { isError: true }) };
+}
+
+/** What the server is set up with, outside any request. */
+export interface SteerOptions {
+  /** LAKEN_EXPORT_DIR: the folder export writes into, absolute. Unset, export refuses. */
+  exportDir?: string;
+}
+
 /** The MCP endpoint over `hub`: a fresh server per request, with every tool of the contract, then draw_guide. */
-export function steerMcpHandler(hub: Hub): McpHttpHandler {
+export function steerMcpHandler(hub: Hub, { exportDir }: SteerOptions = {}): McpHttpHandler {
   return createMcpHandler(({ requestInfo }) => {
     const app = requestInfo ? new URL(requestInfo.url).origin : "Laken";
     const server = new McpServer({ name: "laken", version: "0.1.0" }, { instructions: INSTRUCTIONS });
     for (const tool of STEER_TOOL_NAMES) {
       const { description, input, annotations } = STEER_TOOLS[tool];
       // The SDK has parsed `args` with this tool's schema; parseCall parses it again to pair it with its tool.
-      server.registerTool(tool, { description, inputSchema: input, annotations }, async (args: unknown, ctx: ServerContext) => toolResult(await hub.call(parseCall({ tool, input: args }), ctx.mcpReq.signal), app));
+      server.registerTool(tool, { description, inputSchema: input, annotations }, async (args: unknown, ctx: ServerContext) => {
+        const call = parseCall({ tool, input: args });
+        const { signal } = ctx.mcpReq;
+        return call.tool === "export" ? exportArt(hub, call, exportDir, signal, app) : toolResult(await hub.call(call, signal), app);
+      });
     }
     server.registerTool("draw_guide", { description: DRAW_GUIDE, inputSchema: z.object({}), annotations: { readOnlyHint: true } }, () => ({ content: [{ type: "text", text: drawGuide() }] }));
     return server;

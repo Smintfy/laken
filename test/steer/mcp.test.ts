@@ -1,10 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { steerResultSchema } from "../../src/lib/steer/contract.ts";
-import type { SteerResult } from "../../src/lib/steer/contract.ts";
+import type { Board } from "../../src/lib/board/board.ts";
+import { steerResultSchema, toTabSchema } from "../../src/lib/steer/contract.ts";
+import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
 import { createHub } from "../../src/lib/steer/hub.ts";
+import type { Hub } from "../../src/lib/steer/hub.ts";
 import { refuseUnlessLocal, refuseUnlessTab, serveAnswer } from "../../src/lib/steer/local.ts";
 import { steerMcpHandler } from "../../src/lib/steer/mcp.ts";
 import { answerUrls, createTabAgent } from "../../src/lib/steer/tab.ts";
@@ -71,11 +76,7 @@ test("a prompt and a look go through the endpoint to the tab's board and come ba
   const hub = createHub({ tabWaitMs: 1000 });
   const handler = steerMcpHandler(hub);
   const closed = new AbortController();
-  const stream = hub.connect(new Request("http://localhost:3001/api/steer", { signal: closed.signal }));
-  if (!stream.body) { throw new Error("the stream has no body"); }
-  const agent = createTabAgent(deskOf([board]), async (message) => { hub.receive(JSON.stringify(message)); });
-  const frames = sseData(stream.body);
-  void (async () => { for await (const data of frames) { void agent(data); } })();
+  steeringTab(hub, board, closed.signal);
 
   const prompted = read(await callTool(handler, "prompt", { from: null, text: "a slime", wait_seconds: 5 }));
   const [id] = Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
@@ -118,4 +119,84 @@ test("a page posts its answers under its server's other loopback name, where cha
   assert.deepEqual(answerUrls(new URL("http://localhost:3001/")), ["http://127.0.0.1:3001/api/steer", "http://localhost:3001/api/steer"]);
   assert.deepEqual(answerUrls(new URL("http://127.0.0.1:3001/?board=1")), ["http://localhost:3001/api/steer", "http://127.0.0.1:3001/api/steer"]);
   assert.deepEqual(answerUrls(new URL("http://[::1]:3001/")), ["http://[::1]:3001/api/steer"]);
+});
+
+/** The tab on `hub`'s stream as the board runs it, until `closed` aborts. */
+function steeringTab(hub: Hub, board: Board, closed: AbortSignal): void {
+  const stream = hub.connect(new Request("http://localhost:3001/api/steer", { signal: closed }));
+  if (!stream.body) { throw new Error("the stream has no body"); }
+  const agent = createTabAgent(deskOf([board]), async (message) => { hub.receive(JSON.stringify(message)); });
+  const frames = sseData(stream.body);
+  void (async () => { for await (const data of frames) { void agent(data); } })();
+}
+
+/** A tab that answers every call with `result`, whatever it asks. */
+function fakeTab(hub: Hub, result: TabResult, closed: AbortSignal): void {
+  const stream = hub.connect(new Request("http://localhost:3001/api/steer", { signal: closed }));
+  if (!stream.body) { throw new Error("the stream has no body"); }
+  const frames = sseData(stream.body);
+  void (async () => { for await (const data of frames) { hub.receive(JSON.stringify({ id: toTabSchema.parse(JSON.parse(data)).id, result })); } })();
+}
+
+/** A fresh export folder for one test, as its real path, removed after. */
+function exportFolder(t: { after: (fn: () => void) => void }): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "laken-export-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A tools/call whose whole result comes back, so a field the agent must not get would show. */
+const callRaw = (handler: McpHttpHandler, name: string, args: object) =>
+  rpc(handler, { method: "tools/call", params: { name, arguments: args }, result: z.record(z.string(), z.unknown()) });
+
+test("export with no export folder set refuses at once, before it reaches the tab", async () => {
+  const handler = steerMcpHandler(createHub({ tabWaitMs: 20 }));
+  assert.deepEqual(read(await callTool(handler, "export", { node: "slime" })), {
+    error: true,
+    content: ["Nothing was exported: no export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken."],
+  });
+});
+
+test("export writes the files the tab built into the export folder and names them, and the agent never gets the files themselves", async (t) => {
+  const board = await setup();
+  const id = board.store.addArt({ title: "a slime", source: `${SLIME}\nanim("blink", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))` });
+  const root = exportFolder(t);
+  const hub = createHub({ tabWaitMs: 1000 });
+  const handler = steerMcpHandler(hub, { exportDir: root });
+  const closed = new AbortController();
+  steeringTab(hub, board, closed.signal);
+
+  const result = await callRaw(handler, "export", { node: id, dir: "assets/" });
+  const paths = ["slime.png", "blink.png", "blink.json", "blink.lua"].map((name) => join(root, "assets", name));
+  assert.deepEqual(result, {
+    content: [
+      { type: "text", text: "sprite slime 2x2\nanim blink 1x1 (2 frames, 250ms)" },
+      { type: "text", text: `Wrote 4 files: ${paths.join(", ")}.` },
+    ],
+  });
+  assert.deepEqual(readdirSync(join(root, "assets")).sort(), ["blink.json", "blink.lua", "blink.png", "slime.png"]);
+  assert.equal(readFileSync(join(root, "assets", "blink.lua"), "utf8").split("\n")[2], '\timage = "blink.png",');
+  closed.abort();
+});
+
+test("an export answer with a path out of the folder, or with no files, writes nothing and says why", async (t) => {
+  const root = exportFolder(t);
+  const hub = createHub({ tabWaitMs: 1000 });
+  const handler = steerMcpHandler(hub, { exportDir: root });
+  const lines = { type: "text", text: "sprite slime 2x2" } as const;
+  const escape = new AbortController();
+  fakeTab(hub, { content: [lines], files: [{ path: "slime.png", data: "AAAA" }, { path: "../slime.png", data: "AAAA" }] }, escape.signal);
+  assert.deepEqual(read(await callTool(handler, "export", { node: "slime" })), {
+    error: true,
+    content: ["sprite slime 2x2", `Nothing was written: "../slime.png" is not a file name Laken writes: names are letters, digits, _, -, . and spaces. Rename that asset or sheet, or leave it out with assets.`],
+  });
+  escape.abort();
+  const none = new AbortController();
+  fakeTab(hub, { content: [{ type: "text", text: "error: unknown asset or sheet 'nope'" }] }, none.signal);
+  assert.deepEqual(read(await callTool(handler, "export", { node: "slime", assets: ["nope"] })), {
+    error: true,
+    content: ["error: unknown asset or sheet 'nope'", "Nothing was written: the art built no files."],
+  });
+  none.abort();
+  assert.deepEqual(readdirSync(root), []);
 });
