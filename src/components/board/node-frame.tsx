@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownRight } from "lucide-react";
+import { CornerDownRight, Package } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import type { NodeKind } from "@/lib/board/doc";
@@ -20,6 +20,8 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
   selected: boolean;
   /** The next prompt brings this node in. */
   attached: boolean;
+  /** The slots of the Assets panel the node is behind. */
+  slots?: ReadonlyArray<string>;
   painting?: boolean;
   footer: ReactNode;
 };
@@ -27,9 +29,9 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
 /**
  * A node on the board: a label row with a square in the node's type colour, its title and `meta`,
  * over a card holding `children` and `footer`. A selected card gets square handles on its corners;
- * one the prompt brings in, a dashed outline and a flag.
+ * one the prompt brings in, a dashed outline and a flag; one behind slots, a flag naming them.
  */
-export function NodeFrame({ kind, title, meta, selected, attached, painting = false, footer, children, className, ...rest }: NodeFrameProps) {
+export function NodeFrame({ kind, title, meta, selected, attached, slots = [], painting = false, footer, children, className, ...rest }: NodeFrameProps) {
   return (
     <div className={cn("flex size-full flex-col", className)} {...rest}>
       <div className="flex shrink-0 items-center gap-[7px] pb-[7px] text-[12.5px] leading-none font-medium" style={{ height: LABEL_ROW }}>
@@ -49,6 +51,17 @@ export function NodeFrame({ kind, title, meta, selected, attached, painting = fa
         <div className="flex shrink-0 items-center justify-between gap-2 border-t px-2.5 text-[11.5px] text-muted-foreground" style={{ height: CARD_FOOTER + 1 }}>
           {footer}
         </div>
+        {slots.length > 0 && (
+          <span
+            className="absolute top-2 left-2 z-10 inline-flex h-5 max-w-32 items-center gap-[5px] border bg-popover px-1.5 font-mono text-[10.5px] text-popover-foreground"
+            title={`In Assets as ${slots.join(", ")}`}
+            data-testid="node-slots"
+          >
+            <Package className="size-3.5 shrink-0 text-port-art" />
+            <span className="min-w-0 truncate">{slots[0]}</span>
+            {slots.length > 1 && <span className="shrink-0 text-muted-foreground">+{slots.length - 1}</span>}
+          </span>
+        )}
         {attached && (
           <span className="absolute top-2 right-2 z-10 inline-flex h-5 items-center gap-[5px] bg-primary px-1.5 text-[10.5px] font-semibold text-primary-foreground">
             <CornerDownRight className="size-3.5" />
