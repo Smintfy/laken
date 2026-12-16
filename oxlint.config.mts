@@ -55,6 +55,8 @@ export default defineConfig({
     {
       files: ["test/**/*.test.ts"],
       rules: {
+        // A host started again is what these tests check: reading the folder back, an interrupted run, a new epoch.
+        "landmines/no-cold-start-in-test": ["error", { allow: { "test/host/process.test.ts": 3 } }],
         "typescript/no-floating-promises": [
           "error",
           {

@@ -210,7 +210,7 @@ export async function chatStep(raw: unknown, { node, signal, languageModel }: St
     onError: ({ error }) => log.end(`error (${error instanceof Error ? error.message : String(error)})`),
   });
 
-  return toUIMessageStream({
+  const chunks = toUIMessageStream({
     stream: result.stream,
     onError: describeError,
     redactToolErrors: false,
@@ -225,13 +225,18 @@ export async function chatStep(raw: unknown, { node, signal, languageModel }: St
             },
           }
         : undefined,
-  }).pipeThrough(
-    // The time limit ends the stream with an abort, which the chat takes for the end of a turn. An
-    // error fails the run with a reason. An abort the caller asked for stays an abort.
-    new TransformStream<UIMessageChunk, UIMessageChunk>({
-      transform: (chunk, controller) => controller.enqueue(chunk.type === "abort" && !signal.aborted ? { type: "error", errorText: stalled(log.heard) } : chunk),
-    }),
-  );
+  }).getReader();
+  // The time limit ends the stream with an abort, which the chat takes for the end of a turn. An
+  // error fails the run with a reason. An abort the caller asked for stays an abort. Not a
+  // pipeThrough: when the caller cancels, Node's pipe leaves a rejected write unhandled.
+  return new ReadableStream<UIMessageChunk>({
+    pull: async (controller) => {
+      const { done, value } = await chunks.read();
+      if (done) { controller.close(); }
+      else { controller.enqueue(value.type === "abort" && !signal.aborted ? { type: "error", errorText: stalled(log.heard) } : value); }
+    },
+    cancel: (reason) => chunks.cancel(reason),
+  });
 }
 
 /** A chat transport that runs each step in this process, for a chat the server holds. */

@@ -71,6 +71,16 @@ function choiceFrom(reasoning: Reasoning): EffortChoice {
   return { efforts, default: efforts.find((effort) => effort === reasoning?.default_effort) ?? first };
 }
 
+/** OpenRouter's public listing of its models: no key needed. */
+const LISTING = "https://openrouter.ai/api/v1/models";
+
+/** The efforts each model offers, read from OpenRouter's listing. Throws when it cannot be read. */
+export async function fetchCatalog(): Promise<ModelCatalog> {
+  const response = await fetch(LISTING);
+  if (!response.ok) { throw new Error(`${LISTING} answered ${response.status}`); }
+  return catalogFrom(await response.json());
+}
+
 /** The catalog from the raw JSON of OpenRouter's `/models`. Throws when it is not a listing. */
 export function catalogFrom(body: unknown): ModelCatalog {
   const catalog = { ...STATIC_CATALOG };

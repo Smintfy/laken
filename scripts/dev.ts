@@ -3,8 +3,10 @@
 // on every address at the same port, and localhost, which browsers try over ::1 first, then opens
 // that project. This looks on both loopback addresses first. It moves off a taken port as Next does,
 // or stops when the port was named with -p or PORT.
+import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const HOST = "127.0.0.1";
@@ -64,6 +66,12 @@ const chosen = await devArgs(process.argv.slice(2));
 if (typeof chosen === "string") {
   process.stderr.write(` ⨯ ${chosen}\n`);
   process.exit(1);
+}
+// In a linked git worktree, whose .git is a file, the host keeps its projects in the worktree, so an
+// agent trying a branch never touches the user's own projects.
+if (!process.env.LAKEN_DATA_DIR && statSync(".git", { throwIfNoEntry: false })?.isFile()) {
+  process.env.LAKEN_DATA_DIR = resolve(".laken-data");
+  process.stderr.write(` ⚠ A git worktree: projects are kept in ${process.env.LAKEN_DATA_DIR}, not ~/.laken.\n`);
 }
 // A later -H in the arguments wins, as `pnpm dev -H 0.0.0.0` relies on.
 const require = createRequire(import.meta.url);

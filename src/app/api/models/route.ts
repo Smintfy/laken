@@ -1,18 +1,13 @@
 import { cacheLife } from "next/cache";
 
-import { STATIC_CATALOG, catalogFrom } from "@/lib/agent/models";
+import { STATIC_CATALOG, fetchCatalog } from "@/lib/agent/models";
 import type { ModelCatalog } from "@/lib/agent/models";
-
-/** OpenRouter's public listing of its models: no key needed. */
-const LISTING = "https://openrouter.ai/api/v1/models";
 
 /** The efforts each model offers, from OpenRouter's listing. When it cannot be read, only Claude's, and another try soon. */
 async function modelCatalog(): Promise<ModelCatalog> {
   "use cache";
   try {
-    const response = await fetch(LISTING);
-    if (!response.ok) { throw new Error(`${LISTING} answered ${response.status}`); }
-    const catalog = catalogFrom(await response.json());
+    const catalog = await fetchCatalog();
     cacheLife("hours");
     return catalog;
   } catch (error) {

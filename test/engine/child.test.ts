@@ -64,3 +64,13 @@ test("an art file's stray rejection does not take its child down", async (t) => 
   assert.equal(await outcome(client, `Promise.reject(new Error("stray"));\n${A}`), "built a");
   assert.equal(await client.ascii(A, "a"), "    0\n  0 8");
 });
+
+test("an art file that answers for a call queued behind it ends its child: no call takes its answer, and the next runs on a fresh child", async (t) => {
+  const client = createChildEngineClient();
+  t.after(() => client.dispose());
+  const forger = outcome(client, escape(`for (let id = 50; id > 0; id--) { p.send({ id, ok: true, value: "forged" }) }`));
+  const queued = client.ascii(A, "a").catch((error: unknown) => (error instanceof Error ? error.message : "?"));
+  const crashed = "the engine crashed: the engine sent a message it could not have sent";
+  assert.deepEqual([await forger, await queued], [crashed, crashed]);
+  assert.equal(await client.ascii(A, "a"), "    0\n  0 8");
+});

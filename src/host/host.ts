@@ -55,7 +55,9 @@ export interface Host {
   /** The open room of project `id`, opened when no one has asked for it yet. */
   room(id: ProjectId): Promise<Room>;
   projects(): Promise<Array<ProjectEntry>>;
-  /** Stops every run, saves every board and closes the streams. */
+  /** Resolves once no run works. */
+  idle(): Promise<void>;
+  /** Saves every board, keeps none from then on, and closes the streams. A run cut off here reads as interrupted. */
   close(): Promise<void>;
 }
 
@@ -90,10 +92,24 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return [...open].flatMap(([id, opened]) => ([...opened.board.runs.getSnapshot().values()].some((run) => run.state.status === "working") ? [id] : []));
   }
 
+  /** Who waits for no run to work. */
+  const quiet = new Set<() => void>();
+  function idle(): Promise<void> {
+    if (working().length === 0) { return Promise.resolve(); }
+    const { promise, resolve } = Promise.withResolvers<void>();
+    quiet.add(resolve);
+    return promise;
+  }
+
   /** What the list shows, to compare before telling every tab. */
   let shown = "";
   function relisted(): void {
-    const event: LiveEvent = { type: "projects", projects: projects(), working: working() };
+    const now = working();
+    if (now.length === 0) {
+      for (const resolve of quiet) { resolve(); }
+      quiet.clear();
+    }
+    const event: LiveEvent = { type: "projects", projects: projects(), working: now };
     const text = toWire(event);
     if (text === shown) { return; }
     shown = text;
@@ -295,12 +311,15 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       }
     },
 
+    idle,
+
     async close(): Promise<void> {
       await Promise.all([...rooms.values()].map(async (opening) => {
         const opened = await opening.catch(() => null);
         if (!opened) { return; }
-        for (const node of opened.board.runs.getSnapshot().keys()) { opened.board.runs.stop(node); }
+        // A run is not stopped: its record still says the model works, so it reads as interrupted when the host starts again.
         await opened.board.store.flush();
+        await opened.board.store.close();
         opened.close();
       }));
       streams.clear();

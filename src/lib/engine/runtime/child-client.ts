@@ -26,6 +26,9 @@ function isReply(data: unknown): data is EngineReply {
   return data.ok === false && "error" in data && typeof data.error === "object" && data.error !== null && "message" in data.error && typeof data.error.message === "string";
 }
 
+/** How much an engine child may write to the server's log over its life: an art file can print. */
+const STDERR_BYTES = 16 * 1024;
+
 const isReady = (data: unknown): data is { ready: true; locked: boolean } =>
   typeof data === "object" && data !== null && "ready" in data && data.ready === true && "locked" in data && typeof data.locked === "boolean";
 
@@ -44,12 +47,22 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
       "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
       "--disable-warning=ExperimentalWarning",
     ],
-    stdio: ["ignore", "ignore", "inherit", "ipc"],
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
+  });
+  let printed = 0;
+  child.stderr?.on("data", (chunk: Buffer) => {
+    if (printed >= STDERR_BYTES) { return; }
+    const room = STDERR_BYTES - printed;
+    printed += chunk.length;
+    process.stderr.write(chunk.subarray(0, room));
+    if (printed >= STDERR_BYTES) { process.stderr.write("\n[engine] the rest of this engine's output is not shown\n"); }
   });
 
   let state: "starting" | "ready" | "ended" = "starting";
   /** Calls posted before the child said it is locked down, sent once it has. */
   const early: Array<Parameters<WorkerLike["postMessage"]>[0]> = [];
+  /** The ids of the calls not answered yet, oldest first. The engine answers each before it reads the next. */
+  const awaited: Array<number> = [];
 
   const crash = (message: string) => {
     if (state === "ended") { return; }
@@ -67,6 +80,7 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
     onmessage: null,
     onerror: null,
     postMessage(call) {
+      if (state !== "ended") { awaited.push(call.id); }
       if (state === "ready") { send(call); }
       else if (state === "starting") { early.push(call); }
     },
@@ -86,7 +100,9 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
       for (const call of early.splice(0)) { send(call); }
       return;
     }
-    if (!isReply(data)) { crash("the engine sent a message it could not have sent"); return; }
+    // A reply to a later call, or to none, is an art file speaking for the engine.
+    if (!isReply(data) || data.id !== awaited[0]) { crash("the engine sent a message it could not have sent"); return; }
+    awaited.shift();
     worker.onmessage?.(new MessageEvent("message", { data }));
   });
   child.on("error", (error) => crash(error.message));
