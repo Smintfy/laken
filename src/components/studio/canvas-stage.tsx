@@ -1,10 +1,10 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import type { AssetPayload, PaintStep } from "@/lib/engine/runtime/protocol";
+import type { PaintStep } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/replay";
 import { drawStage, STAGE_INK } from "./draw-stage";
 import { cellAt } from "./viewport";
@@ -12,8 +12,6 @@ import type { Geometry, StageSize, Vec } from "./viewport";
 
 type CanvasStageProps = {
   pic: Pic | null;
-  /** Loop these frames instead of `pic`. Empty for no animation. */
-  frames: AssetPayload["anim"];
   change: PaintStep | null;
   grid: boolean;
   geo: Geometry | null;
@@ -35,7 +33,6 @@ function localPoint(element: Element, event: { clientX: number; clientY: number 
 
 export function CanvasStage({
   pic,
-  frames,
   change,
   grid,
   geo,
@@ -51,15 +48,8 @@ export function CanvasStage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<{ pointerId: number; last: Vec } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [frame, setFrame] = useState(0);
   const { resolvedTheme } = useTheme();
   const ink = STAGE_INK[resolvedTheme === "light" ? "light" : "dark"];
-
-  const animating = frames.length > 1;
-  const shown = useMemo<Pic | null>(
-    () => (animating && pic ? { w: pic.w, h: pic.h, data: frames[frame % frames.length].image } : pic),
-    [animating, pic, frames, frame],
-  );
 
   useLayoutEffect(() => {
     const element = rootRef.current;
@@ -89,24 +79,6 @@ export function CanvasStage({
     };
   }, [onStageChange]);
 
-  useEffect(() => {
-    if (!animating) { return; }
-    let index = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    const next = () => {
-      timer = setTimeout(() => {
-        index = (index + 1) % frames.length;
-        setFrame(index);
-        next();
-      }, Math.max(20, frames[index].ms));
-    };
-    next();
-    return () => {
-      clearTimeout(timer);
-      setFrame(0);
-    };
-  }, [animating, frames]);
-
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null || stage === null) { return; }
@@ -114,8 +86,8 @@ export function CanvasStage({
     const height = Math.round(stage.height * stage.dpr);
     if (canvas.width !== width) { canvas.width = width; }
     if (canvas.height !== height) { canvas.height = height; }
-    drawStage(canvas, { pic: shown, geo, dpr: stage.dpr, grid, change: animating ? null : change, ink });
-  }, [shown, geo, stage, grid, change, animating, ink]);
+    drawStage(canvas, { pic, geo, dpr: stage.dpr, grid, change, ink });
+  }, [pic, geo, stage, grid, change, ink]);
 
   const zoomFromWheel = useEffectEvent((direction: 1 | -1, anchor: Vec) => onZoom(direction, anchor));
   useEffect(() => {

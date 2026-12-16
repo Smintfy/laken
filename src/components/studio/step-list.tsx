@@ -7,15 +7,16 @@ import { cn } from "@/lib/utils";
 
 type StepListProps = {
   steps: Array<PaintStep>;
-  current: number;
-  onSeek: (step: number) => void;
+  /** The step on the stage, or null while the finished art shows. */
+  current: number | null;
+  onInspect: (step: number | null) => void;
 };
 
 const ROW = 22;
 const OVERSCAN = 8;
 
 /** Only the rows in view are rendered: an asset can have thousands of steps. */
-export function StepList({ steps, current, onSeek }: StepListProps) {
+export function StepList({ steps, current, onInspect }: StepListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ top: 0, height: 0 });
 
@@ -31,7 +32,7 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
 
   useLayoutEffect(() => {
     const element = scrollRef.current;
-    if (element === null) { return; }
+    if (element === null || current === null) { return; }
     const top = current * ROW;
     if (top < element.scrollTop) { element.scrollTop = top; }
     else if (top + ROW > element.scrollTop + element.clientHeight) { element.scrollTop = top + ROW - element.clientHeight; }
@@ -59,7 +60,7 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
                 data-testid="step-row"
                 aria-current={index === current ? "step" : undefined}
                 title={[step.loc, step.label, silent ? "No visible change" : ""].filter(Boolean).join("\n")}
-                onClick={() => onSeek(index)}
+                onClick={() => onInspect(index === current ? null : index)}
                 className={cn(
                   "flex h-full w-full items-center gap-2.5 px-1.5 text-left font-mono text-[11.5px] text-muted-foreground hover:bg-muted/50",
                   index === current && "bg-muted text-foreground hover:bg-muted",

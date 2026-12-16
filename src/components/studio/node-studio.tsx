@@ -26,7 +26,6 @@ import { Notice } from "./notice";
 import { StageEmpty } from "./stage-empty";
 import { StageError, StageStatus } from "./stage-status";
 import { Transport } from "./transport";
-import type { Display } from "./transport";
 import { usePlayback } from "./use-playback";
 import type { PlaybackControls } from "./use-playback";
 import { useShortcuts } from "./use-shortcuts";
@@ -52,7 +51,7 @@ type NodeStudioProps = {
   alert: ReactNode;
 };
 
-/** One art node, open: its replay stage or code, its history and assets, a composer, and a way back to the board. */
+/** One art node, open: its stage or code, its history and assets, a composer, and a way back to the board. */
 export function NodeStudio({ id, ...rest }: NodeStudioProps) {
   const studio = useLeasedStudio(id);
   return studio === null ? null : <OpenNode id={id} studio={studio} {...rest} />;
@@ -67,7 +66,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
 
   const [mode, setMode] = useState<Mode>("canvas");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [display, setDisplay] = useState<Display>({ animate: true, grid: true, highlight: true });
+  const [grid, setGrid] = useState(true);
   const [filter, setFilter] = useState("");
   const [hover, setHover] = useState<Vec | null>(null);
   const [exported, dispatchExport] = useMachineReducer(exportArtMachine, { status: "idle" }, { input: { studio } });
@@ -89,7 +88,8 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
   }, []);
 
   const playback = usePlayback(studio, state);
-  const { step, last, seek, togglePlay, payload } = playback;
+  const { payload, frames, seek, stepFrame, togglePlay, inspect } = playback;
+  const inspected = mode === "canvas" ? playback.step : null;
   const stageView = useStageView(selected, playback.pic, covered);
   const { zoom, fit, geo } = stageView;
 
@@ -98,17 +98,17 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
     if (name !== null) { studio.select(name); }
   }
 
-  const toggleDisplay = (key: keyof Display) => setDisplay((d) => ({ ...d, [key]: !d[key] }));
+  const toggleGrid = () => setGrid((on) => !on);
   useShortcuts({
     " ": togglePlay,
-    ArrowLeft: () => seek(step - 1),
-    ArrowRight: () => seek(step + 1),
+    ArrowLeft: () => stepFrame(-1),
+    ArrowRight: () => stepFrame(1),
     Home: () => seek(0),
-    End: () => seek(last),
+    End: () => seek(frames - 1),
     ArrowUp: () => navigate(-1),
     ArrowDown: () => navigate(1),
-    g: () => toggleDisplay("grid"),
-    G: () => toggleDisplay("grid"),
+    g: toggleGrid,
+    G: toggleGrid,
     f: fit,
     F: fit,
     "0": fit,
@@ -116,7 +116,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
     "=": () => zoom(1),
     "-": () => zoom(-1),
     _: () => zoom(-1),
-    Escape: () => store.unfocus(),
+    Escape: () => (inspected !== null ? inspect(null) : store.unfocus()),
   });
 
   const exportTarget =
@@ -135,7 +135,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
           <CanvasMode
             playback={playback}
             stageView={stageView}
-            display={display}
+            grid={grid}
             hover={hover}
             onHover={setHover}
             snapshot={state}
@@ -174,24 +174,27 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
         <div className="pointer-events-none absolute inset-x-4 top-17 z-10 flex flex-col items-center gap-2">
           {alert}
           {mode === "canvas" && <StageError build={build} info={info} />}
+          {inspected !== null && payload !== null && (
+            <StepInspect step={inspected} of={payload.steps.length} label={payload.steps[inspected].label} onClose={() => inspect(null)} />
+          )}
           {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
         </div>
         <div ref={controls} className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4">
           {mode === "canvas" && payload !== null && (
             <Transport
-              steps={payload.steps}
-              step={step}
+              anim={payload.anim}
+              frame={playback.frame}
               playing={playback.playing}
               speed={playback.speed}
-              animated={payload.anim.length > 1}
-              display={display}
+              grid={grid}
               zoom={geo?.level ?? null}
               canZoomIn={geo !== null && nextZoom(geo.level, 1) !== geo.level}
               canZoomOut={geo !== null && nextZoom(geo.level, -1) !== geo.level}
               onSeek={seek}
+              onStepFrame={stepFrame}
               onTogglePlay={togglePlay}
               onSpeedChange={playback.setSpeed}
-              onDisplayChange={toggleDisplay}
+              onGridToggle={toggleGrid}
               onZoom={(direction) => zoom(direction)}
               onFit={fit}
             />
@@ -211,8 +214,8 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
           onFilterChange={setFilter}
           onNavigate={navigate}
           payload={payload}
-          step={step}
-          onSeek={seek}
+          step={playback.step}
+          onInspect={inspect}
           pic={playback.pic}
           hover={hover}
         />
@@ -224,32 +227,25 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
 type CanvasModeProps = {
   playback: PlaybackControls;
   stageView: StageView;
-  display: Display;
+  grid: boolean;
   hover: Vec | null;
   onHover: (cell: Vec | null) => void;
   snapshot: ArtStudioSnapshot;
   info: AssetInfo | null;
 };
 
-/** The selected asset painting itself on the stage, with its build status. */
-function CanvasMode({ playback, stageView, display, hover, onHover, snapshot, info }: CanvasModeProps) {
-  const { payload, pic, step, playing, atEnd } = playback;
+/** The selected asset on the stage, with its build status. */
+function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info }: CanvasModeProps) {
+  const { payload, pic, change } = playback;
   const { geo } = stageView;
-  const animated = (payload?.anim.length ?? 0) > 1;
-  const frames = useMemo(
-    () => (payload && animated && display.animate && atEnd && !playing ? payload.anim : []),
-    [payload, animated, display.animate, atEnd, playing],
-  );
-  const change = display.highlight && !atEnd && payload ? (payload.steps[step] ?? null) : null;
   const empty = snapshot.build?.status === "loaded" && snapshot.build.assets.length === 0;
 
   return (
     <>
       <CanvasStage
         pic={pic}
-        frames={frames}
         change={change}
-        grid={display.grid}
+        grid={grid}
         geo={geo}
         stage={stageView.stage}
         label={payload ? { name: payload.name, kind: payload.kind, frames: payload.anim.length } : null}
@@ -262,6 +258,24 @@ function CanvasMode({ playback, stageView, display, hover, onHover, snapshot, in
       <StageStatus build={snapshot.build} building={snapshot.building} />
       {empty && <StageEmpty />}
     </>
+  );
+}
+
+/** The painting step on the stage, picked from the Steps list, and the way back to the finished art. */
+function StepInspect({ step, of, label, onClose }: { step: number; of: number; label: string; onClose: () => void }) {
+  return (
+    <Island data-testid="step-inspect" className="pointer-events-auto max-w-lg gap-2 pl-3">
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        Painting step <span className="font-medium text-foreground">{step}</span> / {of - 1}
+      </span>
+      <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground" title={label}>
+        {label}
+      </span>
+      <IslandSeparator />
+      <Button variant="ghost" size="sm" data-testid="show-finished" onClick={onClose}>
+        Show finished
+      </Button>
+    </Island>
   );
 }
 
