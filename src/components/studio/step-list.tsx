@@ -61,13 +61,13 @@ export function StepList({ steps, current, onSeek }: StepListProps) {
                 title={[step.loc, step.label, silent ? "No visible change" : ""].filter(Boolean).join("\n")}
                 onClick={() => onSeek(index)}
                 className={cn(
-                  "flex h-full w-full items-center gap-2 rounded-md px-2 text-left font-mono text-xs hover:bg-muted",
-                  index === current && "bg-muted",
-                  silent && "text-muted-foreground",
+                  "flex h-full w-full items-center gap-2.5 px-1.5 text-left font-mono text-[11.5px] text-muted-foreground hover:bg-muted/50",
+                  index === current && "bg-muted text-foreground hover:bg-muted",
+                  silent && "text-faint",
                 )}
               >
                 <span
-                  className="shrink-0 text-right text-muted-foreground tabular-nums"
+                  className="shrink-0 text-right text-faint tabular-nums"
                   style={{ width: `${digits}ch` }}
                 >
                   {index}

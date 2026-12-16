@@ -10,8 +10,9 @@ export type NoticeValue = { tone: "error" | "info"; text: string };
 export function Notice({ notice, onDismiss }: { notice: NoticeValue; onDismiss: () => void }) {
   const error = notice.tone === "error";
   return (
-    <div className="absolute right-4 bottom-36 z-10 w-sm max-w-[calc(100%-2rem)]">
-      <Alert variant={error ? "destructive" : "default"} role={error ? "alert" : "status"} data-testid="notice">
+    // Under the islands at the top of the stage, clear of the controls at its bottom.
+    <div className="absolute top-17 left-1/2 z-10 w-sm max-w-[calc(100%-2rem)] -translate-x-1/2">
+      <Alert variant={error ? "destructive" : "default"} role={error ? "alert" : "status"} data-testid="notice" className="shadow-island">
         {error ? <CircleAlert /> : <Info />}
         <AlertDescription>{notice.text}</AlertDescription>
         <AlertAction>

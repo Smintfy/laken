@@ -4,7 +4,7 @@ import { cellAt, geometry, resolveView, viewReducer } from "../../src/components
 import type { Stage, View } from "../../src/components/studio/viewport.ts";
 
 const art = { width: 320, height: 180 };
-const stageAt = (dpr: number): Stage => ({ width: 1280, height: 800, dpr });
+const stageAt = (dpr: number, covered = 0): Stage => ({ width: 1280, height: 800, dpr, covered });
 const at = (zoom: number | "fit", pan = { x: 0, y: 0 }): View => (zoom === "fit" ? { mode: "fit", target: "a" } : { mode: "zoomed", target: "a", zoom, pan });
 
 test("at any pixel ratio the image is drawn on whole device pixels", () => {
@@ -37,6 +37,11 @@ test("fit keeps the image inside the room left by the label and the transport", 
     assert.ok(geo.zoom * art.height <= stage.height - 200 || geo.level === 1, `dpr ${dpr}: ${geo.zoom * art.height}px tall`);
   }
   assert.deepEqual(geometry(at("fit"), stageAt(2), art).level, 3);
+});
+
+test("fit keeps the image clear of the controls floating over the bottom of the stage", () => {
+  const geo = geometry(at("fit"), stageAt(1, 300), art);
+  assert.deepEqual([geo.level, geo.origin.y + art.height * geo.zoom <= 800 - 300], [2, true]);
 });
 
 test("zooming keeps the art pixel under the pointer in place", () => {

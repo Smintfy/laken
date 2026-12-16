@@ -4,10 +4,10 @@
 export const ZOOMS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64] as const;
 const MAX_ZOOM = Math.max(...ZOOMS);
 
-/** Room kept clear around a fitted image: the asset label above it, the transport below it. */
+/** Room kept clear around a fitted image: the islands and the asset label above it, and air over the controls floating below it. */
 const FIT_SIDE = 48;
-const FIT_TOP = 56;
-const FIT_BOTTOM = 144;
+const FIT_TOP = 96;
+const FIT_BOTTOM = 16;
 /** A small image fitted at a large zoom leaves some air instead of touching the margins. */
 const FIT_FILL = 0.8;
 const FIT_AIR_FROM = 8;
@@ -15,7 +15,9 @@ const FIT_AIR_FROM = 8;
 export type Vec = { x: number; y: number };
 export type Size = { width: number; height: number };
 /** The stage in CSS pixels, and how many device pixels each of those is. */
-export type Stage = Size & { dpr: number };
+export type StageSize = Size & { dpr: number };
+/** The stage, and how much of its bottom the transport and composer floating over it cover. */
+export type Stage = StageSize & { covered: number };
 
 /** Fitted, the zoom follows the stage's size. Zoomed, the user chose a level and may have panned. */
 export type View =
@@ -48,19 +50,24 @@ export function resolveView(view: View, target: string | null): View {
   return view.target === target ? view : fitted(target);
 }
 
+/** The height between the room kept at the top and the controls at the bottom. */
+function clearHeight(stage: Stage): number {
+  return stage.height - FIT_TOP - FIT_BOTTOM - stage.covered;
+}
+
 function drawnZoom(level: number, dpr: number): number {
   return Math.max(1, Math.round(level * dpr)) / dpr;
 }
 
 function fitZoom(stage: Stage, art: Size): number {
-  const room = Math.min((stage.width - 2 * FIT_SIDE) / art.width, (stage.height - FIT_TOP - FIT_BOTTOM) / art.height);
+  const room = Math.min((stage.width - 2 * FIT_SIDE) / art.width, clearHeight(stage) / art.height);
   let level = Math.min(Math.max(Math.floor(room >= FIT_AIR_FROM ? room * FIT_FILL : room), 1), MAX_ZOOM);
   while (level > 1 && drawnZoom(level, stage.dpr) > room) { level--; }
   return level;
 }
 
-function center(stage: Size): Vec {
-  return { x: stage.width / 2, y: FIT_TOP + (stage.height - FIT_TOP - FIT_BOTTOM) / 2 };
+function center(stage: Stage): Vec {
+  return { x: stage.width / 2, y: FIT_TOP + clearHeight(stage) / 2 };
 }
 
 export function geometry(view: View, stage: Stage, art: Size): Geometry {

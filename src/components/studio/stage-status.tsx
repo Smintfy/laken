@@ -31,7 +31,8 @@ export function StageStatus({ build, info, building }: StageStatusProps) {
   return (
     <>
       {(failed || assetError) && (
-        <div className="pointer-events-none absolute inset-x-4 top-4 flex justify-center">
+        // Under the islands at the top of the stage.
+        <div className="pointer-events-none absolute inset-x-4 top-17 flex justify-center">
           {failed ? (
             <ErrorCard title="art.js did not load. The canvas shows the last good build." message={failed.message} />
           ) : (
@@ -40,7 +41,7 @@ export function StageStatus({ build, info, building }: StageStatusProps) {
         </div>
       )}
       {building && (
-        <div data-testid="building" className="pointer-events-none absolute top-4 right-4">
+        <div data-testid="building" className="pointer-events-none absolute top-17 right-4">
           <Spinner />
         </div>
       )}

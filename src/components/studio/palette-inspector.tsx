@@ -31,13 +31,13 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
   return (
     <>
       {entries.length > 0 && (
-        <div className="grid grid-cols-8 gap-1.5 px-2" data-testid="palette">
+        <div className="grid grid-cols-9 gap-[3px]" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
               key={k}
               title={`${k}  ${hex}`}
               className={cn(
-                "flex aspect-square items-center justify-center rounded-sm border font-mono text-xs",
+                "flex aspect-square items-center justify-center font-mono text-[10px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]",
                 key === k && "ring-2 ring-ring",
               )}
               style={{ backgroundColor: hex, color: inkFor(hex) }}
@@ -47,19 +47,13 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
           ))}
         </div>
       )}
-      <div className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm" data-testid="inspector">
+      <div className="flex h-9 items-center gap-2 border px-2.5 text-xs" data-testid="inspector">
         {inside && color !== null ? (
           <>
             <span className="w-14 font-mono tabular-nums">
               {hover.x}, {hover.y}
             </span>
-            <span
-              className="size-5 shrink-0 rounded-sm border"
-              style={{
-                background:
-                  color === 0 ? "repeating-conic-gradient(#e4e4e7 0 25%, #ffffff 0 50%) 0 0 / 10px 10px" : hexOf(color),
-              }}
-            />
+            <span className={cn("size-5 shrink-0 border", color === 0 && "bg-checker")} style={color === 0 ? undefined : { background: hexOf(color) }} />
             <span className="flex-1 truncate font-mono">{color === 0 ? "transparent" : hexOf(color)}</span>
             <span className="font-mono text-muted-foreground">
               key {key}

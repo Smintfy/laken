@@ -151,7 +151,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
             id={view.node}
             historyOpen={historyOpen}
             onHistoryOpenChange={setHistoryOpen}
-            dock={<PromptDock draft={draft} onDraftChange={setDraft} />}
+            dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
           />
         ) : (
           <main className="relative min-w-0 flex-1">

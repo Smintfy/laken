@@ -14,12 +14,17 @@ export type StageScene = {
 
 export const GRID_MIN_ZOOM = 6;
 
-const CHECK_LIGHT = "#ffffff";
-const CHECK_DARK = "#f1f1f3";
-/** The theme's --primary and --border, as the 2D canvas cannot read CSS variables. */
-const PRIMARY = [23, 23, 23] as const;
-const BORDER = "rgb(229 229 229)";
-const TINT_ALPHA = 120;
+/** The theme's --checker-a, --checker-b, --primary and --border, as the 2D canvas cannot read CSS variables. */
+const CHECK_LIGHT = "#1a1a1a";
+const CHECK_DARK = "#151515";
+const PRIMARY = [250, 250, 250] as const;
+const BORDER = "rgb(255 255 255 / 0.08)";
+const TINT_ALPHA = 110;
+/** Mid grey shows over dark pixels and light ones alike. */
+const GRID_MINOR = "rgb(128 128 128 / 0.28)";
+const GRID_MAJOR = "rgb(128 128 128 / 0.6)";
+/** The art lifted off the stage. */
+const SHADOW = { color: "rgb(0 0 0 / 0.5)", blur: 60, y: 24 };
 
 let checkerTile: OffscreenCanvas | undefined;
 let gridLayer: OffscreenCanvas | undefined;
@@ -86,10 +91,10 @@ function gridOverArt(canvas: HTMLCanvasElement, art: OffscreenCanvas, pic: Pic, 
   ctx.clearRect(0, 0, gridLayer.width, gridLayer.height);
   ctx.lineWidth = 1;
   gridPath(ctx, pic, z, ox, oy, false);
-  ctx.strokeStyle = "rgb(0 0 0 / 0.09)";
+  ctx.strokeStyle = GRID_MINOR;
   ctx.stroke();
   gridPath(ctx, pic, z, ox, oy, true);
-  ctx.strokeStyle = "rgb(0 0 0 / 0.28)";
+  ctx.strokeStyle = GRID_MAJOR;
   ctx.stroke();
   ctx.globalCompositeOperation = "destination-in";
   ctx.imageSmoothingEnabled = false;
@@ -112,8 +117,13 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, chan
   const w = pic.w * z;
   const h = pic.h * z;
 
+  ctx.save();
+  ctx.shadowColor = SHADOW.color;
+  ctx.shadowBlur = SHADOW.blur * dpr;
+  ctx.shadowOffsetY = SHADOW.y * dpr;
   ctx.fillStyle = CHECK_LIGHT;
   ctx.fillRect(ox, oy, w, h);
+  ctx.restore();
 
   ctx.imageSmoothingEnabled = false;
   const pattern = ctx.createPattern(checker(), "repeat");
