@@ -219,8 +219,8 @@ export class Session {
     return { file: { filename: `${stem}.zip`, mime: "application/zip", bytes: zip }, lines: out.lines, errors: out.errors.map(errInfo) };
   }
 
-  exportFiles(only?: Array<string>): GameFiles {
-    const out = buildOutputs(this.loaded(), { only, preview: false, gif: false, folders: false });
+  exportFiles(only?: Array<string>, rename?: ReadonlyMap<string, string>): GameFiles {
+    const out = buildOutputs(this.loaded(), { only, rename, preview: false, gif: false, folders: false });
     return { files: out.files, lines: out.lines, errors: out.errors.map(errInfo) };
   }
 }

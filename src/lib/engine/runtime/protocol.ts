@@ -166,8 +166,11 @@ export interface EngineApi {
   exportAsset(source: string, name: string, format: "png" | "gif", scale: number): ExportFile;
   /** Every output file of `source`, zipped: sprites, scenes, anims, sheets + JSON. */
   exportAll(source: string): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> };
-  /** The files a game loads, flat and without GIFs: of every asset and sheet, or only of those `only` names. */
-  exportFiles(source: string, only?: Array<string>): GameFiles;
+  /**
+   * The files a game loads, flat and without GIFs: of every asset and sheet, or only of those
+   * `only` names. `rename` writes an asset or sheet under another name, as a slot of the Assets panel does.
+   */
+  exportFiles(source: string, only?: Array<string>, rename?: ReadonlyMap<string, string>): GameFiles;
 }
 
 export type EngineMethod = keyof EngineApi;
