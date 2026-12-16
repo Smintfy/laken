@@ -35,9 +35,9 @@ function memory(entries: Array<ProjectEntry>, last: string | null = null) {
       await held;
       return listed;
     },
-    create: async (entry) => {
-      created.push(entry);
-      boards.set(entry.id, emptyBoard(entry.title));
+    create: async (project, board) => {
+      created.push({ id: project, title: board.title });
+      boards.set(project, board);
     },
     remove: async (project) => {
       removed.push(project);

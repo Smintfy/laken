@@ -1,8 +1,9 @@
 "use client";
 
-import { ChevronDown, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2, Upload } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 
 import {
   AlertDialog,
@@ -14,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { download } from "@/components/download";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +32,9 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
+import { decodeProject, encodeProject, projectFileName } from "@/lib/board/project-file";
 import type { OpenProjects } from "@/lib/board/projects";
+import { storedBoard } from "@/lib/board/storage";
 import { getBoard, getProjects } from "./use-board";
 
 const THEMES = [
@@ -44,6 +48,41 @@ function newProject() {
     // oxlint-disable-next-line no-console -- the menu has nowhere to show it; the console keeps the cause
     console.error("[projects] the new project could not be made", error);
   });
+}
+
+/** Downloads the open project as a file, as it is in the page: what is not saved yet is in it too. */
+function exportProject() {
+  const { doc, viewport } = getBoard().store.getSnapshot();
+  download(new Blob([encodeProject(storedBoard({ doc, viewport }))], { type: "application/json" }), projectFileName(doc.title, new Date()));
+}
+
+/** Makes the project in `file` a new project and opens it, or says why it could not. A file refused writes nothing. */
+async function importProject(file: File) {
+  const refused = (description: string) => toast.error(`Could not import ${file.name}`, { description });
+  try {
+    const read = decodeProject(await file.text());
+    if (!read.ok) {
+      refused(read.error);
+      return;
+    }
+    await getProjects().import(read.board);
+  } catch (error) {
+    // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
+    console.error("[projects] importing a project failed", error);
+    refused("It could not be read, or saved in this browser.");
+  }
+}
+
+/** Asks for a project file to import. The input is no element of the menu's, so the import goes on whatever the page shows by the time a file is picked. */
+function pickProjectFile() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.addEventListener("change", () => {
+    const picked = input.files?.[0];
+    if (picked) { void importProject(picked); }
+  });
+  input.click();
 }
 
 /** The open project's title, renamed in place, with the menu of every project at its end. It reads as text until hovered or focused. */
@@ -115,6 +154,14 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
                 <DropdownMenuItem data-testid="project-rename" onClick={() => { renaming.current = true; }}>
                   <Pencil />
                   Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="project-export" onClick={exportProject}>
+                  <Download />
+                  Export project
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={pickProjectFile}>
+                  <Upload />
+                  Import project…
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"

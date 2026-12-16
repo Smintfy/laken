@@ -5,8 +5,8 @@
 import { z } from "zod";
 import type { Board } from "./board.ts";
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
-import { metaTitle } from "./storage.ts";
-import type { BoardStorage } from "./storage.ts";
+import { emptyBoard, freshIds, metaTitle } from "./storage.ts";
+import type { BoardStorage, StoredBoard } from "./storage.ts";
 
 export const projectIdSchema = z.string().min(1).brand<"ProjectId">();
 export type ProjectId = z.infer<typeof projectIdSchema>;
@@ -42,8 +42,8 @@ export interface ProjectsStorage {
    * from then on what becomes of the connection. Every other call goes through it.
    */
   open(events: ProjectsEvents): Promise<Array<ProjectEntry>>;
-  /** A new project with an empty board. */
-  create(entry: ProjectEntry): Promise<void>;
+  /** A new project `id` holding `board`, all or nothing. Its node ids must be used by no other project. */
+  create(id: ProjectId, board: StoredBoard): Promise<void>;
   /** The project and everything on its board, all or nothing. */
   remove(id: ProjectId): Promise<void>;
   /** The board of project `id`. Once the project is removed, in any tab, a write to it is refused with ProjectGoneError and writes nothing. */
@@ -79,6 +79,14 @@ export function storedProjects(records: ReadonlyArray<{ key: unknown; meta: unkn
     const id = projectIdSchema.safeParse(key);
     return id.success ? [{ id: id.data, title: metaTitle(meta) }] : [];
   });
+}
+
+/** `title`, or when it is in `taken` (case and accents ignored) the first of "title 2", "title 3"… that is not. */
+export function freeTitle(title: string, taken: ReadonlyArray<string>): string {
+  const free = (candidate: string) => !taken.some((other) => other.localeCompare(candidate, undefined, { sensitivity: "base" }) === 0);
+  let candidate = title;
+  for (let n = 2; !free(candidate); n++) { candidate = `${title} ${n}`; }
+  return candidate;
 }
 
 /** `projects` in list order: by title, with numbers in their order and case and accents ignored, then by id. */
@@ -198,11 +206,25 @@ export class Projects {
   }
 
   /** A new project with an empty board, which opens once storage has it. */
-  async create(): Promise<ProjectId> {
+  create(): Promise<ProjectId> {
+    return this.add(emptyBoard(DEFAULT_BOARD_TITLE));
+  }
+
+  /**
+   * A new project holding `board`, read from a file, which opens once storage has it. Its title is
+   * the board's, numbered when a project has it already. Every node and edge gets a new id, so a
+   * project with the same nodes, such as the one the file was saved from, keeps its own.
+   */
+  import(board: StoredBoard): Promise<ProjectId> {
+    const title = freeTitle(board.title.trim() || DEFAULT_BOARD_TITLE, this.list().map((p) => p.title));
+    return this.add(freshIds({ ...board, title }));
+  }
+
+  private async add(board: StoredBoard): Promise<ProjectId> {
     const state = this.opened();
     const id = newProjectId();
-    await this.storage.create({ id, title: DEFAULT_BOARD_TITLE });
-    state.listed.set(id, DEFAULT_BOARD_TITLE);
+    await this.storage.create(id, board);
+    state.listed.set(id, board.title);
     this.switchTo(id);
     return id;
   }
