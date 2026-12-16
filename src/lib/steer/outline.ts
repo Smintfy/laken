@@ -61,7 +61,8 @@ function clip(text: string, max: number): string {
 
 /**
  * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
- * then one short line per node with its kind, id, title, place on the board and the node it was made from.
+ * then one short line per node with its kind, id, title, place on the board, whether it is a
+ * component, and the node it was made from.
  */
 export function nodeContext(doc: BoardDoc, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
@@ -69,7 +70,8 @@ export function nodeContext(doc: BoardDoc, project: { id: string; title: string 
     if (!node) { return []; }
     const base = baseOf(doc, id);
     const { x, y } = node.position;
-    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))} at (${Math.round(x)}, ${Math.round(y)})${base ? `, made from ${base}` : ""}.`];
+    const component = node.kind === "art" && node.data.component ? ", a component" : "";
+    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))} at (${Math.round(x)}, ${Math.round(y)})${component}${base ? `, made from ${base}` : ""}.`];
   });
   return [`Laken project ${JSON.stringify(project.title)} ${project.id}:`, ...lines].join("\n");
 }
@@ -94,10 +96,14 @@ interface ArtRecord {
   id: NodeId;
   kind: "art";
   title: string;
+  /** A prompt from it makes a new piece that starts from its art, not its next version. */
+  component?: true;
   status: ArtStatus["kind"];
   error?: string;
   /** The node it was made from. */
   parent: NodeId | null;
+  /** The component it is a new piece of. */
+  instanceOf?: NodeId;
   style?: NodeId;
   uses?: Array<NodeId>;
   /** The Assets panel slots it fills. */
@@ -152,12 +158,16 @@ const cut = (text: string, max: number | undefined) => (max === undefined ? text
 function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: ReadonlyArray<Definition>, slots: ReadonlyArray<SlotName>, detail: Detail): ArtRecord {
   const compact = detail === "compact" ? COMPACT : undefined;
   const status = artStatus(node.data, run?.state);
+  const [instanceOf] = into(doc, node.id, "component");
   const [style] = into(doc, node.id, "style");
   const uses = into(doc, node.id, "uses");
   const record: ArtRecord = {
-    id: node.id, kind: "art", title: cut(node.data.title, compact?.title), status: status.kind,
+    id: node.id, kind: "art", title: cut(node.data.title, compact?.title),
+    ...(node.data.component && { component: true }),
+    status: status.kind,
     ...(status.kind === "failed" && { error: cut(status.error, compact?.error) }),
     parent: baseOf(doc, node.id),
+    ...(instanceOf && { instanceOf }),
     ...(style && { style }),
     ...(uses.length > 0 && { uses }),
     ...(slots.length > 0 && { slots: [...slots] }),
