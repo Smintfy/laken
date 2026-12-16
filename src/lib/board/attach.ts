@@ -14,7 +14,8 @@ const isStyle = (doc: BoardDoc, id: NodeId | null) => id !== null && doc.nodes[i
  * the prompt is sent from, and one past the limit are refused.
  */
 export function toggleAttached(doc: BoardDoc, from: NodeId | null, attached: ReadonlyArray<NodeId>, id: NodeId, page: PageId): Array<NodeId> {
-  const live = attached.filter((a) => doc.nodes[a] !== undefined);
+  // Nodes brought in on another page leave the list: the composer shows none of them, so none may block this one.
+  const live = attached.filter((a) => doc.nodes[a]?.page === page);
   if (live.includes(id)) { return live.filter((a) => a !== id); }
   const node = doc.nodes[id];
   if (node?.page !== page || id === from || (node.kind === "style" && isStyle(doc, from))) { return live; }

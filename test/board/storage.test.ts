@@ -328,6 +328,18 @@ test("pages, the page open and each page's view are written to the meta record, 
   assert.deepEqual(diffBoards(state, { ...state, doc: reduce(doc, { type: "page/rename", id: ui, title: "Menus" }) })?.meta?.pages, [FIRST_PAGE, { id: "ui", title: "Menus" }]);
 });
 
+test("an edge between pages read back is cut as a move cuts it: the node whose parent is on another page keeps the conversation", () => {
+  const ask = [say("user", "draw a cat")];
+  const board = parseBoard({
+    meta: { title: "t", edges: [baseEdge("a", "b")], pages: [{ id: "page-1", title: "Page 1" }, { id: "ui", title: "UI" }] },
+    nodes: [stored("a"), { ...stored("b"), page: "ui" }],
+    turns: [{ id: "a", turn: ask }, { id: "b", turn: [] }],
+    slots: [],
+  });
+  const b = board?.nodes.find((n) => n.id === id("b"));
+  assert.deepEqual([board?.edges, b?.kind === "art" ? b.data.inherited : null], [[], ask]);
+});
+
 test("damaged pages read back as far as they fit: each page once, a node or the open page on a page not listed goes to the first, an edge between pages and a view of no page go", () => {
   const view = { x: 0, y: 0, zoom: 1 };
   const board = parseBoard({

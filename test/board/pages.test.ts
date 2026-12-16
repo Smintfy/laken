@@ -39,33 +39,36 @@ test("a new page is called Page N, the first number past the pages there are tha
 
 test("undo and redo stay on the open page when the change is on it or on no page, and else go to the page it touched", () => {
   const added = reduce(doc, { type: "node/add", node: art("guard", {}, { x: 0, y: 0 }, NPCS) });
-  assert.equal(pageToShow(added, doc, UI), NPCS, "undoing an add on NPCs while on UI shows NPCs");
-  assert.equal(pageToShow(added, doc, NPCS), NPCS);
+  assert.equal(pageToShow(added, doc, UI, UI), NPCS, "undoing an add on NPCs while on UI shows NPCs");
+  assert.equal(pageToShow(added, doc, NPCS, NPCS), NPCS);
   const moved = reduce(doc, { type: "node/move", id: id("menu"), position: { x: 5, y: 5 } });
-  assert.equal(pageToShow(moved, doc, FIRST_PAGE_ID), UI, "a node moved on UI");
+  assert.equal(pageToShow(moved, doc, FIRST_PAGE_ID, FIRST_PAGE_ID), UI, "a node moved on UI");
   const relabeled = reduce(doc, { type: "page/rename", id: NPCS, title: "Villagers" });
-  assert.equal(pageToShow(relabeled, doc, UI), UI, "a rename touches no page");
+  assert.equal(pageToShow(relabeled, doc, UI, UI), UI, "a rename touches no page");
   const restyled = reduce(doc, { type: "style/patch", id: id("flat"), patch: { text: "flat, 1px outline" } });
-  assert.equal(pageToShow(restyled, doc, NPCS), UI, "a style's new text");
+  assert.equal(pageToShow(restyled, doc, NPCS, NPCS), UI, "a style's new text");
   const repainted = reduce(doc, { type: "art/patch", id: id("menu"), patch: { source: "new art" } });
-  assert.equal(pageToShow(repainted, doc, NPCS), NPCS, "art is never history");
+  assert.equal(pageToShow(repainted, doc, NPCS, NPCS), NPCS, "art is never history");
 });
 
-test("undoing a page's removal shows it again; undoing a page's add while on it goes to the first page", () => {
+test("undoing a page's removal shows it again, empty or not; undoing a page's add while on it goes back to the page open before", () => {
   const removed = reduce(doc, { type: "page/remove", id: UI });
-  assert.equal(pageToShow(removed, doc, FIRST_PAGE_ID), UI);
-  assert.equal(pageToShow(removed, doc, NPCS), UI);
+  assert.equal(pageToShow(removed, doc, FIRST_PAGE_ID, UI), UI);
+  assert.equal(pageToShow(removed, doc, NPCS, UI), UI);
+  const emptied = reduce(doc, { type: "page/remove", id: NPCS });
+  assert.equal(pageToShow(emptied, doc, UI, NPCS), NPCS, "an empty page brought back opens too");
   const page = toPageId("new");
   const added = reduce(doc, { type: "page/add", page: { id: page, title: "Page 4" } });
-  assert.equal(pageToShow(added, doc, page), FIRST_PAGE_ID);
-  assert.equal(pageToShow(doc, added, NPCS), NPCS, "redoing it stays where the user is");
+  assert.equal(pageToShow(added, doc, page, NPCS), NPCS, "undoing the add goes back to where the user added it from");
+  assert.equal(pageToShow(added, doc, page, page), FIRST_PAGE_ID, "with nowhere known to go back to, the first page");
+  assert.equal(pageToShow(doc, added, NPCS, page), page, "redoing it opens the page again");
 });
 
 test("undoing a move to another page stays on the page the user is on when it was one of the two", () => {
   const moved = reduce(doc, { type: "node/page", page: NPCS, nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }] });
-  assert.equal(pageToShow(moved, doc, FIRST_PAGE_ID), FIRST_PAGE_ID);
-  assert.equal(pageToShow(moved, doc, NPCS), NPCS);
-  assert.equal(pageToShow(moved, doc, UI), FIRST_PAGE_ID);
+  assert.equal(pageToShow(moved, doc, FIRST_PAGE_ID, FIRST_PAGE_ID), FIRST_PAGE_ID);
+  assert.equal(pageToShow(moved, doc, NPCS, NPCS), NPCS);
+  assert.equal(pageToShow(moved, doc, UI, UI), FIRST_PAGE_ID);
 });
 
 test("copied context names each node's page once the board has several, and leaves pages out while it has one", () => {

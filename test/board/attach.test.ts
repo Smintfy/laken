@@ -71,4 +71,6 @@ test("a prompt brings in only nodes of the page its nodes go on", () => {
   assert.deepEqual(promptAttachments(paged, null, ids("desk", "guard", "npc look"), NPCS).map((n) => n.id), ids("guard", "npc look"));
   assert.equal(attachedProblem(paged, id("room"), ids("desk", "guard"), P1), 'guard is on page "NPCs", and the prompt\'s nodes go on page "Page 1": a prompt brings in only nodes of its own page');
   assert.equal(attachedProblem(paged, null, ids("guard", "npc look"), NPCS), null);
+  const full = ids("desk", "chair", "lamp", "rug");
+  assert.deepEqual(toggleAttached(paged, null, full, id("guard"), NPCS), ids("guard"), "nodes brought in on another page leave the list instead of filling it");
 });

@@ -35,9 +35,9 @@ function moved(a: BoardNode, b: BoardNode): boolean {
   return a.page !== b.page || a.position.x !== b.position.x || a.position.y !== b.position.y || (a.kind === "style" && b.kind === "style" && a.data !== b.data);
 }
 
-/** The pages a change between `live` and `restored` touches: where a node came or went, and where one moved from and to. */
+/** The pages a change between `live` and `restored` touches: a page that comes back, where a node came or went, and where one moved from and to. */
 function touched(live: BoardDoc, restored: BoardDoc): Set<PageId> {
-  const pages = new Set<PageId>();
+  const pages = new Set(restored.pages.flatMap((page) => (findPage(live, page.id) ? [] : [page.id])));
   for (const node of Object.values(restored.nodes)) {
     const now = live.nodes[node.id];
     if (now === undefined || moved(now, node)) { pages.add(node.page).add(now?.page ?? node.page); }
@@ -49,11 +49,12 @@ function touched(live: BoardDoc, restored: BoardDoc): Set<PageId> {
 /**
  * The page undo or redo leaves the user on, going from `live` to `restored` with `open` open, so
  * they see what changed: `open` when `restored` has it and the change touches it or no page; else
- * the first page in tab order the change touches; else `open` when `restored` has it; else the first.
+ * the first page in tab order the change touches; else `open` when `restored` has it; else `then`,
+ * the page open when `restored` was, when it has it; else the first.
  */
-export function pageToShow(live: BoardDoc, restored: BoardDoc, open: PageId): PageId {
+export function pageToShow(live: BoardDoc, restored: BoardDoc, open: PageId, then: PageId): PageId {
   const changed = touched(live, restored);
-  const kept = findPage(restored, open) !== undefined;
-  if (kept && (changed.size === 0 || changed.has(open))) { return open; }
-  return restored.pages.find((page) => changed.has(page.id))?.id ?? (kept ? open : restored.pages[0].id);
+  const has = (id: PageId) => findPage(restored, id) !== undefined;
+  if (has(open) && (changed.size === 0 || changed.has(open))) { return open; }
+  return restored.pages.find((page) => changed.has(page.id))?.id ?? [open, then].find(has) ?? restored.pages[0].id;
 }

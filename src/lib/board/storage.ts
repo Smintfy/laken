@@ -6,7 +6,7 @@ import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, K
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
-import { reduce } from "./reduce.ts";
+import { cutAcrossPages, reduce } from "./reduce.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
 
 /** An art node's conversation (its turn, and what it was built on) and the art it had before. Any can be megabytes, so they live in a store of their own. */
@@ -78,12 +78,20 @@ export function storedNode(node: BoardNode): StoredNode {
   }
 }
 
+/**
+ * The views of `pages` only. The store keeps the view of a page it no longer has, so undo can bring
+ * the page back as the user left it; storage and a project file hold only listed pages.
+ */
+function listedViews(pages: ReadonlyArray<Page>, viewports: Readonly<Record<PageId, Viewport>>): Record<PageId, Viewport> {
+  return Object.fromEntries(pages.flatMap(({ id }) => (viewports[id] ? [[id, viewports[id]]] : [])));
+}
+
 /** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
 export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | null {
   const { title, edges, pages, exportFolder } = next.doc;
   const { viewports, page } = next;
   const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.doc.pages !== pages || saved.viewports !== viewports || saved.page !== page || saved.doc.exportFolder !== exportFolder
-    ? { title, edges, pages, viewports, page, exportFolder }
+    ? { title, edges, pages, viewports: listedViews(pages, viewports), page, exportFolder }
     : undefined;
   const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [], slots: [], unslot: [] };
   for (const node of Object.values(next.doc.nodes)) {
@@ -122,7 +130,7 @@ export function boardState(stored: StoredBoard): BoardState {
 /** The board as `state` holds it, as storage would read it back. */
 export function storedBoard({ doc, viewports, page }: BoardState): StoredBoard {
   const { title, pages, edges, slots, exportFolder } = doc;
-  return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, pages: [...pages], viewports, page };
+  return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, pages: [...pages], viewports: listedViews(pages, viewports), page };
 }
 
 /**
@@ -266,7 +274,8 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot>
  * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
  * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
- * A node on a page not listed goes on the first page, and an edge between two pages is dropped.
+ * A node on a page not listed goes on the first page. An edge between two pages is cut, as moving a
+ * node to another page cuts it: a node whose parent is on another page keeps the conversation.
  */
 export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }): StoredBoard | null {
   if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
@@ -303,10 +312,10 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
       continue;
     }
     const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);
-    if (input && output && output.type === input.type && from.page === to.page && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
+    if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   // The slots first, so a slot whose node goes with its lineage keeps a copy of its art.
-  doc = { ...doc, edges, slots: parseSlots(raw.slots, doc) };
+  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc) });
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, pages, viewports, page };

@@ -84,8 +84,8 @@ function surviving(view: BoardView, doc: BoardDoc, page: PageId): BoardView {
   return { mode: "board", selected: view.selected.filter(on), ...(view.reveal && { reveal: view.reveal.filter(on) }) };
 }
 
-/** What the board showed at one time, kept for undo and redo to go back to. */
-type Moment = { doc: BoardDoc; view: BoardView };
+/** What the board showed at one time, and the page open then, kept for undo and redo to go back to. */
+type Moment = { doc: BoardDoc; view: BoardView; page: PageId };
 
 /**
  * How an action enters the history. Art is written by Claude, by builds and in the code editor,
@@ -223,12 +223,12 @@ export class BoardStore {
 
   /** Takes back the user's last change to the board. Art stays as it is now. */
   undo(): void {
-    this.restore(this.history.undo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+    this.restore(this.history.undo(this.moment()));
   }
 
   /** Makes again the change undo took back last. Art stays as it is now. */
   redo(): void {
-    this.restore(this.history.redo({ doc: this.snapshot.doc, view: this.snapshot.view }));
+    this.restore(this.history.redo(this.moment()));
   }
 
   /** Ends a gesture, such as a drag or typing in a field: the next one is a step of its own. */
@@ -293,7 +293,8 @@ export class BoardStore {
    * their ids, history and slots, and their layout, moved together to the nearest spot with room
    * among the nodes there. Every link to a node left behind is cut, and a node whose parent stays
    * behind keeps the conversation it was built on. A node on that page already stays where it is.
-   * The open page stays open, with nothing selected. Gives the page and the nodes moved.
+   * The open page stays open, and what is selected or open there stays unless it moved. Gives the
+   * page and the nodes moved.
    */
   moveToPage(ids: ReadonlyArray<NodeId>, to: PageId | null): { page: PageId; moved: Array<NodeId> } {
     const { doc } = this.snapshot;
@@ -307,7 +308,7 @@ export class BoardStore {
     this.commit([
       ...(made ? [{ type: "page/add" as const, page: made }] : []),
       { type: "node/page", page, nodes: moved.map((id, i) => ({ id, position: positions[i] })) },
-    ], "step", { mode: "board", selected: [] });
+    ], "step");
     return { page, moved };
   }
 
@@ -484,7 +485,7 @@ export class BoardStore {
     if (!before.ready) { throw new Error("the board is still loading"); }
     const doc = actions.reduce((next, action) => reduce(next, action), before.doc);
     if (doc === before.doc) { return; }
-    this.history.record({ doc: before.doc, view: before.view }, entry);
+    this.history.record(this.moment(), entry);
     const open = findPage(doc, page) ? page : doc.pages[0].id;
     this.set({ doc, page: open, view: surviving(view, doc, open) });
     this.scheduleSave();
@@ -498,7 +499,7 @@ export class BoardStore {
     if (moment === null) { return; }
     const live = this.snapshot.doc;
     const doc = settleSlots(withLiveArt(moment.doc, live), live);
-    const page = pageToShow(live, doc, this.snapshot.page);
+    const page = pageToShow(live, doc, this.snapshot.page, moment.page);
     this.set({ doc, page, view: surviving(restoredView(moment.view), doc, page) });
     this.scheduleSave();
   }
@@ -506,6 +507,11 @@ export class BoardStore {
   private setView(view: BoardView): void {
     if (sameView(view, this.snapshot.view)) { return; }
     this.set({ view });
+  }
+
+  private moment(): Moment {
+    const { doc, view, page } = this.snapshot;
+    return { doc, view, page };
   }
 
   /** Shows `view` on `page`. Opening a page is no step of the history, but it is kept for the next visit. */

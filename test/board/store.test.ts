@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import { FIRST_PAGE, FIRST_PAGE_ID, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
+import { decodeProject, encodeProject } from "../../src/lib/board/project-file.ts";
+import { storedBoard } from "../../src/lib/board/storage.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
 import { thread } from "../../src/lib/board/thread.ts";
@@ -664,7 +666,7 @@ test("undo and redo open the page where the change they take back is; opening a 
   assert.deepEqual([node(id("cat")).position, store.getSnapshot().page], [{ x: 0, y: 720 }, "page-1"]);
 });
 
-test("a new page is Page N after the others and opens empty; one undo takes it away and opens the first page", async () => {
+test("a new page is Page N after the others and opens empty; one undo takes it away and opens the page it was added from, redo opens it again", async () => {
   const { store } = await ready(town);
   store.switchPage(NPCS);
   const made = store.addPage();
@@ -674,7 +676,9 @@ test("a new page is Page N after the others and opens empty; one undo takes it a
   store.undo();
   assert.equal(store.getSnapshot().doc.pages.at(-1)?.title, "Page 4", "typing a title is one step");
   store.undo();
-  assert.deepEqual([pageIds(store), store.getSnapshot().page], [["page-1", "npcs", "ui"], "page-1"]);
+  assert.deepEqual([pageIds(store), store.getSnapshot().page], [["page-1", "npcs", "ui"], "npcs"]);
+  store.redo();
+  assert.equal(store.getSnapshot().page, made);
 });
 
 test("removing a page takes its nodes in one step and opens the page right of it, or left of the last; undo brings them back and shows them", async () => {
@@ -686,7 +690,7 @@ test("removing a page takes its nodes in one step and opens the page right of it
   assert.deepEqual([pageIds(store), store.getSnapshot().page], [["page-1"], "page-1"]);
   assert.throws(() => store.removePage(FIRST_PAGE_ID), /the only page cannot be removed/);
   store.undo();
-  assert.deepEqual([pageIds(store), store.getSnapshot().page], [["page-1", "ui"], "page-1"], "UI held nothing, so the user stays");
+  assert.deepEqual([pageIds(store), store.getSnapshot().page], [["page-1", "ui"], "ui"], "a page brought back opens, even with nothing on it");
   store.undo();
   assert.deepEqual([pageIds(store), Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().page], [["page-1", "npcs", "ui"], ["cat", "kid", "guard", "vendor"], "npcs"]);
 });
@@ -710,6 +714,29 @@ test("moving nodes to a page keeps their ids, puts them clear of the nodes there
   assert.deepEqual([pageIds(store), node(id("cat")).page], [["page-1", "npcs", "ui"], "page-1"], "the new page goes with the same undo");
   const guard = node(id("guard")).position;
   assert.deepEqual([store.moveToPage([id("guard")], NPCS).moved, node(id("guard")).position], [[], guard], "a node on the page already stays put");
+});
+
+test("moving other nodes to a page keeps what the user has open or selected", async () => {
+  const { store } = await ready(town);
+  store.focus(id("cat"));
+  store.moveToPage([id("kid")], NPCS);
+  assert.deepEqual([store.getSnapshot().view, store.getSnapshot().page], [{ mode: "focus", node: id("cat") }, "page-1"]);
+  store.unfocus();
+  store.moveToPage([id("kid")], UI);
+  assert.deepEqual(store.getSnapshot().view, { mode: "board", selected: [id("cat")] });
+});
+
+test("a page's view goes out with the page: what is saved or exported holds views of listed pages only, and undo brings the page back as it was left", async () => {
+  const { store, writes } = await ready(town);
+  store.setViewport(UI, { x: 1, y: 2, zoom: 1 });
+  store.removePage(UI);
+  await store.flush();
+  const { doc, viewports, page } = store.getSnapshot();
+  assert.deepEqual(Object.keys(storedBoard({ doc, viewports, page }).viewports), []);
+  assert.deepEqual(writes.at(-1)?.meta?.viewports, {});
+  assert.equal(decodeProject(encodeProject(storedBoard({ doc, viewports, page }))).ok, true);
+  store.undo();
+  assert.deepEqual(store.getSnapshot().viewports[UI], { x: 1, y: 2, zoom: 1 });
 });
 
 test("show opens the page of the first node named and selects those of them on it; focus opens its node's page", async () => {

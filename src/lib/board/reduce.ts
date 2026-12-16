@@ -68,6 +68,11 @@ function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
   return { ...doc, nodes, edges: doc.edges.filter((e) => !gone.has(e)) };
 }
 
+/** `doc` without the edges between two pages. An art node whose parent is on another page keeps the conversation it was built on. */
+export function cutAcrossPages(doc: BoardDoc): BoardDoc {
+  return cutEdges(doc, (e) => doc.nodes[e.from.node].page !== doc.nodes[e.to.node].page);
+}
+
 function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
   return { ...doc, nodes: { ...doc.nodes, [node.id]: node } };
 }
@@ -141,7 +146,7 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
         if (node && (node.page !== action.page || node.position.x !== position.x || node.position.y !== position.y)) { nodes[id] = { ...node, page: action.page, position }; }
       }
       if (action.nodes.every(({ id }) => nodes[id] === doc.nodes[id])) { return doc; }
-      return cutEdges({ ...doc, nodes }, (e) => nodes[e.from.node].page !== nodes[e.to.node].page);
+      return cutAcrossPages({ ...doc, nodes });
     }
 
     case "page/add": {
