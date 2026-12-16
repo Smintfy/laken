@@ -157,9 +157,10 @@ export class Session {
     const def = project.assets.get(name);
     const pal = def?.pal ?? project.pal;
     const dump = (img: Img) => (region ? cropAscii(ascii(img, pal), img, region) : ascii(img, pal));
-    const frames = def?.kind === "anim" ? project.frames(name) : [];
+    // A scene or sprite that places an anim animates too, so every asset is asked for its frames.
+    const frames = def ? project.frames(name) : [];
     if (!frames.length) {
-      if (frame && def) { throw new ArtError(`'${name}' is not an anim, so it has no frame ${frame}`); }
+      if (frame && def) { throw new ArtError(`'${name}' is not animated, so it has no frame ${frame}`); }
       return dump(project.image(name));
     }
     if (frame === undefined) { return frames.map((f, i) => `frame ${i} (${f.ms}ms)\n${dump(f.img)}`).join("\n\n"); }
@@ -179,11 +180,11 @@ export class Session {
     }
     const loop = b.anim ? project.frames(name) : [];
     if (frame !== undefined && frame >= Math.max(1, loop.length)) {
-      throw new ArtError(loop.length > 0 ? `'${name}' has frames 0 to ${loop.length - 1}, not ${frame}` : `'${name}' is not an anim, so it has no frame ${frame}`);
+      throw new ArtError(loop.length > 0 ? `'${name}' has frames 0 to ${loop.length - 1}, not ${frame}` : `'${name}' is not animated, so it has no frame ${frame}`);
     }
     // An anim shows as a strip of frames, evenly sampled so the strip still fits at 1x.
     const room = Math.floor((PREVIEW_TARGET_SIDE + 1) / (cw + 1));
-    const count = frame === undefined && project.assets.get(name)?.kind === "anim" ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
+    const count = frame === undefined && loop.length > 0 ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
     const picked = frame === undefined
       ? Array.from({ length: count }, (_, i) => loop[Math.floor((i * loop.length) / count)]?.img ?? b.img)
       : [loop[frame]?.img ?? b.img];
