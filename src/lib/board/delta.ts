@@ -1,13 +1,13 @@
 // What changed between two boards, by identity: the one diff that what storage writes and what a
 // tab is sent are both made from. A tab holds cards in place of art: no conversation and no
 // versions, which can be megabytes and which it reads only for the node it shows.
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
 
 /** An art node as a tab holds it: its art without its conversation and versions, and what its card shows of its turn. */
-export type ArtCard = Omit<ArtData, "turn" | "inherited" | "versions"> & { digest: TurnDigest };
+export type ArtCard = ArtFields & { digest: TurnDigest };
 
 /** A board as a tab holds it. */
 export type ViewDoc = BoardDoc<ArtCard>;
@@ -120,8 +120,17 @@ export function cardOf(art: ArtData): ArtCard {
   return { title, source, unseen, preview, built, lastRun, wrote, digest: turnDigest(turn) };
 }
 
+/** Each node's card, made once: a node not changed since keeps its card, as a tab's board does. */
+const cards = new WeakMap<BoardNode, BoardNode<ArtCard>>();
+
 function lightNode(node: BoardNode): BoardNode<ArtCard> {
-  return node.kind === "art" ? { ...node, data: cardOf(node.data) } : node;
+  if (node.kind !== "art") { return node; }
+  let card = cards.get(node);
+  if (card === undefined) {
+    card = { ...node, data: cardOf(node.data) };
+    cards.set(node, card);
+  }
+  return card;
 }
 
 /** `doc` as a tab holds it. */

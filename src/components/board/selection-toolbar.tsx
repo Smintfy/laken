@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { activeNode } from "@/lib/board/view";
-import { nodeContext, promptText } from "@/lib/steer/outline";
+import { nodeContext } from "@/lib/steer/outline";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
@@ -46,7 +46,7 @@ export function SelectionToolbar() {
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
   const art = node?.kind === "art" ? node : null;
-  const prompt = art ? promptText(art) : null;
+  const prompt = art?.data.digest.prompt ?? null;
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
 
   return (
@@ -78,7 +78,7 @@ export function SelectionToolbar() {
             <Ellipsis />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-44">
-            <DropdownMenuItem data-testid="node-copy" onClick={() => copyNodes(doc, selected)}>
+            <DropdownMenuItem data-testid="node-copy" onClick={() => copyNodes(store, selected)}>
               <Files />
               Copy
               <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>

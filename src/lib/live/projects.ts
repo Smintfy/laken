@@ -3,6 +3,7 @@
 // when it opens another. It follows the agent to a project the agent opens, and leaves a project
 // that is removed. Runs belong to the host, so a tab holds the board of one project only.
 import type { EngineClientApi } from "../engine/runtime/client.ts";
+import type { Viewport } from "../board/doc.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import { LiveRuns, LiveStore, ask } from "./client.ts";
 import type { Link, ListEvent } from "./client.ts";
@@ -31,10 +32,12 @@ export interface LiveProjectsOptions {
   client: EngineClientApi;
   /** The project the address names, opened when it is listed. */
   wanted: string | null;
-  /** Done once before the list is read, such as moving this browser's projects to the host. */
-  before?: () => Promise<void>;
+  /** Done once before the list is read, such as moving this browser's projects to the host. It may name a project to open when the address names none. */
+  before?: () => Promise<string | null>;
   /** Whether this tab follows the agent into a project it opens. */
   follows?: () => boolean;
+  /** Where this browser last looked at each project, which only it keeps. */
+  viewports?: { load(id: ProjectId): Viewport | null; save(id: ProjectId, viewport: Viewport): void };
 }
 
 function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
@@ -122,17 +125,19 @@ export class LiveProjects {
   }
 
   private async start(): Promise<void> {
-    await this.options.before?.().catch((error: unknown) => {
+    const named = await this.options.before?.().catch((error: unknown) => {
       // oxlint-disable-next-line no-console -- the projects load all the same; the console keeps why the step before failed
       console.error("[projects] the step before loading failed", error);
+      return null;
     });
+    const wanted = this.options.wanted ?? named;
     for (let failures = 0; !this.closed; failures++) {
       try {
         const { projects, current, working } = await ask(this.link, { kind: "projects" });
         if (this.closed) { return; }
         this.list = projects;
         this.working = working;
-        this.enter(projects.find((p) => p.id === this.options.wanted)?.id ?? current);
+        this.enter(projects.find((p) => p.id === wanted)?.id ?? current);
         return;
       } catch {
         await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
@@ -150,7 +155,18 @@ export class LiveProjects {
     // A session per store: the host counts each session's ops from one.
     const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, (event) => this.heard(store, event));
     const board: LiveBoard = { store, runs: new LiveRuns(store), studios: new TabStudios(store, this.options.client), client: this.options.client };
-    this.shown = { board, id, stop: store.subscribe(() => this.left(store)) };
+    const { viewports } = this.options;
+    let viewport = viewports?.load(id) ?? null;
+    if (viewport) { store.setViewport(viewport); }
+    const stop = store.subscribe(() => {
+      const now = store.getSnapshot().viewport;
+      if (now !== null && now !== viewport) {
+        viewport = now;
+        viewports?.save(id, now);
+      }
+      this.left(store);
+    });
+    this.shown = { board, id, stop };
     this.told = ask(this.link, { kind: "open", project: id }).then(() => undefined, (error: unknown) => {
       // oxlint-disable-next-line no-console -- the tab shows the project all the same; the agent stays where it was
       console.error("[projects] the host did not hear which project opened", error);

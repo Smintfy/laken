@@ -105,6 +105,9 @@ export interface ArtData {
   wrote: { by: Author; at: number } | null;
 }
 
+/** What every holder of an art node has: the art, without the conversation and versions a tab does not hold. */
+export type ArtFields = Omit<ArtData, "turn" | "inherited" | "versions">;
+
 export interface StyleData {
   /** Names the style on its node and in the composer. */
   title: string;

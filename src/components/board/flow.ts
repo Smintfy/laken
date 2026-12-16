@@ -6,7 +6,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import type { ArtCard, ViewDoc } from "../../lib/board/delta.ts";
+import type { BoardNode, Edge, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec, outputSpec } from "../../lib/board/graph.ts";
 import { slotsByNode } from "../../lib/board/slots.ts";
 
@@ -18,7 +19,7 @@ type CardData = { attached: boolean; wired: ReadonlyArray<string>; slots: Readon
 
 const NO_SLOTS: ReadonlyArray<SlotName> = [];
 
-export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
+export type ArtFlowNode = FlowNode<{ art: ArtCard } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
 
@@ -45,7 +46,7 @@ const HANDLE = 8;
 export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
 
 /** Inputs on the left edge, outputs on the right. */
-function handles(node: BoardNode): Array<NodeHandle> {
+function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
   const { inputs, outputs } = KINDS[node.kind];
   const side = (ports: ReadonlyArray<{ id: string }>, type: "target" | "source", x: number, position: Position) =>
     ports.map((port, i): NodeHandle => ({
@@ -60,7 +61,7 @@ function handles(node: BoardNode): Array<NodeHandle> {
   return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFlowNode {
+function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData): BoardFlowNode {
   const shared = {
     id: node.id,
     position: node.position,
@@ -80,13 +81,13 @@ function toFlowNode(node: BoardNode, selected: boolean, card: CardData): BoardFl
   }
 }
 
-function wire(doc: BoardDoc, edge: Edge): WireData {
+function wire(doc: ViewDoc, edge: Edge): WireData {
   const type = outputSpec(doc.nodes[edge.from.node], edge.from.port)?.type ?? "art";
   const lineage = inputSpec(doc.nodes[edge.to.node], edge.to.port)?.fixed === true;
   return { type, label: lineage ? null : edge.to.port, dashed: !lineage && type === "art" };
 }
 
-function toFlowEdge(doc: BoardDoc, edge: Edge): WireFlowEdge {
+function toFlowEdge(doc: ViewDoc, edge: Edge): WireFlowEdge {
   return {
     id: edge.id,
     type: "wire",
@@ -101,7 +102,7 @@ function toFlowEdge(doc: BoardDoc, edge: Edge): WireFlowEdge {
   };
 }
 
-function wiredPorts(doc: BoardDoc): Map<NodeId, Set<string>> {
+function wiredPorts(doc: ViewDoc): Map<NodeId, Set<string>> {
   const wired = new Map<NodeId, Set<string>>();
   const mark = (node: NodeId, port: string) => wired.set(node, (wired.get(node) ?? new Set<string>()).add(port));
   for (const edge of doc.edges) {
@@ -115,11 +116,11 @@ const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.lengt
 
 /** A mapping that remembers its last answers, so unchanged nodes and edges keep their identity. */
 export function createFlowMapping() {
-  const nodes = new WeakMap<BoardNode, BoardFlowNode>();
+  const nodes = new WeakMap<BoardNode<ArtCard>, BoardFlowNode>();
   // An edge's wire never changes: a node keeps its kind, so its ports keep their types.
   const edges = new WeakMap<Edge, WireFlowEdge>();
   return {
-    nodes(doc: BoardDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
+    nodes(doc: ViewDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
       const wired = wiredPorts(doc);
       const behind = slotsByNode(doc);
       const chosen = new Set(selected);
@@ -139,7 +140,7 @@ export function createFlowMapping() {
         return flow;
       });
     },
-    edges(doc: BoardDoc): Array<WireFlowEdge> {
+    edges(doc: ViewDoc): Array<WireFlowEdge> {
       return doc.edges.map((edge) => {
         let flow = edges.get(edge);
         if (!flow) {

@@ -5,7 +5,6 @@ import { z } from "zod";
 import { STATIC_CATALOG } from "../lib/agent/models.ts";
 import type { ModelCatalog } from "../lib/agent/models.ts";
 import type { Board } from "../lib/board/board.ts";
-import { clipOf, encodeClip } from "../lib/board/clip.ts";
 import { DEFAULT_BOARD_TITLE, nodeIdSchema } from "../lib/board/doc.ts";
 import { decodeProject, encodeProject } from "../lib/board/project-file.ts";
 import { freeTitle, listOrder, newProjectId, projectIdSchema } from "../lib/board/projects.ts";
@@ -21,7 +20,7 @@ import { steerMcpHandler } from "../lib/steer/mcp.ts";
 import { steer } from "../lib/steer/steer.ts";
 import type { Desk } from "../lib/steer/steer.ts";
 import type { ProjectFolders } from "./projects.ts";
-import { Room, loaded } from "./room.ts";
+import { KeptClips, Room, loaded } from "./room.ts";
 import type { Send } from "./room.ts";
 
 /** How many command results the host keeps per tab, for a tab that sends its ops again after losing an answer. */
@@ -57,6 +56,7 @@ const refuse = (error: string, status = 400) => json({ error }, status);
 
 export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
   const rooms = new Map<ProjectId, Promise<Room>>();
+  const clips = new KeptClips();
   /** The rooms opened so far. */
   const open = new Map<ProjectId, Room>();
   /** Every open stream, to tell them when the list of projects changes. */
@@ -165,7 +165,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         if (!stored.some((p) => p.id === id)) { throw new Error(`project ${id} is not listed`); }
         const board = makeBoard(folders.board(id));
         await loaded(board);
-        const opened = new Room(board);
+        const opened = new Room(board, clips);
         open.set(id, opened);
         // A new title, or a run that starts or ends, changes the list.
         board.store.subscribe(relisted);
@@ -258,10 +258,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     if (!parsed.success) { return refuse("an ask that does not fit"); }
     const asked = parsed.data;
     switch (asked.kind) {
-      case "clip": {
-        const opened = await room(asked.project);
-        return json({ text: encodeClip(clipOf(opened.board.store.getSnapshot().doc, asked.ids)) } satisfies AskAnswers["clip"]);
-      }
       case "create": {
         const id = newProjectId();
         await folders.create(id, emptyBoard(DEFAULT_BOARD_TITLE));

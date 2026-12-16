@@ -6,7 +6,8 @@ import { memo, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toNodeId } from "@/lib/board/doc";
-import type { ArtData, ArtPreview } from "@/lib/board/doc";
+import type { ArtCard } from "@/lib/board/delta";
+import type { ArtPreview } from "@/lib/board/doc";
 import { artStatus } from "@/lib/board/status";
 import type { ArtStatus } from "@/lib/board/status";
 import { cn } from "@/lib/utils";
@@ -83,7 +84,7 @@ function Outcome({ label, detail, failed = false }: { label: string; detail: str
   );
 }
 
-function Status({ art, status }: { art: ArtData; status: ArtStatus }) {
+function Status({ art, status }: { art: ArtCard; status: ArtStatus }) {
   switch (status.kind) {
     case "working":
       return (
@@ -97,7 +98,7 @@ function Status({ art, status }: { art: ArtData; status: ArtStatus }) {
     case "stopped":
       return <Outcome label="Stopped" detail={`Stopped before ${status.model} answered.`} />;
     case "interrupted":
-      return <Outcome label="Interrupted" detail={`The page closed or reloaded before ${status.model} answered.`} />;
+      return <Outcome label="Interrupted" detail={`Laken stopped before ${status.model} answered.`} />;
     case "done":
     case "unfinished":
     case "unprompted":
@@ -108,7 +109,7 @@ function Status({ art, status }: { art: ArtData; status: ArtStatus }) {
   return plural(art.built.assets, "asset");
 }
 
-function Preview({ art, painting }: { art: ArtData; painting: boolean }) {
+function Preview({ art, painting }: { art: ArtCard; painting: boolean }) {
   const { preview } = art;
   const previewRef = usePreviewRef(preview?.png ?? null);
   return (

@@ -1,12 +1,13 @@
-// Board nodes on the system clipboard, so they can be pasted into another project or tab. They are
-// written and read in the copy and paste events: navigator.clipboard asks for permission to read,
-// and not every browser lets it write a type of our own.
+// Board nodes on the system clipboard, so they can be pasted into another project or tab. The
+// clipboard names them and the host keeps them, conversations included, which a tab does not hold.
+// They are written and read in the copy and paste events: navigator.clipboard asks for permission
+// to read, and not every browser lets it write a type of our own.
 import { toast } from "sonner";
 
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
-import { CLIP_TYPE, clipOf, decodeClip, encodeClip } from "@/lib/board/clip";
-import type { BoardDoc, NodeId } from "@/lib/board/doc";
-import type { PageStore } from "@/lib/board/page-board";
+import { CLIP_TYPE } from "@/lib/board/clip";
+import type { NodeId } from "@/lib/board/doc";
+import type { LiveStore } from "@/lib/live/client";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { getProjects } from "./use-board";
 
@@ -14,12 +15,12 @@ import { getProjects } from "./use-board";
  * Puts copies of `ids` in `data`: the nodes, for Laken to paste, and for anything else the note
  * Copy context makes. Whether they went in.
  */
-function put(data: DataTransfer, doc: BoardDoc, ids: ReadonlyArray<NodeId>): boolean {
+function put(data: DataTransfer, store: LiveStore, ids: ReadonlyArray<NodeId>): boolean {
   try {
-    data.setData(CLIP_TYPE, encodeClip(clipOf(doc, ids)));
+    data.setData(CLIP_TYPE, store.copy(ids));
     const projects = getProjects().getSnapshot();
     const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
-    if (project) { data.setData("text/plain", nodeContext(doc, project, ids)); }
+    if (project) { data.setData("text/plain", nodeContext(store.getSnapshot().doc, project, ids)); }
     return true;
   } catch (error) {
     // oxlint-disable-next-line no-console -- the toast says the copy failed; the console keeps the cause
@@ -40,7 +41,7 @@ const onBoard = (event: Event) => !handlesOwnKeys(event.target) && (window.getSe
  * Copies the nodes selected on `store`'s board on Cmd+C, and pastes nodes copied in any project on
  * Cmd+V, while the board is shown. Anywhere else the browser keeps the clipboard. Returns how to stop.
  */
-export function listenToClipboard(store: PageStore): () => void {
+export function listenToClipboard(store: LiveStore): () => void {
   const onShownBoard = (event: Event) => store.getSnapshot().view.mode === "board" && onBoard(event);
   const selected = (event: Event) => {
     const { view } = store.getSnapshot();
@@ -56,16 +57,14 @@ export function listenToClipboard(store: PageStore): () => void {
   const copy = (event: ClipboardEvent) => {
     const ids = selected(event);
     if (ids.length === 0 || event.clipboardData === null) { return; }
-    const copied = put(event.clipboardData, store.getSnapshot().doc, ids);
+    const copied = put(event.clipboardData, store, ids);
     if (copied) { event.preventDefault(); }
     report(copied, ids.length);
   };
   const paste = (event: ClipboardEvent) => {
     const text = event.clipboardData?.getData(CLIP_TYPE);
-    const clip = text && onShownBoard(event) ? decodeClip(text) : null;
-    if (clip === null) { return; }
+    if (!text || !onShownBoard(event) || store.paste(text) === null) { return; }
     event.preventDefault();
-    store.paste(clip);
   };
   document.addEventListener("beforecopy", beforeCopy);
   document.addEventListener("beforepaste", beforePaste);
@@ -85,11 +84,11 @@ const enableCopy = (event: Event) => event.preventDefault();
  * Copies `ids` without a copy event to fill, as a menu item must: it has the browser start one,
  * and fills it before the board's own listener sees it.
  */
-export function copyNodes(doc: BoardDoc, ids: ReadonlyArray<NodeId>): void {
+export function copyNodes(store: LiveStore, ids: ReadonlyArray<NodeId>): void {
   let copied = false;
   const fill = (event: ClipboardEvent) => {
     event.stopImmediatePropagation();
-    copied = event.clipboardData !== null && put(event.clipboardData, doc, ids);
+    copied = event.clipboardData !== null && put(event.clipboardData, store, ids);
     if (copied) { event.preventDefault(); }
   };
   document.addEventListener("beforecopy", enableCopy, true);

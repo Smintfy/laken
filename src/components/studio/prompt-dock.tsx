@@ -4,6 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
 import { promptAttachments } from "@/lib/board/attach";
+import type { ArtCard } from "@/lib/board/delta";
 import type { BoardNode } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/view";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,7 @@ import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
-const shown = (node: BoardNode) => ({ title: node.data.title, kind: node.kind, png: node.kind === "art" ? (node.data.preview?.png ?? null) : null });
+const shown = (node: BoardNode<ArtCard>) => ({ title: node.data.title, kind: node.kind, png: node.kind === "art" ? (node.data.preview?.png ?? null) : null });
 
 /**
  * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when

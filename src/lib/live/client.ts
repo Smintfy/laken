@@ -3,8 +3,7 @@
 // commands made once its board has caught up with them. It never changes the board itself: the
 // host's deltas are the only way its copy changes.
 import { z } from "zod";
-import { encodeClip } from "../board/clip.ts";
-import type { Clip } from "../board/clip.ts";
+import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
 import type { ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, newNodeId, toNodeId } from "../board/doc.ts";
@@ -99,6 +98,8 @@ export class LiveStore {
   /** What this tab's commands made, to follow once the board has caught up with them. */
   private follows: Array<{ rev: number; intent: Intent }> = [];
   private failures: Array<string> = [];
+  /** Where the tab looks changed since the host last heard: it hears with the next batch, empty if need be. */
+  private looked = false;
 
   private view: BoardView = BOARD_VIEW;
   private sight: Position = FIRST_SIGHT;
@@ -216,9 +217,19 @@ export class LiveStore {
     return copies;
   }
 
-  paste(clip: Clip): Array<NodeId> {
-    const copies = clip.nodes.map(() => newNodeId());
-    this.send({ kind: "paste", clip: encodeClip(clip), copies });
+  /** Has the host keep `ids` as they are now, and gives the clipboard text that names them. */
+  copy(ids: ReadonlyArray<NodeId>): string {
+    const kept = { clip: crypto.randomUUID(), ids: [...new Set(ids)] };
+    this.send({ kind: "copy", ...kept });
+    return encodeKept(kept);
+  }
+
+  /** Pastes the nodes clipboard text `text` holds or names, and gives the ids of their copies. Null for text with no nodes. */
+  paste(text: string): Array<NodeId> | null {
+    const count = decodeKept(text)?.ids.length ?? decodeClip(text)?.nodes.length;
+    if (count === undefined) { return null; }
+    const copies = Array.from({ length: count }, () => newNodeId());
+    this.send({ kind: "paste", clip: text, copies });
     return copies;
   }
 
@@ -370,7 +381,8 @@ export class LiveStore {
   }
 
   private pump(): void {
-    if (this.closed || this.gone || this.inflight !== null || this.queue.length === 0 || this.epoch === null) { return; }
+    if (this.closed || this.gone || this.inflight !== null || (this.queue.length === 0 && !this.looked) || this.epoch === null) { return; }
+    this.looked = false;
     this.inflight = this.queue.splice(0);
     void this.post(this.inflight);
   }
@@ -443,6 +455,10 @@ export class LiveStore {
     this.wake();
     if (was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone) { return; }
     this.snapshot = next;
+    if (was.view !== next.view || was.sight !== next.sight) {
+      this.looked = true;
+      this.pump();
+    }
     for (const listener of this.listeners) { listener(); }
   }
 }

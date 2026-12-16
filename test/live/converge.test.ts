@@ -4,6 +4,7 @@ import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { Host } from "../../src/host/host.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
+import { opsBodySchema } from "../../src/lib/live/wire.ts";
 import { random } from "../board/sessions.ts";
 import { pause } from "../board/chat.ts";
 import { AGENT, art, converged, direct, ready, when, world } from "./world.ts";
@@ -126,7 +127,8 @@ test("a prompt whose answer was lost is sent again, and runs once", async () => 
   let lost = 0;
   const link: Link = async (path, init) => {
     const response = await host.fetch(new Request(`http://laken.test${path}`, init));
-    if (path === "/ops" && lost++ < 2) { throw new TypeError("the answer was lost"); }
+    const carried = path === "/ops" && opsBodySchema.parse(JSON.parse(String(init?.body))).ops.length > 0;
+    if (carried && lost++ < 2) { throw new TypeError("the answer was lost"); }
     return response;
   };
   const tab = new LiveStore(link, "a", project);
@@ -208,6 +210,23 @@ test("a tab that missed deltas while its stream was down catches up from the one
   for (let k = 0; k < 5; k++) { room.board.store.addArt({ title: `agent ${k}`, source: "" }, AGENT); }
   await converged(room, engine, [tab]);
   assert.deepEqual({ streams, snapshots }, { streams: 2, snapshots: 1 });
+  await tab.close();
+  await host.close();
+});
+
+test("what a tab selects reaches the host with no change sent, and the agent starts from it", async () => {
+  const { host, project, room } = await world();
+  const tab = new LiveStore(direct(host), "a", project);
+  await ready(tab);
+  const piece = tab.addArt({ title: "slime", source: art(1) });
+  await tab.settled();
+  tab.select([]);
+  await tab.settled();
+  tab.select([piece]);
+  await tab.settled();
+  assert.deepEqual(room.presence()?.view, { mode: "board", selected: [piece] });
+  const agent = await host.desk.board();
+  assert.deepEqual(agent.store.getSnapshot().view, { mode: "board", selected: [piece] });
   await tab.close();
   await host.close();
 });

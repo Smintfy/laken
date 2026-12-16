@@ -1,6 +1,6 @@
 // The board as an outside agent reads it: a header, then one record per node. Pure functions of
 // the board's snapshot, its runs and what each node's art file defines.
-import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
+import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
@@ -33,7 +33,7 @@ function statusText(status: ArtStatus): string {
 }
 
 /** A node as other lines name it: kind, id and title. */
-export function named(node: BoardNode): string {
+export function named(node: BoardNode<ArtFields>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
 }
 
@@ -61,7 +61,7 @@ function clip(text: string, max: number): string {
  * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
  * then one short line per node with its kind, id, title, place on the board and the node it was made from.
  */
-export function nodeContext(doc: BoardDoc, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
+export function nodeContext<A extends ArtFields>(doc: BoardDoc<A>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
     const node = doc.nodes[id];
     if (!node) { return []; }
@@ -259,14 +259,14 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
 }
 
 /** What fills a slot: an asset or sheet of an art node on the board, or of a deleted node whose art the slot keeps. */
-export function fillText(doc: BoardDoc, fill: SlotFill): string {
+export function fillText<A extends ArtFields>(doc: BoardDoc<A>, fill: SlotFill): string {
   const node = doc.nodes[fill.node];
   if (node?.kind === "art") { return `${fill.asset} of ${named(node)}`; }
   return `${fill.asset} of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its art)`;
 }
 
 /** The Assets panel: how many slots, where they export to, then one line per slot with what fills it. */
-export function slotsOutline(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>): string {
+export function slotsOutline<A extends ArtFields>(doc: BoardDoc<A>, runs: ReadonlyMap<NodeId, Run>): string {
   const filled = doc.slots.filter((slot) => slot.fill !== null).length;
   const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;
   const folder = doc.exportFolder === "" ? "LAKEN_EXPORT_DIR itself" : `${doc.exportFolder}, inside LAKEN_EXPORT_DIR`;

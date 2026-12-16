@@ -2,6 +2,7 @@
 // back, in this project, another one, or another tab.
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
+import { nodeIdSchema } from "./doc.ts";
 import type { BoardDoc, BoardNode, Edge, NodeId } from "./doc.ts";
 import { baseOf, upstreamFirst } from "./graph.ts";
 import { boardState, parseBoard, storedNode } from "./storage.ts";
@@ -36,6 +37,32 @@ export function clipOf(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Clip {
 }
 
 const MARK = { laken: "nodes", version: 1 } as const;
+const KEPT_MARK = { laken: "kept-nodes", version: 1 } as const;
+
+/**
+ * Nodes a tab copied, named in place of being held: the host keeps them under `clip` from the
+ * moment of the copy, so they paste whole, conversations included, even once they are deleted.
+ */
+export interface KeptClip {
+  clip: string;
+  ids: ReadonlyArray<NodeId>;
+}
+
+const keptSchema = z.object({ laken: z.literal(KEPT_MARK.laken), version: z.literal(KEPT_MARK.version), clip: z.uuid(), ids: z.array(nodeIdSchema).min(1) });
+
+export function encodeKept(kept: KeptClip): string {
+  return JSON.stringify({ ...KEPT_MARK, ...kept });
+}
+
+/** The kept clip `text` names. Null for text that names none. */
+export function decodeKept(text: string): KeptClip | null {
+  try {
+    const parsed = keptSchema.safeParse(JSON.parse(text));
+    return parsed.success ? { clip: parsed.data.clip, ids: parsed.data.ids } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The clip as clipboard text: the records storage keeps, each preview's PNG in base64. */
 export function encodeClip(clip: Clip): string {

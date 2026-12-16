@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { exportFolderSchema } from "@/lib/board/doc";
-import type { BoardDoc, NodeId } from "@/lib/board/doc";
+import type { ViewDoc } from "@/lib/board/delta";
+import type { NodeId } from "@/lib/board/doc";
 import { activeNode } from "@/lib/board/view";
 import type { ExportDestination } from "@/lib/steer/export-route";
 import { useFillSlots } from "./add-to-assets";
@@ -106,7 +107,7 @@ export function AssetsPanel({ onClose }: { onClose: () => void }) {
 }
 
 /** The export folder the server writes into, or why there is none, and the project's folder inside it. */
-function Destination({ destination, doc }: { destination: ExportDestination | null; doc: BoardDoc }) {
+function Destination({ destination, doc }: { destination: ExportDestination | null; doc: ViewDoc }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex min-w-0 items-baseline gap-1.5 text-xs" data-testid="assets-destination">
@@ -177,7 +178,7 @@ function FolderField({ folder }: { folder: string }) {
 }
 
 /** A field for the name of a new, empty slot. Enter adds it. */
-function NewSlot({ doc }: { doc: BoardDoc }) {
+function NewSlot({ doc }: { doc: ViewDoc }) {
   const { store } = getBoard();
   const [typed, setTyped] = useState("");
   const check = checkSlotName(doc, typed);

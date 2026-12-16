@@ -59,7 +59,9 @@ export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("addArt"), id: nodeIdSchema, seed: z.object({ title: z.string(), source: z.string() }) }),
   z.object({ kind: z.literal("addStyle"), id: nodeIdSchema }),
   z.object({ kind: z.literal("duplicate"), ids, copies: ids }),
-  /** `clip` is clipboard text, as encodeClip writes it. */
+  /** The host keeps `ids` as they are now under `clip`, for a paste of them. */
+  z.object({ kind: z.literal("copy"), clip: z.uuid(), ids: ids.min(1) }),
+  /** `clip` is clipboard text, as encodeClip or encodeKept writes it. */
   z.object({ kind: z.literal("paste"), clip: z.string(), copies: ids }),
   z.object({ kind: z.literal("remove"), ids }),
   z.object({ kind: z.literal("tidy"), ids }),
@@ -89,7 +91,6 @@ export const presenceSchema = z.object({ view: viewSchema, sight: position });
 export type Presence = z.infer<typeof presenceSchema>;
 
 export const askSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("clip"), project: projectIdSchema, ids: z.array(nodeIdSchema) }),
   z.object({ kind: z.literal("create") }),
   z.object({ kind: z.literal("import"), file: z.string() }),
   z.object({ kind: z.literal("adopt"), id: projectIdSchema, file: z.string() }),
@@ -106,7 +107,6 @@ export type Adopted = { kind: "adopted"; title: string } | { kind: "already" } |
 
 /** What the host answers each ask. A refused ask answers `{ error }` with a status that is not ok. */
 export interface AskAnswers {
-  clip: { text: string };
   create: { id: ProjectId };
   import: { id: ProjectId };
   adopt: Adopted;

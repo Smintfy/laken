@@ -12,6 +12,8 @@ import type { Link } from "./client.ts";
 
 /** Set once this browser's projects have moved. */
 const ADOPTED_KEY = "laken:adopted";
+/** The project the browser had open last, as it kept it. */
+const LAST_OPEN_KEY = "laken:project";
 
 export interface KeptProjects {
   list(): Promise<ReadonlyArray<ProjectEntry>>;
@@ -32,13 +34,16 @@ export async function adopt(link: Link, kept: KeptProjects): Promise<number> {
   return moved;
 }
 
-/** Moves the projects this browser kept in IndexedDB, unless they moved before. Gives how many the host made. */
-export async function adoptBrowserProjects(link: Link): Promise<number> {
-  if (localStorage.getItem(ADOPTED_KEY) !== null) { return 0; }
+/**
+ * Moves the projects this browser kept in IndexedDB, unless they moved before. Gives how many the
+ * host made, and the one the browser had open last, to open now.
+ */
+export async function adoptBrowserProjects(link: Link): Promise<{ moved: number; open: string | null }> {
+  if (localStorage.getItem(ADOPTED_KEY) !== null) { return { moved: 0, open: null }; }
   const named = (await indexedDB.databases()).some((db) => db.name === "laken");
   const moved = named || localStorage.getItem(LEGACY_KEY) !== null ? await adopt(link, await browserProjects()) : 0;
   localStorage.setItem(ADOPTED_KEY, new Date().toISOString());
-  return moved;
+  return { moved, open: moved > 0 ? localStorage.getItem(LAST_OPEN_KEY) : null };
 }
 
 /** The browser's projects. Refused while a tab of an older Laken holds them: the next load tries again. */

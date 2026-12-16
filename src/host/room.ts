@@ -2,7 +2,8 @@
 // board, whoever made it, goes out once as a delta that every tab gets, and the last ones are kept
 // so a tab that lost its stream for a moment catches up without the whole board.
 import type { Board } from "../lib/board/board.ts";
-import { decodeClip } from "../lib/board/clip.ts";
+import { clipOf, decodeClip, decodeKept } from "../lib/board/clip.ts";
+import type { Clip } from "../lib/board/clip.ts";
 import { diffDocs, lightDoc, lighten } from "../lib/board/delta.ts";
 import type { NodeId } from "../lib/board/doc.ts";
 import type { Run, RunState } from "../lib/board/runs.ts";
@@ -46,6 +47,23 @@ export function loaded(board: Board): Promise<void> {
   });
 }
 
+/** How many copies the host keeps for a paste. */
+const KEPT_CLIPS = 16;
+
+/** Nodes copied in any project, as they were then, by clip id: the last few. */
+export class KeptClips {
+  private readonly kept = new Map<string, Clip>();
+
+  keep(id: string, clip: Clip): void {
+    this.kept.set(id, clip);
+    if (this.kept.size > KEPT_CLIPS) { this.kept.delete(this.kept.keys().next().value ?? id); }
+  }
+
+  get(id: string): Clip | undefined {
+    return this.kept.get(id);
+  }
+}
+
 export class Room {
   readonly board: Board;
   private rev = 0;
@@ -59,9 +77,12 @@ export class Room {
   /** Where the tab that sent ops last looks: an outside agent starts there. */
   private looked: Presence | null = null;
 
-  /** `board` must be loaded. */
-  constructor(board: Board) {
+  private readonly clips: KeptClips;
+
+  /** `board` must be loaded. `clips` are the copies every room shares. */
+  constructor(board: Board, clips = new KeptClips()) {
     this.board = board;
+    this.clips = clips;
     const { doc, storage } = board.store.getSnapshot();
     this.sent = { doc, runs: runStates(board.runs.getSnapshot()), storage };
     this.stops = [board.store.subscribe(() => this.schedule()), board.runs.subscribe(() => this.schedule())];
@@ -202,11 +223,10 @@ export class Room {
       case "addArt": return store.addArt(command.seed, asker, command.id).intent;
       case "addStyle": return store.addStyle(asker, command.id).intent;
       case "duplicate": return store.duplicate(command.ids, asker, command.copies).intent;
-      case "paste": {
-        const clip = decodeClip(command.clip);
-        if (clip === null) { throw new Error("the clipboard holds no nodes"); }
-        return store.paste(clip, asker, command.copies).intent;
-      }
+      case "copy":
+        this.clips.keep(command.clip, clipOf(store.getSnapshot().doc, command.ids));
+        return null;
+      case "paste": return store.paste(this.clipIn(command.clip), asker, command.copies).intent;
       case "remove": store.remove(command.ids, asker); return null;
       case "tidy": return store.tidy(command.ids, asker).intent;
       case "slots": store.changeSlots(command.actions, asker); return null;
@@ -217,6 +237,20 @@ export class Room {
       case "stop": runs.stop(command.node); return null;
       case "dismiss": runs.dismiss(command.node); return null;
     }
+  }
+
+  /** The nodes clipboard text `text` holds, or names: kept since the copy, else as they are on this board. */
+  private clipIn(text: string): Clip {
+    const kept = decodeKept(text);
+    if (kept === null) {
+      const clip = decodeClip(text);
+      if (clip === null) { throw new Error("the clipboard holds no nodes"); }
+      return clip;
+    }
+    const { doc } = this.board.store.getSnapshot();
+    const clip = this.clips.get(kept.clip) ?? (kept.ids.every((id) => doc.nodes[id]) ? clipOf(doc, kept.ids) : undefined);
+    if (clip === undefined) { throw new Error("The copied nodes are gone. Copy them again."); }
+    return clip;
   }
 
   private snapshot(): BoardEvent {

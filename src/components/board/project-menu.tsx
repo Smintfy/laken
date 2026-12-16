@@ -33,10 +33,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
-import { decodeProject, encodeProject, projectFileName } from "@/lib/board/project-file";
-import type { OpenProjects } from "@/lib/board/projects";
-import { storedBoard } from "@/lib/board/storage";
+import { projectFileName } from "@/lib/board/project-file";
+import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { getBoard, getProjects } from "./use-board";
+
+type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
 const THEMES = [
   { value: "system", label: "System", Icon: Monitor },
@@ -51,26 +52,26 @@ function newProject() {
   });
 }
 
-/** Downloads the open project as a file, as it is in the page: what is not saved yet is in it too. */
+/** Downloads the open project as a file, with what this tab changed a moment ago. */
 function exportProject() {
-  const { doc, viewport } = getBoard().store.getSnapshot();
-  download(new Blob([encodeProject(storedBoard({ doc, viewport }))], { type: "application/json" }), projectFileName(doc.title, new Date()));
+  const { title } = getBoard().store.getSnapshot().doc;
+  getProjects().file().then(
+    (text) => download(new Blob([text], { type: "application/json" }), projectFileName(title, new Date())),
+    (error: unknown) => {
+      // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
+      console.error("[projects] exporting the project failed", error);
+      toast.error("Could not export the project");
+    },
+  );
 }
 
 /** Makes the project in `file` a new project and opens it, or says why it could not. A file refused writes nothing. */
 async function importProject(file: File) {
   const refused = (description: string) => toast.error(`Could not import ${file.name}`, { description });
   try {
-    const read = decodeProject(await file.text());
-    if (!read.ok) {
-      refused(read.error);
-      return;
-    }
-    await getProjects().import(read.board);
+    await getProjects().import(await file.text());
   } catch (error) {
-    // oxlint-disable-next-line no-console -- the toast says it failed; the console keeps the cause
-    console.error("[projects] importing a project failed", error);
-    refused("It could not be read, or saved in this browser.");
+    refused(error instanceof Error ? error.message : "It could not be read.");
   }
 }
 
@@ -94,7 +95,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
   const renaming = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const { theme, setTheme } = useTheme();
-  const { current, working, storage } = projects;
+  const { current, working } = projects;
 
   return (
     <>
@@ -146,7 +147,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuItem data-testid="project-new" disabled={storage === "unreadable"} onClick={newProject}>
+            <DropdownMenuItem data-testid="project-new" onClick={newProject}>
               <Plus />
               New project
             </DropdownMenuItem>
@@ -158,14 +159,14 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
               <Download />
               Export project
             </DropdownMenuItem>
-            <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={pickProjectFile}>
+            <DropdownMenuItem data-testid="project-import" onClick={pickProjectFile}>
               <Upload />
               Import project…
             </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
               data-testid="project-delete"
-              disabled={storage === "unreadable" || projects.projects.length === 1}
+              disabled={projects.projects.length === 1}
               onClick={() => setDeleting(true)}
             >
               <Trash2 />
@@ -195,7 +196,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
-            <AlertDialogDescription>Its nodes and their history are removed from this browser. This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogDescription>Its nodes and their history are removed. Laken keeps a copy in its trash folder.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

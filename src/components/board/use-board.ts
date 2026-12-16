@@ -1,33 +1,55 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { toast } from "sonner";
 
-import { createBoard } from "@/lib/board/board";
-import { pageBoard } from "@/lib/board/page-board";
-import type { BoardSnapshot, PageBoard } from "@/lib/board/page-board";
-import type { NodeId } from "@/lib/board/doc";
-import { Projects } from "@/lib/board/projects";
-import type { ProjectId, ProjectsSnapshot } from "@/lib/board/projects";
-import type { Run } from "@/lib/board/runs";
-import { idbProjects } from "@/lib/board/storage-idb";
+import type { NodeId, Viewport } from "@/lib/board/doc";
+import type { ProjectId } from "@/lib/board/projects";
+import type { RunState } from "@/lib/board/runs";
+import { viewportSchema } from "@/lib/board/storage";
 import { createEngineClient } from "@/lib/engine/runtime/spawn";
+import { adoptBrowserProjects } from "@/lib/live/adopt";
+import type { LiveSnapshot, Link } from "@/lib/live/client";
+import { LiveProjects } from "@/lib/live/projects";
+import type { LiveBoard, LiveProjectsSnapshot } from "@/lib/live/projects";
+import { TurnWatch } from "@/lib/live/turn";
+import type { TurnSnapshot } from "@/lib/live/turn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
-let projects: Projects | undefined;
+/** Where this browser last looked at each project. */
+const viewports = {
+  load(id: ProjectId): Viewport | null {
+    try {
+      return viewportSchema.parse(JSON.parse(localStorage.getItem(`laken:viewport:${id}`) ?? "null"));
+    } catch {
+      return null;
+    }
+  },
+  save(id: ProjectId, viewport: Viewport): void {
+    localStorage.setItem(`laken:viewport:${id}`, JSON.stringify(viewport));
+  },
+};
+
+/** How the page reaches Laken's host, through the Next server. */
+const link: Link = (path, init) => fetch(`/api/live${path}`, init);
+
+let projects: LiveProjects | undefined;
 
 /** The query parameter that names the open project, so a reload or a bookmark opens it. */
 const PROJECT_PARAM = "project";
 
-/**
- * The page's projects. Their boards hold the open chats and share one engine worker, so there is
- * one list for the lifetime of the page. Client only: load the component that calls this with
- * `ssr: false`.
- */
-export function getProjects(): Projects {
+/** Moves this browser's projects to the host, the first time Laken opens here after they moved to disk, and names the one it had open. */
+async function adoptOnce(): Promise<string | null> {
+  const { moved, open } = await adoptBrowserProjects(link);
+  if (moved > 0) { toast.success(`Moved ${moved} ${moved === 1 ? "project" : "projects"} from this browser into Laken's folder`); }
+  return open;
+}
+
+/** The projects the host keeps, and the board of the one this tab shows. Client only: load the component that calls this with `ssr: false`. */
+export function getProjects(): LiveProjects {
   if (projects === undefined) {
-    const client = createEngineClient();
     const wanted = new URLSearchParams(window.location.search).get(PROJECT_PARAM);
-    projects = new Projects(idbProjects(), (storage) => pageBoard(createBoard({ storage, client })), wanted);
+    projects = new LiveProjects(link, { client: createEngineClient(), wanted, before: adoptOnce, follows: () => document.visibilityState === "visible", viewports });
   }
   return projects;
 }
@@ -40,7 +62,7 @@ export function showInAddress(id: ProjectId): void {
   window.history.replaceState(null, "", url);
 }
 
-export function useProjects(): ProjectsSnapshot {
+export function useProjects(): LiveProjectsSnapshot {
   const list = getProjects();
   return useSyncExternalStore(list.subscribe, list.getSnapshot, list.getSnapshot);
 }
@@ -49,18 +71,35 @@ export function useProjects(): ProjectsSnapshot {
  * The open project's board. Throws while the projects load. The board UI is mounted afresh when
  * another project opens, so each mount of it sees one board.
  */
-export function getBoard(): PageBoard {
+export function getBoard(): LiveBoard {
   return getProjects().current();
 }
 
-export function useBoardSnapshot(): BoardSnapshot {
+export function useBoardSnapshot(): LiveSnapshot {
   const { store } = getBoard();
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
 
-export function useRuns(): ReadonlyMap<NodeId, Run> {
+export function useRuns(): ReadonlyMap<NodeId, { state: RunState }> {
   const { runs } = getBoard();
   return useSyncExternalStore(runs.subscribe, runs.getSnapshot, runs.getSnapshot);
+}
+
+const NO_TURN: TurnSnapshot = { messages: [], reading: false };
+const nothing = () => () => undefined;
+
+/** Node `id`'s turn as the host streams it, live while a model works on it. */
+export function useTurn(id: NodeId): TurnSnapshot {
+  const [watch, setWatch] = useState<{ id: NodeId; turn: TurnWatch } | null>(null);
+  useEffect(() => {
+    const turn = new TurnWatch(link, getBoard().store.project, id);
+    // The stream is the external system here: it can only be opened in an effect, and render needs it.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setWatch({ id, turn });
+    return () => turn.close();
+  }, [id]);
+  const shown = watch?.id === id ? watch.turn : null;
+  return useSyncExternalStore(shown?.subscribe ?? nothing, () => shown?.getSnapshot() ?? NO_TURN, () => NO_TURN);
 }
 
 /** An art node's live studio, held while the caller is mounted. Null until the lease is taken. */

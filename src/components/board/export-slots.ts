@@ -4,8 +4,8 @@ import { defineReducerMachine } from "glimse/reducer";
 import { z } from "zod";
 
 import { base64 } from "../../lib/agent/reference.ts";
-import type { PageBoard as Board } from "../../lib/board/page-board.ts";
-import type { BoardDoc, NodeId, SlotName } from "../../lib/board/doc.ts";
+import type { LiveBoard as Board } from "../../lib/live/projects.ts";
+import type { ArtFields, BoardDoc, NodeId, SlotName } from "../../lib/board/doc.ts";
 import { slotFiles } from "../../lib/board/slot-files.ts";
 import { sameSlotName } from "../../lib/board/slots.ts";
 import { messageOf } from "../../lib/engine/core/errors.ts";
@@ -83,7 +83,7 @@ export async function readDestination(send: ExportFrom["send"]): Promise<ExportD
 /** What an export reads: the engine, the document as the export starts, which nodes are painting, and how to reach Laken's server, which is `fetch` in the page. */
 export type ExportFrom = {
   client: Pick<EngineClientApi, "build" | "exportFiles">;
-  doc: BoardDoc;
+  doc: BoardDoc<ArtFields>;
   painting: (id: NodeId) => boolean;
   send: (url: string, init: RequestInit) => Promise<Response>;
 };

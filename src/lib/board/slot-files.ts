@@ -3,7 +3,7 @@
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import type { OutputFile } from "../engine/runtime/outputs.ts";
 import type { BuildState, EngineBuild } from "../engine/runtime/protocol.ts";
-import type { BoardDoc, NodeId, Slot } from "./doc.ts";
+import type { ArtFields, BoardDoc, NodeId, Slot } from "./doc.ts";
 import { findSlot, sameSlotName, slotArt } from "./slots.ts";
 
 export interface SlotFiles {
@@ -24,7 +24,7 @@ export function exportedNames(build: EngineBuild | BuildState): Array<string> {
  * The game files of the slots named, or of every slot. Each slot's files are named after the
  * slot, and the later of two slots that would write one path, case ignored, writes nothing.
  */
-export async function slotFiles(client: Pick<EngineClientApi, "build" | "exportFiles">, doc: BoardDoc, painting: (id: NodeId) => boolean, names?: ReadonlyArray<string>): Promise<SlotFiles> {
+export async function slotFiles(client: Pick<EngineClientApi, "build" | "exportFiles">, doc: BoardDoc<ArtFields>, painting: (id: NodeId) => boolean, names?: ReadonlyArray<string>): Promise<SlotFiles> {
   const out: SlotFiles = { files: [], lines: [], skipped: [] };
   for (const name of new Set(names?.filter((n) => !findSlot(doc, n)))) { out.skipped.push({ slot: name, why: "is not in Assets" }); }
   const chosen = names === undefined ? doc.slots : doc.slots.filter((slot) => names.some((name) => sameSlotName(name, slot.name)));

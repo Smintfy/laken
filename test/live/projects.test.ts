@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { encodeKept } from "../../src/lib/board/clip.ts";
 import { decodeProject, encodeProject } from "../../src/lib/board/project-file.ts";
 import { newProjectId } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
 import { adopt } from "../../src/lib/live/adopt.ts";
 import type { KeptProjects } from "../../src/lib/live/adopt.ts";
-import { ask } from "../../src/lib/live/client.ts";
+import { lastPrompt } from "../../src/lib/board/status.ts";
+import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
-import { direct, when, world } from "./world.ts";
+import { converged, direct, ready, when, world } from "./world.ts";
 
 const client = inProcessClient().client;
 const titles = (snapshot: LiveProjectsSnapshot) => (snapshot.status === "open" ? snapshot.projects.map((p) => p.title) : []);
@@ -99,5 +101,34 @@ test("a browser's projects move to the host under their ids, an empty one never 
   assert.equal(await adopt(link, browser), 0, "a second tab moves nothing");
   await ask(link, { kind: "remove", project: garden });
   assert.equal(await adopt(link, browser), 0, "a project removed on the host does not come back");
+  await host.close();
+});
+
+test("nodes copied in one project paste whole into another, conversation included, even once deleted; a copy the host no longer has is refused", async () => {
+  const { host, project, room, engine } = await world();
+  const link = direct(host);
+  const tab = new LiveStore(link, "a", project);
+  await ready(tab);
+  const [made] = new LiveRuns(tab).prompt(null, { text: "a slime" });
+  await converged(room, engine, [tab]);
+  const original = room.board.store.getSnapshot().doc.nodes[made];
+  const text = tab.copy([made]);
+  tab.remove([made]);
+  await tab.settled();
+  assert.deepEqual(Object.keys(room.board.store.getSnapshot().doc.nodes), []);
+
+  const { id: garden } = await ask(link, { kind: "create" });
+  const there = new LiveStore(link, "b", garden);
+  await ready(there);
+  const [copy] = there.paste(text) ?? [];
+  await there.settled();
+  const node = (await host.room(garden)).board.store.getSnapshot().doc.nodes[copy];
+  assert.equal(node?.kind === "art" && lastPrompt(node.data.turn), "a slime");
+  assert.deepEqual(node?.kind === "art" && node.data.turn, original?.kind === "art" && original.data.turn, "the whole turn, as it was before the delete");
+
+  there.paste(encodeKept({ clip: crypto.randomUUID(), ids: [made] }));
+  await there.settled();
+  assert.deepEqual(there.refusals(), ["The copied nodes are gone. Copy them again."]);
+  await Promise.all([tab.close(), there.close()]);
   await host.close();
 });

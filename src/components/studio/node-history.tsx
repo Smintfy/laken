@@ -1,8 +1,6 @@
 "use client";
 
-import { useChat } from "@ai-sdk/react";
-
-import { useBoardSnapshot, useRuns } from "@/components/board/use-board";
+import { useBoardSnapshot, useRuns, useTurn } from "@/components/board/use-board";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -16,7 +14,6 @@ import { promptModel } from "@/lib/agent/messages";
 import { MODELS } from "@/lib/agent/models";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import type { NodeId } from "@/lib/board/doc";
-import type { Run } from "@/lib/board/runs";
 import { cn } from "@/lib/utils";
 import { ChatMessage } from "./chat-message";
 
@@ -58,31 +55,18 @@ function Messages({ messages, reading, working, className }: MessagesProps) {
   );
 }
 
-function LiveTurn({ run, className }: { run: Run; className?: string }) {
-  const { messages, status } = useChat({ chat: run.chat });
-  return (
-    <Messages
-      messages={messages.slice(run.turnStart)}
-      reading={status === "submitted"}
-      working={run.state.status === "working"}
-      className={className}
-    />
-  );
-}
-
 /** The turn that made a node: its prompt and Claude's reply, live while Claude works on it. `className` sizes and pads the history's box. */
 export function NodeHistory({ id, className }: { id: NodeId; className?: string }) {
-  const run = useRuns().get(id);
+  const working = useRuns().get(id)?.state.status === "working";
   const node = useBoardSnapshot().doc.nodes[id];
-  const turn = node?.kind === "art" ? node.data.turn : [];
+  const { messages, reading } = useTurn(id);
 
-  if (run) { return <LiveTurn run={run} className={className} />; }
-  if (turn.length === 0) {
+  if (!working && messages.length === 0 && (node?.kind !== "art" || node.data.digest.messages === 0)) {
     return (
       <p className={cn("text-sm text-muted-foreground", className)} data-testid="history-empty">
         No history. A prompt makes a new node from this one.
       </p>
     );
   }
-  return <Messages messages={turn} reading={false} working={false} className={className} />;
+  return <Messages messages={messages} reading={reading} working={working} className={className} />;
 }
