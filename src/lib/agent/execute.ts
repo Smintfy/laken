@@ -98,6 +98,42 @@ async function applyAndReport(host: StudioHost, source: string, view: Array<stri
   return { report: [text, ...shown.notes].join("\n"), assets, errors, previews: shown.previews };
 }
 
+/** One exact replacement in a file. */
+export type Edit = { old_string: string; new_string: string; replace_all?: boolean };
+
+/** What one edit makes of a file: the file edited, or why the edit does not apply. */
+export type Edited =
+  | { kind: "edited"; source: string }
+  | { kind: "empty" }
+  | { kind: "unchanged" }
+  | { kind: "absent" }
+  | { kind: "repeated"; count: number };
+export type EditMiss = Exclude<Edited, { kind: "edited" }>;
+
+/** `edit` applied to `source`. old_string must occur once, or any number of times with replace_all; new_string is taken literally. */
+export function applyEdit(source: string, { old_string, new_string, replace_all }: Edit): Edited {
+  if (old_string === "") { return { kind: "empty" }; }
+  if (old_string === new_string) { return { kind: "unchanged" }; }
+  const count = source.split(old_string).length - 1;
+  if (count === 0) { return { kind: "absent" }; }
+  if (count > 1 && !replace_all) { return { kind: "repeated", count }; }
+  return { kind: "edited", source: replace_all ? source.split(old_string).join(new_string) : source.replace(old_string, () => new_string) };
+}
+
+/** Why an edit_art call does not apply, as Claude reads it. */
+function editArtMiss(miss: EditMiss, file: string): string {
+  switch (miss.kind) {
+    case "empty":
+      return "old_string is empty. Give the exact text to replace, or use write_art to replace the whole file.";
+    case "unchanged":
+      return "old_string and new_string are the same, so nothing would change.";
+    case "absent":
+      return `old_string was not found in ${file}. Call read_art and copy the text exactly, including spaces and line breaks.`;
+    case "repeated":
+      return `old_string occurs ${miss.count} times in ${file}. Add surrounding text to make it unique, or set replace_all.`;
+  }
+}
+
 /** The file with each line prefixed by its number and a tab, as Claude reads it. */
 export function numbered(source: string, file: string): string {
   if (source === "") { return `(${file} is empty)`; }
@@ -110,15 +146,10 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
     case "write_art":
       return { ok: true, toolName: call.toolName, output: await applyAndReport(host, call.input.source, call.input.view) };
     case "edit_art": {
-      const { old_string, new_string, replace_all, view } = call.input;
-      const source = host.getSource();
-      if (old_string === "") { return fail("old_string is empty. Give the exact text to replace, or use write_art to replace the whole file."); }
-      if (old_string === new_string) { return fail("old_string and new_string are the same, so nothing would change."); }
-      const count = source.split(old_string).length - 1;
-      if (count === 0) { return fail(`old_string was not found in ${host.file}. Call read_art and copy the text exactly, including spaces and line breaks.`); }
-      if (count > 1 && !replace_all) { return fail(`old_string occurs ${count} times in ${host.file}. Add surrounding text to make it unique, or set replace_all.`); }
-      const next = replace_all ? source.split(old_string).join(new_string) : source.replace(old_string, () => new_string);
-      return { ok: true, toolName: call.toolName, output: await applyAndReport(host, next, view) };
+      const { view, ...edit } = call.input;
+      const edited = applyEdit(host.getSource(), edit);
+      if (edited.kind !== "edited") { return fail(editArtMiss(edited, host.file)); }
+      return { ok: true, toolName: call.toolName, output: await applyAndReport(host, edited.source, view) };
     }
     case "view_assets":
       return { ok: true, toolName: call.toolName, output: await previewAssets(host, call.input.names) };
