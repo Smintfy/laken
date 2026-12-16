@@ -52,16 +52,30 @@ function eachCall(node: unknown, visit: (call: CallExpression) => void): void {
 
 /** The literal value of a pal() entry that sets `key`, or whose color is `key` when it is "#rrggbb". */
 function setting(p: Property, key: string): Literal | null {
-  if (p.value.type !== "Literal") { return null; }
+  if (p.value.type !== "Literal" || p.computed) { return null; }
   if (key.startsWith("#")) { return typeof p.value.value === "string" && p.value.value.toLowerCase() === key.toLowerCase() ? p.value : null; }
   const name = p.key.type === "Identifier" ? p.key.name : p.key.type === "Literal" ? String(p.key.value) : null;
   return name === key ? p.value : null;
 }
 
+const parsed = (source: string) => parse(source, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true });
+
+/** The DSL functions a retouch() call names. */
+const CALLED = new Set(["retouch", "px", "move", "copy", "flip", "recolor"]);
+
+/** The DSL functions a retouch() call names that the file declares for itself at its top level, where the call would reach them instead. */
+function shadowed(source: string): Array<string> {
+  return parsed(source).body.flatMap((statement) => {
+    if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") { return statement.id ? [statement.id.name] : []; }
+    if (statement.type !== "VariableDeclaration") { return []; }
+    return statement.declarations.flatMap((d) => (d.id.type === "Identifier" ? [d.id.name] : []));
+  }).filter((name) => CALLED.has(name));
+}
+
 /** Where each pal() entry of `source` that sets `key` has its value. */
 function palEntries(source: string, key: string): Array<{ start: number; end: number }> {
   const found: Array<{ start: number; end: number }> = [];
-  eachCall(parse(source, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true }), (call) => {
+  eachCall(parsed(source), (call) => {
     const [object] = call.arguments;
     if (call.callee.type !== "Identifier" || call.callee.name !== "pal" || object?.type !== "ObjectExpression") { return; }
     for (const p of object.properties) {
@@ -103,5 +117,7 @@ export function retouchSource(project: Project, source: string, ops: ReadonlyArr
     }
   }
   if (runs.length === 0) { return { source: text }; }
+  const own = shadowed(text);
+  if (own.length > 0) { return { problem: `the art file declares its own ${own.join(", ")}, which the retouch() calls would run instead of the DSL's. Rename ${own.length === 1 ? "it" : "them"} first, with edits.` }; }
   return { source: `${text.trimEnd()}\n\n${runs.map((run) => retouchCall(run, run.ops)).join("\n")}\n` };
 }

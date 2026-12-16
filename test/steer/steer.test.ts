@@ -660,6 +660,45 @@ test("draw with dry_run writes nothing, and reports the rev the art would have, 
   assert.deepEqual([nodeIds(board), board.node(id)?.data.source, board.node(id)?.data.versions.length], [[id], SLIME, 0]);
 });
 
+test("draw refuses ops that would break the art, such as frames an asset lacks, or a name the file declares for itself", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  const framed = read(await call(board, "draw", { node: id, ops: [{ op: "px", asset: "slime", frames: [1], pixels: [[0, 0, "c"]] }] }));
+  assert.deepEqual(framed, nothing("the ops would break art.js. art.js:4:1: sprite 'slime': retouch 'slime': frames is for animated assets, and 'slime' has one picture. Check them with dry_run."));
+  const OWN = `${SLIME}\nfunction flip(rows) { return rows }`;
+  await call(board, "draw", { node: id, source: OWN });
+  const flipped = read(await call(board, "draw", { node: id, ops: [{ op: "flip", asset: "slime", region: [0, 0, 2, 2], axis: "x" }] }));
+  assert.deepEqual(flipped, nothing("the art file declares its own flip, which the retouch() calls would run instead of the DSL's. Rename it first, with edits."));
+  assert.equal(board.node(id)?.data.source, OWN);
+});
+
+test("draw writes and renames nothing when the user changes the node, or removes it, while the engine works on the edits", async () => {
+  const board = await setup();
+  await call(board, "draw", { title: "a slime", source: SLIME });
+  const [id] = nodeIds(board);
+  const { retouch } = board.client;
+  board.client.retouch = async (...args) => { await type(board, id, TYPED); return retouch(...args); };
+  const typed = read(await call(board, "draw", { node: id, title: "a red slime", ops: DOT }));
+  assert.deepEqual(typed, { error: true, content: [`Nothing was drawn: art ${id} "a slime" changed while its build ran. Call look with source to read it again.`] });
+  assert.deepEqual([board.node(id)?.data.title, board.node(id)?.data.source], ["a slime", TYPED]);
+  board.client.retouch = async (...args) => { board.store.remove([id]); return retouch(...args); };
+  const removed = read(await call(board, "draw", { node: id, ops: DOT }));
+  assert.deepEqual(removed, { error: true, content: [`Node ${id} is not on the board. Call read_board for the nodes it has.`] });
+});
+
+test("read_board does not run a file whose last build loaded nothing, so a file that hung cannot stall it", async () => {
+  const board = await setup();
+  const desk = board.store.addArt({ title: "a desk", source: DESK });
+  await until(() => board.node(desk)?.data.built?.assets === 1);
+  board.store.dispatch({ type: "art/patch", id: desk, patch: { built: { assets: 0, errors: 1 } } });
+  const ran: Array<string> = [];
+  const { definitions } = board.client;
+  board.client.definitions = async (source) => { ran.push(source); return definitions(source); };
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [{ id: desk, kind: "art", title: "a desk", status: "unprompted", parent: null, assets: [], errors: 1 }]);
+  assert.deepEqual(ran, []);
+});
+
 const exported = (result: TabResult) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.data, "base64").subarray(1, 4).toString() === "PNG"]);
 
 test("export builds an art node's files for a game, flat and named after their assets, with a line for each output built", async () => {

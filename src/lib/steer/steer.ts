@@ -222,7 +222,8 @@ function loaded(board: Board): Promise<Board> {
 /** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
 async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, since }: SteerInput<"read_board">): Promise<string> {
   const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
-  const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, await definitionsOf(board, n.id, n.data.source)] as const)));
+  // A file whose last build loaded nothing is not run again to list its assets: one that hung would hang each read.
+  const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, n.data.built?.assets === 0 ? [] : await definitionsOf(board, n.id, n.data.source)] as const)));
   // Read after the definitions: the board may have changed while they loaded.
   const query = { detail, search, selected, branch, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
   const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
@@ -234,6 +235,9 @@ async function boardRead(desk: Desk, board: Board, { detail, search, selected, b
 }
 
 const working = (runs: ReadonlyMap<NodeId, Run>, id: NodeId) => runs.get(id)?.state.status === "working";
+
+/** Most new errors a refused draw lists. */
+const MAX_BROKEN = 3;
 
 /** Where draw puts its art: in place on a node no prompt made, or on a new node it makes from `from`. */
 type Canvas =
@@ -288,11 +292,9 @@ async function drawnSource(board: Board, base: string, { source, edits, ops }: S
   return { source: next };
 }
 
-/** The node draw writes to: the one it changes in place, renamed when a title is given, or a new one, which the board selects. */
+/** The node draw writes to: the one it changes in place, or a new one, which the board selects. */
 function drawOn(store: BoardStore, canvas: Canvas): NodeId {
-  if (canvas.kind === "new") { return store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0]; }
-  if (canvas.title !== undefined) { store.dispatch({ type: "art/patch", id: canvas.node.id, patch: { title: canvas.title } }); }
-  return canvas.node.id;
+  return canvas.kind === "new" ? store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0] : canvas.node.id;
 }
 
 /** Why a rev given with a write does not match the art it names, as a sentence, or null when it does. */
@@ -301,14 +303,18 @@ function stale(node: ArtNode, rev: Rev): string | null {
   return now === rev ? null : `${named(node)} has changed since rev ${rev}: it is ${now} now. Call look with source to read it again, or history for who changed it.`;
 }
 
+/** A write onto a node that was there before it: the art it should still have, and a new title for it. */
+interface InPlace { expected: string; title?: string }
+
 /**
  * Writes `source` as the outside agent's art on `id` once the node has built, so the build report
- * names what changed from the art it had, then shows its main asset or `assets`. Null, and nothing
- * written, when `expected` is given and the node's art changed from it while the build ran.
+ * names what changed from the art it had, then shows its main asset or `assets`. In place, null,
+ * and nothing written or renamed, when the node's art changed from what was expected meanwhile.
  */
-async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, expected?: string): Promise<Content | null> {
+async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, inPlace?: InPlace): Promise<Content | null> {
   const content = await withBuild(board, id, async (studio): Promise<Content | null> => {
-    if (expected !== undefined && studio.host.getSource() !== expected) { return null; }
+    if (inPlace !== undefined && studio.host.getSource() !== inPlace.expected) { return null; }
+    if (inPlace?.title !== undefined) { board.store.dispatch({ type: "art/patch", id, patch: { title: inPlace.title } }); }
     const state = await studio.apply(source, "agent");
     const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
     const names = assets ?? (main ? [main.name] : []);
@@ -317,6 +323,18 @@ async function writeArt(board: Board, id: NodeId, source: string, done: string, 
   });
   await board.store.flush();
   return content;
+}
+
+/** The assets and sheets of a build that failed, with why. */
+const failing = (build: EngineBuild) => (build.status === "loaded" ? [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [{ name: a.name, message: a.result.error.message }])) : []);
+
+/** The errors `source` has that `base` did not, each at its line: what an edit would break. At most `MAX_BROKEN` of them. */
+async function breaks(board: Board, base: string, source: string): Promise<Array<string>> {
+  const [before, after] = await Promise.all([board.client.build(base), board.client.build(source)]);
+  if (after.status === "failed") { return [after.error.message]; }
+  const was = new Set(failing(before).map((f) => f.name));
+  const now = failing(after).filter((f) => !was.has(f.name)).map((f) => f.message);
+  return now.length > MAX_BROKEN ? [...now.slice(0, MAX_BROKEN), `and ${now.length - MAX_BROKEN} more`] : now;
 }
 
 /** Refuses a write whose node's art changed while it waited for the node to build. */
@@ -343,18 +361,26 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const next = await drawnSource(board, base, input);
   if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
   if (input.dry_run === true) { return dryRun(board, canvas, base, next.source, input.assets); }
+  if (input.ops !== undefined) {
+    const broken = await breaks(board, base, next.source);
+    if (broken.length > 0) { return refuse(`Nothing was drawn: the ops would break ${ART_FILE}. ${broken.join("; ")}. Check them with dry_run.`); }
+  }
+  // The edits were made while the engine worked: the nodes they name may be gone since.
+  const gone = missing(store.getSnapshot().doc, [canvas.kind === "in place" ? canvas.node.id : canvas.from?.id].filter((id) => id !== undefined));
+  if (gone) { return gone; }
 
   const id = drawOn(store, canvas);
-  const drawn = named(store.getSnapshot().doc.nodes[id]);
+  const node = store.getSnapshot().doc.nodes[id];
+  const drawn = named(canvas.kind === "in place" && canvas.title !== undefined && node.kind === "art" ? { ...node, data: { ...node.data, title: canvas.title } } : node);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
-  const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? base : undefined);
-  return content === null ? changedMeanwhile("Nothing was drawn", drawn) : { content };
+  const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? { expected: base, title: canvas.title } : undefined);
+  return content === null ? changedMeanwhile("Nothing was drawn", named(node)) : { content };
 }
 
 /** How a build the agent has not written yet went: its counts, and each error at its line. */
 function wouldBuild(build: EngineBuild): Array<string> {
   if (build.status === "failed") { return [`${ART_FILE} would not load: ${build.error.message}`]; }
-  const errors = [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [`error: ${a.result.error.message}`]));
+  const errors = failing(build).map((f) => `error: ${f.message}`);
   return [`${ART_FILE} would build: ${plural(build.assets.length, "asset")}, ${plural(errors.length, "error")}.`, ...errors];
 }
 
@@ -407,7 +433,7 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
   const inPlace = node.data.turn.length === 0;
   const target = inPlace ? id : store.branch(id, node.data.title, 1)[0];
   const done = inPlace ? `Restored ${named(node)} to ${restore} in place.` : `Drew ${named(store.getSnapshot().doc.nodes[target])} from ${named(node)} with its art at ${restore}. A prompt made ${named(node)}, so it was not changed.`;
-  const content = await writeArt(board, target, version.source, done, assets, inPlace ? source : undefined);
+  const content = await writeArt(board, target, version.source, done, assets, inPlace ? { expected: source } : undefined);
   return content === null ? changedMeanwhile("Nothing was restored", named(node)) : { content };
 }
 

@@ -42,6 +42,20 @@ test("retouch with frames changes only those frames of an anim, and of a scene t
   assert.deepEqual([0, 1, 2].map((f) => rows(source, "room", f)), [["1711", "1111"], ["1171", "1c11"], ["8117", "1111"]]);
 });
 
+test("a scene that places a retouched scene shows the retouch on the frames it was made for, even at a finer time step", () => {
+  const source = [
+    `use("pico8")`,
+    `anim("a", { w: 2, h: 1, fps: 8 }, frame(px(0, 0, "7")), frame(px(1, 0, "7")))`,
+    `scene("s", { w: 2, h: 1 }, stamp("a", 0, 0))`,
+    `retouch("s", { frames: [1] }, px(0, 0, "8"))`,
+    `anim("b", { w: 1, h: 1, fps: 10 }, frame(px(0, 0, "7")), frame(px(0, 0, "8")))`,
+    `scene("p", { w: 3, h: 1 }, stamp("s", 0, 0), stamp("b", 2, 0))`,
+  ].join("\n");
+  assert.deepEqual([0, 1].map((f) => rows(source, "s", f)), [["7."], ["87"]]);
+  // p steps every 25ms: s shows its frame 0 until 125ms, its frame 1 from then on.
+  assert.deepEqual([3, 4, 5, 6].map((f) => rows(source, "p", f)[0].slice(0, 2)), ["7.", "7.", "87", "87"]);
+});
+
 test("retouch names an asset the file defines, frames it has, ops and a region of [x, y, w, h], or says where it went wrong", () => {
   assert.equal(failure(art(`retouch("boxx", px(0, 0, "c"))`), "box"), "art.js:7:1: retouch: no asset is named 'boxx' (did you mean 'box'?)");
   assert.equal(failure(art(`retouch("box", { frames: [1] }, px(0, 0, "c"))`), "box"), "art.js:7:1: sprite 'box': retouch 'box': frames is for animated assets, and 'box' has one picture");

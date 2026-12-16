@@ -142,7 +142,9 @@ retouch("walk_se", { frames: [2] }, move([3, 0, 6, 5], 0, 1))
 retouch("desk", px(3, 4, "k"), recolor({ 8: "9" }, [0, 0, 8, 4]))
 ```
 
-Layers, `frame()`, `lighting()` and `glow()` go in the asset itself.
+Layers, `frame()`, `lighting()` and `glow()` go in the asset itself. Retouch changes the finished
+image only. The layer PNGs of `layers: true` keep the pixels its items drew, and its normal map is
+not changed to match.
 
 ## Lighting
 

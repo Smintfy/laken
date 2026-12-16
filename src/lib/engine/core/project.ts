@@ -436,7 +436,7 @@ export class Project implements BuildCtx {
   private frameIndex(name: string, seed: number, t: number): number {
     const tl = t === 0 ? undefined : this.cache.get(seed === 0 ? name : `${name}@${seed}`)?.anim;
     if (!tl) { return 0; }
-    return tl.durations ? frameAt({ ...tl, durations: tl.durations }, t) : Math.round(t / tl.step);
+    return tl.durations ? frameAt({ ...tl, durations: tl.durations }, t) : Math.floor(t / tl.step);
   }
 
   /** Throws at the first retouch() of an asset the file does not define. */
