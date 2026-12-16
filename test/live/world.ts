@@ -16,6 +16,7 @@ import { BOARD_VIEW, FIRST_SIGHT } from "../../src/lib/board/view.ts";
 import { createHost } from "../../src/host/host.ts";
 import type { Host } from "../../src/host/host.ts";
 import { fileProjects } from "../../src/host/projects.ts";
+import type { ProjectFolders } from "../../src/host/projects.ts";
 import type { LiveStore, Link } from "../../src/lib/live/client.ts";
 import { pause, say, writeArt } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -59,11 +60,12 @@ export function model() {
   return { transport, wrote, asked, hold, release };
 }
 
-export async function world({ exportDir, transport }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage> } = {}) {
+/** A host on a fresh folder; `wrap` stands between the host and its folders. */
+export async function world({ exportDir, transport, wrap = (made) => made }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage>; wrap?: (folders: ProjectFolders) => ProjectFolders } = {}) {
   const folders = fileProjects(join(root, `w${worlds++}`));
   const drawer = model();
   const engine = inProcessClient();
-  const host = createHost({ folders, exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
+  const host = createHost({ folders: wrap(folders), exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
   const [{ id: project }] = await host.projects();
   const room = await host.room(project);
   return { host, project, room, drawer, engine, folders };

@@ -11,7 +11,9 @@ import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
-import { converged, direct, ready, when, world } from "./world.ts";
+import { newNodeId } from "../../src/lib/board/doc.ts";
+import { toWire } from "../../src/lib/live/wire.ts";
+import { AGENT, converged, direct, ready, when, world } from "./world.ts";
 
 const client = inProcessClient().client;
 const titles = (snapshot: LiveProjectsSnapshot) => (snapshot.status === "open" ? snapshot.projects.map((p) => p.title) : []);
@@ -130,5 +132,33 @@ test("nodes copied in one project paste whole into another, conversation include
   await there.settled();
   assert.deepEqual(there.refusals(), ["The copied nodes are gone. Copy them again."]);
   await Promise.all([tab.close(), there.close()]);
+  await host.close();
+});
+
+test("a project removed while a tab still edits it stays gone: its ops are refused during the removal and after, and its stream says it is gone", async () => {
+  const going = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  const { host } = await world({ wrap: (folders) => ({ ...folders, remove: async (id) => { going.resolve(); await go.promise; await folders.remove(id); } }) });
+  const link = direct(host);
+  const { id: garden } = await ask(link, { kind: "create" });
+  await host.room(garden);
+  const presence = { view: AGENT.view, sight: AGENT.sight };
+  const edit = (seq: number) => host.fetch(new Request("http://laken.test/ops", { method: "POST", body: toWire({ session: "tab", project: garden, epoch: host.epoch, presence, ops: [{ seq, kind: "addStyle", id: newNodeId() }] }) }));
+
+  const removed = ask(link, { kind: "remove", project: garden });
+  await going.promise;
+  const during = await edit(1);
+  go.resolve();
+  await removed;
+  const later = await edit(2);
+  assert.deepEqual([during.status, later.status], [404, 404]);
+
+  const stream = await host.fetch(new Request(`http://laken.test/stream?project=${garden}`));
+  const reader = stream.body?.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  while (reader && (text.match(/\n\n/g) ?? []).length < 3) { text += (await reader.read()).value ?? ""; }
+  await reader?.cancel();
+  const types = [...text.matchAll(/"type":"(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(types.slice(0, 3), ["hello", "projects", "gone"]);
   await host.close();
 });

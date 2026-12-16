@@ -192,6 +192,11 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         if (!stored.some((p) => p.id === id)) { throw new Error(`project ${id} is not listed`); }
         const board = makeBoard(folders.board(id));
         await loaded(board);
+        if (!stored.some((p) => p.id === id)) {
+          // Removed while it loaded.
+          await board.store.close();
+          throw new Error(`project ${id} is not listed`);
+        }
         const opened = new Room(board, clips);
         open.set(id, opened);
         // A new title, or a run that starts or ends, changes the list.
@@ -205,10 +210,16 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return opening;
   }
 
+  /** The room of project `id` while it is open, else null: a project removed meanwhile is gone. */
+  async function present(id: ProjectId): Promise<Room | null> {
+    const opened = await room(id).catch(() => null);
+    return opened !== null && open.get(id) === opened ? opened : null;
+  }
+
   async function stream(url: URL, signal: AbortSignal): Promise<Response> {
     const project = projectIdSchema.nullable().catch(null).parse(url.searchParams.get("project"));
     const since = url.searchParams.get("epoch") === epoch ? z.coerce.number().int().nullable().catch(null).parse(url.searchParams.get("since")) : null;
-    const opened = project === null ? null : await room(project).catch(() => null);
+    const opened = project === null ? null : await present(project);
     if (closing) { return closed(); }
     const encoder = new TextEncoder();
     let stop: (() => void) | undefined;
@@ -240,7 +251,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const project = projectIdSchema.safeParse(url.searchParams.get("project"));
     const node = nodeIdSchema.safeParse(url.searchParams.get("node"));
     if (!project.success || !node.success) { return refuse("a turn needs a project and a node"); }
-    const opened = await room(project.data).catch(() => null);
+    const opened = await present(project.data);
     if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project.data} is gone`, 404); }
     const encoder = new TextEncoder();
@@ -263,7 +274,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     if (!parsed.success) { return refuse("ops that do not fit"); }
     const { session, project, presence, ops: sent } = parsed.data;
     if (parsed.data.epoch !== epoch) { return json({ epoch } satisfies OpsAnswer, 409); }
-    const opened = await room(project).catch(() => null);
+    const opened = await present(project);
     // Past this point the ops are on the board before close() saves it; refused, they are sent again to the next host.
     if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project} is gone`, 404); }
@@ -325,18 +336,24 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       }
       case "remove": {
         if (projects().length === 1) { return refuse("the only project cannot be removed"); }
+        // Unlisted at once, so no request opens it again while it goes.
+        stored = stored.filter((p) => p.id !== asked.project);
         const opening = rooms.get(asked.project);
         rooms.delete(asked.project);
         open.delete(asked.project);
-        const opened = await opening?.catch(() => null);
-        if (opened) {
-          for (const node of opened.board.runs.getSnapshot().keys()) { opened.board.runs.stop(node); }
-          await opened.board.store.close();
-          opened.tell({ type: "gone" });
-          opened.close();
+        try {
+          const opened = await opening?.catch(() => null);
+          if (opened) {
+            agents.delete(opened);
+            for (const node of opened.board.runs.getSnapshot().keys()) { opened.board.runs.stop(node); }
+            await opened.board.store.close();
+            opened.tell({ type: "gone" });
+            opened.close();
+          }
+          await folders.remove(asked.project);
+        } finally {
+          await reread();
         }
-        await folders.remove(asked.project);
-        await reread();
         return json({ removed: asked.project } satisfies AskAnswers["remove"]);
       }
       case "projects":
@@ -350,12 +367,12 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "destination":
         return json((await destination(exportDir)) satisfies AskAnswers["destination"]);
       case "export": {
-        const opened = await room(asked.project).catch(() => null);
+        const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
       }
       case "file": {
-        const opened = await room(asked.project).catch(() => null);
+        const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json({ text: encodeProject(storedBoard({ doc: opened.board.store.getSnapshot().doc, viewport: asked.viewport })) } satisfies AskAnswers["file"]);
       }
