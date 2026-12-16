@@ -198,14 +198,16 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
     }),
   };
 }
-const { node: nodeSchema, turn: turnSchema, slot: slotSchema } = boardRecords(z.instanceof(Uint8Array), "storage");
+/** The records as a store that keeps bytes reads them. */
+export type BoardRecords = ReturnType<typeof boardRecords>;
+const STORED = boardRecords(z.instanceof(Uint8Array), "storage");
 
 /**
  * The slots from their records, for a board whose nodes are settled: each name once ignoring case,
  * the first kept, in slot-name order. A fill whose node is on the board reads it, so it keeps no
  * copy; a fill whose node is gone without a copy has nothing to give, so its slot is empty again.
  */
-function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot> {
+function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: BoardRecords["slot"]): Array<Slot> {
   const settled = (fill: SlotFill): SlotFill | null => {
     const node = doc.nodes[fill.node];
     if (node === undefined) { return fill.kept && fill; }
@@ -222,17 +224,18 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot>
 }
 
 /**
- * The board from what the four stores held, or null when they hold no board. Records that do
- * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
+ * The board from what the four stores held, read by `records`, or null when they hold nothing
+ * a board keeps (a turn is kept only with its node).
+ * Records that do not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
  * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
  */
-export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }): StoredBoard | null {
-  if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
+export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }, records: BoardRecords = STORED): StoredBoard | null {
+  if (raw.meta === undefined && raw.nodes.length === 0 && raw.slots.length === 0) { return null; }
   const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? { title: DEFAULT_BOARD_TITLE, edges: [], viewport: null, exportFolder: "" };
   const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
-    const parsed = turnSchema.safeParse(record);
+    const parsed = records.turn.safeParse(record);
     if (!parsed.success) { continue; }
     const { id, turn, inherited, versions } = parsed.data;
     // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- checking parts against today's tool schemas would drop a node's history whenever a tool changes; the chat route validates every message before Claude sees it
@@ -241,7 +244,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
 
   let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title };
   for (const record of raw.nodes) {
-    const parsed = nodeSchema.safeParse(record);
+    const parsed = records.node.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
     const stored = parsed.data;
     const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [], versions: [] }) } } : stored;
@@ -264,7 +267,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   // The slots first, so a slot whose node goes with its lineage keeps a copy of its art.
-  doc = { ...doc, edges, slots: parseSlots(raw.slots, doc) };
+  doc = { ...doc, edges, slots: parseSlots(raw.slots, doc, records.slot) };
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, viewport: meta.viewport };

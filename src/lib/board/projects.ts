@@ -90,7 +90,7 @@ export function freeTitle(title: string, taken: ReadonlyArray<string>): string {
 }
 
 /** `projects` in list order: by title, with numbers in their order and case and accents ignored, then by id. */
-function listOrder(projects: Array<ProjectEntry>): Array<ProjectEntry> {
+export function listOrder(projects: Array<ProjectEntry>): Array<ProjectEntry> {
   return projects.toSorted((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) || a.id.localeCompare(b.id));
 }
 
