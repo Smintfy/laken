@@ -135,9 +135,9 @@ function editArtMiss(miss: EditMiss, file: string): string {
 }
 
 /** The file with each line prefixed by its number and a tab, as Claude reads it. */
-export function numbered(source: string, file: string): string {
+export function numbered(source: string, file: string, first = 1, last = Infinity): string {
   if (source === "") { return `(${file} is empty)`; }
-  return source.split("\n").map((line, i) => `${String(i + 1).padStart(4)}\t${line}`).join("\n");
+  return source.split("\n").slice(first - 1, last).map((line, i) => `${String(first + i).padStart(4)}\t${line}`).join("\n");
 }
 
 async function run(call: StudioToolCall, host: StudioHost, references: References): Promise<ToolOutcome> {

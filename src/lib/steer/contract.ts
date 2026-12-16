@@ -94,7 +94,7 @@ export const STEER_TOOLS = {
       "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
       "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
       "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
-      `caption saying what it shows. With source, also ${ART_FILE} with line numbers. For a style node: its title and text. With ` +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. With ` +
       "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
@@ -115,7 +115,14 @@ export const STEER_TOOLS = {
       region: region.optional().describe("Only this rectangle of each asset, [x, y, w, h] in art pixels. An image zooms in on it and the rulers keep the asset's own x and y."),
       rulers: z.boolean().optional().describe("Number the art pixels along each image's top and left. True when left out."),
       onion: z.boolean().optional().describe("Show each frame over a faint red ghost of the frame before it, to see what moved."),
-      source: z.boolean().optional().describe(`Also give ${ART_FILE} with line numbers.`),
+      source: z.union([
+        z.boolean(),
+        z.object({ lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]) }),
+        z.object({ assets: z.array(z.string().min(1)).min(1).max(MAX_LOOK_ASSETS) }),
+      ]).optional().describe(
+        `Also give ${ART_FILE} with line numbers: true for all of it, {lines: [first, last]} for those lines, or {assets: [names]} ` +
+        "for the statements that define those assets.",
+      ),
     }),
     annotations: { readOnlyHint: true },
   },

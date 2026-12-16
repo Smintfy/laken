@@ -258,6 +258,8 @@ export interface Definition {
   /** Named with a leading "_": usable by other assets, not exported. */
   part: boolean;
   loc?: string;
+  /** The first and last line of the top-level statement that defines it: a loop or function that makes several assets is one statement. */
+  lines?: [first: number, last: number];
 }
 
 export interface ExportFile {

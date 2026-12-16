@@ -9,6 +9,7 @@ import type { Box, Difference, Pictures } from "../core/inspect.ts";
 import { Img } from "../core/image.ts";
 import { changes, previewScale, renderTiles } from "../core/render.ts";
 import type { Point, Tile } from "../core/render.ts";
+import { parse } from "acorn";
 import { loadSource } from "./load.ts";
 import { encodePng } from "./png.ts";
 import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
@@ -51,11 +52,12 @@ export class Engine implements EngineApi {
   definitions(source: string): Array<Definition> {
     // Loading runs the file's definitions only; nothing draws until an asset is built.
     const project = loadSource(source, this.file, { console: { log() {}, info() {}, warn() {}, error() {}, debug() {} } });
+    const span = statementLines(source);
     const assets = project.order.map((name): Definition => {
       const def = project.assetDef(name);
-      return { name, kind: def.kind, part: name.startsWith("_"), loc: def.loc };
+      return { name, kind: def.kind, part: name.startsWith("_"), loc: def.loc, ...span(def.loc) };
     });
-    return [...assets, ...project.sheets.map((s): Definition => ({ name: s.name, kind: "sheet", part: false, loc: s.loc }))];
+    return [...assets, ...project.sheets.map((s): Definition => ({ name: s.name, kind: "sheet", part: false, loc: s.loc, ...span(s.loc) }))];
   }
 
   asset(source: string, name: string, full: boolean) {
@@ -163,6 +165,17 @@ export class Engine implements EngineApi {
   exportFiles(source: string, only?: Array<string>, rename?: ReadonlyMap<string, string>) {
     return this.session(source).exportFiles(only, rename);
   }
+}
+
+/** For a location in `source` ("art.js:12:3"), the lines of the top-level statement around it. */
+function statementLines(source: string): (loc: string | undefined) => { lines?: [number, number] } {
+  // The file has just loaded, so it parses; a statement's lines are 1-based, as locations are.
+  const body = parse(source, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true, locations: true }).body;
+  return (loc) => {
+    const line = Number(/:(\d+):\d+$/.exec(loc ?? "")?.[1]);
+    const statement = body.find((s) => s.loc && s.loc.start.line <= line && line <= s.loc.end.line);
+    return statement?.loc ? { lines: [statement.loc.start.line, statement.loc.end.line] } : {};
+  };
 }
 
 /** A side's size, and its frame count when its frames are compared one by one. */

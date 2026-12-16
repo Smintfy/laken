@@ -185,6 +185,33 @@ test("look with source gives the art file with line numbers, and a style's title
   });
 });
 
+const ROOMS = [
+  `use("pico8")`,
+  `sprite("floor", "11\\n11")`,
+  `for (const d of ["ne", "sw"]) {`,
+  `  sprite("wall_" + d, "22")`,
+  `}`,
+  `sprite("door", "4")`,
+].join("\n");
+
+test("look gives the lines asked for, or the statements that define the assets named, once for assets one statement makes", async () => {
+  const board = await setup();
+  const rooms = board.store.addArt({ title: "rooms", source: ROOMS });
+  const source = async (want: object) => read(await call(board, "look", { nodes: [rooms], as: "stats", assets: ["door"], source: want })).content.at(-1);
+  assert.equal(await source({ lines: [2, 3] }), `art.js, lines 2 to 3 of 6:\n   2\tsprite("floor", "11\\n11")\n   3\tfor (const d of ["ne", "sw"]) {`);
+  assert.equal(await source({ lines: [5, 99] }), `art.js, lines 5 to 6 of 6:\n   5\t}\n   6\tsprite("door", "4")`);
+  assert.equal(await source({ lines: [9, 12] }), "art.js has 6 lines, so it has no line 9.");
+  assert.equal(await source({ assets: ["door", "wall_sw", "wall_ne", "nope"] }), [
+    `art.js, lines 3 to 5 of 6, defining wall_sw, wall_ne:`,
+    `   3\tfor (const d of ["ne", "sw"]) {`,
+    `   4\t  sprite("wall_" + d, "22")`,
+    `   5\t}`,
+    `art.js, lines 6 to 6 of 6, defining door:`,
+    `   6\tsprite("door", "4")`,
+    `Not defined in art.js: nope.`,
+  ].join("\n"));
+});
+
 const WALK = `use("pico8")\nanim("walk", { w: 2, h: 2, fps: 10 }, px(0, 1, "8"), frame(), frame(px(1, 0, "7")), frame())\nsprite("idle", "8.\\n.8")`;
 
 test("look as stats gives one JSON line per asset, with its colors by key and each frame's change", async () => {

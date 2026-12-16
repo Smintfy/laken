@@ -40,7 +40,7 @@ interface Want {
   assets?: ReadonlyArray<string>;
   as: "image" | "text" | "stats";
   view: ViewOptions;
-  source: boolean;
+  source: NonNullable<SteerInput<"look">["source"]>;
 }
 
 /** How prompt and draw show their art: as look does when asked for nothing. */
@@ -119,11 +119,31 @@ async function artReport(board: Board, node: ArtNode, want: Want, label: string 
       blocks: [
         text([header, `rev ${revOf(source)}`, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
         ...shown.blocks,
-        ...(want.source ? [text([`${ART_FILE}:`, numbered(source, ART_FILE)])] : []),
+        ...(want.source === false ? [] : [text(await sourceLines(board, node.id, source, want.source))]),
       ],
       parts: shown.parts,
     };
   });
+}
+
+/** The part of `source` look was asked for, with line numbers: all of it, a range of lines, or the statements that define some assets. */
+async function sourceLines(board: Board, id: NodeId, source: string, want: Exclude<Want["source"], false>): Promise<Array<string>> {
+  if (want === true) { return [`${ART_FILE}:`, numbered(source, ART_FILE)]; }
+  const total = source.split("\n").length;
+  const span = (first: number, last: number, what: string) => [`${ART_FILE}, lines ${first} to ${last} of ${total}${what}:`, numbered(source, ART_FILE, first, last)];
+  if ("lines" in want) {
+    const first = Math.min(...want.lines), last = Math.min(total, Math.max(...want.lines));
+    return first > total ? [`${ART_FILE} has ${total} lines, so it has no line ${first}.`] : span(first, last, "");
+  }
+  const definitions = await definitionsOf(board, id, source);
+  const found = want.assets.flatMap((name) => { const lines = definitions.find((d) => d.name === name)?.lines; return lines ? [{ name, lines }] : []; });
+  const unknown = want.assets.filter((name) => !found.some((f) => f.name === name));
+  // Assets one statement defines (a loop over directions) share its lines, shown once.
+  const spans = Map.groupBy(found.toSorted((a, b) => a.lines[0] - b.lines[0]), (f) => f.lines.join("-"));
+  return [
+    ...[...spans.values()].flatMap((of) => span(of[0].lines[0], of[0].lines[1], `, defining ${of.map((f) => f.name).join(", ")}`)),
+    ...(unknown.length > 0 ? [`Not defined in ${ART_FILE}: ${unknown.join(", ")}.`] : []),
+  ];
 }
 
 /** What a report shows, and the parts a sheet still has to show. */
