@@ -219,5 +219,5 @@ what it contains (capped at 60s), sampled at their common step. Keep durations o
 `duration` + `meta.frameTags`, Aseprite style: Phaser, Godot, ... read it) and `anims/<name>.gif`.
 Animated sprites and scenes get `<name>.gif` next to their PNG (which shows frame 0). Sheets
 expand anims into `name_0`, `name_1`, ... with durations and tags. view_assets shows an anim's
-frames side by side and ascii_asset prints every frame. The canvas loops animated assets after
-the painting replay ends ("Animate" toggle).
+frames side by side and ascii_asset prints every frame. The canvas loops animated assets, and the
+user can pause and step through the frames.
