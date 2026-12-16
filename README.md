@@ -30,6 +30,8 @@ Claude Code can steer the board in your browser through an MCP server that Laken
 
 The agent can read the board, send prompts from a node as you do at the composer, look at the previews and source of art nodes (zoomed into a region, or as rows of palette keys), write styles, duplicate and remove nodes, and select or open nodes for you. It works on the project open in the tab, and can open another of your projects. A prompt goes to Claude Opus unless the agent names another model from the composer's menu. Each prompt spends your credits with that model's provider (Anthropic or OpenRouter), as a prompt you send does.
 
+The agent draws through Laken's model. Ask it to draw by hand ("draw it yourself"), and it writes the art file itself with `draw`. Each piece it starts is a node of its own, made from an art node, a style or nothing, and it keeps fixing that node in place until the piece is done. It never changes a node a prompt made. To change one, it draws a new node from it.
+
 When several Laken tabs are open, only one is steered: the one you focused last.
 
 The steered tab sends its answers to the server under its other loopback name. A page on `localhost` sends them to `127.0.0.1`, and a page on `127.0.0.1` sends them to `localhost`. A browser opens at most six connections to one name, and running prompts can hold all six on the page's own name. If the other name does not reach Laken, the tab uses the page's own name.
