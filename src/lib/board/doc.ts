@@ -120,13 +120,13 @@ interface NodeOf<K extends string, D> {
 }
 
 /** One version of a piece of art. A prompt makes a new one from its `base`. */
-export type ArtNode = NodeOf<"art", ArtData>;
+export type ArtNode<A = ArtData> = NodeOf<"art", A>;
 
 /** A look to draw in. A prompt sent from it makes a new piece that follows it. */
 export type StyleNode = NodeOf<"style", StyleData>;
 
-/** Grows by one member per node kind. */
-export type BoardNode = ArtNode | StyleNode;
+/** Grows by one member per node kind. `A` is what an art node holds: all of ArtData, or less where a reader needs less. */
+export type BoardNode<A = ArtData> = ArtNode<A> | StyleNode;
 
 export type NodeKind = BoardNode["kind"];
 
@@ -185,9 +185,9 @@ export interface Slot {
   fill: SlotFill | null;
 }
 
-export interface BoardDoc {
+export interface BoardDoc<A = ArtData> {
   title: string;
-  nodes: Readonly<Record<NodeId, BoardNode>>;
+  nodes: Readonly<Record<NodeId, BoardNode<A>>>;
   edges: ReadonlyArray<Edge>;
   /** The Assets panel, in slot-name order (numeric, case and accents ignored, then by code unit), each name once ignoring case. */
   slots: ReadonlyArray<Slot>;

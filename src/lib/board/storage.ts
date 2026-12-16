@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
+import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
@@ -69,27 +70,27 @@ export function storedNode(node: BoardNode): StoredNode {
   }
 }
 
-/** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
+/** What to write to go from `saved` to `next`: the records diffDocs finds changed, whole. Null when nothing changed. */
 export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | null {
+  const delta = diffDocs(saved.doc, next.doc);
+  const moved = saved.viewport !== next.viewport;
+  if (delta === null && !moved) { return null; }
   const { title, edges, exportFolder } = next.doc;
-  const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.viewport !== next.viewport || saved.doc.exportFolder !== exportFolder
+  const meta = moved || delta?.title !== undefined || delta?.exportFolder !== undefined || delta?.edges !== undefined
     ? { title, edges, viewport: next.viewport, exportFolder }
     : undefined;
-  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [], slots: [], unslot: [] };
-  for (const node of Object.values(next.doc.nodes)) {
-    const before = saved.doc.nodes[node.id];
-    if (before === node) { continue; }
+  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [...(delta?.removed ?? [])], slots: [...(delta?.slots ?? [])], unslot: [...(delta?.unslot ?? [])] };
+  const said = (node: BoardNode) => node.kind === "art" && writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
+  for (const node of delta?.added ?? []) {
     writes.nodes.push(storedNode(node));
-    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn || before.data.inherited !== node.data.inherited || before.data.versions !== node.data.versions)) {
-      writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
-    }
+    said(node);
   }
-  for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
-  const before = new Map(saved.doc.slots.map((slot) => [slot.name, slot]));
-  for (const slot of next.doc.slots) { if (before.get(slot.name) !== slot) { writes.slots.push(slot); } }
-  const kept = new Set(next.doc.slots.map((slot) => slot.name));
-  for (const { name } of saved.doc.slots) { if (!kept.has(name)) { writes.unslot.push(name); } }
-  return meta || writes.nodes.length || writes.remove.length || writes.slots.length || writes.unslot.length ? writes : null;
+  for (const patch of delta?.patched ?? []) {
+    const node = next.doc.nodes[patch.id];
+    writes.nodes.push(storedNode(node));
+    if (patch.kind === "art" && patch.data && ("turn" in patch.data || "inherited" in patch.data || "versions" in patch.data)) { said(node); }
+  }
+  return writes;
 }
 
 /** Everything to write to store `board` from nothing. */
