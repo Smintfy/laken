@@ -73,11 +73,22 @@ async function importProject(file: File) {
   }
 }
 
+/** Asks for a project file to import. The input is no element of the menu's, so the import goes on whatever the page shows by the time a file is picked. */
+function pickProjectFile() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.addEventListener("change", () => {
+    const picked = input.files?.[0];
+    if (picked) { void importProject(picked); }
+  });
+  input.click();
+}
+
 /** The open project's title, renamed in place, with the menu of every project at its end. It reads as text until hovered or focused. */
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
   const input = useRef<HTMLInputElement>(null);
-  const file = useRef<HTMLInputElement>(null);
   // Rename closes the menu into the title, so the menu sends focus nowhere when it is gone.
   const renaming = useRef(false);
   const [deleting, setDeleting] = useState(false);
@@ -146,9 +157,9 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
                 </DropdownMenuItem>
                 <DropdownMenuItem data-testid="project-export" onClick={exportProject}>
                   <Download />
-                  Export project…
+                  Export project
                 </DropdownMenuItem>
-                <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={() => file.current?.click()}>
+                <DropdownMenuItem data-testid="project-import" disabled={storage === "unreadable"} onClick={pickProjectFile}>
                   <Upload />
                   Import project…
                 </DropdownMenuItem>
@@ -183,19 +194,6 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           </DropdownMenu>
         </InputGroupAddon>
       </InputGroup>
-      {/* Outside the menu, which is gone by the time a file is picked. */}
-      <input
-        ref={file}
-        type="file"
-        accept=".json,application/json"
-        hidden
-        data-testid="project-import-input"
-        onChange={(event) => {
-          const picked = event.target.files?.[0];
-          event.target.value = "";
-          if (picked) { void importProject(picked); }
-        }}
-      />
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
