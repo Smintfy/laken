@@ -44,6 +44,26 @@ test("fit keeps the image clear of the controls floating over the bottom of the 
   assert.deepEqual([geo.level, geo.origin.y + art.height * geo.zoom <= 800 - 300], [2, true]);
 });
 
+test("controls taller than the stage leave the fitted image below the islands", () => {
+  const geo = geometry(at("fit"), stageAt(1, 2000), art);
+  assert.deepEqual([geo.level, geo.origin.y >= 96], [1, true]);
+});
+
+test("a zoomed image stays put when the floating controls change height", () => {
+  const view = at(4, { x: 12, y: -30 });
+  assert.deepEqual(geometry(view, stageAt(1.5, 300), art), geometry(view, stageAt(1.5, 120), art));
+});
+
+test("panning or zooming from fit starts where the fitted image is, with controls floating over the stage", () => {
+  const stage = stageAt(1, 300);
+  const fitted = geometry(at("fit"), stage, art);
+  const panned = viewReducer(at("fit"), { type: "pan", target: "a", delta: { x: 12, y: -5 }, stage, art });
+  assert.deepEqual(geometry(panned, stage, art).origin, { x: fitted.origin.x + 12, y: fitted.origin.y - 5 });
+  const anchor = { x: fitted.origin.x + 100.5 * fitted.zoom, y: fitted.origin.y + 40.5 * fitted.zoom };
+  const zoomed = viewReducer(at("fit"), { type: "zoom", target: "a", direction: 1, anchor, stage, art });
+  assert.deepEqual(cellAt(geometry(zoomed, stage, art), art, anchor), { x: 100, y: 40 });
+});
+
 test("zooming keeps the art pixel under the pointer in place", () => {
   const stage = stageAt(1.5);
   const before = geometry(at(2), stage, art);
