@@ -5,6 +5,7 @@ import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { nextPageTitle, onPage, pageToShow } from "../../src/lib/board/pages.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
+import { nodeContext } from "../../src/lib/steer/outline.ts";
 import { art, baseEdge, board, id, style } from "./support.ts";
 
 const UI = toPageId("ui"), NPCS = toPageId("npcs");
@@ -65,4 +66,14 @@ test("undoing a move to another page stays on the page the user is on when it wa
   assert.equal(pageToShow(moved, doc, FIRST_PAGE_ID), FIRST_PAGE_ID);
   assert.equal(pageToShow(moved, doc, NPCS), NPCS);
   assert.equal(pageToShow(moved, doc, UI), FIRST_PAGE_ID);
+});
+
+test("copied context names each node's page once the board has several, and leaves pages out while it has one", () => {
+  const project = { id: "p1", title: "Game" };
+  assert.equal(nodeContext(doc, project, [id("kid"), id("menu")]), [
+    'Laken project "Game" p1:',
+    'art kid "kid" on page "Page 1" at (0, 0), made from root.',
+    'art menu "menu" on page "UI" at (0, 0).',
+  ].join("\n"));
+  assert.equal(nodeContext(board([art("root")]), project, [id("root")]), 'Laken project "Game" p1:\nart root "root" at (0, 0).');
 });

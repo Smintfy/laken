@@ -1,7 +1,7 @@
 "use client";
 
 import { NodeToolbar, Position } from "@xyflow/react";
-import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Files, Maximize2, MessageSquareText, Trash2 } from "lucide-react";
+import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Files, Maximize2, MessageSquareText, MoveRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Island } from "@/components/island";
@@ -12,10 +12,15 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { PageId } from "@/lib/board/doc";
+import { findPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/store";
-import { nodeContext, promptText } from "@/lib/steer/outline";
+import { nodeContext, plural, promptText } from "@/lib/steer/outline";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
@@ -34,12 +39,12 @@ export const TOOLBAR_ROOM = 28 + 2 * 4 + OFFSET;
  * What can be done with the selected nodes, over all of them. Only one art node opens and goes into
  * the Assets panel, and only several are tidied up. The rest waits in the menu: copy the nodes to
  * paste in any project, copy the prompt of one art node, copy a short note that names the selection
- * for an outside agent, and delete. Delete does not ask: undo brings the nodes back. It has to be
- * rendered inside React Flow.
+ * for an outside agent, move the nodes to another page, and delete. Delete does not ask: undo brings
+ * the nodes back. It has to be rendered inside React Flow.
  */
 export function SelectionToolbar() {
   const { store } = getBoard();
-  const { doc, view } = useBoardSnapshot();
+  const { doc, view, page } = useBoardSnapshot();
   const projects = useProjects();
   if (view.mode !== "board" || view.selected.length === 0) { return null; }
   const { selected } = view;
@@ -48,6 +53,13 @@ export function SelectionToolbar() {
   const art = node?.kind === "art" ? node : null;
   const prompt = art ? promptText(art) : null;
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
+
+  /** Moves the selection to page `to`, or a new page, which stays closed: a toast offers to go there. */
+  function moveTo(to: PageId | null) {
+    const moved = store.moveToPage(selected, to);
+    const title = findPage(store.getSnapshot().doc, moved.page)?.title ?? "";
+    toast.success(`Moved ${plural(moved.moved.length, "node")} to ${title}`, { action: { label: "Go to page", onClick: () => store.show(moved.moved) } });
+  }
 
   return (
     <NodeToolbar nodeId={[...selected]} isVisible position={Position.Top} offset={OFFSET}>
@@ -95,6 +107,24 @@ export function SelectionToolbar() {
               <ClipboardCopy />
               Copy context
             </DropdownMenuItem>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger data-testid="node-move">
+                <MoveRight />
+                Move to page
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-44">
+                {doc.pages.filter((p) => p.id !== page).map((p) => (
+                  <DropdownMenuItem key={p.id} data-testid="node-move-page" onClick={() => moveTo(p.id)}>
+                    <span className="min-w-0 flex-1 truncate">{p.title}</span>
+                  </DropdownMenuItem>
+                ))}
+                {doc.pages.length > 1 && <DropdownMenuSeparator />}
+                <DropdownMenuItem data-testid="node-move-new" onClick={() => moveTo(null)}>
+                  <Plus />
+                  New page
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" data-testid="node-delete" onClick={() => store.remove(selected)}>
               <Trash2 />

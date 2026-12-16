@@ -2,6 +2,7 @@
 // the board's snapshot, its runs and what each node's art file defines.
 import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
+import { findPage } from "../board/pages.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
@@ -61,7 +62,8 @@ function clip(text: string, max: number): string {
 
 /**
  * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
- * then one short line per node with its kind, id, title, place on the board and the node it was made from.
+ * then one short line per node with its kind, id, title, page when there are several, place on the
+ * board and the node it was made from.
  */
 export function nodeContext(doc: BoardDoc, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
@@ -69,7 +71,8 @@ export function nodeContext(doc: BoardDoc, project: { id: string; title: string 
     if (!node) { return []; }
     const base = baseOf(doc, id);
     const { x, y } = node.position;
-    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))} at (${Math.round(x)}, ${Math.round(y)})${base ? `, made from ${base}` : ""}.`];
+    const page = doc.pages.length > 1 ? ` on page ${JSON.stringify(findPage(doc, node.page)?.title)}` : "";
+    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))}${page} at (${Math.round(x)}, ${Math.round(y)})${base ? `, made from ${base}` : ""}.`];
   });
   return [`Laken project ${JSON.stringify(project.title)} ${project.id}:`, ...lines].join("\n");
 }

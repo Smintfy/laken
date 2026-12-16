@@ -34,6 +34,7 @@ import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
+import { PageTabs } from "./page-tabs";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
@@ -171,6 +172,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
               <Island className="absolute top-4 left-4">
                 <ProjectMenu title={doc.title} projects={projects} />
                 <PaintingCount />
+                <IslandSeparator />
+                <PageTabs />
                 <IslandSeparator />
                 <AssetsToggle open={assetsOpen} onOpenChange={setAssetsOpen} />
               </Island>
