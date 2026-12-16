@@ -22,7 +22,7 @@ function statusText(status: ArtStatus): string {
     case "stopped":
       return `stopped (before ${status.model} answered)`;
     case "interrupted":
-      return `interrupted (the tab closed or reloaded before ${status.model} answered)`;
+      return `interrupted (Laken stopped before ${status.model} answered)`;
     case "done":
       return "done";
     case "unfinished":

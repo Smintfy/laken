@@ -17,7 +17,6 @@ import type { PageBoard } from "../lib/board/page-board.ts";
 import { WIRE, askSchema, opsBodySchema, toWire } from "../lib/live/wire.ts";
 import type { AskAnswers, LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
 import { steerMcpHandler } from "../lib/steer/mcp.ts";
-import { steer } from "../lib/steer/steer.ts";
 import type { Desk } from "../lib/steer/steer.ts";
 import type { ProjectFolders } from "./projects.ts";
 import { destination, exportSlots } from "./export.ts";
@@ -151,7 +150,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     },
     catalog,
   };
-  const mcp = steerMcpHandler({ call: async (call) => ({ ok: true, result: await steer(desk, call) }) }, { exportDir });
+  const mcp = steerMcpHandler(desk, { exportDir });
 
   async function reread(): Promise<void> {
     stored = await folders.open();

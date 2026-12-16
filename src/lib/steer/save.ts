@@ -25,8 +25,8 @@ function inside(root: string, path: string): boolean {
 }
 
 /**
- * Where an export with `dir` goes, from the export folder the user set. Read before the tab
- * builds anything, so a call that cannot be written is refused at once. Or why there is none, as
+ * Where an export with `dir` goes, from the export folder the user set. Read before anything is
+ * built, so a call that cannot be written is refused at once. Or why there is none, as
  * a sentence.
  */
 export async function exportTarget(configured: string | undefined, dir: string | undefined): Promise<{ ok: true; target: Target } | Problem> {

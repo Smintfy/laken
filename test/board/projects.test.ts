@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { serverImages } from "../../src/lib/agent/server-images.ts";
 import assert from "node:assert/strict";
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
@@ -104,7 +105,7 @@ function when(subscribe: (listener: () => void) => () => void, check: () => bool
 /** The projects over `storage`, with project `wanted` asked for. Every board shares one engine client. */
 function over(storage: ProjectsStorage, wanted: string | null = null): Projects {
   const { client } = inProcessClient();
-  return new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 })), wanted);
+  return new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, images: serverImages, lingerMs: 0 })), wanted);
 }
 
 /** The projects over `storage`, once storage has answered. */

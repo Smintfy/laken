@@ -1,6 +1,6 @@
-// Runs an outside agent's calls on the board in this tab, through the same methods the board's UI
-// calls, so the board follows the agent as it follows the user. What agent/execute.ts is for
-// Laken's own model.
+// Runs an outside agent's calls on the host's board, through the same methods a tab's edits reach,
+// so a tab open on the project follows the agent as it follows the user. What agent/execute.ts is
+// for Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
 import type { EditMiss } from "../agent/execute.ts";
@@ -24,13 +24,13 @@ import { CHECKS } from "../engine/core/validate.ts";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
-import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
+import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
 import { artHeader, fillText, named, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
-/** What the tools work on: the tab's projects, the open one's board above all, and what each model offers. */
+/** What the tools work on: the host's projects, the open one's board above all, and what each model offers. */
 export interface Desk {
   /** The open project's board, loaded. */
   board(): Promise<Board>;
@@ -429,7 +429,6 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
   return content === null ? changedMeanwhile("Nothing was restored", named(node)) : { content };
 }
 
-/** An art node's game files, built in this tab, for the server to write: art files run only here, never on the server. */
 const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
 
 /** One side of compare, built: the node's art as last built, or the earlier version `rev` names. */
@@ -460,7 +459,7 @@ function shared(side: Pick<Side, "names">, other: Pick<Side, "names">, both: boo
 }
 
 /** Compares the assets of one or two art nodes as each last built, or as an earlier version: JSON lines, then one image of the pairs that differ. */
-async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<TabResult> {
+async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<SteerAnswer> {
   if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
   const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame, rev: given.rev };
   if (b.node === a.node && b.asset === a.asset && b.frame === a.frame && b.rev === a.rev) { return refuse("A and B are the same art. Give B another node, asset, frame or rev."); }
@@ -534,7 +533,7 @@ async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst
 }
 
 /** Runs validate's checks over the nodes' assets as each last built: a JSON line of what was checked, then a line per finding. */
-async function validateArt(board: Board, { nodes, assets, palette, checks = [...CHECKS] }: SteerInput<"validate">): Promise<TabResult> {
+async function validateArt(board: Board, { nodes, assets, palette, checks = [...CHECKS] }: SteerInput<"validate">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, palette === undefined ? nodes : [...nodes, palette]);
   if (refused) { return refused; }
@@ -566,19 +565,19 @@ async function validateArt(board: Board, { nodes, assets, palette, checks = [...
   return { content: [text([JSON.stringify(header), ...lines, ...problems])] };
 }
 
-async function exportArt(board: Board, input: SteerInput<"export">): Promise<TabResult> {
+async function exportArt(board: Board, input: SteerInput<"export">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [input.node]);
   if (refused) { return refused; }
   const node = doc.nodes[input.node];
   if (node.kind === "style") { return refuse(`Nothing was exported: ${named(node)} is a style, which has no art. Export an art node.`); }
   if (working(board.runs.getSnapshot(), node.id)) { return refuse(`Nothing was exported: ${named(node)} is still working. Call look with wait_seconds to wait for it, then export it.`); }
-  return withBuild(board, node.id, async (studio, build): Promise<TabResult> => {
+  return withBuild(board, node.id, async (studio, build): Promise<SteerAnswer> => {
     if (build?.status !== "loaded") { return refuse(`Nothing was exported: ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`); }
     const out = await studio.exportFiles(input.assets);
     return {
       content: [text([...out.lines, ...out.errors.map((e) => `error: ${e.message}`)])],
-      files: out.files.map((f) => ({ path: f.path, data: base64(f.bytes) })),
+      files: out.files,
     };
   });
 }
@@ -639,8 +638,8 @@ async function clearSlots(store: BoardStore, { names, remove = false }: SteerInp
   return answer(`${remove ? "Removed" : "Emptied"} ${plural(slots.length, "slot")}: ${slots.join(", ")}. The nodes behind them stay on the board.`);
 }
 
-/** The slots' game files, built in this tab, for the server to write: art files run only here. */
-async function exportSlots(board: Board, { names }: SteerInput<"export_slots">): Promise<TabResult> {
+/** The slots' game files, for the MCP server to write. */
+async function exportSlots(board: Board, { names }: SteerInput<"export_slots">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   if (doc.slots.length === 0) { return refuse("Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."); }
   const runs = board.runs.getSnapshot();
@@ -649,11 +648,11 @@ async function exportSlots(board: Board, { names }: SteerInput<"export_slots">):
   if (out.files.length === 0) { return refuse(`Nothing was exported: ${skipped.join("; ")}.`); }
   return {
     content: [text([...out.lines, ...(skipped.length ? [`Skipped: ${skipped.join("; ")}.`] : [])])],
-    files: out.files.map((f) => ({ path: f.path, data: base64(f.bytes) })),
+    files: out.files,
   };
 }
 
-async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
+async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
   const board = await desk.board();
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
@@ -784,7 +783,7 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 }
 
 /** Runs `call` on the open project's board. Never throws: a call the board refuses is an error result that says why. */
-export async function steer(desk: Desk, call: SteerCall): Promise<TabResult> {
+export async function steer(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
   try {
     return await run(desk, call);
   } catch (error) {

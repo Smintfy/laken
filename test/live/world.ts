@@ -8,6 +8,7 @@ import { after } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import { serverImages } from "../../src/lib/agent/server-images.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import { lightDoc } from "../../src/lib/board/delta.ts";
 import { FIRST_SIGHT } from "../../src/lib/board/store.ts";
@@ -63,7 +64,7 @@ export async function world({ exportDir, transport }: { exportDir?: string; tran
   const folders = fileProjects(join(root, `w${worlds++}`));
   const drawer = model();
   const engine = inProcessClient();
-  const host = createHost({ folders, exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, lingerMs: 0 }) });
+  const host = createHost({ folders, exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
   const [{ id: project }] = await host.projects();
   const room = await host.room(project);
   return { host, project, room, drawer, engine, folders };

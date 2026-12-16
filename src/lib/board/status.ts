@@ -1,5 +1,5 @@
-// Where an art node stands, as the board's card and an outside agent both read it: from its run in
-// this tab, the record of its last run, and its turn.
+// Where an art node stands, as the board's card and an outside agent both read it: from its run on
+// the host, the record of its last run, and its turn.
 import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtData } from "./doc.ts";
@@ -23,7 +23,7 @@ export type ArtStatus =
   | { kind: "failed"; error: string }
   /** Stopped before the model answered. */
   | { kind: "stopped"; model: string }
-  /** The tab closed or reloaded while the model worked, which cut the run off. */
+  /** Laken stopped while the model worked, which cut the run off. */
   | { kind: "interrupted"; model: string }
   | { kind: "done"; model: string; reply: string }
   /** The run ended with no answer at the end of the turn, or the node was saved before Laken kept how runs end. */

@@ -3,13 +3,13 @@
 // act on its studio, and the turn is written into the node after every step, so the document always
 // holds the conversation so far. How the run ends is written into the node too.
 import { Chat } from "@ai-sdk/react";
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
+import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
-import { MAX_ATTACHED_TITLE, NODE_HEADER } from "../agent/config.ts";
+import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
-import { dropOldImages, shownReferences } from "../agent/messages.ts";
+import { shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
@@ -54,17 +54,6 @@ export function chatErrorText(error: Error): string {
     // Not JSON: the message is already readable.
   }
   return error.message;
-}
-
-/**
- * The chat route. Each request carries only the recent images; the chat keeps all of them for
- * display. A node's chat goes by the node's id, which each request names for the server log.
- */
-export function studioTransport(): ChatTransport<StudioUIMessage> {
-  return new DefaultChatTransport<StudioUIMessage>({
-    api: "/api/chat",
-    prepareSendMessagesRequest: ({ id, messages }) => ({ body: { messages: dropOldImages(messages) }, headers: { [NODE_HEADER]: id } }),
-  });
 }
 
 export class Runs {

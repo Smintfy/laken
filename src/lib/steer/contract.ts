@@ -1,6 +1,5 @@
-// What an outside agent can do on the board, and the wire between the server and the tab that
-// does it. The server registers these tools and relays each call whole; the tab runs it against
-// its board (steer.ts) and answers with what the agent reads. Both sides import this module.
+// What an outside agent can do on the board: each tool's input, and what a call answers. The MCP
+// server registers these tools, and steer.ts runs each call against the host's board.
 import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
@@ -70,7 +69,7 @@ const pixelEdit = z.discriminatedUnion("op", [
 ]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
-/** The tools the tab runs. The server registers each one and relays its calls; steer.ts runs them. The server answers draw_guide itself. */
+/** The tools steer.ts runs. The MCP server registers each one, and answers draw_guide itself. */
 export const STEER_TOOLS = {
   read_board: {
     description:
@@ -93,7 +92,7 @@ export const STEER_TOOLS = {
   },
   open_project: {
     description:
-      "Open another of the user's projects in the Laken tab, as the project menu does, so the other tools work on its board. " +
+      "Open another of the user's projects, as the project menu does, so the other tools work on its board. A visible Laken tab follows. " +
       "Runs in the project left keep going. Returns the board opened, as read_board does with no options.",
     input: z.object({ id: projectIdSchema.describe("A project id, as read_board gives it.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -369,22 +368,8 @@ export const steerResultSchema = z.object({
 });
 export type SteerResult = z.infer<typeof steerResultSchema>;
 
-/** Files a Laken tab built for the server to write into the export folder: each path inside it, and the bytes in base64. */
-export const exportedFilesSchema = z.array(z.object({ path: z.string(), data: z.base64() }));
+/** A game file an export built: its path inside the export folder, and its bytes. */
+export type ExportedFile = { path: string; bytes: Uint8Array };
 
-/** What the tab answers: what the agent reads, and for export the files to write. The server writes them and never passes them on. */
-export const tabResultSchema = steerResultSchema.extend({ files: exportedFilesSchema.optional() });
-export type TabResult = z.infer<typeof tabResultSchema>;
-
-export const callIdSchema = z.uuid().brand<"CallId">();
-export type CallId = z.infer<typeof callIdSchema>;
-export const newCallId = (): CallId => callIdSchema.parse(crypto.randomUUID());
-
-/** Server to tab, one SSE data frame each: a call to run. */
-export type ToTab = { id: CallId; call: SteerCall };
-/** The call is parsed on its own, so the tab can answer one it cannot read. */
-export const toTabSchema = z.object({ id: callIdSchema, call: z.unknown() });
-
-/** Tab to server, one POST each: what a call came to. */
-export const fromTabSchema = z.object({ id: callIdSchema, result: tabResultSchema });
-export type FromTab = z.infer<typeof fromTabSchema>;
+/** What a call comes to: what the agent reads, and for an export the files to write. The MCP server writes them and never passes them on. */
+export type SteerAnswer = SteerResult & { files?: ReadonlyArray<ExportedFile> };

@@ -7,7 +7,7 @@ import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
-import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
+import type { SteerAnswer, SteerResult } from "../../src/lib/steer/contract.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
 import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
@@ -699,7 +699,7 @@ test("read_board does not run a file whose last build loaded nothing, so a file 
   assert.deepEqual(ran, []);
 });
 
-const exported = (result: TabResult) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.data, "base64").subarray(1, 4).toString() === "PNG"]);
+const exported = (result: SteerAnswer) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.bytes).subarray(1, 4).toString() === "PNG"]);
 
 test("export builds an art node's files for a game, flat and named after their assets, with a line for each output built", async () => {
   const board = await setup();

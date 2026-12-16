@@ -14,7 +14,7 @@ process.env.LAKEN_DATA_DIR = data;
 const owner = async () => z.object({ pid: z.number() }).parse(JSON.parse(await readFile(join(data, "owner.json"), "utf8"))).pid;
 
 /** The first request a client on MCP's 2026 revision sends, with the headers that revision requires. */
-const discover = () => new Request("http://127.0.0.1:3999/api/host-mcp", {
+const discover = () => new Request("http://127.0.0.1:3999/api/mcp", {
   method: "POST",
   headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-method": "server/discover", "mcp-protocol-version": "2026-07-28" },
   body: JSON.stringify({

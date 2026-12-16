@@ -26,11 +26,6 @@ export const MAX_PREVIEWS = 4;
 /** Longest ASCII dump a tool result may carry, in characters (roughly 10k tokens). */
 export const MAX_ASCII_CHARS = 30_000;
 
-/** The header a chat request names its node in, so the server log can follow each node's run. */
-export const NODE_HEADER = "x-laken-node";
-
-/** Largest chat request the route reads, in bytes. Hosting limits sit just above this. */
-export const MAX_REQUEST_BYTES = 4_000_000;
 export const MAX_MESSAGES = 400;
 
 /**
@@ -46,8 +41,6 @@ export const MAX_REFERENCE_EDGE = 1024;
 export const MAX_REFERENCE_BYTES = 150_000;
 /** Longest file name or URL a reference image records as its source. */
 export const MAX_REFERENCE_SOURCE = 2000;
-/** The fetch-image route's header for where an image came from in the end, after redirects and pages. */
-export const IMAGE_SOURCE_HEADER = "x-image-source";
 /** Reference images one prompt may carry. */
 export const MAX_ATTACHMENTS = 4;
 

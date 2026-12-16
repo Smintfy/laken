@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { serverImages } from "../../src/lib/agent/server-images.ts";
 import assert from "node:assert/strict";
 import type { ChatTransport } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
@@ -175,7 +176,7 @@ const silent: ChatTransport<StudioUIMessage> = {
 
 async function opened(storage: ProjectsStorage): Promise<Projects> {
   const { client } = inProcessClient();
-  const projects = new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, lingerMs: 0 })), null);
+  const projects = new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, images: serverImages, lingerMs: 0 })), null);
   await new Promise<void>((resolve) => {
     const stop = projects.subscribe(() => {
       if (projects.getSnapshot().status === "open") { stop(); resolve(); }
