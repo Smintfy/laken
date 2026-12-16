@@ -14,8 +14,8 @@ import type { ToolId } from "./tools";
 const WHEEL_ZOOM_STEP = 50;
 const GRID_MIN_ZOOM = 4;
 
-const CHECKERBOARD = "repeating-conic-gradient(#f1f1f3 0 25%, #ffffff 0 50%)";
-const GRID_LINE = "rgb(0 0 0 / 0.08)";
+const CHECKERBOARD = "repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%)";
+const GRID_LINE = "color-mix(in srgb, var(--foreground) 8%, transparent)";
 
 type Gesture =
   | { kind: "paint"; pointerId: number; last: Point; color: string | null }

@@ -37,7 +37,7 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
               key={k}
               title={`${k}  ${hex}`}
               className={cn(
-                "flex aspect-square items-center justify-center font-mono text-[10px] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]",
+                "flex aspect-square items-center justify-center font-mono text-[10px] shadow-[inset_0_0_0_1px_var(--border)]",
                 key === k && "ring-2 ring-ring",
               )}
               style={{ backgroundColor: hex, color: inkFor(hex) }}
