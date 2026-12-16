@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
-import type { NodeId } from "../../src/lib/board/doc.ts";
+import { toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
 import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
 import { thread } from "../../src/lib/board/thread.ts";
@@ -36,7 +37,7 @@ async function ready(stored: StoredBoard | null = null) {
 
 const preview = { asset: "cat", w: 1, h: 1, png: new Uint8Array([1]) };
 const saved: StoredBoard = {
-  title: "Cats", viewport: { x: 0, y: 0, zoom: 2 },
+  title: "Cats", viewport: { x: 0, y: 0, zoom: 2 }, slots: [], exportFolder: "",
   nodes: [
     { ...art("root", { source: "s", turn: [say("user", "draw")], unseen: true, preview, built: { assets: 1, errors: 0 } }) },
     art("kid", {}, { x: 336, y: 0 }),
@@ -51,7 +52,7 @@ test("loads the stored board; until then nothing can change it", async () => {
   await loaded(store);
   const snap = store.getSnapshot();
   assert.deepEqual([snap.doc.title, Object.keys(snap.doc.nodes), snap.viewport, snap.view], ["Cats", ["root", "kid"], { x: 0, y: 0, zoom: 2 }, { mode: "board", selected: [] }]);
-  assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [] });
+  assert.deepEqual((await ready(null)).store.getSnapshot().doc, { title: "Untitled", nodes: {}, edges: [], slots: [], exportFolder: "" });
 });
 
 test("branch copies the parent's art, links it, and makes it the active node", async () => {
@@ -204,7 +205,7 @@ test("removing several nodes is one change that takes only those nodes, and the 
 
 // Game Dev styles the floor, and a smaller floor is made from it.
 const flow: StoredBoard = {
-  title: "Office", viewport: null,
+  title: "Office", viewport: null, slots: [], exportFolder: "",
   nodes: [
     style("look", { title: "Game Dev", text: "cozy" }),
     art("floor", { source: "f", turn: [say("user", "a floor")], preview, built: { assets: 1, errors: 0 } }, { x: 336, y: 0 }),
@@ -217,7 +218,7 @@ const flow: StoredBoard = {
 const into = (store: BoardStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
 
 const chain: StoredBoard = {
-  title: "Chain", viewport: null,
+  title: "Chain", viewport: null, slots: [], exportFolder: "",
   nodes: ["1", "2", "3", "4"].map((n, i) => art(n, { turn: talk(n) }, { x: i * 336, y: 0 })),
   edges: [baseEdge("1", "2"), baseEdge("2", "3"), baseEdge("3", "4")],
 };
@@ -332,7 +333,7 @@ test("a run of changes is saved once, after a short pause", async () => {
   assert.deepEqual(writes.map((w) => [w.meta, w.nodes.map((n) => [n.id, n.position]), w.turns, w.remove]), [[undefined, [["kid", { x: 20, y: 0 }]], [], []]]);
   store.setViewport({ x: 5, y: 5, zoom: 1 });
   await store.flush();
-  assert.deepEqual(writes.at(-1)?.meta, { title: "Cats", edges: [baseEdge("root", "kid")], viewport: { x: 5, y: 5, zoom: 1 } });
+  assert.deepEqual(writes.at(-1)?.meta, { title: "Cats", edges: [baseEdge("root", "kid")], viewport: { x: 5, y: 5, zoom: 1 }, exportFolder: "" });
   await store.flush();
   assert.equal(writes.length, 2);
 });
@@ -440,7 +441,7 @@ test("typing a style's name, down to the name it falls back to on blur, is one s
 
 // Game Dev styles the hat and the desk; the hat is made from the cat, and the desk uses the hat.
 const office: StoredBoard = {
-  title: "Office", viewport: null,
+  title: "Office", viewport: null, slots: [], exportFolder: "",
   nodes: [
     style("look", { title: "Game Dev" }),
     art("cat", { source: "c" }),
@@ -568,4 +569,55 @@ test("pasting a clip into another board adds copies with fresh ids, linked only 
   assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), store.getSnapshot().doc.edges], [["root", "kid"], [baseEdge("root", "kid")]]);
   store.setSight({ x: 1000, y: 500 });
   assert.deepEqual(store.paste(clip).map((n) => node(n).position), [{ x: 712, y: 368 }, { x: 1048, y: 368 }]);
+});
+
+/** Each slot as its name and what fills it: the asset, its node, and the title and source of a kept copy. */
+const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept && [s.fill.kept.title, s.fill.kept.source]]]);
+
+test("Add all fills several slots in one step, one undo empties them all, and a slot follows its node as its art changes", async () => {
+  const { store } = await ready(saved);
+  store.fillSlots([{ name: toSlotName("cat"), node: id("root"), asset: "cat" }, { name: toSlotName("kitten"), node: id("kid"), asset: "cat" }]);
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { source: "s2" } });
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), [["cat", ["cat", "root", null]], ["kitten", ["cat", "kid", null]]]);
+  store.undo();
+  assert.deepEqual([slotsOf(store.getSnapshot().doc), artData(store.getSnapshot().doc, id("root")).source], [[], "s2"]);
+});
+
+test("deleting a node keeps a copy of its art in its slots; undo brings the node back with its slots following it, and redo keeps the copy again", async () => {
+  const { store } = await ready(saved);
+  store.changeSlots([{ type: "slot/add", name: toSlotName("hat") }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.remove([id("root")]);
+  const kept = [["cat", ["cat", "root", ["root", "s"]]], ["hat", null]];
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), kept);
+  assert.deepEqual(store.getSnapshot().doc.slots[0].fill?.kept?.preview, preview);
+  store.undo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), slotsOf(store.getSnapshot().doc)], [["root", "kid"], [["cat", ["cat", "root", null]], ["hat", null]]]);
+  store.redo();
+  assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), slotsOf(store.getSnapshot().doc)], [["kid"], kept]);
+  store.undo();
+  store.undo();
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), []);
+});
+
+test("art written into a node brought back by undo is the art its slot keeps when redo deletes the node again", async () => {
+  const { store } = await ready(saved);
+  store.fillSlots([{ name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.remove([id("root")]);
+  store.undo();
+  store.dispatch({ type: "art/patch", id: id("root"), patch: { title: "an orange cat", source: "orange" } });
+  store.redo();
+  assert.deepEqual(slotsOf(store.getSnapshot().doc), [["cat", ["cat", "root", ["an orange cat", "orange"]]]]);
+  store.undo();
+  assert.deepEqual([artData(store.getSnapshot().doc, id("root")).source, slotsOf(store.getSnapshot().doc)], ["orange", [["cat", ["cat", "root", null]]]]);
+});
+
+test("typing the export folder is one step, and a sealed field starts the next", async () => {
+  const { store } = await ready(saved);
+  for (const folder of ["a", "as", "assets"]) { store.dispatch({ type: "export/folder", folder }); }
+  store.seal();
+  store.dispatch({ type: "export/folder", folder: "assets/x" });
+  store.undo();
+  assert.equal(store.getSnapshot().doc.exportFolder, "assets");
+  store.undo();
+  assert.equal(store.getSnapshot().doc.exportFolder, "");
 });

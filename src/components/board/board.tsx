@@ -1,6 +1,6 @@
 "use client";
 
-import { Library, Lock, Palette, RefreshCw, SquarePlus, TriangleAlert } from "lucide-react";
+import { Library, Lock, Package, Palette, RefreshCw, SquarePlus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
@@ -26,12 +26,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
-import type { NodeId } from "@/lib/board/doc";
+import type { NodeId, Slot } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
 import { activeNode } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
+import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
@@ -133,6 +134,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
   // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
+  // Held here, so the panel is open again on the way back from an open node, which has no room for it.
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const { doc, view, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
@@ -161,22 +164,27 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
             alert={storageAlert}
           />
         ) : (
-          <main className="relative min-w-0 flex-1">
-            <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
-            <Island className="absolute top-4 left-4 pr-1.5">
-              <LakenMark />
-              <ProjectMenu title={doc.title} projects={projects} />
-              <PaintingCount />
-            </Island>
-            <ToolRail tool={tool} onToolChange={setTool} />
-            <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-              <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-            </div>
-            {storageAlert && (
-              // Under the islands, so a narrow window does not cover the project menu.
-              <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
-            )}
-          </main>
+          <>
+            <main className="relative min-w-0 flex-1">
+              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
+              <Island className="absolute top-4 left-4">
+                <LakenMark />
+                <ProjectMenu title={doc.title} projects={projects} />
+                <PaintingCount />
+                <IslandSeparator />
+                <AssetsToggle slots={doc.slots} open={assetsOpen} onOpenChange={setAssetsOpen} />
+              </Island>
+              <ToolRail tool={tool} onToolChange={setTool} />
+              <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
+              </div>
+              {storageAlert && (
+                // Under the islands, so a narrow window does not cover the project menu.
+                <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+              )}
+            </main>
+            {assetsOpen && <AssetsPanel onClose={() => setAssetsOpen(false)} />}
+          </>
         )}
       </div>
     </TooltipProvider>
@@ -204,6 +212,29 @@ function PaintingCount() {
       <PaintingDots />
       {count} painting
     </span>
+  );
+}
+
+/** Opens and closes the Assets panel, and counts its slots: those filled, of all. */
+function AssetsToggle({ slots, open, onOpenChange }: { slots: ReadonlyArray<Slot>; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const filled = slots.filter((s) => s.fill !== null).length;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-pressed={open}
+      data-testid="assets-toggle"
+      className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+      onClick={() => onOpenChange(!open)}
+    >
+      <Package data-icon="inline-start" />
+      Assets
+      {slots.length > 0 && (
+        <span className="font-mono text-[11px] text-faint tabular-nums" data-testid="assets-count">
+          {filled}/{slots.length}
+        </span>
+      )}
+    </Button>
   );
 }
 

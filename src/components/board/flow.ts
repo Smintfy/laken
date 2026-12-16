@@ -6,11 +6,17 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, StyleData } from "../../lib/board/doc.ts";
+import type { ArtData, BoardDoc, BoardNode, Edge, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec, outputSpec } from "../../lib/board/graph.ts";
+import { slotsByNode } from "../../lib/board/slots.ts";
 
-/** What every card shows besides its node: whether the next prompt brings it in, and the ports an edge uses, which are the only ones drawn. */
-type CardData = { attached: boolean; wired: ReadonlyArray<string> };
+/**
+ * What every card shows besides its node: whether the next prompt brings it in, the ports an edge
+ * uses, which are the only ones drawn, and the slots of the Assets panel it is behind.
+ */
+type CardData = { attached: boolean; wired: ReadonlyArray<string>; slots: ReadonlyArray<SlotName> };
+
+const NO_SLOTS: ReadonlyArray<SlotName> = [];
 
 export type ArtFlowNode = FlowNode<{ art: ArtData } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
@@ -115,13 +121,18 @@ export function createFlowMapping() {
   return {
     nodes(doc: BoardDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
       const wired = wiredPorts(doc);
+      const behind = slotsByNode(doc);
       const chosen = new Set(selected);
       return Object.values(doc.nodes).map((node) => {
         const isSelected = chosen.has(node.id);
         const { inputs, outputs } = KINDS[node.kind];
-        const card = { attached: attached.includes(node.id), wired: [...inputs, ...outputs].flatMap((p) => (wired.get(node.id)?.has(p.id) ? [p.id] : [])) };
+        const card = {
+          attached: attached.includes(node.id),
+          wired: [...inputs, ...outputs].flatMap((p) => (wired.get(node.id)?.has(p.id) ? [p.id] : [])),
+          slots: behind.get(node.id) ?? NO_SLOTS,
+        };
         let flow = nodes.get(node);
-        if (flow?.selected !== isSelected || flow.data.attached !== card.attached || !sameList(flow.data.wired, card.wired)) {
+        if (flow?.selected !== isSelected || flow.data.attached !== card.attached || !sameList(flow.data.wired, card.wired) || !sameList(flow.data.slots, card.slots)) {
           flow = toFlowNode(node, isSelected, card);
           nodes.set(node, flow);
         }

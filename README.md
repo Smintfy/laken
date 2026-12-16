@@ -20,23 +20,102 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Steer Laken from Claude Code
+## Connect an agent to Laken over MCP
 
-Claude Code can steer the board in your browser through an MCP server that Laken serves at `/api/mcp`.
+Laken exposes the board in your browser through the Model Context Protocol (MCP). Use any agent whose MCP client supports **Streamable HTTP** and can reach Laken on your machine. The agent you connect and the model Laken uses to draw are separate choices.
 
-1. Start the development server with `pnpm dev`.
-2. Open Laken in your browser and keep the tab open. The agent steers the board in that tab, and you see each change as it happens.
-3. Start Claude Code in this folder. It reads `.mcp.json`, which points at `http://localhost:3001/api/mcp`. If Laken runs on another port, set `LAKEN_URL`, for example `LAKEN_URL=http://localhost:3000 claude`. From another folder, add the server with `claude mcp add --transport http laken http://localhost:3001/api/mcp`.
+### Connect and verify
 
-The agent can read the board, send prompts from a node as you do at the composer, look at the previews and source of art nodes (zoomed into a region, or as rows of palette keys), write styles, duplicate and remove nodes, and select or open nodes for you. It works on the project open in the tab, and can open another of your projects. A prompt goes to Claude Opus unless the agent names another model from the composer's menu. Each prompt spends your credits with that model's provider (Anthropic or OpenRouter), as a prompt you send does.
+1. Run `pnpm dev -p 3001` and open [Laken](http://localhost:3001). If Laken is already running, use its current port in both URLs.
+2. Keep the project open in your browser. If several Laken tabs are open in the same browser, focus the one you want the agent to use.
+3. If your client hasn't already loaded one of the [included configurations](#included-client-configurations), add a server named `laken` in its MCP settings. Choose **Streamable HTTP** and enter `http://localhost:3001/api/mcp`.
+4. Ask the agent to call `read_board` and tell you which project is open and which nodes are selected. This checks the connection without changing the board or spending drawing credits.
 
-The agent draws through Laken's model. Ask it to draw by hand ("draw it yourself"), and it writes the art file itself with `draw`. Each piece it starts is a node of its own, made from an art node, a style or nothing, and it keeps fixing that node in place until the piece is done. It never changes a node a prompt made. To change one, it draws a new node from it.
+For clients that use an `mcpServers` JSON object and call the transport `http`, merge this entry into the client's configuration.
 
-When several Laken tabs are open, only one is steered: the one you focused last.
+```json
+{
+  "mcpServers": {
+    "laken": {
+      "type": "http",
+      "url": "http://localhost:3001/api/mcp"
+    }
+  }
+}
+```
+
+### Included client configurations
+
+- **Codex** loads [`.codex/config.toml`](.codex/config.toml) in a trusted project. Start a new session after enabling it. For a different port, edit the URL in that file.
+- **Claude Code** reads [`.mcp.json`](.mcp.json) in this folder. For a different port, set `LAKEN_URL`, for example `LAKEN_URL=http://localhost:3000 claude`. From another folder, use `claude mcp add --transport http laken http://localhost:3001/api/mcp`.
+
+### What the agent can do
+
+| Task | Tools |
+| --- | --- |
+| Find projects and node IDs | `read_board` lists projects and the current board. `open_project` switches projects in the browser. |
+| Inspect artwork | `look` returns previews, build errors and optionally source code. For text-only clients, use `"as": "text"` to get rows of palette keys. |
+| Create variations | `prompt` asks Laken's drawing model to make new art nodes. Each variation spends credits with the model's provider. |
+| Draw directly | When you explicitly ask the agent to draw by hand, it reads `draw_guide` and uses `draw` to write the art file. It can revise its own node in place. To revise a prompted node, it creates a new node from it. |
+| Manage the board | `write_style` creates or edits a style. `duplicate` copies nodes, `remove` deletes them, and `show` selects nodes or opens one in the studio. |
+| Fill the project's asset slots | `read_slots` lists the slots in the project's Assets panel and what fills each one. `add_slots` adds empty slots, `fill_slot` puts an art node's asset or sheet into a slot, and `clear_slots` empties or removes slots. |
+| Export to a game | `export` writes an art node's files into your game's folder. `export_slots` writes the files of the project's slots. See [Export art into a game](#export-art-into-a-game) and [Export the Assets panel](#export-the-assets-panel). |
+
+The agent can pass `model` to `prompt` to choose a drawing model from Laken's composer. If it omits `model`, Laken uses Claude Opus regardless of which agent is connected. Billing goes through the selected model's provider (Anthropic or OpenRouter).
+
+### Export art into a game
+
+`export` writes an art node's files into a folder that you choose. Then the game can load them directly. You set the folder. The agent can only choose a subfolder inside it.
+
+1. In `.env.local`, set `LAKEN_EXPORT_DIR` to the absolute path of your game's folder, for example `LAKEN_EXPORT_DIR=/Users/you/games/my-game`. The folder must already exist.
+2. Restart Laken.
+3. Ask the agent to export a node. To write into a subfolder, the agent passes `dir`, for example `"dir": "assets/sprites"`. Laken makes the subfolder if it does not exist. To export only some assets or sheets, the agent passes their names in `assets`.
+
+Laken builds the files in your browser tab and the server writes them. The files sit side by side in one folder and have the names of their assets.
+
+| Art | Files |
+| --- | --- |
+| Sprite or scene | `name.png` |
+| Animation | `name.png`, a strip of its frames. `name.lua` and `name.json` hold the frame positions, durations in milliseconds and tags. |
+| Sheet | `name.png`, with `name.lua` and `name.json` as for an animation. |
+| Layers and lighting | `name/layer.png` for each layer, and `name_n.png` for a normal map, when the art makes them. |
+
+`name.lua` returns a table. In LÖVE, load it with `love.filesystem.load("assets/sprites/name.lua")()` or with `require`. Tag numbers in the table count from 1 and are indexes into `frames`. `name.json` uses the Aseprite format, in which frames count from 0.
+
+An export replaces the files that have the same names. Each file is written whole before it replaces the old one, so a game that reloads its assets never reads part of a file. Laken does not delete old files, so remove the files of a renamed asset yourself.
+
+Laken refuses an export, and writes nothing, in these cases:
+
+- `LAKEN_EXPORT_DIR` is not set, is not an absolute path, or is not a folder.
+- `dir` is an absolute path, contains `..`, or goes outside the export folder through a symbolic link.
+- An asset name contains characters other than letters, digits, `_`, `-`, `.` and spaces.
+
+If two assets would write the same file name, the first one keeps the name. The other one is not written, and the agent gets an error that tells it to rename one of them. Names that differ only in case count as the same name.
+
+### Export the Assets panel
+
+Each project has an Assets panel of named slots, one for each asset that your game loads. A slot holds an asset or sheet of an art node. The slot follows its node, so each export writes the art that the node has at that time. If you delete the node, Laken keeps a copy of its art for the slot.
+
+`export_slots` writes every filled slot, or only the slots that the agent names. It uses the same `LAKEN_EXPORT_DIR` as `export`.
+
+- **Folder.** Each project writes into its own export folder inside `LAKEN_EXPORT_DIR`, for example `assets/sprites`. Because each game has its own project, each game gets its own files. You set the export folder in the Assets panel. The agent can read it with `read_slots`, but it cannot change it. If you do not set a folder, the project writes into `LAKEN_EXPORT_DIR` itself.
+- **File names.** The files have the name of the slot. Slot names are made of letters, digits, `_`, `-`, `.` and spaces, do not start with a dot, and have at most 64 characters. Names that differ only in case count as one slot.
+- **Slot and asset names that differ.** Laken writes the asset under the name of the slot. For example, a slot `worker_blink` that holds the animation `blink` writes `worker_blink.png`, `worker_blink.lua` and `worker_blink.json`. The image that these files point at, the tag and the frame names (`worker_blink_0`, `worker_blink_1`) also use the name of the slot. A sheet keeps the names of its frames and tags, because they are the names of its entries. Only its files take the name of the slot.
+
+Laken skips a slot that is empty, whose node is still drawing, or whose art does not build or no longer has that asset. The agent gets the reason for each slot that it skips, and the other slots are written.
+
+If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds a file, and writes nothing. The agent gets the same message as for `export`: "Nothing was exported: no export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken."
+
+### Connection tips
+
+- **Tools appear but the board is unavailable.** Laken can list tools without a browser tab. Open the app on the same port as the MCP endpoint, then retry `read_board`.
+- **A drawing takes longer than the client allows.** If your client supports a tool timeout, allow 320 seconds. Otherwise, pass a shorter `wait_seconds` to `prompt` and check progress with `look`. If a call times out, check `read_board` before retrying. The original drawing may still be running.
+
+### Local access and networking
+
+Keep the development server on its default loopback address (`127.0.0.1`). The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
 
 The steered tab sends its answers to the server under its other loopback name. A page on `localhost` sends them to `127.0.0.1`, and a page on `127.0.0.1` sends them to `localhost`. A browser opens at most six connections to one name, and running prompts can hold all six on the page's own name. If the other name does not reach Laken, the tab uses the page's own name.
-
-Both endpoints answer only requests that name this machine, so a deployed Laken refuses them. Those checks read request headers, which another computer can fake, so `pnpm dev` listens on `127.0.0.1` only. `pnpm dev -H 0.0.0.0` opens the server to your network again, and with it the board and your Anthropic credits to anyone on that network.
 
 On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken, it moves to the next free one, as Next does. When you named the port with `-p` or `PORT`, it stops instead.
 

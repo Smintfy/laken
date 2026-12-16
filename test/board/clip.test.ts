@@ -8,7 +8,7 @@ const preview = { asset: "floor", w: 1, h: 1, png: new Uint8Array([1, 2, 255]) }
 const look = style("look", { title: "Game Dev", text: "cozy" });
 const floor = art("floor", { source: "f", turn: [say("user", "a floor"), say("assistant", "drew a floor")], preview, built: { assets: 1, errors: 0 } }, { x: 336, y: 0 });
 const small = art("small", { source: "s", turn: [say("user", "make it 6x6")], unseen: true }, { x: 672, y: 0 });
-const { doc } = boardState({ title: "Office", viewport: null, nodes: [look, floor, small], edges: [styleEdge("look", "floor"), baseEdge("floor", "small")] });
+const { doc } = boardState({ title: "Office", viewport: null, slots: [], exportFolder: "", nodes: [look, floor, small], edges: [styleEdge("look", "floor"), baseEdge("floor", "small")] });
 
 test("a clip holds the nodes upstream first and only the edges among them; a node whose parent is left out holds what it was built on", () => {
   assert.deepEqual(clipOf(doc, [id("small"), id("floor")]), { nodes: [floor, small], edges: [baseEdge("floor", "small")] });

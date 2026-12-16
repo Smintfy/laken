@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { activeNode } from "@/lib/board/store";
 import { nodeContext, promptText } from "@/lib/steer/outline";
+import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
@@ -30,10 +31,11 @@ function copy(text: string, what: string): void {
 export const TOOLBAR_ROOM = 28 + 2 * 4 + 2 + OFFSET;
 
 /**
- * What can be done with the selected nodes, over all of them. Only one art node opens, and only
- * several are tidied up. The rest waits in the menu: copy the nodes to paste in any project, copy
- * the prompt of one art node, copy a short note that names the selection for an outside agent, and
- * delete. Delete does not ask: undo brings the nodes back. It has to be rendered inside React Flow.
+ * What can be done with the selected nodes, over all of them. Only one art node opens and goes into
+ * the Assets panel, and only several are tidied up. The rest waits in the menu: copy the nodes to
+ * paste in any project, copy the prompt of one art node, copy a short note that names the selection
+ * for an outside agent, and delete. Delete does not ask: undo brings the nodes back. It has to be
+ * rendered inside React Flow.
  */
 export function SelectionToolbar() {
   const { store } = getBoard();
@@ -62,6 +64,7 @@ export function SelectionToolbar() {
             Open
           </Button>
         )}
+        {art !== null && <AddToAssets node={art} />}
         <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-duplicate" onClick={() => store.duplicate(selected)}>
           <Copy data-icon="inline-start" />
           Duplicate

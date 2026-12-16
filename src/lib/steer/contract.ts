@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
-import { nodeIdSchema } from "../board/doc.ts";
+import { nodeIdSchema, slotNameSchema } from "../board/doc.ts";
 import { projectIdSchema } from "../board/projects.ts";
 
 /** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
@@ -13,9 +13,16 @@ const MAX_WAIT_SECONDS = 240;
 const MAX_DRAW_TITLE = 200;
 /** Most replacements one draw call makes. */
 const MAX_EDITS = 50;
+/** Most slots one call names. */
+const MAX_SLOTS = 50;
 
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
+const slotName = slotNameSchema.describe(
+  "A slot's name: the name the game loads the asset by, and the name of every file the slot exports. Letters, digits, _, -, . " +
+  "and spaces, not starting with a dot, at most 64 characters.",
+);
+const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
@@ -24,9 +31,9 @@ export const STEER_TOOLS = {
   read_board: {
     description:
       "Read the user's Laken board: the user's projects, each a board of its own, and which one is open; then the open board's " +
-      "title, whether it is saved, what the user has selected or open, and one line per node with its id, kind, title, style, the " +
-      "nodes it uses, build counts and status. Art nodes are listed under the node they were made from. Call this first: the other " +
-      "tools take the ids it gives, and work on the open project.",
+      "title, how many slots its Assets panel has, whether it is saved, what the user has selected or open, and one line per node " +
+      "with its id, kind, title, style, the nodes it uses, build counts, status and the slots it is in. Art nodes are listed under " +
+      "the node they were made from. Call this first: the other tools take the ids it gives, and work on the open project.",
     input: z.object({}),
     annotations: { readOnlyHint: true },
   },
@@ -157,6 +164,54 @@ export const STEER_TOOLS = {
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  read_slots: {
+    description:
+      "Read the open project's Assets panel: the named slots the user's game loads its art by, and the folder inside " +
+      "LAKEN_EXPORT_DIR they export to. One line per slot: its name, then empty, or the asset or sheet of the art node behind " +
+      "it, or of a deleted node whose art Laken keeps a copy of, and whether that node is still painting. A slot follows its " +
+      "node: the next export writes the art the node has then.",
+    input: z.object({}),
+    annotations: { readOnlyHint: true },
+  },
+  add_slots: {
+    description:
+      "Add empty slots to the open project's Assets panel, named as the game loads them, for art still to be made. A name already " +
+      "there, in any case, stays as it is: names that differ only in case would write one file. Returns the slots added and those " +
+      "already there.",
+    input: z.object({ names: slotNames }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  fill_slot: {
+    description:
+      "Put an asset or sheet of an art node behind a slot of the Assets panel, as the user's Add to Assets does, making the slot " +
+      "when it is missing. The slot follows the node, so changes to its art reach the game at the next export. The slot's files " +
+      "are named after the slot, even when the asset has another name. A slot that holds other art is refused unless replace is " +
+      "set; the board keeps the node it held.",
+    input: z.object({
+      name: slotName,
+      node: node.describe("The art node, as read_board gives it."),
+      asset: z.string().min(1).optional().describe("The asset or sheet of the node's art file, by name. The slot's name when left out."),
+      replace: z.boolean().optional().describe("Put this art in place of the art the slot holds now."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  clear_slots: {
+    description:
+      "Empty slots of the Assets panel, or with remove take the slots away. The art nodes behind them stay on the board. Returns " +
+      "the slots changed.",
+    input: z.object({ names: slotNames, remove: z.boolean().optional().describe("Take the slots away instead of emptying them.") }),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  export_slots: {
+    description:
+      "Write the Assets panel's slots into the user's game: into the project's export folder inside the folder the user set as " +
+      "LAKEN_EXPORT_DIR (read_slots names it). Each slot's files are named after the slot, as export names them after assets: an " +
+      "anim's strip, its .lua and .json frame data, and its tag and frame names all follow the slot; a sheet's frames keep their " +
+      "own names. A file of the same name is replaced. Without names, every filled slot. Returns the paths written and each slot " +
+      "skipped, with why.",
+    input: z.object({ names: slotNames.optional().describe("Only these slots, instead of every one.") }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
 
 export type SteerToolName = keyof typeof STEER_TOOLS;
@@ -183,10 +238,11 @@ export const steerResultSchema = z.object({
 });
 export type SteerResult = z.infer<typeof steerResultSchema>;
 
-/** What the tab answers: what the agent reads, and for export the files to write, in base64. The server writes them and never passes them on. */
-export const tabResultSchema = steerResultSchema.extend({
-  files: z.array(z.object({ path: z.string(), data: z.base64() })).optional(),
-});
+/** Files a Laken tab built for the server to write into the export folder: each path inside it, and the bytes in base64. */
+export const exportedFilesSchema = z.array(z.object({ path: z.string(), data: z.base64() }));
+
+/** What the tab answers: what the agent reads, and for export the files to write. The server writes them and never passes them on. */
+export const tabResultSchema = steerResultSchema.extend({ files: exportedFilesSchema.optional() });
 export type TabResult = z.infer<typeof tabResultSchema>;
 
 export const callIdSchema = z.uuid().brand<"CallId">();

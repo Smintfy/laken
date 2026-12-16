@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFlowMapping } from "../../src/components/board/flow.ts";
+import { toSlotName } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, board, id, styled, usesEdge } from "./support.ts";
 
@@ -13,7 +14,7 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     id: "a",
     type: "art",
     position: { x: 0, y: 0 },
-    data: { art: doc.nodes[id("a")].data, attached: false, wired: ["art"] },
+    data: { art: doc.nodes[id("a")].data, attached: false, wired: ["art"], slots: [] },
     width: 240,
     height: 264,
     measured: { width: 240, height: 264 },
@@ -39,7 +40,7 @@ test("a style becomes a style flow node with its one output, and its edge into a
     id: "look",
     type: "style",
     position: { x: 0, y: 0 },
-    data: { style: { title: "look", text: "16x16" }, attached: false, wired: ["style"] },
+    data: { style: { title: "look", text: "16x16" }, attached: false, wired: ["style"], slots: [] },
     width: 240,
     height: 264,
     measured: { width: 240, height: 264 },
@@ -107,4 +108,29 @@ test("bringing a node into the prompt, or wiring it, replaces only that node", (
   assert.deepEqual([attached.map((n, i) => n === before[i]), attached.map((n) => n.data.attached)], [[true, true, false], [false, false, true]]);
   const wired = mapping.nodes(reduce(doc, { type: "edge/add", edge: usesEdge("a", "b") }), [], [id("c")]);
   assert.deepEqual(wired.map((n, i) => n === attached[i]), [true, false, true]);
+});
+
+test("a node carries the names of the slots it is behind, in slot-name order; a deleted node's slot names no card", () => {
+  const filled = [
+    { type: "slot/fill", name: toSlotName("worker_walk"), node: id("b"), asset: "walk" },
+    { type: "slot/fill", name: toSlotName("desk"), node: id("b"), asset: "desk" },
+    { type: "slot/fill", name: toSlotName("chair"), node: id("c"), asset: "chair" },
+    { type: "slot/add", name: toSlotName("lamp") },
+  ] as const;
+  const slotted = filled.reduce((next, action) => reduce(next, action), doc);
+  assert.deepEqual(createFlowMapping().nodes(slotted, [], []).map((n) => [n.id, n.data.slots]), [["a", []], ["b", ["desk", "worker_walk"]], ["c", ["chair"]]]);
+  const gone = reduce(slotted, { type: "node/remove", id: id("c") });
+  assert.deepEqual(createFlowMapping().nodes(gone, [], []).map((n) => [n.id, n.data.slots]), [["a", []], ["b", ["desk", "worker_walk"]]]);
+});
+
+test("filling or clearing a slot replaces only the node behind it", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(doc, [], []);
+  const filled = reduce(doc, { type: "slot/fill", name: toSlotName("desk"), node: id("b"), asset: "desk" });
+  const after = mapping.nodes(filled, [], []);
+  assert.deepEqual(after.map((n, i) => n === before[i]), [true, false, true]);
+  const named = mapping.nodes(reduce(filled, { type: "slot/add", name: toSlotName("lamp") }), [], []);
+  assert.deepEqual(named.map((n, i) => n === after[i]), [true, true, true]);
+  const cleared = mapping.nodes(reduce(filled, { type: "slot/clear", name: toSlotName("desk") }), [], []);
+  assert.deepEqual([cleared.map((n, i) => n === after[i]), cleared[1].data.slots], [[true, false, true], []]);
 });

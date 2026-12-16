@@ -1,0 +1,182 @@
+"use client";
+
+import { PackagePlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { toast } from "sonner";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
+import type { ArtNode } from "@/lib/board/doc";
+import { exportedNames } from "@/lib/board/slot-files";
+import { messageOf } from "@/lib/engine/core/errors";
+import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion } from "./slot-view";
+import type { Fill } from "./slot-view";
+import { getBoard, useBoardSnapshot } from "./use-board";
+
+/** What a slot can name in an art file: building, its file does not build, or the names. */
+export type ExportedNames = { status: "building" } | { status: "failed" } | { status: "built"; names: Array<string> };
+
+/** The assets and sheets of `source` a slot can name, built while the caller is mounted. */
+export function useExportedNames(source: string): ExportedNames {
+  const [built, setBuilt] = useState<{ source: string; names: Array<string> | null } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void getBoard().client.build(source).then((build) => {
+      if (current) { setBuilt({ source, names: build.status === "loaded" ? exportedNames(build) : null }); }
+    });
+    return () => {
+      current = false;
+    };
+  }, [source]);
+  if (built?.source !== source) { return { status: "building" }; }
+  return built.names === null ? { status: "failed" } : { status: "built", names: built.names };
+}
+
+const NO_NAMES: Record<ExportedNames["status"], string> = { building: "Building its art", failed: "Its art does not build", built: "Its art has no assets yet" };
+
+/** Why a menu of an art file's names lists none: it is building, it does not build, or it has no assets. */
+export function NamesNote({ names }: { names: ExportedNames }) {
+  return (
+    <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted-foreground">
+      {names.status === "building" && <Spinner />}
+      {NO_NAMES[names.status]}
+    </div>
+  );
+}
+
+type Asking = { fills: ReadonlyArray<Fill>; title: string; text: string; open: boolean };
+
+/**
+ * Fills slots in one undo step, asking first when that takes the place of other art. `filled` is
+ * told what went in. Render `dialog` outside any menu: a menu's content unmounts as it closes.
+ */
+export function useFillSlots(filled?: (fills: ReadonlyArray<Fill>) => void): { fill: (fills: ReadonlyArray<Fill>) => void; dialog: ReactNode } {
+  const [asking, setAsking] = useState<Asking | null>(null);
+
+  function put(fills: ReadonlyArray<Fill>) {
+    try {
+      getBoard().store.fillSlots(fills);
+      filled?.(fills);
+    } catch (error) {
+      // The board may have changed while the question was open: the node deleted, or a slot of the name added in another case.
+      toast.error(`Could not add to Assets: ${messageOf(error)}`);
+    }
+  }
+
+  function fill(fills: ReadonlyArray<Fill>) {
+    const question = replaceQuestion(getBoard().store.getSnapshot().doc, fills);
+    if (question === null) { put(fills); }
+    else { setAsking({ fills, ...question, open: true }); }
+  }
+
+  const close = () => setAsking((a) => a && { ...a, open: false });
+  const dialog = (
+    <AlertDialog
+      open={asking?.open ?? false}
+      onOpenChange={(open) => {
+        if (!open) { close(); }
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) { setAsking(null); }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{asking?.title}</AlertDialogTitle>
+          <AlertDialogDescription>{asking?.text}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            data-testid="replace-confirm"
+            onClick={() => {
+              if (asking) { put(asking.fills); }
+              close();
+            }}
+          >
+            Replace
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+  return { fill, dialog };
+}
+
+/** Says in a toast which slots art went into. */
+function sayAdded(fills: ReadonlyArray<Fill>) {
+  toast.success(`Added ${nameList(fills.map((f) => f.name))} to Assets`);
+}
+
+/** The toolbar's Add to Assets: a menu of the node's assets and sheets, each marked with what adding it does. */
+export function AddToAssets({ node }: { node: ArtNode }) {
+  const { fill, dialog } = useFillSlots(sayAdded);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger data-testid="node-add-assets" render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}>
+          <PackagePlus data-icon="inline-start" />
+          Add to Assets
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60">
+          <AddItems node={node} onAdd={fill} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialog}
+    </>
+  );
+}
+
+function AddItems({ node, onAdd }: { node: ArtNode; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
+  const { doc } = useBoardSnapshot();
+  const names = useExportedNames(node.data.source);
+  if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }
+  const choices = addChoices(doc, node.id, names.names);
+  const fills = choices.flatMap((c) => fillOf(c, node.id) ?? []);
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Add to Assets</DropdownMenuLabel>
+        {choices.map((choice) => {
+          const one = fillOf(choice, node.id);
+          return (
+            <DropdownMenuItem key={choice.asset} data-testid="add-asset-item" data-asset={choice.asset} disabled={one === null} onClick={() => one && onAdd([one])}>
+              <span className="min-w-0 truncate font-mono text-xs">{choice.asset}</span>
+              <DropdownMenuShortcut className="tracking-normal">{ADD_LABEL[choice.does]}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuGroup>
+      {fills.length >= 2 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem data-testid="add-asset-all" onClick={() => onAdd(fills)}>
+            Add all
+            <DropdownMenuShortcut className="tracking-normal">{fills.length}</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}

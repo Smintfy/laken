@@ -4,14 +4,14 @@ import { Img } from "../../src/lib/engine/core/image.ts";
 import { sheetLua } from "../../src/lib/engine/core/render.ts";
 import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 import { buildOutputs } from "../../src/lib/engine/runtime/outputs.ts";
-import type { OutputResult } from "../../src/lib/engine/runtime/outputs.ts";
+import type { OutputOptions, OutputResult } from "../../src/lib/engine/runtime/outputs.ts";
 import { PAL } from "./helpers.ts";
 
 const BLINK = `anim("blink", { fps: 4, w: 3, h: 1 }, rect(0, 0, 3, 1, "r"),
   frame(), frame(px(1, 0, "w")), frame({ hold: 2 }, px(1, 0, "g")))`;
 const GAME = { folders: false, gif: false, preview: false };
 
-const build = (body: string, opts = GAME) => buildOutputs(loadSource(PAL + BLINK + "\n" + body, "t.js"), opts);
+const build = (body: string, opts: OutputOptions = GAME) => buildOutputs(loadSource(PAL + BLINK + "\n" + body, "t.js"), opts);
 const textOf = (out: OutputResult, path: string) => new TextDecoder().decode(out.files.find((f) => f.path === path)?.bytes);
 
 test("an anim's frames come as a Lua table too: tags count from 1, each frame has its duration", () => {
@@ -101,4 +101,50 @@ test("for a game, an asset or sheet that would write a file another already writ
     "t.js:3:1: sprite 'Blink': Blink.png is already written by another asset or sheet (names that differ only in case clash too); rename one of them",
     "t.js:4:1: sheet 'dot': dot.png is already written by another asset or sheet (names that differ only in case clash too); rename one of them",
   ]);
+});
+
+/** Builds for a game with `rename`, only of `only`. */
+const renamed = (body: string, only: Array<string>, rename: Record<string, string>) => build(body, { ...GAME, only, rename: new Map(Object.entries(rename)) });
+
+test("an asset written under another name names every file after it: its normal map, its layers in its own folder, and the line says both names", () => {
+  const out = renamed(`sprite("desk", "rr", normals(0, 0, "69"))\nsprite("hero", { w: 2, h: 1, layers: true }, layer("body", px(0, 0, "r")), layer("hat", px(1, 0, "w")))`, ["desk", "hero"], { desk: "office_desk", hero: "player" });
+  assert.deepEqual([out.files.map((f) => f.path), out.lines, out.errors], [
+    ["office_desk.png", "office_desk_n.png", "player.png", "player/body.png", "player/hat.png"],
+    ["sprite desk as office_desk 2x1", "sprite hero as player 2x1"],
+    [],
+  ]);
+});
+
+test("an anim written under another name points its frame data at its strip, and names its tag and frames after it too", () => {
+  const out = renamed("", ["blink"], { blink: "worker_blink" });
+  assert.deepEqual([out.files.map((f) => f.path), out.lines], [["worker_blink.png", "worker_blink.json", "worker_blink.lua"], ["anim blink as worker_blink 3x1 (3 frames, 1000ms)"]]);
+  assert.deepEqual(textOf(out, "worker_blink.lua").split("\n").slice(1, 13), [
+    "return {",
+    '\timage = "worker_blink.png",',
+    "\twidth = 9,",
+    "\theight = 1,",
+    "\tframes = {",
+    '\t\t{ name = "worker_blink_0", x = 0, y = 0, w = 3, h = 1, duration = 250 },',
+    '\t\t{ name = "worker_blink_1", x = 3, y = 0, w = 3, h = 1, duration = 250 },',
+    '\t\t{ name = "worker_blink_2", x = 6, y = 0, w = 3, h = 1, duration = 500 },',
+    "\t},",
+    "\ttags = {",
+    '\t\t["worker_blink"] = { from = 1, to = 3 },',
+    "\t},",
+  ]);
+  const json: { frames: object; meta: { image: string; frameTags: Array<{ name: string }> } } = JSON.parse(textOf(out, "worker_blink.json"));
+  assert.deepEqual([Object.keys(json.frames), json.meta.image, json.meta.frameTags.map((t) => t.name)], [["worker_blink_0", "worker_blink_1", "worker_blink_2"], "worker_blink.png", ["worker_blink"]]);
+});
+
+test("a sheet written under another name renames only its files; its frames and tags keep its entries' names", () => {
+  const out = renamed(`sprite("dot", "r")\nsheet("mixed", ["dot", "blink"])`, ["mixed"], { mixed: "tiles", dot: "unused" });
+  assert.deepEqual([out.files.map((f) => f.path), out.lines], [["tiles.png", "tiles.json", "tiles.lua"], ["sheet mixed as tiles 6x2 (4 frames)"]]);
+  assert.deepEqual(textOf(out, "tiles.lua").split("\n").slice(2, 12).filter((line) => line.includes("name") || line.includes("image")), [
+    '\timage = "tiles.png",',
+    '\t\t{ name = "dot", x = 0, y = 0, w = 1, h = 1 },',
+    '\t\t{ name = "blink_0", x = 1, y = 0, w = 3, h = 1, duration = 250 },',
+    '\t\t{ name = "blink_1", x = 0, y = 1, w = 3, h = 1, duration = 250 },',
+    '\t\t{ name = "blink_2", x = 3, y = 1, w = 3, h = 1, duration = 500 },',
+  ]);
+  assert.equal(textOf(out, "tiles.lua").includes('["blink"] = { from = 2, to = 4 }'), true);
 });

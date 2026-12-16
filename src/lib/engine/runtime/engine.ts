@@ -54,8 +54,8 @@ export class Engine implements EngineApi {
     return this.session(source).exportAll();
   }
 
-  exportFiles(source: string, only?: Array<string>) {
-    return this.session(source).exportFiles(only);
+  exportFiles(source: string, only?: Array<string>, rename?: ReadonlyMap<string, string>) {
+    return this.session(source).exportFiles(only, rename);
   }
 }
 

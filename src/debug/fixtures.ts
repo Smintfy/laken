@@ -1,6 +1,7 @@
 import { defineFixtures } from "glimse/reducer";
 import type { CompleteFixtures } from "glimse/reducer";
 
+import { exportSlotsMachine } from "@/components/board/export-slots";
 import { attachImagesMachine } from "@/components/studio/attach-images";
 import { exportArtMachine } from "@/components/studio/export-art";
 import { emptyPixels, paint, PALETTE } from "@/lib/sprite";
@@ -27,6 +28,12 @@ const fixtures = [
     failed: { status: "failed", error: "Could not export the zip. The art has errors." },
     partial: { status: "partial", skipped: 2 },
   } satisfies CompleteFixtures<typeof exportArtMachine>),
+  defineFixtures(exportSlotsMachine, {
+    idle: { status: "idle" },
+    exporting: { status: "exporting", names: null },
+    done: { status: "done", written: 3, folder: "assets/sprites", skipped: [{ slot: "worker_walk", why: "is empty" }] },
+    failed: { status: "failed", error: "No export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken." },
+  } satisfies CompleteFixtures<typeof exportSlotsMachine>),
 ];
 
 export default fixtures;

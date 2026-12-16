@@ -11,15 +11,17 @@ import type { ModelCatalog } from "../agent/models.ts";
 import { previewCaption } from "../agent/tools.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
-import type { ArtNode, BoardDoc, BoardNode, NodeId } from "../board/doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
 import type { Projects } from "../board/projects.ts";
 import type { Run, Runs } from "../board/runs.ts";
+import { exportedNames, slotFiles } from "../board/slot-files.ts";
+import { findSlot, sameSlotName } from "../board/slots.ts";
 import type { BoardStore } from "../board/store.ts";
 import type { BuildState } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
-import { artHeader, artStatus, named, outline, plural, styleLine } from "./outline.ts";
+import { artHeader, artStatus, fillText, named, outline, plural, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -268,6 +270,76 @@ async function exportArt(board: Board, input: SteerInput<"export">): Promise<Tab
   });
 }
 
+/** `names` once each, case ignored: names that differ only in case are one slot. */
+const distinct = (names: ReadonlyArray<SlotName>) => names.filter((name, i) => names.findIndex((other) => sameSlotName(other, name)) === i);
+
+/** Empty slots for art still to be made, in one step. */
+async function addSlots(store: BoardStore, names: ReadonlyArray<SlotName>): Promise<SteerResult> {
+  const { doc } = store.getSnapshot();
+  const asked = distinct(names);
+  const there = asked.flatMap((name) => findSlot(doc, name)?.name ?? []);
+  const added = asked.filter((name) => !findSlot(doc, name));
+  store.changeSlots(added.map((name) => ({ type: "slot/add", name })));
+  await store.flush();
+  return answer([
+    ...(added.length ? [`Added ${plural(added.length, "slot")}: ${added.join(", ")}.`] : []),
+    ...(there.length ? [`Already in Assets: ${there.join(", ")}.`] : []),
+  ].join(" "));
+}
+
+/** An art node's asset or sheet behind a slot: every check first, so a refused call changes nothing. */
+async function fillSlot(board: Board, input: SteerInput<"fill_slot">): Promise<SteerResult> {
+  const { store, runs } = board;
+  const { doc } = store.getSnapshot();
+  const refused = missing(doc, [input.node]);
+  if (refused) { return refused; }
+  const node = doc.nodes[input.node];
+  if (node.kind === "style") { return refuse(`Nothing was filled: ${named(node)} is a style, which has no art. Fill the slot from an art node.`); }
+  if (working(runs.getSnapshot(), node.id)) { return refuse(`Nothing was filled: ${named(node)} is still working. Call look with wait_seconds to wait for it, then fill the slot.`); }
+  const slot = findSlot(doc, input.name);
+  const name = slot?.name ?? input.name;
+  const asset = input.asset ?? name;
+  const held = slot?.fill && (slot.fill.node !== node.id || slot.fill.asset !== asset) ? slot.fill : null;
+  if (held && input.replace !== true) {
+    const after = held.kept ? "the copy it keeps goes, though the user can undo that" : "that node stays on the board";
+    return refuse(`Nothing was filled: ${name} holds ${fillText(doc, held)}. To put ${asset} of ${named(node)} there instead, call again with replace: true; ${after}.`);
+  }
+  const names = await withBuild(board, node.id, async (_, build) => (build?.status === "loaded" ? exportedNames(build) : null));
+  if (names === null) { return refuse(`Nothing was filled: ${named(node)} has not built. Call look on it for its errors.`); }
+  if (!names.includes(asset)) {
+    return refuse(`Nothing was filled: ${named(node)} has no asset or sheet ${asset}. Its art has ${names.length > 0 ? names.join(", ") : "none"}; give one of them as asset.`);
+  }
+  store.dispatch({ type: "slot/fill", name, node: node.id, asset });
+  await store.flush();
+  const same = slot?.fill?.node === node.id && slot.fill.asset === asset;
+  return answer(`${name} ${same ? "already holds" : "holds"} ${fillText(doc, { node: node.id, asset, kept: null })}${held ? `, in place of ${fillText(doc, held)}` : ""}.`);
+}
+
+/** Empties slots, or takes them away, in one step. Refused whole when a name is no slot. */
+async function clearSlots(store: BoardStore, { names, remove = false }: SteerInput<"clear_slots">): Promise<SteerResult> {
+  const { doc } = store.getSnapshot();
+  const unknown = distinct(names).filter((name) => !findSlot(doc, name));
+  if (unknown.length > 0) { return refuse(`Nothing was changed: ${unknown.join(", ")} ${unknown.length === 1 ? "is not a slot" : "are not slots"} in Assets. Call read_slots for the slots there are.`); }
+  const slots = distinct(names).flatMap((name) => findSlot(doc, name)?.name ?? []);
+  store.changeSlots(slots.map((name) => ({ type: remove ? "slot/remove" : "slot/clear", name })));
+  await store.flush();
+  return answer(`${remove ? "Removed" : "Emptied"} ${plural(slots.length, "slot")}: ${slots.join(", ")}. The nodes behind them stay on the board.`);
+}
+
+/** The slots' game files, built in this tab, for the server to write: art files run only here. */
+async function exportSlots(board: Board, { names }: SteerInput<"export_slots">): Promise<TabResult> {
+  const { doc } = board.store.getSnapshot();
+  if (doc.slots.length === 0) { return refuse("Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."); }
+  const runs = board.runs.getSnapshot();
+  const out = await slotFiles(board.client, doc, (id) => working(runs, id), names);
+  const skipped = out.skipped.map(({ slot, why }) => `${slot} ${why}`);
+  if (out.files.length === 0) { return refuse(`Nothing was exported: ${skipped.join("; ")}.`); }
+  return {
+    content: [text([...out.lines, ...(skipped.length ? [`Skipped: ${skipped.join("; ")}.`] : [])])],
+    files: out.files.map((f) => ({ path: f.path, data: base64(f.bytes) })),
+  };
+}
+
 async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
   const board = await loaded(desk.projects.current());
   const { store, runs } = board;
@@ -367,6 +439,21 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
 
     case "export":
       return exportArt(board, call.input);
+
+    case "read_slots":
+      return answer(slotsOutline(doc, runs.getSnapshot()));
+
+    case "add_slots":
+      return addSlots(store, call.input.names);
+
+    case "fill_slot":
+      return fillSlot(board, call.input);
+
+    case "clear_slots":
+      return clearSlots(store, call.input);
+
+    case "export_slots":
+      return exportSlots(board, call.input);
 
     default:
       return call satisfies never;

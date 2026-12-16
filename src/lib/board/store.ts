@@ -6,12 +6,13 @@ import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, NODE_SIZE, newEdgeId, newNodeId } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, Viewport } from "./doc.ts";
+import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { reduce } from "./reduce.ts";
-import type { BoardAction } from "./reduce.ts";
+import type { BoardAction, SlotAction } from "./reduce.ts";
+import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
 
@@ -86,6 +87,14 @@ function entryOf(action: BoardAction): Entry {
       return { join: `style:${action.id}` };
     case "art/patch":
       return "none";
+    case "export/folder":
+      return { join: "export-folder" };
+    // Each a step, so a slot replaced by mistake is one undo away.
+    case "slot/add":
+    case "slot/fill":
+    case "slot/clear":
+    case "slot/remove":
+    case "slot/rename":
     case "node/add":
     case "node/remove":
     case "edge/add":
@@ -306,6 +315,16 @@ export class BoardStore {
     this.commit(ids.map((id): BoardAction => ({ type: "node/remove", id })), "step");
   }
 
+  /** Changes the Assets panel's slots in one step, as one call of an outside agent does. */
+  changeSlots(actions: ReadonlyArray<SlotAction>): void {
+    this.commit(actions, "step");
+  }
+
+  /** Fills several slots in one step: Add all of a node's assets. */
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+    this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })));
+  }
+
   /** Tidies the nodes up in one change, keeps them selected, and brings them all into sight. No other node moves. */
   tidy(ids: ReadonlyArray<NodeId>): void {
     const moves = [...tidied(this.snapshot.doc, ids)].map(([id, position]): BoardAction => ({ type: "node/move", id, position }));
@@ -374,10 +393,14 @@ export class BoardStore {
     this.scheduleSave();
   }
 
-  /** Goes back or forward to `moment`, keeping the art the board holds now. Null is nowhere to go. */
+  /**
+   * Goes back or forward to `moment`, keeping the art the board holds now. A slot whose node goes
+   * keeps that art too. Null is nowhere to go.
+   */
   private restore(moment: Moment | null): void {
     if (moment === null) { return; }
-    const doc = withLiveArt(moment.doc, this.snapshot.doc);
+    const live = this.snapshot.doc;
+    const doc = settleSlots(withLiveArt(moment.doc, live), live);
     this.set({ doc, view: surviving(restoredView(moment.view), doc) });
     this.scheduleSave();
   }

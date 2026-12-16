@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toEdgeId } from "../../src/lib/board/doc.ts";
+import { toEdgeId, toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
@@ -112,4 +113,75 @@ test("a node's thread is the turn of every node from its root down to it", () =>
   assert.deepEqual(texts("a1"), ["draw a cat", "ok: draw a cat", "make it orange", "ok: make it orange", "add a hat", "ok: add a hat"]);
   assert.deepEqual(texts("b"), ["draw a cat", "ok: draw a cat", "make it blue", "ok: make it blue"]);
   assert.deepEqual(texts("solo"), []);
+});
+
+const slot = toSlotName;
+const preview = { asset: "desk", w: 1, h: 1, png: new Uint8Array([1]) };
+const office = board([art("desk", { title: "a desk", source: `sprite("desk", "1")`, preview })], [art("lamp")]);
+const fill = (doc: BoardDoc, name: string, node: string, asset = name) => reduce(doc, { type: "slot/fill", name: slot(name), node: id(node), asset });
+const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && `${s.fill.asset} of ${s.fill.node}${s.fill.kept ? `, kept "${s.fill.kept.title}"` : ""}`]);
+
+test("slot/add makes an empty slot in slot-name order; the same name again changes nothing, and the name in another case throws", () => {
+  const added = ["desk10", "desk2", "Chair"].reduce((doc, name) => reduce(doc, { type: "slot/add", name: slot(name) }), office);
+  assert.deepEqual(slotsOf(added), [["Chair", null], ["desk2", null], ["desk10", null]]);
+  assert.equal(reduce(added, { type: "slot/add", name: slot("Chair") }), added);
+  assert.throws(() => reduce(added, { type: "slot/add", name: slot("chair") }), /^Error: slot Chair is already in Assets, and chair would write the same files$/);
+});
+
+test("slot/fill makes the slot when missing, fills an empty one, replaces other art, and changes nothing when it holds that asset already", () => {
+  const made = fill(office, "desk", "desk");
+  assert.deepEqual(made.slots, [{ name: "desk", fill: { node: "desk", asset: "desk", kept: null } }]);
+  assert.equal(fill(made, "desk", "desk"), made);
+  const waiting = reduce(made, { type: "slot/add", name: slot("light") });
+  const lit = fill(waiting, "light", "lamp", "glow");
+  assert.deepEqual(slotsOf(lit), [["desk", "desk of desk"], ["light", "glow of lamp"]]);
+  assert.deepEqual(slotsOf(fill(lit, "desk", "desk", "desk_old")), [["desk", "desk_old of desk"], ["light", "glow of lamp"]]);
+  assert.deepEqual(slotsOf(fill(lit, "desk", "lamp")), [["desk", "desk of lamp"], ["light", "glow of lamp"]]);
+});
+
+test("slot/fill takes only an art node on the board, and no name another slot has in another case", () => {
+  const looks = reduce(office, { type: "node/add", node: style("look") });
+  assert.throws(() => fill(looks, "desk", "look"), /^Error: node look is not an art node on the board$/);
+  assert.throws(() => fill(office, "desk", "gone"), /^Error: node gone is not an art node on the board$/);
+  assert.throws(() => fill(fill(office, "Desk", "desk"), "desk", "lamp"), /^Error: slot Desk is already in Assets, and desk would write the same files$/);
+});
+
+test("slot/clear empties a slot and slot/remove takes it away, either named in any case; a slot missing or already empty changes nothing", () => {
+  const doc = fill(fill(office, "desk", "desk"), "light", "lamp");
+  const cleared = reduce(doc, { type: "slot/clear", name: slot("DESK") });
+  assert.deepEqual(slotsOf(cleared), [["desk", null], ["light", "light of lamp"]]);
+  assert.equal(reduce(cleared, { type: "slot/clear", name: slot("desk") }), cleared);
+  assert.equal(reduce(cleared, { type: "slot/clear", name: slot("chair") }), cleared);
+  assert.deepEqual(slotsOf(reduce(cleared, { type: "slot/remove", name: slot("Light") })), [["desk", null]]);
+  assert.equal(reduce(cleared, { type: "slot/remove", name: slot("chair") }), cleared);
+});
+
+test("slot/rename keeps the art and slot-name order, may change only the case, and takes no name another slot has", () => {
+  const doc = fill(fill(office, "desk", "desk"), "light", "lamp");
+  assert.deepEqual(slotsOf(reduce(doc, { type: "slot/rename", name: slot("desk"), to: slot("table") })), [["light", "light of lamp"], ["table", "desk of desk"]]);
+  assert.deepEqual(slotsOf(reduce(doc, { type: "slot/rename", name: slot("desk"), to: slot("Desk") })), [["Desk", "desk of desk"], ["light", "light of lamp"]]);
+  assert.equal(reduce(doc, { type: "slot/rename", name: slot("desk"), to: slot("desk") }), doc);
+  assert.equal(reduce(doc, { type: "slot/rename", name: slot("chair"), to: slot("seat") }), doc);
+  assert.throws(() => reduce(doc, { type: "slot/rename", name: slot("desk"), to: slot("LIGHT") }), /^Error: slot light is already in Assets, and LIGHT would write the same files$/);
+});
+
+test("export/folder sets where the slots export to, and throws for a path that leads anywhere but inside the export folder", () => {
+  const set = reduce(office, { type: "export/folder", folder: "assets/sprites" });
+  assert.deepEqual([set.exportFolder, reduce(set, { type: "export/folder", folder: "" }).exportFolder], ["assets/sprites", ""]);
+  assert.equal(reduce(set, { type: "export/folder", folder: "assets/sprites" }), set);
+  for (const folder of ["/etc", "../games", "assets/", ".git"]) {
+    assert.throws(() => reduce(office, { type: "export/folder", folder }), { message: `${JSON.stringify(folder)} is not a folder inside the export folder` }, folder);
+  }
+});
+
+test("removing a node keeps a copy of its art in each slot it fills; other slots and the removal of a style keep theirs as they are", () => {
+  const doc = reduce(fill(fill(fill(office, "desk", "desk"), "desk_top", "desk", "top"), "light", "lamp"), { type: "node/add", node: style("look") });
+  const next = reduce(doc, { type: "node/remove", id: id("desk") });
+  const kept = { title: "a desk", source: `sprite("desk", "1")`, preview };
+  assert.deepEqual(next.slots, [
+    { name: "desk", fill: { node: "desk", asset: "desk", kept } },
+    { name: "desk_top", fill: { node: "desk", asset: "top", kept } },
+    doc.slots[2],
+  ]);
+  assert.equal(reduce(doc, { type: "node/remove", id: id("look") }).slots, doc.slots);
 });

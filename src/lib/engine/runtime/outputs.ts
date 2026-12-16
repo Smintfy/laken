@@ -19,6 +19,12 @@ export interface OutputOptions {
   gif?: boolean;
   /** Put sprites, anims and scenes in a folder by kind (default true). Without, every file but a layer sits at the root. */
   folders?: boolean;
+  /**
+   * The name to write an asset or sheet under, by its name in the art file: the stem of each of its
+   * files, the image its frame data names, and an anim's tag and frame names. A sheet's frames keep
+   * their entries' names.
+   */
+  rename?: ReadonlyMap<string, string>;
 }
 
 export interface OutputFile {
@@ -44,6 +50,9 @@ export function previewImage(p: Project, name: string, scale?: number): { img: I
   const s = scale ?? Math.max(1, Math.min(previewScale(b.img), Math.floor(2048 / shown.w)));
   return { img: preview(shown, s), scale: s };
 }
+
+/** `name` as a line of output names it: with the name it is written under, when that is another. */
+const lineName = (name: string, out: string) => (out === name ? name : `${name} as ${out}`);
 
 /** Build every output. Each asset fails independently; errors are collected, not thrown. */
 export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult {
@@ -79,8 +88,10 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
 
   const want = opts.only ? new Set(opts.only) : undefined;
   const names = want ? p.order.filter((n) => want.has(n)) : p.exported();
+  const outName = (n: string) => opts.rename?.get(n) ?? n;
   for (const n of names) {
     const def = p.assetDef(n);
+    const out = outName(n);
     const from = files.length;
     try {
       const b = p.build(n);
@@ -89,28 +100,28 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
       let info = "";
       if (def.kind === "anim") {
         // Anims: a horizontal strip of frames + Aseprite-style JSON and a Lua table, plus a GIF.
-        const { sheet, frames: fr } = packSheet(frames.map((f, i) => ({ name: `${n}_${i}`, img: f.img, ms: f.ms })), frames.length);
-        png(`${dir}${n}.png`, sheet);
-        frameData(`${dir}${n}`, n + ".png", sheet, fr, [{ name: n, from: 0, to: fr.length - 1 }]);
+        const { sheet, frames: fr } = packSheet(frames.map((f, i) => ({ name: `${out}_${i}`, img: f.img, ms: f.ms })), frames.length);
+        png(`${dir}${out}.png`, sheet);
+        frameData(`${dir}${out}`, out + ".png", sheet, fr, [{ name: out, from: 0, to: fr.length - 1 }]);
       } else {
-        png(`${dir}${n}.png`, b.img);
-        if (b.img.norm) { png(`${dir}${n}_n.png`, normalImage(b.img)); } // for engine lights
+        png(`${dir}${out}.png`, b.img);
+        if (b.img.norm) { png(`${dir}${out}_n.png`, normalImage(b.img)); } // for engine lights
       }
       if (b.anim && frames.length) {
-        if (opts.gif !== false) { files.push({ path: `${dir}${n}.gif`, bytes: encodeGif(frames) }); }
+        if (opts.gif !== false) { files.push({ path: `${dir}${out}.gif`, bytes: encodeGif(frames) }); }
         info = ` (${frames.length} frames, ${b.anim.loop}ms)`;
       }
-      if (def.opts.layers) { for (const l of b.layers) { png(`${dir}${n}/${l.name}.png`, l.img); } }
+      if (def.opts.layers) { for (const l of b.layers) { png(`${dir}${out}/${l.name}.png`, l.img); } }
       let pv = "";
       if (opts.preview !== false) {
         // Previews: anims show every frame side by side; anything animated also gets a GIF.
         const shown = previewImage(p, n, opts.scale);
-        png(`_preview/${n}.png`, shown.img);
-        if (frames.length) { files.push({ path: `_preview/${n}.gif`, bytes: encodeGif(frames.map((f) => ({ img: preview(f.img, shown.scale), ms: f.ms }))) }); }
+        png(`_preview/${out}.png`, shown.img);
+        if (frames.length) { files.push({ path: `_preview/${out}.gif`, bytes: encodeGif(frames.map((f) => ({ img: preview(f.img, shown.scale), ms: f.ms }))) }); }
         pv = ` @${shown.scale}x`;
       }
       own(from, [`${def.kind} '${n}'`], def.loc);
-      lines.push(`${def.kind} ${n} ${b.img.w}x${b.img.h}${info}${pv}`);
+      lines.push(`${def.kind} ${lineName(n, out)} ${b.img.w}x${b.img.h}${info}${pv}`);
     } catch (error) {
       errors.push(wrap(error));
     }
@@ -118,6 +129,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
 
   for (const s of p.sheets) {
     if (want && !want.has(s.name)) { continue; }
+    const out = outName(s.name);
     const from = files.length;
     try {
       // Animated entries expand to one frame each (name_0, name_1, ...) with durations and a tag.
@@ -130,16 +142,16 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
       }
       if (!items.length) { throw new ArtError("sheet is empty (no entries matched)"); }
       const { sheet, frames } = packSheet(items, s.opts.cols, s.opts.pad);
-      png(`${s.name}.png`, sheet);
-      frameData(s.name, s.name + ".png", sheet, frames, tags);
+      png(`${out}.png`, sheet);
+      frameData(out, out + ".png", sheet, frames, tags);
       let pv = "";
       if (opts.preview !== false) {
         const scale = opts.scale ?? previewScale(sheet);
-        png(`_preview/${s.name}.png`, preview(sheet, scale));
+        png(`_preview/${out}.png`, preview(sheet, scale));
         pv = ` @${scale}x`;
       }
       own(from);
-      lines.push(`sheet ${s.name} ${sheet.w}x${sheet.h} (${frames.length} frames)${pv}`);
+      lines.push(`sheet ${lineName(s.name, out)} ${sheet.w}x${sheet.h} (${frames.length} frames)${pv}`);
     } catch (error) {
       errors.push(wrap(error).within(`sheet '${s.name}'`, s.loc));
     }

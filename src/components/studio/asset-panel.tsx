@@ -30,7 +30,8 @@ type AssetPanelProps = {
   hover: Vec | null;
 };
 
-function Heading({ title, aside }: { title: string; aside?: ReactNode }) {
+/** A panel's heading, with a quiet count or note at its end. */
+export function Heading({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
     <h3 className="flex items-baseline justify-between text-xs font-semibold">
       {title}
