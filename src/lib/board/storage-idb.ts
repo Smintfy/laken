@@ -134,9 +134,9 @@ export function idbProjects(): ProjectsStorage {
       if (made) { changed(); }
       return projects;
     },
-    async create({ id, title }) {
+    async create(id, board) {
       const tx = (await db()).transaction(STORES, "readwrite");
-      put(tx, id, writesFor(emptyBoard(title)));
+      put(tx, id, writesFor(board));
       await committed(tx);
       changed();
     },

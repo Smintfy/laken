@@ -2,7 +2,7 @@
 // trust what was read back, and the import of the single-file studio that came before the board.
 // storage-idb.ts does the IndexedDB calls.
 import { z } from "zod";
-import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { reduce } from "./reduce.ts";
@@ -113,6 +113,25 @@ export function boardState(stored: StoredBoard): BoardState {
 export function storedBoard({ doc, viewport }: BoardState): StoredBoard {
   const { title, edges, slots, exportFolder } = doc;
   return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, viewport };
+}
+
+/**
+ * A copy of `board` whose nodes and edges have new ids, and every reference to a node follows it:
+ * edges and slots, a slot whose node is gone included. Ids are unique across every project stored.
+ */
+export function freshIds(board: StoredBoard): StoredBoard {
+  const ids = new Map<NodeId, NodeId>();
+  const fresh = (id: NodeId): NodeId => {
+    const next = ids.get(id) ?? newNodeId();
+    ids.set(id, next);
+    return next;
+  };
+  return {
+    ...board,
+    nodes: board.nodes.map((node) => ({ ...node, id: fresh(node.id) })),
+    edges: board.edges.map((edge) => ({ id: newEdgeId(), from: { ...edge.from, node: fresh(edge.from.node) }, to: { ...edge.to, node: fresh(edge.to.node) } })),
+    slots: board.slots.map((slot) => (slot.fill === null ? slot : { ...slot, fill: { ...slot.fill, node: fresh(slot.fill.node) } })),
+  };
 }
 
 // The records as storage keeps them. A project file holds the same records, so both are judged by these.
