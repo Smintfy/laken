@@ -1,7 +1,8 @@
 // The engine as the worker runs it: a function of source text with a small cache of built files.
 // Every call builds its source if the cache does not hold it, so an answer is the same whether the
 // cache is warm, evicted, or the worker was just restarted.
-import type { EngineApi, EngineBuild, EngineCall, EngineMethod, PreviewOptions, Rect } from "./protocol.ts";
+import { loadSource } from "./load.ts";
+import type { Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PreviewOptions, Rect } from "./protocol.ts";
 import { Session } from "./session.ts";
 
 /** A built file holds its whole traced project, which is large. */
@@ -32,6 +33,16 @@ export class Engine implements EngineApi {
 
   build(source: string): EngineBuild {
     return this.session(source).build;
+  }
+
+  definitions(source: string): Array<Definition> {
+    // Loading runs the file's definitions only; nothing draws until an asset is built.
+    const project = loadSource(source, this.file, { console: { log() {}, info() {}, warn() {}, error() {}, debug() {} } });
+    const assets = project.order.map((name): Definition => {
+      const def = project.assetDef(name);
+      return { name, kind: def.kind, part: name.startsWith("_"), loc: def.loc };
+    });
+    return [...assets, ...project.sheets.map((s): Definition => ({ name: s.name, kind: "sheet", part: false, loc: s.loc }))];
   }
 
   asset(source: string, name: string, full: boolean) {

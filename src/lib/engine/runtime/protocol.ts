@@ -129,6 +129,15 @@ export interface PreviewImage {
 /** A rectangle in art pixels: [x, y, w, h]. */
 export type Rect = [x: number, y: number, w: number, h: number];
 
+/** What an art file defines, read without building anything: each asset and sheet by name, in definition order. */
+export interface Definition {
+  name: string;
+  kind: AssetKind | "sheet";
+  /** Named with a leading "_": usable by other assets, not exported. */
+  part: boolean;
+  loc?: string;
+}
+
 export interface ExportFile {
   filename: string;
   mime: "image/png" | "image/gif" | "application/zip";
@@ -150,6 +159,8 @@ export interface GameFiles {
 export interface EngineApi {
   /** Load and build `source`. Never throws: a file that does not load is a failed state. */
   build(source: string): EngineBuild;
+  /** What `source` defines, without building it: cheap enough to ask of every node on a board. Throws when the file does not load. */
+  definitions(source: string): Array<Definition>;
   /**
    * One asset of `source`. `full` adds its animation frames and painting steps, which can run to
    * megabytes; without it only the image is sent (thumbnails).

@@ -1,12 +1,17 @@
-// The board as an outside agent reads it: plain lines of text, one per node. Pure functions of the
-// board's snapshot and its runs.
+// The board as an outside agent reads it: a header, then one record per node. Pure functions of
+// the board's snapshot, its runs and what each node's art file defines.
 import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
+import { revOf } from "../board/revision.ts";
+import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
 import { slotsByNode } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
 import type { BoardSnapshot } from "../board/store.ts";
+import type { Definition } from "../engine/runtime/protocol.ts";
+import type { Detail } from "./contract.ts";
+import type { Prints } from "./memory.ts";
 
 function statusText(status: ArtStatus): string {
   switch (status.kind) {
@@ -71,51 +76,188 @@ export function nodeContext(doc: BoardDoc, project: { id: string; title: string 
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Where the board stands with the user: what is open or selected. */
-function viewLine({ view, doc }: BoardSnapshot): string {
-  if (view.mode === "focus") { return `Open: ${named(doc.nodes[view.node])}.`; }
-  return view.selected.length === 0 ? "Nothing is selected." : `Selected: ${view.selected.join(", ")}.`;
+/** Longest title, style text and error a compact read gives. */
+const COMPACT = { title: 60, text: 80, error: 120 } as const;
+
+/** What read_board lists: every node, or the nodes each filter given keeps. */
+export interface BoardQuery {
+  detail: Detail;
+  search?: string;
+  selected?: boolean;
+  branch?: NodeId;
+  /** The prints of an earlier read, to list only what changed since; "unknown" when its cursor was not found. */
+  since?: { cursor: string; prints: Prints | "unknown" };
 }
 
-const STORAGE: Record<BoardSnapshot["storage"], string> = {
-  ok: "Saved.",
-  unreadable: "Not saved: the stored board could not be read, so nothing is saved over it.",
-  failing: "The last save failed. The next change tries again.",
-};
+/** An art node as one line of read_board. The fields after `errors` come only with full detail. */
+interface ArtRecord {
+  id: NodeId;
+  kind: "art";
+  title: string;
+  status: ArtStatus["kind"];
+  error?: string;
+  /** The node it was made from. */
+  parent: NodeId | null;
+  style?: NodeId;
+  uses?: Array<NodeId>;
+  /** The Assets panel slots it fills. */
+  slots?: Array<SlotName>;
+  /** The assets and sheets it exports, by name. */
+  assets: Array<string>;
+  /** Errors in its last build; null before its first. */
+  errors: number | null;
+  prompt?: string;
+  model?: string;
+  reply?: string;
+  rev?: Rev;
+  /** Length of its art file, in characters. */
+  chars?: number;
+  /** Assets named with a leading "_", which others use and the game does not get. */
+  parts?: Array<string>;
+  /** Its art has changes Laken's model has not read. */
+  unseen?: boolean;
+  at?: [number, number];
+}
+
+interface StyleRecord {
+  id: NodeId;
+  kind: "style";
+  title: string;
+  text: string;
+  at?: [number, number];
+}
+
+export type NodeRecord = ArtRecord | StyleRecord;
+
+/** The line before the nodes: the board, what the user looks at, and what was listed. */
+export interface BoardHeader {
+  board: string;
+  /** How many slots the board's Assets panel has. */
+  slots: number;
+  storage: BoardSnapshot["storage"];
+  view: { open: NodeId } | { selected: ReadonlyArray<NodeId> };
+  nodes: number;
+  shown: number;
+  since?: string;
+  /** The cursor given was not found, so every node is listed. */
+  sinceUnknown?: true;
+  removed?: Array<NodeId>;
+}
 
 /** The edges into `id`'s input `port`, by the node they come from. */
 const into = (doc: BoardDoc, id: NodeId, port: string) => doc.edges.filter((e) => e.to.node === id && e.to.port === port).map((e) => e.from.node);
 
-function nodeLine(doc: BoardDoc, node: BoardNode, runs: ReadonlyMap<NodeId, Run>, behind: ReadonlyMap<NodeId, ReadonlyArray<SlotName>>): string {
-  if (node.kind === "style") { return styleLine(node); }
+const cut = (text: string, max: number | undefined) => (max === undefined ? text : clip(text, max));
+
+function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: ReadonlyArray<Definition>, slots: ReadonlyArray<SlotName>, detail: Detail): ArtRecord {
+  const compact = detail === "compact" ? COMPACT : undefined;
+  const status = artStatus(node.data, run?.state);
   const [style] = into(doc, node.id, "style");
   const uses = into(doc, node.id, "uses");
-  const slots = behind.get(node.id) ?? [];
-  return [
-    artHeader(node, artStatus(node.data, runs.get(node.id)?.state)),
-    ...(style ? [`Style ${style}.`] : []),
-    ...(uses.length ? [`Uses ${uses.join(", ")}.`] : []),
-    ...(slots.length ? [`In Assets as ${slots.join(", ")}.`] : []),
-  ].join(" ");
+  const record: ArtRecord = {
+    id: node.id, kind: "art", title: cut(node.data.title, compact?.title), status: status.kind,
+    ...(status.kind === "failed" && { error: cut(status.error, compact?.error) }),
+    parent: baseOf(doc, node.id),
+    ...(style && { style }),
+    ...(uses.length > 0 && { uses }),
+    ...(slots.length > 0 && { slots: [...slots] }),
+    assets: defined.flatMap((d) => (d.part ? [] : [d.name])),
+    errors: node.data.built?.errors ?? null,
+  };
+  if (detail !== "full") { return record; }
+  const prompt = promptText(node);
+  return {
+    ...record,
+    ...(prompt !== null && prompt !== node.data.title && { prompt }),
+    ...("model" in status && { model: status.model }),
+    ...(status.kind === "done" && { reply: status.reply }),
+    rev: revOf(node.data.source),
+    chars: node.data.source.length,
+    parts: defined.flatMap((d) => (d.part ? [d.name] : [])),
+    unseen: node.data.unseen,
+    at: [Math.round(node.position.x), Math.round(node.position.y)],
+  };
 }
 
-/** The whole board: its title, slots and save state, what the user looks at, then every node, each under the one it was made from. */
-export function outline(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>): string {
-  const { doc } = snapshot;
+/** What a node's record is made from, besides the node: the board's runs, what each art file defines and the slots each node fills. */
+interface Sources {
+  runs: ReadonlyMap<NodeId, Run>;
+  definitions: ReadonlyMap<NodeId, ReadonlyArray<Definition>>;
+  behind: ReadonlyMap<NodeId, ReadonlyArray<SlotName>>;
+}
+
+function nodeRecord(doc: BoardDoc, node: BoardNode, { runs, definitions, behind }: Sources, detail: Detail): NodeRecord {
+  if (node.kind === "art") { return artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail); }
+  const compact = detail === "compact" ? COMPACT : undefined;
+  const { x, y } = node.position;
+  return { id: node.id, kind: "style", title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+}
+
+/** A node's print: changes when anything read_board says of it changes, except where it sits. */
+function print(record: NodeRecord): string {
+  const { at: _at, ...rest } = record;
+  return revOf(JSON.stringify(rest));
+}
+
+/** Every node, each before the nodes made from it. */
+function treeOrder(doc: BoardDoc): Array<BoardNode> {
   const all = Object.values(doc.nodes);
-  const slots = doc.slots.length === 0 ? "" : `, ${plural(doc.slots.length, "slot")} in Assets`;
-  const lines = [
-    `Board ${JSON.stringify(doc.title)}: ${all.length === 0 ? "no nodes yet" : plural(all.length, "node")}${slots}. ${STORAGE[snapshot.storage]}`,
-    viewLine(snapshot),
-  ];
-  const behind = slotsByNode(doc);
   const children = Map.groupBy(all, (node) => baseOf(doc, node.id));
-  const walk = (node: BoardNode, depth: number) => {
-    lines.push(`${"  ".repeat(depth)}${nodeLine(doc, node, runs, behind)}`);
-    for (const child of children.get(node.id) ?? []) { walk(child, depth + 1); }
+  const order: Array<BoardNode> = [];
+  const walk = (node: BoardNode) => {
+    order.push(node);
+    for (const child of children.get(node.id) ?? []) { walk(child); }
   };
-  for (const root of children.get(null) ?? []) { walk(root, 0); }
-  return lines.join("\n");
+  for (const root of children.get(null) ?? []) { walk(root); }
+  return order;
+}
+
+/** `id` and every node made from it, at any depth. */
+function branchOf(doc: BoardDoc, id: NodeId): Set<NodeId> {
+  const kept = new Set([id]);
+  for (const node of treeOrder(doc)) {
+    const parent = baseOf(doc, node.id);
+    if (parent !== null && kept.has(parent)) { kept.add(node.id); }
+  }
+  return kept;
+}
+
+/**
+ * The board as read_board gives it: a header, then the nodes the query keeps in tree order, and the
+ * print of every node on the board for the cursor this read hands out.
+ */
+export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, definitions: ReadonlyMap<NodeId, ReadonlyArray<Definition>>, query: BoardQuery): { header: BoardHeader; records: Array<NodeRecord>; prints: Prints } {
+  const { doc, view } = snapshot;
+  const order = treeOrder(doc);
+  const sources: Sources = { runs, definitions, behind: slotsByNode(doc) };
+  const full = new Map(order.map((node) => [node.id, nodeRecord(doc, node, sources, "full")]));
+  const prints: Prints = new Map([...full].map(([id, record]) => [id, print(record)]));
+  const before = query.since?.prints;
+  const looking = view.mode === "focus" ? [view.node] : view.selected;
+  const branch = query.branch === undefined ? null : branchOf(doc, query.branch);
+  const needle = query.search?.toLowerCase();
+  const keep = (node: BoardNode) => {
+    if (before !== undefined && before !== "unknown" && before.get(node.id) === prints.get(node.id)) { return false; }
+    if (query.selected && !looking.includes(node.id)) { return false; }
+    if (branch && !branch.has(node.id)) { return false; }
+    if (needle === undefined) { return true; }
+    const names = node.kind === "art" ? (definitions.get(node.id) ?? []).map((d) => d.name) : [];
+    return [node.data.title, ...names].some((text) => text.toLowerCase().includes(needle));
+  };
+  const records = order.filter(keep).map((node) => (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail));
+  const since = query.since;
+  const header: BoardHeader = {
+    board: doc.title,
+    slots: doc.slots.length,
+    storage: snapshot.storage,
+    view: view.mode === "focus" ? { open: view.node } : { selected: view.selected },
+    nodes: order.length,
+    shown: records.length,
+    ...(since && { since: since.cursor }),
+    ...(since?.prints === "unknown" && { sinceUnknown: true }),
+    ...(since && since.prints !== "unknown" && { removed: [...since.prints.keys()].filter((id) => !doc.nodes[id]) }),
+  };
+  return { header, records, prints };
 }
 
 /** What fills a slot: an asset or sheet of an art node on the board, or of a deleted node whose art the slot keeps. */

@@ -22,7 +22,8 @@ import type { BuildState } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, TabResult } from "./contract.ts";
-import { artHeader, fillText, named, outline, plural, slotsOutline, styleLine } from "./outline.ts";
+import { definitionsOf, recall, remember } from "./memory.ts";
+import { artHeader, fillText, named, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -154,13 +155,18 @@ function loaded(board: Board): Promise<Board> {
   });
 }
 
-/** The projects, then the open board, as read_board gives them. */
-function boardOutline(desk: Desk, board: Board): string {
+/** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
+async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, since }: SteerInput<"read_board">): Promise<string> {
+  const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
+  const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, await definitionsOf(board, n.id, n.data.source)] as const)));
+  // Read after the definitions: the board may have changed while they loaded.
+  const query = { detail, search, selected, branch, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
+  const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
   const projects = desk.projects.getSnapshot();
   const listed = projects.status === "open"
-    ? [`Projects: ${projects.projects.map((p) => `${JSON.stringify(p.title)} ${p.id}${p.id === projects.current ? " (open)" : ""}${projects.working.has(p.id) ? " (at work)" : ""}`).join(", ")}.`]
+    ? projects.projects.map((p) => ({ id: p.id, title: p.title, ...(p.id === projects.current && { open: true }), ...(projects.working.has(p.id) && { working: true }) }))
     : [];
-  return [...listed, outline(board.store.getSnapshot(), board.runs.getSnapshot())].join("\n");
+  return [JSON.stringify({ projects: listed, ...header, cursor: remember(board, prints) }), ...records.map((record) => JSON.stringify(record))].join("\n");
 }
 
 const working = (runs: ReadonlyMap<NodeId, Run>, id: NodeId) => runs.get(id)?.state.status === "working";
@@ -346,8 +352,10 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
   switch (call.tool) {
-    case "read_board":
-      return answer(boardOutline(desk, board));
+    case "read_board": {
+      const refused = call.input.branch === undefined ? null : missing(doc, [call.input.branch]);
+      return refused ?? answer(await boardRead(desk, board, call.input));
+    }
 
     case "open_project": {
       const { id } = call.input;
@@ -356,7 +364,7 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
         return refuse(`Project ${id} is not one of the user's projects. Call read_board for the projects there are.`);
       }
       desk.projects.switchTo(id);
-      return answer(boardOutline(desk, await loaded(desk.projects.current())));
+      return answer(await boardRead(desk, await loaded(desk.projects.current()), { detail: "compact" }));
     }
 
     case "prompt": {

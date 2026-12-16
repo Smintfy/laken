@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
 import type { Board } from "../../src/lib/board/board.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
 import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
@@ -28,6 +30,15 @@ const read = (result: SteerResult) => ({
 const readBuilt = (result: SteerResult) => {
   const { error, content } = read(result);
   return { error, content: content.map((c) => c.replace(/ built in \d+ms:/, " built in 0ms:")) };
+};
+
+/** read_board's answer as the agent parses it: the header, with its cursor apart since it is new each read, then one record per node. */
+const board_ = (result: SteerResult) => {
+  const block = result.content[0];
+  assert.equal(block.type, "text");
+  const [{ cursor, ...header }, ...nodes] = (block.type === "text" ? block.text : "").split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
+  assert.match(String(cursor), /^[0-9a-f]{8}$/);
+  return { header, nodes, cursor: String(cursor) };
 };
 
 /** A draw call refused, as `read` gives it. */
@@ -82,11 +93,14 @@ test("read_board lists the projects, and open_project opens another one for the 
   const [game, other] = [await setup(), await setup()];
   game.store.addArt({ title: "a desk", source: DESK });
   const desk = deskOf([game, other]);
-  const board = read(await call(desk, "read_board", {}));
-  assert.equal(board.content[0].split("\n")[0], `Projects: "Untitled" p0 (open), "Untitled" p1.`);
+  const board = board_(await call(desk, "read_board", {}));
+  assert.deepEqual(board.header.projects, [{ id: "p0", title: "Untitled", open: true }, { id: "p1", title: "Untitled" }]);
   assert.deepEqual(read(await call(desk, "open_project", { id: "p9" })), { error: true, content: ["Project p9 is not one of the user's projects. Call read_board for the projects there are."] });
-  const opened = read(await call(desk, "open_project", { id: "p1" }));
-  assert.deepEqual([desk.open(), opened.content[0].split("\n").slice(0, 2)], [1, [`Projects: "Untitled" p0, "Untitled" p1 (open).`, `Board "Untitled": no nodes yet. Saved.`]]);
+  const opened = board_(await call(desk, "open_project", { id: "p1" }));
+  assert.deepEqual([desk.open(), opened.header, opened.nodes], [1, {
+    projects: [{ id: "p0", title: "Untitled" }, { id: "p1", title: "Untitled", open: true }],
+    board: "Untitled", slots: 0, storage: "ok", view: { selected: [] }, nodes: 0, shown: 0,
+  }, []]);
   await call(desk, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
   assert.deepEqual([nodeIds(game).length, nodeIds(other).length], [1, 1]);
   other.runs.stop(nodeIds(other)[0]);
@@ -187,7 +201,7 @@ test("duplicate names each copy, and show points the user at nodes or opens one"
   assert.deepEqual(board.store.getSnapshot().view, { mode: "focus", node: desk });
 });
 
-test("read_board gives the board as an outline: what the user sees, then each node under the one it was made from", async () => {
+test("read_board gives the board as JSON lines: what the user sees, then each node after the one it was made from", async () => {
   const board = await setup(writeArt(SLIME), say("A chef."), "hang");
   await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
   const look = lastStyle(board);
@@ -197,18 +211,69 @@ test("read_board gives the board as an outline: what the user sees, then each no
   const chef = nodeIds(board)[1];
   await call(board, "prompt", { from: chef, text: "taller", attached: [desk], wait_seconds: 0 });
   const kid = nodeIds(board)[3];
-  assert.deepEqual(read(await call(board, "read_board", {})), {
-    error: false,
-    content: [[
-      `Projects: "Untitled" p0 (open).`,
-      `Board "Untitled": 4 nodes. Saved.`,
-      `Selected: ${kid}.`,
-      `style ${look} "Kairosoft": "16x16"`,
-      `art ${chef} "a chef": done. 1 assets, 0 errors. Style ${look}.`,
-      `  art ${kid} "taller": working. 1 assets, 0 errors. Uses ${desk}.`,
-      `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.`,
-    ].join("\n")],
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [
+    { id: look, kind: "style", title: "Kairosoft", text: "16x16" },
+    { id: chef, kind: "art", title: "a chef", status: "done", parent: null, style: look, assets: ["slime"], errors: 0 },
+    { id: kid, kind: "art", title: "taller", status: "working", parent: chef, uses: [desk], assets: ["slime"], errors: 0 },
+    { id: desk, kind: "art", title: "a desk", status: "unprompted", parent: null, assets: ["desk"], errors: 0 },
+  ]);
+  const { header } = board_(await call(board, "read_board", {}));
+  assert.deepEqual(header, { projects: [{ id: "p0", title: "Untitled", open: true }], board: "Untitled", slots: 0, storage: "ok", view: { selected: [kid] }, nodes: 4, shown: 4 });
+  board.runs.stop(kid);
+  const [stopped] = board_(await call(board, "read_board", { branch: kid, detail: "full" })).nodes;
+  assert.deepEqual([stopped.status, stopped.model], ["stopped", "Claude Opus 5.5"]);
+});
+
+const LONG = `Replace the grids with these rows. ${"....HHHH....\n".repeat(40)}`;
+
+test("read_board clips titles and style text unless asked for normal detail, and full detail adds what the node was made with", async () => {
+  const board = await setup(writeArt(`use("pico8")\nsprite("_eye", "8")\nsprite("slime", { w: 2, h: 2 }, stamp("_eye", 0, 0))\nsheet("all", ["slime"])`), say("Done."));
+  await call(board, "write_style", { title: "Kairosoft", text: `Hard pixels. ${"Keep one sprite to 16 colors. ".repeat(5)}` });
+  const look = lastStyle(board);
+  await call(board, "prompt", { from: null, text: LONG, wait_seconds: 5 });
+  const made = nodeIds(board)[1];
+  const compact = board_(await call(board, "read_board", {})).nodes;
+  assert.deepEqual(compact.map((n) => n.title), ["Kairosoft", "Replace the grids with these rows. ....HHHH.... ....HHHH...…"]);
+  assert.equal(compact[0].text, "Hard pixels. Keep one sprite to 16 colors. Keep one sprite to 16 colors. Keep o…");
+  assert.deepEqual(compact[1].assets, ["slime", "all"]);
+  const normal = board_(await call(board, "read_board", { detail: "normal" })).nodes;
+  assert.deepEqual([normal[0].text, normal[1].title], [`Hard pixels. ${"Keep one sprite to 16 colors. ".repeat(5)}`, LONG.trim()]);
+  const [style, art] = board_(await call(board, "read_board", { detail: "full" })).nodes;
+  assert.deepEqual(Object.keys(style), ["id", "kind", "title", "text", "at"]);
+  const source = board.node(made).data.source;
+  assert.deepEqual({ ...art, title: "", at: null }, {
+    id: made, kind: "art", title: "", status: "done", parent: null, assets: ["slime", "all"], errors: 0,
+    model: "Claude Opus 5.5", reply: "Done.", rev: revOf(source), chars: source.length, parts: ["_eye"], unseen: false, at: null,
   });
+  assert.equal(look, style.id);
+});
+
+test("read_board keeps only the nodes a search, the selection or a branch names, and since a cursor only what changed", async () => {
+  const board = await setup();
+  const room = board.store.addArt({ title: "an office", source: `sprite("office_floor", "44")` });
+  const [chair] = board.store.branch(room, "a chair", 1, []);
+  const [seat] = board.store.branch(chair, "a seat", 1, []);
+  const lamp = board.store.addArt({ title: "a lamp", source: `sprite("desk_lamp", "88")` });
+  await until(() => nodeIds(board).every((id) => board.node(id)?.data.built !== null));
+  const ids = (input: object) => call(board, "read_board", input).then((r) => board_(r).nodes.map((n) => n.id));
+  assert.deepEqual(await ids({ search: "LAMP" }), [lamp]);
+  assert.deepEqual(await ids({ search: "floor" }), [room, chair, seat]);
+  assert.deepEqual(await ids({ branch: chair }), [chair, seat]);
+  board.store.show([lamp, seat]);
+  assert.deepEqual(await ids({ selected: true }), [seat, lamp]);
+  assert.deepEqual(await ids({ selected: true, search: "seat" }), [seat]);
+  assert.deepEqual(read(await call(board, "read_board", { branch: "nope" })), { error: true, content: ["Node nope is not on the board. Call read_board for the nodes it has."] });
+
+  const { cursor } = board_(await call(board, "read_board", {}));
+  board.store.dispatch({ type: "art/patch", id: lamp, patch: { title: "a desk lamp" } });
+  board.store.dispatch({ type: "node/move", id: room, position: { x: 900, y: 900 } });
+  board.store.remove([seat]);
+  const later = board_(await call(board, "read_board", { since: cursor }));
+  assert.deepEqual([later.header.since, later.header.removed, later.nodes.map((n) => n.id)], [cursor, [seat], [lamp]]);
+  const again = board_(await call(board, "read_board", { since: later.cursor }));
+  assert.deepEqual([again.header.removed, again.nodes], [[], []]);
+  const lost = board_(await call(board, "read_board", { since: "0000beef" }));
+  assert.deepEqual([lost.header.sinceUnknown, lost.nodes.length], [true, 3]);
 });
 
 test("draw with a title and source makes a new node, selected and unseen, without asking the model, and reports its build and a preview", async () => {
@@ -221,7 +286,7 @@ test("draw with a title and source makes a new node, selected and unseen, withou
   });
   assert.deepEqual(board.store.getSnapshot().view, { mode: "board", selected: [id] });
   assert.deepEqual([board.node(id)?.data.source, board.node(id)?.data.unseen, board.requests], [SLIME, true, []]);
-  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n").at(-1), `art ${id} "a slime": made without a prompt. 1 assets, 0 errors.`);
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [{ id, kind: "art", title: "a slime", status: "unprompted", parent: null, assets: ["slime"], errors: 0 }]);
 });
 
 test("draw from an art node starts from its art, applies the edits in order, reports what changed from that art, and leaves that node as it was", async () => {
@@ -310,10 +375,10 @@ test("draw from a style makes a new piece linked to the style and to the nodes i
   const id = nodeIds(board)[2];
   assert.equal(result.content[0].split("\n")[0], `Drew art ${id} "a slime" from style ${look} "Kairosoft".`);
   await until(() => board.node(desk)?.data.built !== null);
-  assert.deepEqual(read(await call(board, "read_board", {})).content[0].split("\n").slice(3), [
-    `style ${look} "Kairosoft": "16x16"`,
-    `art ${desk} "a desk": made without a prompt. 1 assets, 0 errors.`,
-    `art ${id} "a slime": made without a prompt. 1 assets, 0 errors. Style ${look}. Uses ${desk}.`,
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [
+    { id: look, kind: "style", title: "Kairosoft", text: "16x16" },
+    { id: desk, kind: "art", title: "a desk", status: "unprompted", parent: null, assets: ["desk"], errors: 0 },
+    { id, kind: "art", title: "a slime", status: "unprompted", parent: null, style: look, uses: [desk], assets: ["slime"], errors: 0 },
   ]);
 });
 
@@ -403,8 +468,8 @@ test("fill_slot puts an asset behind a slot, by the slot's name or the asset nam
   assert.deepEqual(read(await call(board, "fill_slot", { name: "worker_walk", node: office, asset: "walk" })), { error: false, content: [`Worker_Walk holds walk of art ${office} "an office".`] });
   assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: office })), { error: false, content: [`desk already holds desk of art ${office} "an office".`] });
   assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["Worker_Walk", ["walk", office, false]]]);
-  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n").at(-1), `art ${office} "an office": made without a prompt. 2 assets, 0 errors. In Assets as desk, Worker_Walk.`);
-  assert.equal(read(await call(board, "read_board", {})).content[0].split("\n")[1], `Board "Untitled": 1 node, 2 slots in Assets. Saved.`);
+  const { header, nodes } = board_(await call(board, "read_board", {}));
+  assert.deepEqual([header.slots, nodes.map((n) => n.slots)], [2, [["desk", "Worker_Walk"]]]);
 });
 
 test("fill_slot replaces other art only when asked, and says what the slot holds and that the board keeps that node", async () => {

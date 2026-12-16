@@ -16,6 +16,10 @@ const MAX_EDITS = 50;
 /** Most slots one call names. */
 const MAX_SLOTS = 50;
 
+/** How much read_board says of each node. */
+export const DETAILS = ["compact", "normal", "full"] as const;
+export type Detail = (typeof DETAILS)[number];
+
 const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
 const slotName = slotNameSchema.describe(
@@ -30,17 +34,27 @@ const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", "
 export const STEER_TOOLS = {
   read_board: {
     description:
-      "Read the user's Laken board: the user's projects, each a board of its own, and which one is open; then the open board's " +
-      "title, how many slots its Assets panel has, whether it is saved, what the user has selected or open, and one line per node " +
-      "with its id, kind, title, style, the nodes it uses, build counts, status and the slots it is in. Art nodes are listed under " +
-      "the node they were made from. Call this first: the other tools take the ids it gives, and work on the open project.",
-    input: z.object({}),
+      "Read the user's Laken board as JSON lines. The first line: the user's projects and which is open, the open board, how many " +
+      "slots its Assets panel has, whether it is saved, what the user has selected or open, how many nodes there are and were shown, " +
+      "and a cursor. Then one line per node, each after the node it was made from (parent): its id, kind, title, status, links " +
+      "(parent, style, uses), the slots it fills, the assets it exports and its build errors. Call this first: the other tools take " +
+      "these ids, and work on the open project.",
+    input: z.object({
+      detail: z.enum(DETAILS).default("compact").describe(
+        "compact, the default: titles and style text clipped. normal: whole titles and style text. full: also the prompt, the " +
+        "model and its last reply, the art's rev and length, its parts, whether Laken's model has read it, and its place on the board.",
+      ),
+      search: z.string().trim().min(1).optional().describe("Only nodes whose title or one of whose asset names holds this text, case ignored."),
+      selected: z.boolean().optional().describe("Only what the user has selected, or the node they have open."),
+      branch: node.optional().describe("Only this node and the nodes made from it, at any depth."),
+      since: z.string().trim().min(1).optional().describe("A cursor from an earlier read: only nodes added or changed since that read, and the ids of nodes removed."),
+    }),
     annotations: { readOnlyHint: true },
   },
   open_project: {
     description:
       "Open another of the user's projects in the Laken tab, as the project menu does, so the other tools work on its board. " +
-      "Runs in the project left keep going. Returns the board opened, as read_board does.",
+      "Runs in the project left keep going. Returns the board opened, as read_board does with no options.",
     input: z.object({ id: projectIdSchema.describe("A project id, as read_board gives it.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },

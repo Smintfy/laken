@@ -28,6 +28,7 @@ export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
   };
   const client: EngineClientApi = {
     build: call("build"),
+    definitions: call("definitions"),
     asset: call("asset"),
     ascii: call("ascii"),
     preview: call("preview"),
