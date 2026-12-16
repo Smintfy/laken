@@ -163,9 +163,11 @@ export async function POST(request: Request) {
     ...(await provider.call(model, messages)),
     instructions,
     maxOutputTokens: AGENT.maxOutputTokens,
+    // Stop in the tab closes this request, but not the model's stream under it without this.
+    abortSignal: request.signal,
     onChunk: ({ chunk }) => log.chunk(chunk),
     onEnd: ({ finishReason }) => log.end(`end (${finishReason})`),
-    onAbort: ({ reason }) => log.end(`aborted (${reason instanceof Error ? reason.message : String(reason)})`),
+    onAbort: ({ reason }) => log.end(request.signal.aborted ? "client closed" : `aborted (${reason instanceof Error ? reason.message : String(reason)})`),
     onError: ({ error }) => log.end(`error (${error instanceof Error ? error.message : String(error)})`),
   });
 
