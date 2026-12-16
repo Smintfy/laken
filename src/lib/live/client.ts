@@ -15,6 +15,7 @@ import { FIRST_SIGHT } from "../board/store.ts";
 import type { StoreSnapshot } from "../board/store.ts";
 import { BOARD_VIEW, sameView, surviving, viewAfter } from "../board/view.ts";
 import type { BoardView, Intent } from "../board/view.ts";
+import { RETRY_MS, events, wait } from "./sse.ts";
 import { fieldKey, fromWire } from "./wire.ts";
 import type { Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
 
@@ -34,27 +35,6 @@ export interface LiveSnapshot {
 }
 
 const NOTHING: ViewDoc = { ...EMPTY_BOARD, nodes: {} };
-
-/** How long the tab waits before it asks again, after each failure in a row. */
-const RETRY_MS = [50, 250, 1000, 3000];
-const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-/** The events in an event stream's body, each as the text of its data. */
-async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-  const reader = body.getReader();
-  let buffered = "";
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    buffered += decoder.decode(read.value, { stream: true });
-    let end = buffered.indexOf("\n\n");
-    while (end !== -1) {
-      const data = buffered.slice(0, end).split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n");
-      buffered = buffered.slice(end + 2);
-      if (data !== "") { yield data; }
-      end = buffered.indexOf("\n\n");
-    }
-  }
-}
 
 /** `doc` with `write` on it. A write to a node that is gone, or of another kind, changes nothing. */
 function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
@@ -337,8 +317,6 @@ export class LiveStore {
         if (event.storage) { this.storage = event.storage; }
         this.rev = event.rev;
         break;
-      case "turn":
-        return;
       case "follow":
         this.view = viewAfter(this.view, event.intent, this.overlaid());
         break;

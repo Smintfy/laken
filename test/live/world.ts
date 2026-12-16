@@ -59,11 +59,11 @@ export function model() {
   return { transport, wrote, asked, hold, release };
 }
 
-export async function world({ exportDir }: { exportDir?: string } = {}) {
+export async function world({ exportDir, transport }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage> } = {}) {
   const folders = fileProjects(join(root, `w${worlds++}`));
   const drawer = model();
   const engine = inProcessClient();
-  const host = createHost({ folders, exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: drawer.transport, lingerMs: 0 }) });
+  const host = createHost({ folders, exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, lingerMs: 0 }) });
   const [{ id: project }] = await host.projects();
   const room = await host.room(project);
   return { host, project, room, drawer, engine, folders };

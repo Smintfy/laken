@@ -7,7 +7,6 @@ import { EFFORTS, VARIATIONS } from "../agent/config.ts";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
-import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtCard, DocDelta, ViewDoc } from "../board/delta.ts";
 import { exportFolderSchema, nodeIdSchema, slotNameSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
@@ -16,6 +15,7 @@ import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
+import type { TurnPatch } from "./turn.ts";
 
 /** Raised whenever a tab of this version would misread the host, or the host the tab. */
 export const WIRE = 1;
@@ -109,7 +109,6 @@ export type LiveEvent =
   | { type: "projects"; projects: Array<ProjectEntry>; working: Array<ProjectId> }
   | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"] }
   | { type: "delta"; rev: number; delta: DocDelta<ArtCard> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
-  | { type: "turn"; node: NodeId; messages: Array<StudioUIMessage> }
   /** An outside agent made or showed something on this project: the tab's view follows it. */
   | { type: "follow"; intent: Intent }
   /** An outside agent opened project `project`. */
@@ -117,6 +116,9 @@ export type LiveEvent =
   | { type: "gone" };
 
 export type BoardEvent = Extract<LiveEvent, { type: "snapshot" | "delta" }>;
+
+/** On a node's own turn stream: the next change of its turn, and whether the model is reading the prompt. */
+export type TurnEvent = { type: "turn"; reading: boolean } & TurnPatch;
 
 /** JSON for the wire: bytes travel as base64. */
 export function toWire(value: unknown): string {

@@ -5,15 +5,20 @@ import type { Board } from "../lib/board/board.ts";
 import { decodeClip } from "../lib/board/clip.ts";
 import { diffDocs, lightDoc, lighten } from "../lib/board/delta.ts";
 import type { NodeId } from "../lib/board/doc.ts";
-import type { RunState } from "../lib/board/runs.ts";
+import type { Run, RunState } from "../lib/board/runs.ts";
 import type { Asker, StoreSnapshot } from "../lib/board/store.ts";
 import type { Intent } from "../lib/board/view.ts";
+import { turnPatch } from "../lib/live/turn.ts";
+import type { TurnShape } from "../lib/live/turn.ts";
 import { toWire } from "../lib/live/wire.ts";
-import type { BoardEvent, Command, FieldWrite, LiveEvent, Op, Presence, RunStates } from "../lib/live/wire.ts";
+import type { BoardEvent, Command, FieldWrite, LiveEvent, Op, Presence, RunStates, TurnEvent } from "../lib/live/wire.ts";
 
 /** How many deltas, and how many bytes of them, a room keeps for a tab to catch up from. */
 const RING_EVENTS = 256;
 const RING_BYTES = 8 * 1024 * 1024;
+
+/** How often a turn that streams is sent at most. */
+const TURN_MS = 60;
 
 /** A stream to one tab, which takes events as the wire text. */
 export type Send = (text: string) => void;
@@ -119,6 +124,51 @@ export class Room {
     });
     this.publish();
     return results;
+  }
+
+  /**
+   * Sends node `node`'s turn to a tab that shows it: whole at first, then each change from the first
+   * part that changed, at most every TURN_MS. A live run's chat is the turn while it works.
+   */
+  watch(node: NodeId, send: Send): () => void {
+    const { store, runs } = this.board;
+    let shape: TurnShape = [];
+    let reading: boolean | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const now = () => {
+      const run = runs.getSnapshot().get(node);
+      if (run) { return { messages: run.chat.messages.slice(run.turnStart), reading: run.chat.status === "submitted" }; }
+      const art = store.getSnapshot().doc.nodes[node];
+      return { messages: art?.kind === "art" ? art.data.turn : [], reading: false };
+    };
+    const flush = () => {
+      timer = undefined;
+      const turn = now();
+      const sent = turnPatch(shape, turn.messages);
+      if (sent === null && turn.reading === reading) { return; }
+      if (sent) { shape = sent.shape; }
+      reading = turn.reading;
+      send(toWire({ type: "turn", reading, ...(sent?.patch ?? { keep: shape.length, part: 0, tail: [] }) } satisfies TurnEvent));
+    };
+    const changed = () => { timer ??= setTimeout(flush, TURN_MS); };
+    /** The turn and the chat last seen: only a change of either is worth comparing the turn for. */
+    let seen: { turn: unknown; chat: Run["chat"] | null; stops: Array<() => void> } = { turn: null, chat: null, stops: [] };
+    const look = () => {
+      const art = store.getSnapshot().doc.nodes[node];
+      const turn = art?.kind === "art" ? art.data.turn : null;
+      const chat = runs.getSnapshot().get(node)?.chat ?? null;
+      if (turn === seen.turn && chat === seen.chat) { return; }
+      if (chat !== seen.chat) { for (const stop of seen.stops) { stop(); } }
+      seen = { turn, chat, stops: chat === seen.chat ? seen.stops : chat ? [chat["~registerMessagesCallback"](changed, TURN_MS), chat["~registerStatusCallback"](changed)] : [] };
+      changed();
+    };
+    const stops = [store.subscribe(look), runs.subscribe(look)];
+    look();
+    flush();
+    return () => {
+      clearTimeout(timer);
+      for (const stop of [...stops, ...seen.stops]) { stop(); }
+    };
   }
 
   /** Stops following the board. Its runs and store are the caller's to end. */

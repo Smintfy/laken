@@ -216,6 +216,28 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
   }
 
+  /** The stream of one node's turn, for the tab that shows its history. */
+  async function turn(url: URL, signal: AbortSignal): Promise<Response> {
+    const project = projectIdSchema.safeParse(url.searchParams.get("project"));
+    const node = nodeIdSchema.safeParse(url.searchParams.get("node"));
+    if (!project.success || !node.success) { return refuse("a turn needs a project and a node"); }
+    const opened = await room(project.data).catch(() => null);
+    if (opened === null) { return refuse(`project ${project.data} is gone`, 404); }
+    const encoder = new TextEncoder();
+    let stop: (() => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        stop = opened.watch(node.data, (text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)));
+        signal.addEventListener("abort", () => {
+          stop?.();
+          try { controller.close(); } catch { /* closed already */ }
+        });
+      },
+      cancel: () => stop?.(),
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+  }
+
   async function ops(request: Request): Promise<Response> {
     const parsed = opsBodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) { return refuse("ops that do not fit"); }
@@ -302,6 +324,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       try {
         await started;
         if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, request.signal); }
+        if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, request.signal); }
         if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
         if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
         if (url.pathname === "/mcp") { return await mcp.fetch(request); }
