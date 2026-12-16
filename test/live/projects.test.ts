@@ -5,6 +5,7 @@ import { decodeProject, encodeProject } from "../../src/lib/board/project-file.t
 import { newProjectId } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
 import { adopt } from "../../src/lib/live/adopt.ts";
+import { legacyProjects } from "../../src/lib/board/storage-idb.ts";
 import type { KeptProjects } from "../../src/lib/board/storage-idb.ts";
 import { lastPrompt } from "../../src/lib/board/status.ts";
 import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
@@ -179,5 +180,15 @@ test("a tab whose project was removed finishes flushing what it wrote after, rat
   const flushed = tab.flush().then(() => "flushed");
   assert.equal(await Promise.race([flushed, pause(1000).then(() => "still waiting")]), "flushed");
   await tab.close();
+  await host.close();
+});
+
+test("two tabs that move the same single-file board at once make one project of it", async () => {
+  const { host } = await world();
+  const link = direct(host);
+  const text = JSON.stringify({ title: "Slime", source: `sprite("a", "8")` });
+  const kept = await Promise.all([legacyProjects(text), legacyProjects(text)]);
+  const moved = await Promise.all(kept.map((projects) => (projects === null ? -1 : adopt(link, projects))));
+  assert.deepEqual([moved.toSorted((a, b) => a - b), (await host.projects()).length], [[0, 1], 2]);
   await host.close();
 });

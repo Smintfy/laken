@@ -2,7 +2,7 @@
 // record for each project under its id, and the nodes, their turns and the slots apart from them,
 // each tagged with its project and found by it. Read once, to move them to the host (live/adopt.ts).
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
-import { newProjectId, projectIdSchema } from "./projects.ts";
+import { newProjectId, projectIdSchema, toProjectId } from "./projects.ts";
 import type { ProjectEntry, ProjectId } from "./projects.ts";
 import { LEGACY_KEY, emptyBoard, legacyBoard, metaTitle, parseBoard, writesFor } from "./storage.ts";
 import type { StoredBoard } from "./storage.ts";
@@ -98,19 +98,29 @@ function connect(): Promise<IDBDatabase> {
 }
 
 /**
+ * The single-file studio's document `text` (legacyBoard) as the one project, or null when it holds
+ * no board. Its id is drawn from the text, so every tab that moves it names the same project, and
+ * the host makes it once.
+ */
+export async function legacyProjects(text: string | null): Promise<KeptProjects | null> {
+  const legacy = legacyBoard(text);
+  if (legacy === null || text === null) { return null; }
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = toProjectId(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
+  return { list: async () => [{ id, title: legacy.title }], load: async () => legacy };
+}
+
+/**
  * The projects this browser kept. With none in IndexedDB, the single-file studio's document, when
- * one is kept (legacyBoard), is the one project.
+ * one is kept, is the one project.
  */
 export async function keptProjects(): Promise<KeptProjects> {
   const db = await connect();
   const meta = db.transaction(STORES, "readonly").objectStore("meta");
   const [keys, records] = await Promise.all([result(meta.getAllKeys()), result<Array<unknown>>(meta.getAll())]);
   const listed = storedProjects(keys.map((key, i) => ({ key, meta: records[i] })));
-  const legacy = listed.length === 0 ? legacyBoard(localStorage.getItem(LEGACY_KEY)) : null;
-  if (legacy !== null) {
-    const id = newProjectId();
-    return { list: async () => [{ id, title: legacy.title }], load: async () => legacy };
-  }
+  const legacy = listed.length === 0 ? await legacyProjects(localStorage.getItem(LEGACY_KEY)) : null;
+  if (legacy !== null) { return legacy; }
   return {
     list: async () => listed,
     async load(id) {
