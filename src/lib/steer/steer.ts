@@ -9,7 +9,7 @@ import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
 import { attachedProblem } from "../board/attach.ts";
-import type { PageBoard as Board, PageRuns as Runs, PageStore as BoardStore } from "../board/page-board.ts";
+import type { AgentBoard as Board, AgentRuns as Runs, AgentStore as BoardStore } from "../board/agent-board.ts";
 import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";

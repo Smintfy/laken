@@ -1,18 +1,13 @@
 import { test } from "node:test";
-import { serverImages } from "../../src/lib/agent/server-images.ts";
 import assert from "node:assert/strict";
-import type { ChatTransport } from "ai";
-import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
-import { createBoard } from "../../src/lib/board/board.ts";
-import { pageBoard } from "../../src/lib/board/page-board.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
-import type { NodeId } from "../../src/lib/board/doc.ts";
 import { decodeProject, encodeProject, projectFileName } from "../../src/lib/board/project-file.ts";
-import { Projects, freeTitle, toProjectId } from "../../src/lib/board/projects.ts";
-import type { ProjectId, ProjectsStorage } from "../../src/lib/board/projects.ts";
-import { boardState, parseBoard, storedBoard, writesFor } from "../../src/lib/board/storage.ts";
-import type { BoardMeta, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { freeTitle, toProjectId } from "../../src/lib/board/projects.ts";
+import type { ProjectId } from "../../src/lib/board/projects.ts";
+import { boardState, storedBoard } from "../../src/lib/board/storage.ts";
+import type { StoredBoard } from "../../src/lib/board/storage.ts";
+import { ask } from "../../src/lib/live/client.ts";
+import { direct, world } from "../live/world.ts";
 import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.ts";
 
 const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...bytes]);
@@ -34,11 +29,11 @@ const game: StoredBoard = {
       versions: [{ source: "desk v1", by: "model", at: 1 }, { source: "desk by hand", by: null, at: null }],
       wrote: { by: "agent", at: 3 },
     }, { x: 0, y: 0 }),
-    art("red desk", { source: "red", turn: talk("red desk"), lastRun: { outcome: "failed", started: 4, ended: 5, error: "overloaded" } }, { x: 304, y: 0 }),
+    art("red_desk", { source: "red", turn: talk("red_desk"), lastRun: { outcome: "failed", started: 4, ended: 5, error: "overloaded" } }, { x: 304, y: 0 }),
     style("look", { text: "warm office pixels" }, { x: 0, y: 300 }),
     art("chair", { source: "chair", turn: talk("chair"), inherited: talk("seat"), unseen: true }, { x: 304, y: 300 }),
   ],
-  edges: [baseEdge("desk", "red desk"), styleEdge("look", "chair"), usesEdge("desk", "chair")],
+  edges: [baseEdge("desk", "red_desk"), styleEdge("look", "chair"), usesEdge("desk", "chair")],
   slots: [
     { name: toSlotName("chair"), fill: { node: id("chair"), asset: "chair", kept: null } },
     { name: toSlotName("desk"), fill: { node: id("desk"), asset: "desk", kept: null } },
@@ -125,66 +120,6 @@ test("an imported title is the file's, or the first number free after it", () =>
   assert.equal(freeTitle("Café", ["Cafe"]), "Café 2");
 });
 
-type Tagged = { project: ProjectId; record: unknown };
-
-/**
- * Projects kept the way IndexedDB keeps them (storage-idb.ts): meta records under the project,
- * slots under project and name, and nodes and turns under their node id alone, across every project.
- */
-function indexedLike(projects: Array<[ProjectId, StoredBoard]>) {
-  const meta = new Map<ProjectId, BoardMeta>();
-  const nodes = new Map<NodeId, Tagged>();
-  const turns = new Map<NodeId, Tagged>();
-  const slots = new Map<string, Tagged>();
-  const put = (project: ProjectId, writes: BoardWrites) => {
-    if (writes.meta) { meta.set(project, writes.meta); }
-    for (const node of writes.nodes) { nodes.set(node.id, { project, record: node }); }
-    for (const turn of writes.turns) { turns.set(turn.id, { project, record: turn }); }
-    for (const gone of writes.remove) {
-      nodes.delete(gone);
-      turns.delete(gone);
-    }
-    for (const slot of writes.slots) { slots.set(`${project}/${slot.name}`, { project, record: slot }); }
-    for (const name of writes.unslot) { slots.delete(`${project}/${name}`); }
-  };
-  const of = (store: Map<unknown, Tagged>, project: ProjectId) => [...store.values()].flatMap((r) => (r.project === project ? [r.record] : []));
-  for (const [project, board] of projects) { put(project, writesFor(board)); }
-  const storage: ProjectsStorage = {
-    open: async () => [...meta].map(([project, { title }]) => ({ id: project, title })),
-    create: async (project, board) => put(project, writesFor(board)),
-    remove: async (project) => {
-      meta.delete(project);
-      for (const store of [nodes, turns, slots]) {
-        for (const [key, { project: owner }] of store) { if (owner === project) { store.delete(key); } }
-      }
-    },
-    board: (project) => ({
-      load: async () => parseBoard({ meta: meta.get(project), nodes: of(nodes, project), turns: of(turns, project), slots: of(slots, project) }),
-      write: async (writes) => put(project, writes),
-    }),
-    watch: () => () => {},
-    lastOpen: () => null,
-    setLastOpen: () => {},
-  };
-  return storage;
-}
-
-const silent: ChatTransport<StudioUIMessage> = {
-  sendMessages: async () => new ReadableStream(),
-  reconnectToStream: async () => null,
-};
-
-async function opened(storage: ProjectsStorage): Promise<Projects> {
-  const { client } = inProcessClient();
-  const projects = new Projects(storage, (boardStorage) => pageBoard(createBoard({ storage: boardStorage, client, transport: silent, images: serverImages, lingerMs: 0 })), null);
-  await new Promise<void>((resolve) => {
-    const stop = projects.subscribe(() => {
-      if (projects.getSnapshot().status === "open") { stop(); resolve(); }
-    });
-  });
-  return projects;
-}
-
 /** `board` with every id replaced by its place: nodes n0, n1…, edges e0, e1…, a node only a slot names g0… */
 function byPlace(board: StoredBoard) {
   const names = new Map<string, string>(board.nodes.map((n, i) => [n.id, `n${i}`]));
@@ -207,40 +142,47 @@ const idsOf = (board: StoredBoard) => new Set<string>([
   ...board.slots.flatMap((s) => (s.fill ? [s.fill.node] : [])),
 ]);
 
-const loaded = async (storage: ProjectsStorage, project: ProjectId) => {
-  const board = await storage.board(project).load();
-  if (board === null) { throw new Error(`project ${project} holds no board`); }
-  return board;
-};
+/** `board` with its nodes by title: storage gives them back in the order of their ids, as IndexedDB did. */
+const byTitle = (board: StoredBoard): StoredBoard => ({ ...board, nodes: board.nodes.toSorted((a, b) => a.data.title.localeCompare(b.data.title)) });
+
+/** A host whose data folder holds `boards` under their ids, as a browser's projects move there. */
+async function hostWith(boards: Array<[ProjectId, StoredBoard]>) {
+  const opened = await world();
+  const link = direct(opened.host);
+  for (const [project, board] of boards) { assert.deepEqual(await ask(link, { kind: "adopt", id: project, file: encodeProject(board) }), { kind: "adopted", title: board.title }); }
+  const loaded = async (project: ProjectId) => {
+    const board = await opened.folders.board(project).load();
+    if (board === null) { throw new Error(`project ${project} holds no board`); }
+    return byTitle(board);
+  };
+  const listed = async () => (await ask(link, { kind: "projects" })).projects.filter((p) => p.id !== opened.project);
+  return { ...opened, link, loaded, listed };
+}
 
 test("importing the file of a project still stored makes a second project with ids of its own, and both keep everything", async () => {
   const source = toProjectId("source");
-  const storage = indexedLike([[source, game]]);
-  const projects = await opened(storage);
-  const read = decodeProject(encodeProject(await loaded(storage, source)));
-  if (!read.ok) { throw new Error(read.error); }
-  const copy = await projects.import(read.board);
+  const { host, link, loaded, listed } = await hostWith([[source, game]]);
+  const { id: copy } = await ask(link, { kind: "import", file: encodeProject(await loaded(source)) });
 
-  const [kept, imported] = [await loaded(storage, source), await loaded(storage, copy)];
-  assert.deepEqual(kept, game);
-  assert.deepEqual(byPlace(imported), byPlace({ ...game, title: "Startup Story 2" }));
+  const [kept, imported] = [await loaded(source), await loaded(copy)];
+  assert.deepEqual(kept, byTitle(game));
+  assert.deepEqual(byPlace(imported), byPlace(byTitle({ ...game, title: "Startup Story 2" })));
   assert.deepEqual([...idsOf(imported)].filter((x) => idsOf(game).has(x)), []);
   assert.deepEqual(
-    [projects.getSnapshot(), imported.slots.map((s) => s.fill && imported.nodes.findIndex((n) => n.id === s.fill?.node))],
-    [{ status: "open", projects: [{ id: source, title: "Startup Story" }, { id: copy, title: "Startup Story 2" }], current: copy, working: new Set(), storage: "ok" }, [3, 0, -1, null]],
+    [await listed(), imported.slots.map((s) => s.fill && (imported.nodes.find((n) => n.id === s.fill?.node)?.data.title ?? "no node"))],
+    [[{ id: source, title: "Startup Story" }, { id: copy, title: "Startup Story 2" }], ["chair", "desk", "no node", null]],
   );
+  await host.close();
 });
 
 test("a project exported, deleted and imported comes back as it was, under its own title", async () => {
   const [source, other] = [toProjectId("source"), toProjectId("other")];
-  const storage = indexedLike([[source, game], [other, { ...game, title: "Other", nodes: [], edges: [], slots: [] }]]);
-  const projects = await opened(storage);
-  const text = encodeProject(await loaded(storage, source));
-  await projects.remove(source);
-  const read = decodeProject(text);
-  if (!read.ok) { throw new Error(read.error); }
-  const back = await projects.import(read.board);
+  const { host, link, loaded, listed } = await hostWith([[source, game], [other, { ...game, title: "Other", nodes: [], edges: [], slots: [] }]]);
+  const text = encodeProject(await loaded(source));
+  await ask(link, { kind: "remove", project: source });
+  const { id: back } = await ask(link, { kind: "import", file: text });
 
-  assert.deepEqual(byPlace(await loaded(storage, back)), byPlace(game));
-  assert.deepEqual(projects.getSnapshot(), { status: "open", projects: [{ id: other, title: "Other" }, { id: back, title: "Startup Story" }], current: back, working: new Set(), storage: "ok" });
+  assert.deepEqual(byPlace(await loaded(back)), byPlace(byTitle(game)));
+  assert.deepEqual(await listed(), [{ id: other, title: "Other" }, { id: back, title: "Startup Story" }]);
+  await host.close();
 });

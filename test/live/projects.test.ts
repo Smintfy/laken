@@ -5,7 +5,7 @@ import { decodeProject, encodeProject } from "../../src/lib/board/project-file.t
 import { newProjectId } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
 import { adopt } from "../../src/lib/live/adopt.ts";
-import type { KeptProjects } from "../../src/lib/live/adopt.ts";
+import type { KeptProjects } from "../../src/lib/board/storage-idb.ts";
 import { lastPrompt } from "../../src/lib/board/status.ts";
 import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";

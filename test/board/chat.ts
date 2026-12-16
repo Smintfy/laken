@@ -1,7 +1,7 @@
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
-import { pageBoard } from "../../src/lib/board/page-board.ts";
+import { agentBoard } from "../../src/lib/board/agent-board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 
@@ -70,7 +70,7 @@ export async function setup(...replies: Array<Reply>) {
     fetched.push(url);
     return CAT;
   };
-  const board = pageBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 }));
+  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 }));
   await until(() => board.store.getSnapshot().ready);
   /** The art node `id` as the board holds it now; undefined once removed. */
   const node = (id: NodeId) => {

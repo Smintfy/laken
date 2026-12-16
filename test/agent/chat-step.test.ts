@@ -4,7 +4,7 @@ import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { ChatStepError, chatStep, inProcessTransport } from "../../src/lib/agent/chat-step.ts";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
-import { pageBoard } from "../../src/lib/board/page-board.ts";
+import { agentBoard } from "../../src/lib/board/agent-board.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { CAT, until } from "../board/chat.ts";
 
@@ -36,7 +36,7 @@ function drawingModel() {
 
 test("a run with the in-process transport goes through every step of a turn in this process, with no route", async () => {
   const model = drawingModel();
-  const board = pageBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport: inProcessTransport(model), images: { fetch: async () => CAT, pixels: async () => { throw new Error("no pixels"); } }, lingerMs: 0 }));
+  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport: inProcessTransport(model), images: { fetch: async () => CAT, pixels: async () => { throw new Error("no pixels"); } }, lingerMs: 0 }));
   await until(() => board.store.getSnapshot().ready);
   const [id] = board.runs.prompt(null, { text: "draw a slime" });
   await until(() => board.runs.getSnapshot().size === 0);

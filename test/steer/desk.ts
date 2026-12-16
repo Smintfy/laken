@@ -1,4 +1,4 @@
-import type { PageBoard as Board } from "../../src/lib/board/page-board.ts";
+import type { AgentBoard as Board } from "../../src/lib/board/agent-board.ts";
 import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
 import type { ModelCatalog } from "../../src/lib/agent/models.ts";
 import { toProjectId } from "../../src/lib/board/projects.ts";

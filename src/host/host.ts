@@ -12,8 +12,8 @@ import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
 import { emptyBoard, freshIds, storedBoard } from "../lib/board/storage.ts";
 import type { BoardStorage } from "../lib/board/storage.ts";
 import type { Asker } from "../lib/board/store.ts";
-import { PageRuns, PageStore } from "../lib/board/page-board.ts";
-import type { PageBoard } from "../lib/board/page-board.ts";
+import { AgentRuns, AgentStore } from "../lib/board/agent-board.ts";
+import type { AgentBoard } from "../lib/board/agent-board.ts";
 import { WIRE, askSchema, opsBodySchema, toWire } from "../lib/live/wire.ts";
 import type { AskAnswers, LiveEvent, OpResult, OpsAnswer, Presence } from "../lib/live/wire.ts";
 import { steerMcpHandler } from "../lib/steer/mcp.ts";
@@ -119,12 +119,12 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   }
 
   /** Each room's board as the agent sees it, and the tab's look it last took. */
-  const agents = new Map<Room, { board: PageBoard; took: Presence | null }>();
-  function agentBoard(opened: Room): PageBoard {
+  const agents = new Map<Room, { board: AgentBoard; took: Presence | null }>();
+  function agentBoard(opened: Room): AgentBoard {
     let agent = agents.get(opened);
     if (agent === undefined) {
-      const store = new PageStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
-      agent = { board: { store, runs: new PageRuns(opened.board.runs, store), studios: opened.board.studios, client: opened.board.client }, took: null };
+      const store = new AgentStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
+      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, client: opened.board.client }, took: null };
       agents.set(opened, agent);
     }
     // The agent sees what the user looks at, and its own moves from there.

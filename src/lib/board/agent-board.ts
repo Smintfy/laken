@@ -1,7 +1,6 @@
-// The board as the page uses it while the board lives in the page: its store and runs, with what
-// this tab looks at kept on top. Each change the tab asks for says what it made, and the tab's view
-// follows it by the rules of view.ts. A live view of a board the server holds takes its place, with
-// the same surface.
+// The host's board as an outside agent uses it: its store and runs, with what the agent looks at
+// kept on top. Each change the agent asks for says what it made, and the agent's view follows it by
+// the rules of view.ts, as a tab's view follows the user's changes.
 import type { Board } from "./board.ts";
 import type { Clip } from "./clip.ts";
 import { newNodeId } from "./doc.ts";
@@ -20,25 +19,24 @@ export interface BoardSnapshot extends StoreSnapshot {
   sight: Position;
 }
 
-/** The page is one tab. */
-const PAGE: Actor = { kind: "tab", session: "page" };
+const AGENT: Actor = { kind: "agent" };
 
 /**
- * The store as one asker sees it: the page, or on the host an outside agent. `tell` hears each
+ * The store as one asker sees it, an outside agent unless `actor` says otherwise. `tell` hears each
  * move of this view that others should follow: what its changes made, and what it shows.
  */
-export class PageStore {
+export class AgentStore {
   private view: BoardView = BOARD_VIEW;
   private sight: Position = FIRST_SIGHT;
   private snapshot: BoardSnapshot;
   private listeners = new Set<() => void>();
-  /** A change of this tab's is under way: the store's notice of it waits until the view has followed. */
+  /** A change of this asker's is under way: the store's notice of it waits until the view has followed. */
   private changing = false;
   private readonly store: BoardStore;
   private readonly actor: Actor;
   private readonly tell?: (intent: Intent) => void;
 
-  constructor(store: BoardStore, actor: Actor = PAGE, tell?: (intent: Intent) => void) {
+  constructor(store: BoardStore, actor: Actor = AGENT, tell?: (intent: Intent) => void) {
     this.store = store;
     this.actor = actor;
     this.tell = tell;
@@ -53,7 +51,7 @@ export class PageStore {
 
   getSnapshot = (): BoardSnapshot => this.snapshot;
 
-  /** This tab, as the store needs it to ask for a change. */
+  /** This asker, as the store needs it to ask for a change. */
   asker(): Asker {
     return { by: this.actor, view: this.view, sight: this.sight };
   }
@@ -212,12 +210,12 @@ export class PageStore {
   }
 }
 
-/** The board's runs, with a prompt's new nodes followed by this tab's view. */
-export class PageRuns {
+/** The board's runs, with a prompt's new nodes followed by this asker's view. */
+export class AgentRuns {
   private readonly runs: Runs;
-  private readonly store: PageStore;
+  private readonly store: AgentStore;
 
-  constructor(runs: Runs, store: PageStore) {
+  constructor(runs: Runs, store: AgentStore) {
     this.runs = runs;
     this.store = store;
   }
@@ -239,14 +237,14 @@ export class PageRuns {
   }
 }
 
-export interface PageBoard {
-  store: PageStore;
-  runs: PageRuns;
+export interface AgentBoard {
+  store: AgentStore;
+  runs: AgentRuns;
   studios: Studios;
   client: Board["client"];
 }
 
-export function pageBoard(board: Board): PageBoard {
-  const store = new PageStore(board.store);
-  return { store, runs: new PageRuns(board.runs, store), studios: board.studios, client: board.client };
+export function agentBoard(board: Board): AgentBoard {
+  const store = new AgentStore(board.store);
+  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, client: board.client };
 }

@@ -4,7 +4,7 @@ import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import { toNodeId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
-import { PageStore } from "../../src/lib/board/page-board.ts";
+import { AgentStore } from "../../src/lib/board/agent-board.ts";
 import { BoardStore } from "../../src/lib/board/store.ts";
 import type { Asker } from "../../src/lib/board/store.ts";
 import type { BoardView } from "../../src/lib/board/view.ts";
@@ -34,7 +34,7 @@ function memoryStorage(stored: StoredBoard | null = null) {
 
 async function ready(stored: StoredBoard | null = null) {
   const { storage, writes, written } = memoryStorage(stored);
-  const store = new PageStore(new BoardStore(storage));
+  const store = new AgentStore(new BoardStore(storage));
   await loaded(store);
   return { store, writes, written, node: (nid: NodeId) => store.getSnapshot().doc.nodes[nid] };
 }
@@ -50,7 +50,7 @@ const saved: StoredBoard = {
 };
 
 test("loads the stored board; until then nothing can change it", async () => {
-  const store = new PageStore(new BoardStore(memoryStorage(saved).storage));
+  const store = new AgentStore(new BoardStore(memoryStorage(saved).storage));
   assert.equal(store.getSnapshot().ready, false);
   assert.throws(() => store.dispatch({ type: "board/rename", title: "x" }), /the board is still loading/);
   await loaded(store);
@@ -219,7 +219,7 @@ const flow: StoredBoard = {
 };
 
 /** The edges into `to`, as `from` and the input they go into. */
-const into = (store: PageStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
+const into = (store: AgentStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
 
 const chain: StoredBoard = {
   title: "Chain", viewport: null, slots: [], exportFolder: "",
@@ -345,7 +345,7 @@ test("a run of changes is saved once, after a short pause", async () => {
 test("a board that could not be read is never saved over", async (t) => {
   const logged = t.mock.method(console, "error");
   const writes: Array<BoardWrites> = [];
-  const store = new PageStore(new BoardStore({ load: () => Promise.reject(new Error("blocked")), write: async (w) => { writes.push(w); } }));
+  const store = new AgentStore(new BoardStore({ load: () => Promise.reject(new Error("blocked")), write: async (w) => { writes.push(w); } }));
   await loaded(store);
   assert.equal(store.getSnapshot().storage, "unreadable");
   assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0])), ["[board] the saved board could not be read; changes will not be saved"]);
@@ -406,7 +406,7 @@ test("closing waits for the write under way, and nothing is saved after it, even
 });
 
 /** Where `ids` are on the board now. */
-const at = (store: PageStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
+const at = (store: AgentStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
 
 test("undo puts moved nodes back and redo moves them again; a drag of several nodes is one step, and a seal ends it", async () => {
   const { store } = await ready(saved);
