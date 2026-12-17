@@ -4,7 +4,7 @@ import { useTheme } from "next-themes";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { ChevronDown, Contrast, Download, Monitor, Moon, Pencil, Plus, Sun, Trash, Upload } from "@/components/icons";
+import { ChevronDown, Contrast, Download, Monitor, Moon, Pencil, Plus, Sun, Trash, Upload } from "@laken/ui/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,8 +14,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@laken/ui/components/ui/alert-dialog";
+import { Button } from "@laken/ui/components/ui/button";
 import { download } from "@/components/download";
 import {
   DropdownMenu,
@@ -29,9 +29,9 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { Input } from "@laken/ui/components/ui/input";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import { DEFAULT_BOARD_TITLE } from "@/lib/board/doc";
 import { projectFileName } from "@/lib/board/project-file";
 import type { ProjectId } from "@/lib/board/projects";

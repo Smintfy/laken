@@ -4,13 +4,13 @@ import { useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { Hint } from "@/components/editor/hint";
-import { Check, ChevronDown, File, Pencil, Plus, Trash } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Check, ChevronDown, File, Pencil, Plus, Trash } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@laken/ui/components/ui/context-menu";
+import { Input } from "@laken/ui/components/ui/input";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import type { Page, PageId } from "@/lib/board/doc";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { removePage } from "./page-menu";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 

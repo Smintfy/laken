@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
-import { Check, Copy } from "@/components/icons";
+import { Check, Copy } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogClose, DialogTitle } from "@/components/ui/dialog";
-import { Segmented, SegmentedItem } from "@/components/segmented";
-import { cn } from "@/lib/utils";
+import { Button } from "@laken/ui/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogClose, DialogTitle } from "@laken/ui/components/ui/dialog";
+import { Segmented, SegmentedItem } from "@laken/ui/components/segmented";
+import { cn } from "@laken/ui/lib/utils";
 import { useProjects } from "./use-board";
 
 export const mcpAddress = () => `${window.location.origin}/api/mcp`;

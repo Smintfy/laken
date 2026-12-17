@@ -3,14 +3,14 @@
 import type { NodeProps } from "@xyflow/react";
 import { memo, useSyncExternalStore } from "react";
 
-import { Badge } from "@/components/ui/badge";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Badge } from "@laken/ui/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@laken/ui/components/ui/tooltip";
 import { toNodeId } from "@/lib/board/doc";
 import type { ArtCard } from "@/lib/board/delta";
 import type { ArtPreview } from "@/lib/board/doc";
 import { artStatus } from "@/lib/board/status";
 import type { ArtStatus } from "@/lib/board/status";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { CARD_BODY } from "./flow";
 import type { ArtFlowNode } from "./flow";
 import { NodeFrame } from "./node-frame";

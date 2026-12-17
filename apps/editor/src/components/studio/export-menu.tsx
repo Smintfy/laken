@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, Download } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { ChevronDown, Download } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@laken/ui/components/ui/dropdown-menu";
 import type { ExportJob } from "./export-art";
 
 export type ExportTarget = { name: string; w: number; h: number; animated: boolean };

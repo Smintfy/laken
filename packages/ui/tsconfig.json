@@ -1,8 +1,9 @@
 {
   "extends": "@laken/tsconfig/base.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["**/*.ts", "**/*.mts"],
+  "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
   "exclude": ["node_modules"]
 }

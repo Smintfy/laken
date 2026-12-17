@@ -32,16 +32,6 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["src/components/ui/**"],
-      rules: {
-        "import/consistent-type-specifier-style": "off",
-        "import/no-namespace": "off",
-        "landmines/no-silent-catch": "off",
-        "typescript/no-import-type-side-effects": "off",
-        "typescript/no-unsafe-type-assertion": "off",
-      },
-    },
-    {
       files: ["src/components/**", "src/lib/live/**", "src/app/*.tsx", "src/app/editor/**"],
       rules: {
         "no-restricted-imports": ["error", {

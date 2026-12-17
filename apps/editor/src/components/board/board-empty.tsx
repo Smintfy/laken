@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowUpRight, Paintbrush } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { ArrowUpRight, Paintbrush } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@laken/ui/components/ui/empty";
 import { getBoard } from "./use-board";
 
 const SUGGESTIONS = [

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from "react";
 
-import { Hash } from "@/components/icons";
+import { Hash } from "@laken/ui/components/icons";
 import { line, pixelAt, SIZE, toImageData } from "@/lib/sprite";
 import type { Pixels, Point } from "@/lib/sprite";
 import type { DocAction } from "@/lib/sprite-history";

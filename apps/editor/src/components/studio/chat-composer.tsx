@@ -4,12 +4,12 @@ import { useMachineReducer } from "glimse/reducer";
 import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import { ArrowUp, Bot, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Marquee, Stop, X } from "@/components/icons";
-import type { PixelIcon } from "@/components/icons";
+import { ArrowUp, Bot, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Marquee, Stop, X } from "@laken/ui/components/icons";
+import type { PixelIcon } from "@laken/ui/components/icons";
 import { usePreviewRef } from "@/components/board/use-preview-ref";
 import { Hint } from "@/components/editor/hint";
-import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertAction, AlertDescription } from "@laken/ui/components/ui/alert";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,8 +22,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@laken/ui/components/ui/input-group";
 import { MAX_ATTACHMENTS, VARIATIONS } from "@/lib/agent/config";
 import type { Effort, Variations } from "@/lib/agent/config";
 import { MODELS, MODEL_IDS, PROVIDERS, effortFor } from "@/lib/agent/models";
@@ -31,7 +31,7 @@ import type { ModelCatalog, ModelId } from "@/lib/agent/models";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
 import type { Prompt } from "@/lib/board/runs";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 

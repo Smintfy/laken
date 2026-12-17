@@ -3,7 +3,7 @@
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath } from "@xyflow/react";
 import type { EdgeProps } from "@xyflow/react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import type { Tint, WireFlowEdge } from "./flow";
 
 const STROKE: Record<Tint, string> = { art: "var(--wire-art)", style: "var(--wire-style)", component: "var(--wire-component)" };

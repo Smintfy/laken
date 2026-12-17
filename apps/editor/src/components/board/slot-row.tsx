@@ -3,9 +3,9 @@
 import { useRef, useState } from "react";
 import type { Ref } from "react";
 
-import { Crosshair, Ellipsis, Eraser, PackagePlus, Pencil, Trash, Upload } from "@/components/icons";
+import { Crosshair, Ellipsis, Eraser, PackagePlus, Pencil, Trash, Upload } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Button } from "@/components/ui/button";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,8 +16,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { InputGroup, InputGroupInput } from "@laken/ui/components/ui/input-group";
 import type { ArtCard, ViewDoc } from "@/lib/board/delta";
 import type { ArtNode, NodeId, Slot, SlotName } from "@/lib/board/doc";
 import { slotArt } from "@/lib/board/slots";

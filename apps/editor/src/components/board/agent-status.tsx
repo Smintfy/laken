@@ -2,15 +2,15 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, Plus } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { Copy, Plus } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@laken/ui/components/ui/dropdown-menu";
 import type { ProjectEntry, ProjectId } from "@/lib/board/projects";
 import type { AgentStatus } from "@/lib/live/wire";
 import { ConnectDialog, copyText, mcpAddress } from "./connect-dialog";

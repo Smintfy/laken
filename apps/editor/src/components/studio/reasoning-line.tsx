@@ -3,8 +3,8 @@
 import type { ReasoningUIPart } from "ai";
 import { useState } from "react";
 
-import { Brain } from "@/components/icons";
-import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
+import { Brain } from "@laken/ui/components/icons";
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@laken/ui/components/ui/trace";
 
 export function ReasoningLine({ part }: { part: ReasoningUIPart }) {
   const [open, setOpen] = useState(false);

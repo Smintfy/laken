@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { EngineClientApi } from "@laken/engine/runtime/client";
 
 import type { SlotArt } from "@/lib/board/slots";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { pngSize, thumbSize } from "./slot-view";
 import { getBoard } from "./use-board";
 import { usePreviewRef } from "./use-preview-ref";

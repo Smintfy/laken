@@ -8,13 +8,13 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
-} from "@/components/ui/message-scroller";
-import { Spinner } from "@/components/ui/spinner";
+} from "@laken/ui/components/ui/message-scroller";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import { promptModel } from "@/lib/agent/messages";
 import { MODELS } from "@/lib/agent/models";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import type { NodeId } from "@/lib/board/doc";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { ChatMessage } from "./chat-message";
 
 type MessagesProps = {

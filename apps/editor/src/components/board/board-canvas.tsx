@@ -5,11 +5,11 @@ import type { NodeChangeset } from "@xyflow/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { ChevronDown, ZoomIn } from "@/components/icons";
-import { Island } from "@/components/island";
+import { ChevronDown, ZoomIn } from "@laken/ui/components/icons";
+import { Island } from "@laken/ui/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Button } from "@laken/ui/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@laken/ui/components/ui/dropdown-menu";
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, PageId, Viewport } from "@/lib/board/doc";
 import { onPage } from "@/lib/board/pages";

@@ -4,13 +4,13 @@ import { useState } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 
 import { Hint } from "@/components/editor/hint";
-import { PanelLeft } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { PanelLeft } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@laken/ui/components/ui/resizable";
+import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { AssetsPanel } from "./assets-panel";
 import { ComponentsTab } from "./components-tab";
 import { PageList } from "./page-list";

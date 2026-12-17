@@ -1,9 +1,9 @@
 "use client";
 
-import { Component, ListTree, Palette, Shapes } from "@/components/icons";
-import { Badge } from "@/components/ui/badge";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
-import { Message, MessageContent } from "@/components/ui/message";
+import { Component, ListTree, Palette, Shapes } from "@laken/ui/components/icons";
+import { Badge } from "@laken/ui/components/ui/badge";
+import { Bubble, BubbleContent } from "@laken/ui/components/ui/bubble";
+import { Message, MessageContent } from "@laken/ui/components/ui/message";
 import {
   Trace,
   TraceCollapsible,
@@ -13,7 +13,7 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from "@/components/ui/trace";
+} from "@laken/ui/components/ui/trace";
 import type { StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
 import { ReferenceThumb } from "./reference-thumb";

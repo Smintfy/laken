@@ -1,5 +1,5 @@
-import { Eraser, Pencil, ZoomIn } from "@/components/icons";
-import type { PixelIcon } from "@/components/icons";
+import { Eraser, Pencil, ZoomIn } from "@laken/ui/components/icons";
+import type { PixelIcon } from "@laken/ui/components/icons";
 
 type ToolSpec = { label: string; shortcut: string; icon: PixelIcon };
 

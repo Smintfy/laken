@@ -3,10 +3,10 @@
 import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Trash } from "@/components/icons";
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@/components/island";
-import { Button } from "@/components/ui/button";
+import { Island, IslandSeparator } from "@laken/ui/components/island";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,12 +17,12 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@laken/ui/components/ui/dropdown-menu";
 import type { PageId } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";

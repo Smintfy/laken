@@ -4,12 +4,12 @@ import { useMachineReducer } from "glimse/reducer";
 import { useEffect, useState } from "react";
 
 import { Hint } from "@/components/editor/hint";
-import { Folder, Plus, TriangleAlert, Upload } from "@/components/icons";
+import { Folder, Plus, TriangleAlert, Upload } from "@laken/ui/components/icons";
 import { Notice } from "@/components/studio/notice";
-import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@laken/ui/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@laken/ui/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@laken/ui/components/ui/popover";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import { exportFolderSchema } from "@/lib/board/doc";
 import type { ViewDoc } from "@/lib/board/delta";
 import type { NodeId } from "@/lib/board/doc";

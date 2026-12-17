@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { messageOf } from "@laken/engine/core/errors";
 
-import { PackagePlus } from "@/components/icons";
+import { PackagePlus } from "@laken/ui/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,9 +15,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@laken/ui/components/ui/alert-dialog";
 import { Hint } from "@/components/editor/hint";
-import { Button } from "@/components/ui/button";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,8 +27,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import type { ArtCard } from "@/lib/board/delta";
 import type { ArtNode } from "@/lib/board/doc";
 import { exportedNames } from "@/lib/board/slot-files";

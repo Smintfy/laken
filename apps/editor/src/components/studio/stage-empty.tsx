@@ -1,7 +1,7 @@
 "use client";
 
-import { Shapes } from "@/components/icons";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Shapes } from "@laken/ui/components/icons";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@laken/ui/components/ui/empty";
 
 export function StageEmpty() {
   return (

@@ -1,9 +1,9 @@
 "use client";
 
-import { Redo, Undo } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Redo, Undo } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
+import { Separator } from "@laken/ui/components/ui/separator";
+import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
 import { Hint } from "./hint";
 import { TOOL_IDS, TOOLS } from "./tools";
 import type { ToolId } from "./tools";

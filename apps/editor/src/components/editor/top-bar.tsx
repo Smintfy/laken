@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown, PanelLeft, PanelRight } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { ChevronDown, PanelLeft, PanelRight } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,8 +10,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { Input } from "@laken/ui/components/ui/input";
 import { SIZE } from "@/lib/sprite";
 import { Hint } from "./hint";
 

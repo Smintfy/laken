@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 
-import { CircleAlert, Eye, FilePen, FileText, Grid, ImageDown, PenLine, ScanLine, Search } from "@/components/icons";
-import type { PixelIcon } from "@/components/icons";
-import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
+import { CircleAlert, Eye, FilePen, FileText, Grid, ImageDown, PenLine, ScanLine, Search } from "@laken/ui/components/icons";
+import type { PixelIcon } from "@laken/ui/components/icons";
+import { CodeBlock, CodeBlockContent } from "@laken/ui/components/ui/code-block";
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -13,10 +13,10 @@ import {
   TraceIcon,
   TraceLine,
   TraceTitle,
-} from "@/components/ui/trace";
+} from "@laken/ui/components/ui/trace";
 import { ART_FILE } from "@/lib/agent/config";
 import type { ArtOutput, PreviewOutput, ReferenceImage, StudioToolName, StudioUIMessage } from "@/lib/agent/tools";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { ReferenceThumb } from "./reference-thumb";
 import type { RefusedCall } from "./turn-parts";
 

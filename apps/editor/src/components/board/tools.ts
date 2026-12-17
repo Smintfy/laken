@@ -1,5 +1,5 @@
-import { Hand, Pointer } from "@/components/icons";
-import type { PixelIcon } from "@/components/icons";
+import { Hand, Pointer } from "@laken/ui/components/icons";
+import type { PixelIcon } from "@laken/ui/components/icons";
 
 type ToolSpec = { label: string; shortcut: string; icon: PixelIcon };
 

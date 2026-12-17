@@ -3,8 +3,8 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import type { AssetInfo } from "@laken/engine/runtime/protocol";
 
-import { Badge } from "@/components/ui/badge";
-import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Badge } from "@laken/ui/components/ui/badge";
+import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@laken/ui/components/ui/item";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import type { AssetGroup } from "./asset-groups";
 import { AssetThumb } from "./asset-thumb";

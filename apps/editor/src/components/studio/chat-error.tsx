@@ -1,8 +1,8 @@
 "use client";
 
-import { CircleAlert, Key, X } from "@/components/icons";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { CircleAlert, Key, X } from "@laken/ui/components/icons";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@laken/ui/components/ui/alert";
+import { Button } from "@laken/ui/components/ui/button";
 
 const SETUP: ReadonlyArray<{ key: string; title: string }> = [
   { key: "ANTHROPIC_API_KEY", title: "Connect Claude to start drawing" },

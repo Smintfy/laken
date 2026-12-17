@@ -4,7 +4,7 @@ import { useMemo } from "react";
 
 import { hexOf, paletteKeys } from "@/lib/studio/pixels";
 import type { Pic } from "@/lib/studio/pixels";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { Heading } from "./asset-panel";
 import type { Vec } from "./viewport";
 

@@ -3,9 +3,9 @@
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 import type { AssetPayload } from "@laken/engine/runtime/protocol";
 
-import { ChevronDown, FitView, Grid, Minus, Pause, Play, Plus, StepBack, StepForward } from "@/components/icons";
+import { ChevronDown, FitView, Grid, Minus, Pause, Play, Plus, StepBack, StepForward } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Button } from "@/components/ui/button";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,10 +14,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Toggle } from "@/components/ui/toggle";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { Toggle } from "@laken/ui/components/ui/toggle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@laken/ui/components/ui/tooltip";
+import { cn } from "@laken/ui/lib/utils";
 import { BarSeparator } from "./bar-separator";
 import { SPEEDS } from "./playback";
 import type { Speed } from "./playback";

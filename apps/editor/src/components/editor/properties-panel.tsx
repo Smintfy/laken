@@ -2,10 +2,10 @@
 
 import type { ReactNode } from "react";
 
-import { Minus, Plus, Trash } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Minus, Plus, Trash } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
+import { Input } from "@laken/ui/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
 import { parseHex, SIZE } from "@/lib/sprite";
 import type { Point } from "@/lib/sprite";
 import { canZoom } from "@/lib/view";

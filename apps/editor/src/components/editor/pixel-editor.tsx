@@ -4,7 +4,7 @@ import { useMachineReducer } from "glimse/reducer";
 import { useEffect, useReducer, useState } from "react";
 
 import { download } from "@/components/download";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@laken/ui/components/ui/tooltip";
 import { emptyPixels, exportFileName, exportPng, isBlank, PALETTE, parseStoredSprite } from "@/lib/sprite";
 import type { StoredSprite } from "@/lib/sprite";
 import { createDoc, spriteMachine } from "@/lib/sprite-history";

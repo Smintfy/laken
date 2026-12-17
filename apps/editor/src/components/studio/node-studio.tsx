@@ -6,12 +6,12 @@ import type { ReactNode } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import type { AssetInfo } from "@laken/engine/runtime/protocol";
 
-import { ArrowLeft, History, PanelRight } from "@/components/icons";
+import { ArrowLeft, History, PanelRight } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useLeasedStudio, useStudioSnapshot } from "@/components/board/use-board";
-import { Button } from "@/components/ui/button";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Button } from "@laken/ui/components/ui/button";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@laken/ui/components/ui/resizable";
+import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 import { groupAssets, neighbor } from "./asset-groups";

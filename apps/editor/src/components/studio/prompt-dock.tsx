@@ -8,7 +8,7 @@ import type { ArtCard } from "@/lib/board/delta";
 import type { BoardNode } from "@/lib/board/doc";
 import { promptPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { ChatComposer } from "./chat-composer";
 import type { PromptDraft } from "./chat-composer";
 import { ChatError } from "./chat-error";

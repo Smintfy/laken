@@ -5,14 +5,14 @@ import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
 import { EXAMPLES } from "@laken/engine/examples";
 
-import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@/components/icons";
+import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@/components/island";
+import { Island, IslandSeparator } from "@laken/ui/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
 import { PromptDock } from "@/components/studio/prompt-dock";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@laken/ui/components/ui/alert";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,12 +20,12 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { Separator } from "@/components/ui/separator";
-import { Spinner } from "@/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { TooltipProvider } from "@/components/ui/tooltip";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@laken/ui/components/ui/resizable";
+import { Separator } from "@laken/ui/components/ui/separator";
+import { Spinner } from "@laken/ui/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
+import { TooltipProvider } from "@laken/ui/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
@@ -34,7 +34,7 @@ import { promptPage } from "@/lib/board/pages";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { activeNode } from "@/lib/board/view";
 import type { LiveSnapshot } from "@/lib/live/client";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";

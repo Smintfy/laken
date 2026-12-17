@@ -3,8 +3,8 @@
 import { useRef } from "react";
 import { toast } from "sonner";
 
-import { ChevronDown, Pencil, Plus, Trash } from "@/components/icons";
-import { Button } from "@/components/ui/button";
+import { ChevronDown, Pencil, Plus, Trash } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,9 +14,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+} from "@laken/ui/components/ui/dropdown-menu";
+import { Input } from "@laken/ui/components/ui/input";
+import { Spinner } from "@laken/ui/components/ui/spinner";
 import type { Page, PageId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";

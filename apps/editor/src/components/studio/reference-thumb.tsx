@@ -3,7 +3,7 @@
 import Image from "next/image";
 
 import type { ReferenceImage } from "@/lib/agent/tools";
-import { cn } from "@/lib/utils";
+import { cn } from "@laken/ui/lib/utils";
 
 export function ReferenceThumb({ reference, className }: { reference: ReferenceImage; className?: string }) {
   return (

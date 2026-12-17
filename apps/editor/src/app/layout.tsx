@@ -3,8 +3,8 @@ import { VT323 } from "next/font/google";
 import "./globals.css";
 import { DevTools } from "@/components/dev-tools";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "@/components/ui/sonner";
-import { cn } from "@/lib/utils";
+import { Toaster } from "@laken/ui/components/ui/sonner";
+import { cn } from "@laken/ui/lib/utils";
 
 const vt323 = VT323({
   variable: "--font-sans",
