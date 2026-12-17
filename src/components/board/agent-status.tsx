@@ -45,7 +45,7 @@ export function AgentStatus() {
           <DropdownMenuTrigger
             render={<Button variant="ghost" data-testid="agent-status" data-agent={working ? "working" : "idle"} className="gap-2 text-muted-foreground" />}
           >
-            {working ? <PaintingDots /> : <span className="size-2 bg-muted-foreground ring-1 ring-ink" aria-hidden />}
+            {working ? <PaintingDots /> : <span className="size-2 bg-online ring-1 ring-ink" aria-hidden />}
             MCP connected
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72">
@@ -79,7 +79,7 @@ function Seen({ agent, now, projects, current }: { agent: AgentStatus; now: numb
       {elsewhere !== undefined && <span>Works in {elsewhere}</span>}
       {agent.agents.map((a) => (
         <span key={a.name ?? ""} className="flex items-center gap-2 text-foreground" data-testid="agent-row">
-          {a.working.length > 0 ? <PaintingDots /> : <span className="size-1.5 bg-muted-foreground" aria-hidden />}
+          {a.working.length > 0 ? <PaintingDots /> : <span className="size-1.5 bg-online" aria-hidden />}
           {a.name ?? "An agent"} connected
         </span>
       ))}

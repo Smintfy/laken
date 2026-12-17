@@ -70,6 +70,7 @@
   --color-wire-component: var(--wire-component);
   --color-select-ring: var(--select-ring);
   --color-component-bar: var(--component-bar);
+  --color-online: var(--online);
   --color-ground-edge: var(--ground-edge);
   --shadow-island: var(--island-shadow);
   --shadow-tip: 0 0 0 1px var(--ink), 3px 3px 0 0 var(--hard-shadow);
@@ -200,6 +201,7 @@
   --component-bar: #7c46e8;
   --tip: #2a2a2a;
   --tip-foreground: #efefef;
+  --online: #1fa843;
   --hard-shadow: rgb(0 0 0 / 50%);
   --port-art: #2450d0;
   --port-style: #f2b530;
@@ -265,6 +267,7 @@
   --component-bar: #7c46e8;
   --tip: #e6e6e6;
   --tip-foreground: #111111;
+  --online: #3fd16a;
   --hard-shadow: rgb(0 0 0 / 60%);
   --port-art: #6f95ff;
   --port-style: #f4c04e;
