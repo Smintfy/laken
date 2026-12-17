@@ -2,6 +2,7 @@
 // to one file each, and the editor's standalone server, made flat for npm pack. `pnpm package` runs it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { build } from "esbuild";
 import type { Metafile, Plugin } from "esbuild";
@@ -144,13 +145,40 @@ function flatten(): Map<string, string> {
   return copied;
 }
 
+const configSchema = z.looseObject({ outputFileTracingRoot: z.string().optional(), repoRoot: z.string().optional(), turbopack: z.looseObject({ root: z.string().optional() }).optional() });
+const serverFilesSchema = z.looseObject({ config: z.unknown(), appDir: z.string().optional() });
+
+/**
+ * Next writes the folders it built from into the server's config: outputFileTracingRoot, repoRoot and
+ * turbopack.root, and appDir beside it in required-server-files.json. Only next build and next dev
+ * read them, and they name the build machine's folders.
+ */
+function withoutBuildFolders(config: unknown): object {
+  const { outputFileTracingRoot: _traced, repoRoot: _repo, turbopack, ...rest } = configSchema.parse(config);
+  if (turbopack === undefined) { return rest; }
+  const { root: _root, ...kept } = turbopack;
+  return { ...rest, turbopack: kept };
+}
+
+const CONFIG_LINE = /^const nextConfig = (.*)$/m;
+
+function copyServerConfig(app: string): void {
+  const server = readFileSync(join(app, "server.js"), "utf8");
+  const line = CONFIG_LINE.exec(server);
+  if (line === null) { throw new BuildError("The standalone server.js holds no `const nextConfig = ...` line, so the build cannot take the build machine's folders out of it."); }
+  writeFileSync(join(APP, "server.js"), server.replace(CONFIG_LINE, () => `const nextConfig = ${JSON.stringify(withoutBuildFolders(JSON.parse(line[1])))}`));
+  const manifest = join(DIST_DIR, "required-server-files.json");
+  const { config, appDir: _app, ...files } = serverFilesSchema.parse(JSON.parse(readFileSync(join(app, manifest), "utf8")));
+  writeFileSync(join(APP, manifest), JSON.stringify({ ...files, config: withoutBuildFolders(config) }));
+}
+
 function assembleServer(): Map<string, string> {
   const app = join(STANDALONE, "apps/editor");
   mkdirSync(APP, { recursive: true });
-  cpSync(join(app, "server.js"), join(APP, "server.js"));
   // The package is ESM; Next's server.js is CommonJS.
   writeFileSync(join(APP, "package.json"), `${JSON.stringify({ type: "commonjs" }, null, 2)}\n`);
   cpSync(join(app, DIST_DIR), join(APP, DIST_DIR), { recursive: true, verbatimSymlinks: true });
+  copyServerConfig(app);
   // new Worker(new URL("./worker.ts", ...)) makes Turbopack emit the engine's worker source as a media
   // file too, which no chunk loads: the worker runs from its turbopack-worker chunk.
   // Browser source maps are built only to list what the browser chunks hold (notices), and hold the source.
@@ -312,6 +340,23 @@ function writeManifest(): void {
   cpSync(join(HERE, "bin"), join(STAGE, "bin"), { recursive: true });
 }
 
+const escaped = (text: string) => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+/** Bytes read as latin1, so a UTF-8 name is matched byte for byte in text and binary files alike. */
+const asBytes = (text: string) => Buffer.from(text).toString("latin1");
+const containing = (what: string, paths: Array<string>) => [...new Set(paths)].map((path) => ({ what, found: (bytes: string) => bytes.includes(asBytes(path)) }));
+const userSegment = new RegExp(String.raw`[/\\]${escaped(asBytes(userInfo().username))}(?![\w.-])`);
+const MACHINE: ReadonlyArray<{ what: string; found: (bytes: string) => boolean }> = [
+  ...containing("the repository's root path", [REPO, realpathSync(REPO)]),
+  ...containing("the builder's home folder", [homedir(), realpathSync(homedir())]),
+  { what: "the builder's user name as a path segment", found: (bytes) => userSegment.test(bytes) },
+];
+
+/** What in a file would show the build machine's folders to everyone who installs the package. */
+const namesMachine = (path: string): string | null => {
+  const bytes = readFileSync(path, "latin1");
+  return MACHINE.find(({ found }) => found(bytes))?.what ?? null;
+};
+
 function problemWith(path: string): string | null {
   const rel = relative(STAGE, path);
   const parts = rel.split(sep);
@@ -324,7 +369,8 @@ function problemWith(path: string): string | null {
   if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name) || parts.includes("__tests__")) { return "a test file"; }
   if (parts[0] === "dist" && !COMPILED.includes(rel.slice("dist/".length))) { return "not one of the compiled files"; }
   if (name.endsWith(".map") && mapSources(path).some((source) => /\.[cm]?tsx?$/.test(source))) { return "a source map of TypeScript, which holds the source"; }
-  return null;
+  const machine = namesMachine(path);
+  return machine === null ? null : `holds ${machine}`;
 }
 
 function walkAll(dir: string): Array<string> {
