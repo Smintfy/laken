@@ -1,6 +1,6 @@
 // Random sessions on a board, seeded so a failing one can be run again.
-import { EMPTY_BOARD, toEdgeId, toSlotName } from "../../src/lib/board/doc.ts";
-import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, toEdgeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, NodeId, PageId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { art, baseEdge, id, say, style, talk } from "./support.ts";
@@ -25,13 +25,21 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const some = (): NodeId => (ids.length > 0 ? pick(ids) : id("none"));
   const someArt = (): NodeId => (arts.length > 0 ? pick(arts) : id("none"));
   const name = toSlotName(pick(["hero", "Hero", "tiles", "door"]));
-  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot"])) {
-    case "add": return { type: "node/add", node: art(`a${n}`) };
+  const somePage = (): PageId => pick(doc.pages).id;
+  // The first page stays, so a session always has the page it started on.
+  const later = doc.pages.slice(1);
+  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component"])) {
+    case "add": return { type: "node/add", node: art(`a${n}`, {}, undefined, somePage()) };
     case "child": {
       const parent = someArt();
-      return { type: "node/add", node: art(`c${n}`), edges: [baseEdge(parent, `c${n}`)] };
+      return { type: "node/add", node: art(`c${n}`, {}, undefined, doc.nodes[parent]?.page), edges: [baseEdge(parent, `c${n}`)] };
     }
-    case "style": return { type: "node/add", node: style(`s${n}`) };
+    case "style": return { type: "node/add", node: style(`s${n}`, {}, undefined, somePage()) };
+    case "page": return { type: "page/add", page: { id: toPageId(`p${n}`), title: `Page ${n}` } };
+    case "repage": return { type: "page/rename", id: somePage(), title: `renamed ${n}` };
+    case "unpage": return { type: "page/remove", id: later.length > 0 ? pick(later).id : toPageId("none") };
+    case "topage": return { type: "node/page", page: somePage(), nodes: [some(), some()].map((nid) => ({ id: nid, position: { x: n, y: n } })) };
+    case "component": return { type: "art/component", id: someArt(), component: next() < 0.7 };
     case "move": return { type: "node/move", id: some(), position: { x: Math.round(next() * 900), y: Math.round(next() * 900) } };
     case "title": return { type: "art/patch", id: someArt(), patch: { title: `t${n}` } };
     case "source": return { type: "art/patch", id: someArt(), patch: { source: `art ${n}`, wrote: { by: "model", at: n } } };

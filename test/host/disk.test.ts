@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, toSlotName } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, storedBoard, writesFor } from "../../src/lib/board/storage.ts";
@@ -126,6 +126,38 @@ test("a folder saved by a newer Laken is not read", async () => {
   const dir = await folder();
   await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 3, title: "Later" }));
   await assert.rejects(fileBoardStorage(dir).load(), /saved by a newer version of Laken/);
+});
+
+test("a folder saved before pages loads with every node on the first page, at the view it had, and its next save keeps the pages", async () => {
+  const dir = await folder();
+  await mkdir(join(dir, "nodes"));
+  const { page: _a, ...cat } = art("cat", { source: "c1" });
+  const { page: _b, data: { component: _component, ...data }, ...kid } = art("kid");
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 1, title: "Cats", exportFolder: "", edges: [baseEdge("cat", "kid")] }));
+  await writeFile(join(dir, "view.json"), JSON.stringify({ viewport: { x: 5, y: 6, zoom: 2 } }));
+  await writeFile(join(dir, "nodes", "cat.json"), JSON.stringify(cat));
+  await writeFile(join(dir, "nodes", "kid.json"), JSON.stringify({ ...kid, data }));
+  const storage = fileBoardStorage(dir);
+  const loaded = await storage.load() ?? assert.fail("no board");
+  assert.deepEqual(
+    [loaded.pages, loaded.page, loaded.viewports, loaded.nodes.map((node) => [node.id, node.page, node.kind === "art" && node.data.component]), loaded.edges],
+    [[FIRST_PAGE], "page-1", { "page-1": { x: 5, y: 6, zoom: 2 } }, [["cat", "page-1", false], ["kid", "page-1", false]], [baseEdge("cat", "kid")]],
+  );
+
+  const state = boardState(loaded);
+  const ui = { id: toPageId("ui"), title: "UI" };
+  const paged = [
+    (doc: BoardDoc) => reduce(doc, { type: "page/add", page: ui }),
+    (doc: BoardDoc) => reduce(doc, { type: "node/page", page: ui.id, nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }] }),
+    (doc: BoardDoc) => reduce(doc, { type: "art/component", id: id("cat"), component: true }),
+  ].reduce((doc, step) => step(doc), state.doc);
+  await storage.write(diffBoards(state, { ...state, doc: paged, page: ui.id }) ?? assert.fail("nothing to write"));
+  const again = await fileBoardStorage(dir).load() ?? assert.fail("no board");
+  assert.deepEqual(
+    [again.pages, again.page, again.nodes.map((node) => [node.id, node.page, node.kind === "art" && node.data.component]), again.edges],
+    [[FIRST_PAGE, ui], "ui", [["cat", "page-1", true], ["kid", "ui", false]], []],
+  );
+  assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 2);
 });
 
 test("a node file that is not JSON, or names another node, is left out; the rest loads", async () => {

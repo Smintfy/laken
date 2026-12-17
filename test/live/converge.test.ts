@@ -42,7 +42,7 @@ function faulty(host: Host, next: () => number, { delay = 4, cut = 0.02, lose = 
 }
 
 test("two tabs and an agent working at once all end on the host's board, and every model step survives", async () => {
-  const checked = { runs: 0, nodes: 0 };
+  const checked = { runs: 0, nodes: 0, pages: 0 };
   for (let seed = 1; seed <= 5; seed++) {
     const { host, project, room, drawer, engine } = await world();
     const next = random(seed * 31);
@@ -65,7 +65,14 @@ test("two tabs and an agent working at once all end on the host's board, and eve
         const any = pick(nodes)?.id;
         const anyArt = pick(nodes.filter((n) => n.kind === "art"))?.id;
         const style = pick(nodes.filter((n) => n.kind === "style"))?.id;
-        switch (Math.floor(next() * 12)) {
+        const page = pick(doc.pages)?.id;
+        switch (Math.floor(next() * 19)) {
+          case 12: tab.addPage(); break;
+          case 13: if (page) { tab.switchPage(page); } break;
+          case 14: if (page) { tab.dispatch({ type: "page/rename", id: page, title: `page ${step}` }); } break;
+          case 15: if (page && doc.pages.length > 2) { tab.removePage(page); } break;
+          case 16: if (any) { tab.moveToPage([any], next() < 0.8 ? page ?? null : null); } break;
+          case 17: if (anyArt) { tab.setComponent(anyArt, next() < 0.7); } break;
           case 0: tab.addArt({ title: `art ${step}`, source: "" }); break;
           case 1: tab.addStyle(); break;
           case 2: if (any) { for (let k = 1; k <= 3; k++) { tab.dispatch({ type: "node/move", id: any, position: { x: step * 10 + k, y: k } }); } tab.seal(); } break;
@@ -75,7 +82,7 @@ test("two tabs and an agent working at once all end on the host's board, and eve
           case 6: if (any) { tab.remove([any]); } break;
           case 7: tab.undo(); break;
           case 8: tab.redo(); break;
-          case 9: runs[i].prompt(next() < 0.5 ? anyArt ?? null : null, { text: `draw ${step}`, variations: next() < 0.3 ? 2 : 1 }); break;
+          case 9: case 18: runs[i].prompt(next() < 0.5 ? anyArt ?? null : null, { text: `draw ${step}`, variations: next() < 0.3 ? 2 : 1 }); break;
           case 10: if (nodes.length > 1) { tab.tidy(nodes.slice(0, 2).map((n) => n.id)); } break;
           default: tab.changeSlots([{ type: "slot/add", name: toSlotName(`s${step}`) }]); break;
         }
@@ -83,7 +90,9 @@ test("two tabs and an agent working at once all end on the host's board, and eve
       await pause(Math.floor(next() * 3));
     }
     await converged(room, engine, tabs);
-    const { nodes } = room.board.store.getSnapshot().doc;
+    const { nodes, pages } = room.board.store.getSnapshot().doc;
+    checked.pages += pages.length - 1;
+    for (const tab of tabs) { assert.ok(pages.some((p) => p.id === tab.getSnapshot().page), `seed ${seed}: a tab has a page of the board open`); }
     // A copy of a node the model drew has its run too; the model drew only the nodes it was asked for.
     const drawn = Object.values(nodes).filter((node) => node.kind === "art" && node.data.lastRun?.outcome === "done" && drawer.wrote.has(node.id));
     checked.runs += drawn.length;
@@ -97,7 +106,8 @@ test("two tabs and an agent working at once all end on the host's board, and eve
     for (const tab of tabs) { await tab.close(); }
     await host.close();
   }
-  assert.ok(checked.runs >= 10 && checked.nodes >= 50, `a test with something in it: ${JSON.stringify(checked)}`);
+  // A removed page takes its nodes and their runs, so how many are left varies with the timing: 10 to 34 over 30 loaded runs.
+  assert.ok(checked.runs >= 5 && checked.nodes >= 50 && checked.pages >= 3, `a test with something in it: ${JSON.stringify(checked)}`);
   assert.ok(faults.cuts >= 5 && faults.lost >= 5, `faults that happened: ${JSON.stringify(faults)}`);
 });
 

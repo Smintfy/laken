@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyDelta, diffDocs, lightDoc, lighten } from "../../src/lib/board/delta.ts";
-import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE, toPageId } from "../../src/lib/board/doc.ts";
+import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { session } from "./sessions.ts";
 import { art, id, say } from "./support.ts";
@@ -47,4 +48,19 @@ test("a move sends only the position, and a model's step sends the turn's digest
 
   const versioned = reduce(doc, { type: "art/patch", id: id("a"), patch: { versions: [{ source: "old", by: "user", at: 1 }] } });
   assert.equal(lighten(diffDocs(doc, versioned) ?? assert.fail("no delta")), null);
+});
+
+/** What a tab is sent of the change from `before` to `after`. */
+const sent = (before: BoardDoc, after: BoardDoc) => lighten(diffDocs(before, after) ?? assert.fail("no delta"));
+
+test("a tab is sent a page that was added or renamed with all the pages, a node's new page without its art, and a component's mark alone", () => {
+  const ui = { id: toPageId("ui"), title: "UI" };
+  const doc = reduce(EMPTY_BOARD, { type: "node/add", node: art("a", { source: "big art" }) });
+  const paged = reduce(doc, { type: "page/add", page: ui });
+  assert.deepEqual(sent(doc, paged), { pages: [FIRST_PAGE, ui], added: [], patched: [], removed: [], slots: [], unslot: [] });
+  const moved = reduce(paged, { type: "node/page", page: ui.id, nodes: [{ id: id("a"), position: { x: 0, y: 0 } }] });
+  assert.deepEqual(sent(paged, moved), { added: [], patched: [{ id: id("a"), kind: "art", page: "ui" }], removed: [], slots: [], unslot: [] });
+  const marked = reduce(moved, { type: "art/component", id: id("a"), component: true });
+  assert.deepEqual(sent(moved, marked)?.patched, [{ id: id("a"), kind: "art", data: { component: true } }]);
+  assert.deepEqual(lightDoc(marked).nodes[id("a")], { id: id("a"), kind: "art", page: "ui", position: { x: 0, y: 0 }, data: { title: "a", source: "big art", component: true, unseen: false, preview: null, built: null, lastRun: null, wrote: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } } });
 });

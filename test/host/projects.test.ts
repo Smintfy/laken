@@ -44,9 +44,11 @@ test("projects list in title order, each under the title its board has", async (
 
 test("a project a browser kept is made under its id from its file, and the folder's own export is that file again", async () => {
   const folders = fileProjects(fresh());
-  const docs = session(3, 120);
-  const board = asRead({ ...storedBoard({ doc: docs.at(-1) ?? assert.fail("no doc"), viewports: { [FIRST_PAGE_ID]: { x: 3, y: 4, zoom: 2 } }, page: FIRST_PAGE_ID }), title: "Garden" });
+  const doc = session(17, 120).at(-1) ?? assert.fail("no doc");
+  const last = doc.pages.at(-1)?.id ?? assert.fail("no page");
+  const board = asRead({ ...storedBoard({ doc, viewports: { [FIRST_PAGE_ID]: { x: 3, y: 4, zoom: 2 }, [last]: { x: -8, y: 0, zoom: 0.5 } }, page: last }), title: "Garden" });
   assert.ok(board.nodes.length > 3 && board.slots.length > 0, "a board with something on it");
+  assert.ok(new Set(board.nodes.map((node) => node.page)).size > 1 && board.nodes.some((node) => node.kind === "art" && node.data.component), "with nodes on several pages, and a component");
   const file = encodeProject(board);
   assert.deepEqual(await folders.adopt(cats, file), { kind: "adopted", title: "Garden" });
   const loaded = await folders.board(cats).load() ?? assert.fail("no board");

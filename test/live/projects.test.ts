@@ -4,6 +4,7 @@ import { encodeKept } from "../../src/lib/board/clip.ts";
 import { decodeProject, encodeProject } from "../../src/lib/board/project-file.ts";
 import { newProjectId } from "../../src/lib/board/projects.ts";
 import { emptyBoard } from "../../src/lib/board/storage.ts";
+import type { StoredBoard } from "../../src/lib/board/storage.ts";
 import { adopt } from "../../src/lib/live/adopt.ts";
 import { legacyProjects } from "../../src/lib/board/storage-idb.ts";
 import type { KeptProjects } from "../../src/lib/board/storage-idb.ts";
@@ -13,8 +14,9 @@ import type { Link } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { pause } from "../board/chat.ts";
+import { art, componentEdge, style } from "../board/support.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
-import { FIRST_PAGE_ID, newNodeId } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE_ID, newNodeId, toPageId } from "../../src/lib/board/doc.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
 import { AGENT, converged, direct, ready, when, world } from "./world.ts";
 
@@ -181,6 +183,39 @@ test("a tab whose project was removed finishes flushing what it wrote after, rat
   tab.dispatch({ type: "board/rename", title: "late" });
   const flushed = tab.flush().then(() => "flushed");
   assert.equal(await Promise.race([flushed, pause(1000).then(() => "still waiting")]), "flushed");
+  await tab.close();
+  await host.close();
+});
+
+test("a project a browser kept with two pages and a component moves to the host with both, and a tab opens it on the page it was left on", async () => {
+  const { host } = await world();
+  const link = direct(host);
+  const NPCS = toPageId("npcs");
+  const view = { x: 40, y: -8, zoom: 1.5 };
+  const town: StoredBoard = {
+    ...emptyBoard("Town"),
+    pages: [{ id: FIRST_PAGE_ID, title: "Tiles" }, { id: NPCS, title: "NPCs" }], page: NPCS, viewports: { [NPCS]: view },
+    nodes: [art("grass"), art("knight", { component: true, source: `sprite("knight", "8")` }, { x: 0, y: 0 }, NPCS), art("red_knight", { title: "red knight" }, { x: 336, y: 0 }, NPCS), style("look", {}, { x: 0, y: 360 }, NPCS)],
+    edges: [componentEdge("knight", "red_knight")],
+  };
+  const id = newProjectId();
+  const browser: KeptProjects = { list: async () => [{ id, title: town.title }], load: async () => town };
+  assert.equal(await adopt(link, browser), 1);
+
+  const { doc, page, viewports } = (await host.room(id)).board.store.getSnapshot();
+  const nodes = Object.values(doc.nodes);
+  assert.deepEqual(doc.pages, town.pages);
+  const kept = new Map(nodes.map((node) => [node.data.title, [node.page, node.kind === "art" ? node.data.component : node.kind]]));
+  assert.deepEqual(Object.fromEntries(kept), { grass: ["page-1", false], knight: ["npcs", true], "red knight": ["npcs", false], look: ["npcs", "style"] });
+  const named = (title: string) => nodes.find((node) => node.data.title === title)?.id;
+  assert.deepEqual(doc.edges.map((edge) => [edge.from.node, edge.to.node, edge.to.port]), [[named("knight"), named("red knight"), "component"]]);
+  assert.deepEqual([page, viewports], ["npcs", { npcs: view }]);
+
+  const tab = new LiveStore(link, "a", id);
+  await ready(tab);
+  const shown = tab.getSnapshot();
+  const knight = shown.doc.nodes[named("knight") ?? assert.fail("no knight")];
+  assert.deepEqual([shown.doc.pages, shown.page, shown.viewports, knight.kind === "art" && knight.data.component], [town.pages, "npcs", { npcs: view }, true]);
   await tab.close();
   await host.close();
 });
