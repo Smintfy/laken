@@ -9,6 +9,8 @@ export interface LoadOptions extends ProjectOptions {
   console?: ArtConsole;
 }
 
+// Not a security boundary: an art file can reach the real global. The boundaries are the locked
+// child process on the server (child.ts) and the sealed worker in the browser (worker.ts).
 const HIDDEN_FOR_DETERMINISM = [
   "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "postMessage", "close",
   "self", "globalThis", "window", "document", "navigator", "location", "indexedDB", "caches",
