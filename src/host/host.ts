@@ -210,17 +210,20 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   };
   const mcp = steerMcpHandler(desk, { exportDir });
 
+  /** Projects being removed: unlisted until their folder is gone, whatever else reads the folders meanwhile. */
+  const removing = new Set<ProjectId>();
+
   async function reread(): Promise<void> {
-    stored = await folders.open();
+    stored = (await folders.open()).filter((p) => !removing.has(p.id));
     relisted();
   }
 
   function room(id: ProjectId): Promise<Room> {
-    let opening = rooms.get(id);
+    const opening = rooms.get(id);
     if (opening === undefined) {
       // close() saves the rooms open when it starts; none opens after.
       if (closing) { return Promise.reject(new Error("Laken's host is closing")); }
-      opening = (async () => {
+      const made = (async () => {
         await started;
         if (!stored.some((p) => p.id === id)) { throw new Error(`project ${id} is not listed`); }
         const board = makeBoard(folders.board(id));
@@ -237,8 +240,10 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         board.runs.subscribe(relisted);
         return opened;
       })();
-      rooms.set(id, opening);
-      opening.catch(() => rooms.delete(id));
+      rooms.set(id, made);
+      // Only this opening: a later one for the same project may stand in its place by now.
+      made.catch(() => { if (rooms.get(id) === made) { rooms.delete(id); } });
+      return made;
     }
     return opening;
   }
@@ -339,6 +344,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "remove": {
         if (projects().length === 1) { return refuse("the only project cannot be removed"); }
         // Unlisted at once, so no request opens it again while it goes.
+        removing.add(asked.project);
         stored = stored.filter((p) => p.id !== asked.project);
         const opening = rooms.get(asked.project);
         rooms.delete(asked.project);
@@ -354,6 +360,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
           }
           await folders.remove(asked.project);
         } finally {
+          removing.delete(asked.project);
           await reread();
         }
         return json({ removed: asked.project } satisfies AskAnswers["remove"]);

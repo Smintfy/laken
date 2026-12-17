@@ -172,6 +172,26 @@ test("a project removed while a tab still edits it stays gone: its ops are refus
   await host.close();
 });
 
+test("a project made while another is removed does not bring the removed one back", async () => {
+  const going = Promise.withResolvers<void>();
+  const go = Promise.withResolvers<void>();
+  const { host } = await world({ wrap: (folders) => ({ ...folders, remove: async (id) => { going.resolve(); await go.promise; await folders.remove(id); } }) });
+  const link = direct(host);
+  const { id: garden } = await ask(link, { kind: "create" });
+  await host.room(garden);
+  const removed = ask(link, { kind: "remove", project: garden });
+  await going.promise;
+  await ask(link, { kind: "create" });
+  const tab = new LiveStore(link, "late", garden);
+  await when(() => tab.getSnapshot().gone || tab.getSnapshot().ready, [tab.subscribe]);
+  assert.equal(tab.getSnapshot().gone, true, "a tab that opens it meanwhile hears it is gone");
+  go.resolve();
+  await removed;
+  assert.equal((await host.projects()).some((p) => p.id === garden), false);
+  await tab.close();
+  await host.close();
+});
+
 test("a tab whose project was removed finishes flushing what it wrote after, rather than waiting for good", async () => {
   const { host } = await world();
   const link = direct(host);
