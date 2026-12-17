@@ -1,18 +1,12 @@
-import cloudflare from "@cloudflare/oxlint-config";
-import landmines from "@interfere/landmines/configs/recommended.json" with { type: "json" };
+import { base, tests } from "@laken/oxlint-config";
 import { defineConfig } from "oxlint";
 
-const landminesRules = Object.fromEntries(
-  Object.keys(landmines.rules).map((rule) => [rule, "error"] as const),
-);
-
 export default defineConfig({
-  extends: [cloudflare, { jsPlugins: landmines.jsPlugins, rules: landminesRules }],
-  env: cloudflare.env,
-  ignorePatterns: [...cloudflare.ignorePatterns, ".next/**", "out/**", "build/**", "next-env.d.ts", ".claude/**"],
-  plugins: [...(cloudflare.plugins ?? []), "nextjs"],
+  ...base,
+  ignorePatterns: [...base.ignorePatterns, ".next/**", "out/**", "build/**", "next-env.d.ts"],
+  plugins: [...base.plugins, "nextjs"],
   rules: {
-    "import/no-anonymous-default-export": "error",
+    ...base.rules,
     "jsx-a11y/aria-props": "error",
     "jsx-a11y/aria-proptypes": "error",
     "jsx-a11y/aria-unsupported-elements": "error",
@@ -96,17 +90,10 @@ export default defineConfig({
       },
     },
     {
-      files: ["test/**/*.test.ts"],
+      ...tests,
       rules: {
         "landmines/no-cold-start-in-test": ["error", { allow: { "test/host/process.test.ts": 3 } }],
-        "typescript/no-floating-promises": [
-          "error",
-          {
-            allowForKnownSafeCalls: [
-              { from: "package", name: ["describe", "it", "suite", "test"], package: "node:test" },
-            ],
-          },
-        ],
+        ...tests.rules,
       },
     },
   ],

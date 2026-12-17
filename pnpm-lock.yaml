@@ -242,12 +242,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@cloudflare/oxlint-config':
-        specifier: ^0.3.0
-        version: 0.3.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.97.0)(tsrs@7.1.0-rc.3)
-      '@interfere/landmines':
-        specifier: ^0.4.0
-        version: 0.4.0(oxlint@1.97.0)
+      '@laken/oxlint-config':
+        specifier: workspace:*
+        version: link:../../packages/oxlint-config
+      '@laken/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3
@@ -272,6 +272,21 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
+
+  packages/oxlint-config:
+    dependencies:
+      '@cloudflare/oxlint-config':
+        specifier: ^0.3.0
+        version: 0.3.0(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(oxlint@1.97.0)(tsrs@7.1.0-rc.3)
+      '@interfere/landmines':
+        specifier: ^0.4.0
+        version: 0.4.0(oxlint@1.97.0)
+    devDependencies:
+      oxlint:
+        specifier: ^1.97.0
+        version: 1.97.0
+
+  packages/tsconfig: {}
 
 packages:
 

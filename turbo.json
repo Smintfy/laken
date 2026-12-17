@@ -3,22 +3,28 @@
   "cacheDir": ".turbo/cache",
   "concurrency": "1",
   "tasks": {
+    "transit": {
+      "description": "Runs nothing: a task that depends on it misses the cache when a workspace package it depends on changes",
+      "dependsOn": ["^transit"]
+    },
     "typegen": {
       "description": "Writes Next's route types, which lint and typecheck read",
       "outputs": [".next/types/**", "next-env.d.ts"]
     },
     "build": {
+      "dependsOn": ["transit"],
       "env": ["NEXT_PUBLIC_*"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "lint": {
-      "dependsOn": ["typegen"]
+      "dependsOn": ["transit", "typegen"]
     },
     "typecheck": {
-      "dependsOn": ["typegen"]
+      "dependsOn": ["transit", "typegen"]
     },
     "test": {
+      "dependsOn": ["transit"],
       "env": ["UPDATE_GOLDEN", "UPDATE_PROJECT_FIELDS", "LAKEN_*", "NODE_ENV"]
     }
   }
