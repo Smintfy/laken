@@ -1,4 +1,5 @@
 import { fork } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { messageOf } from "../core/errors.ts";
 import { EngineClient } from "./client.ts";
@@ -21,6 +22,15 @@ const CHILD_LIFETIME_STDERR_BYTES = 16 * 1024;
 
 const envWithoutServerSecrets = () => ({ NODE_ENV: process.env.NODE_ENV });
 
+// The packages the engine imports. pnpm links each from the app's node_modules into the
+// workspace's store: the child resolves it through the link and loads it from the store.
+const IMPORTED = ["acorn", "fflate"];
+
+function packageFolders(root: string, name: string): Array<string> {
+  const linked = join(root, "node_modules", name);
+  return [...new Set([linked, realpathSync(linked)])];
+}
+
 const isReady = (data: unknown): data is { ready: true; locked: boolean } =>
   typeof data === "object" && data !== null && "ready" in data && data.ready === true && "locked" in data && typeof data.locked === "boolean";
 
@@ -32,7 +42,7 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
     execArgv: [
       "--permission",
       `--allow-fs-read=${engine}`,
-      `--allow-fs-read=${join(root, "node_modules")}`,
+      ...IMPORTED.flatMap((name) => packageFolders(root, name)).map((folder) => `--allow-fs-read=${folder}`),
       `--max-old-space-size=${heapMb}`,
       "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
       "--disable-warning=ExperimentalWarning",
