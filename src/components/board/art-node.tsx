@@ -158,6 +158,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
         data-selected={selected || undefined}
         data-attached={data.attached || undefined}
         data-component={art.component || undefined}
+        tag={painting ? <span className="flex h-control-sm items-center bg-tip px-2 whitespace-nowrap text-tip-foreground shadow-tip" data-testid="node-painting-tag">painting…</span> : undefined}
         footer={
           <>
             <span className="flex min-w-0 items-center" data-testid="node-status">
