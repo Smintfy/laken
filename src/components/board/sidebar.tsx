@@ -20,11 +20,11 @@ const SIDEBAR_TABS = { components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
 const TAB_IDS: ReadonlyArray<SidebarTab> = ["components", "assets"];
 
-/** A folder tab over the strip's ink line. The open one stands taller and covers the line, so it runs into the page below. */
+/** A folder tab over the strip's ink line. The tabs share the strip's width equally. The open one covers the line, so it runs into the page below. */
 const FOLDER_TAB = cn(
-  "h-control-sm border border-b-0 border-ink bg-muted px-3 text-muted-foreground shadow-[inset_1px_1px_0_var(--card)] frame-none",
+  "h-control flex-1 border border-b-0 border-ink bg-muted px-3 text-muted-foreground shadow-[inset_1px_1px_0_var(--card)] frame-none",
   "hover:frame-none hover:bg-accent hover:text-foreground",
-  "aria-pressed:-mb-px aria-pressed:h-control aria-pressed:frame-none aria-pressed:bg-popover aria-pressed:text-foreground aria-pressed:shadow-[inset_1px_1px_0_var(--bevel-hi)]",
+  "aria-pressed:-mb-px aria-pressed:box-content aria-pressed:frame-none aria-pressed:bg-popover aria-pressed:text-foreground aria-pressed:shadow-[inset_1px_1px_0_var(--bevel-hi)]",
 );
 
 type SidebarProps = {
@@ -57,7 +57,7 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: 
         aria-label="Sidebar"
         spacing={1}
         value={[tab]}
-        className="h-control-lg w-full shrink-0 items-end border-b border-ink px-1"
+        className="h-control-lg w-full shrink-0 items-end border-b border-ink px-2"
         onValueChange={(value) => {
           const next = TAB_IDS.find((id) => id === value[0]);
           if (next !== undefined) { onTabChange(next); }
