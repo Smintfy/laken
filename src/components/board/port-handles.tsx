@@ -7,11 +7,11 @@ import type { NodeKind } from "@/lib/board/doc";
 import { portY, tintOf } from "./flow";
 import type { Tint } from "./flow";
 
-/** Each port in its tint. The library's stylesheet sets the background from this variable. */
+/** Each port in its wire's tint, which reads on the ground. The library's stylesheet sets the background from this variable. */
 const PORT_COLOR: Record<Tint, string> = {
-  art: "[--xy-handle-background-color:var(--port-art)]",
-  style: "[--xy-handle-background-color:var(--port-style)]",
-  component: "[--xy-handle-background-color:var(--port-component)]",
+  art: "[--xy-handle-background-color:var(--wire-art)]",
+  style: "[--xy-handle-background-color:var(--wire-style)]",
+  component: "[--xy-handle-background-color:var(--wire-component)]",
 };
 
 /**

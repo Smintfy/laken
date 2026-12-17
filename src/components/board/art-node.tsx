@@ -152,7 +152,6 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
         selected={selected}
         attached={data.attached}
         slots={data.slots}
-        painting={painting}
         component={art.component}
         data-testid="art-node"
         data-title={art.title}

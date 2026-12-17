@@ -30,7 +30,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
             maxLength={MAX_STYLE_TITLE}
             spellCheck={false}
             autoComplete="off"
-            className="nodrag -mx-1 h-4 min-w-0 flex-1 truncate bg-transparent px-1 outline-none placeholder:text-muted-foreground hover:bg-muted focus:bg-muted"
+            className="nodrag -mx-1 h-4 min-w-0 flex-1 truncate bg-transparent px-1 outline-none placeholder:text-muted-foreground hover:bg-well hover:text-foreground focus:bg-well focus:text-foreground"
             onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { title: event.target.value } })}
             onBlur={() => {
               if (style.title.trim() === "") { store.dispatch({ type: "style/patch", id, patch: { title: DEFAULT_STYLE_TITLE } }); }
@@ -52,7 +52,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
           data-testid="style-text"
           placeholder="Size, palette, outline, shading, a game to look like…"
           maxLength={MAX_STYLE_TEXT}
-          className="nodrag nowheel min-h-0 flex-1 resize-none bg-transparent p-2 leading-normal outline-none placeholder:text-muted-foreground"
+          className="nodrag nowheel min-h-0 flex-1 resize-none bg-well p-2 leading-normal outline-none placeholder:text-muted-foreground"
           onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { text: event.target.value } })}
           onBlur={() => store.seal()}
         />
