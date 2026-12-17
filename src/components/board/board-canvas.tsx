@@ -1,19 +1,20 @@
 "use client";
 
-import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
+import { Background, BackgroundVariant, Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { RefObject } from "react";
 
-import { FitView, Minus, Plus } from "@/components/icons";
-import { Hint } from "@/components/editor/hint";
+import { ChevronDown, ZoomIn } from "@/components/icons";
+import { Island } from "@/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, PageId, Viewport } from "@/lib/board/doc";
 import { onPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
+import { AgentStatus } from "./agent-status";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
@@ -66,7 +67,7 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
  * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
  * it in or let it go, through `onToggleAttached`. Clicks and boxes ask to select through `onSelect`.
- * V and H ask to switch `tool`, through `onToolChange`. The zoom controls go into `zoomSlot`, in the status bar.
+ * V and H ask to switch `tool`, through `onToolChange`.
  */
 type BoardCanvasProps = {
   page: PageId;
@@ -76,7 +77,6 @@ type BoardCanvasProps = {
   onSelect: (ids: ReadonlyArray<NodeId>) => void;
   tool: BoardTool;
   onToolChange: (tool: BoardTool) => void;
-  zoomSlot: HTMLElement | null;
 };
 
 export function BoardCanvas(props: BoardCanvasProps) {
@@ -87,7 +87,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
   );
 }
 
-function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange, zoomSlot }: BoardCanvasProps) {
+function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc: all, view, viewports } = useBoardSnapshot();
   const doc = useMemo(() => onPage(all, page), [all, page]);
@@ -100,6 +100,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const boxing = useRef(false);
 
   const selected = view.mode === "board" ? view.selected : NONE;
+  const zoomActions = useZoomActions(selected);
   const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
@@ -193,6 +194,15 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         break;
       }
       default: {
+        const zoomTo = zoomKey(event);
+        if (zoomTo !== undefined) {
+          const action = zoomActions.find((a) => a.id === zoomTo);
+          if (action && !action.disabled) {
+            event.preventDefault();
+            action.run();
+          }
+          return;
+        }
         const next = event.shiftKey || event.repeat ? undefined : boardToolForKey(event.key);
         if (next !== undefined) { onToolChange(next); }
       }
@@ -277,7 +287,15 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
         <WireScale />
         <SelectionToolbar />
-        {zoomSlot && createPortal(<ZoomControls />, zoomSlot)}
+        {/* Top right, where a narrow window's composer cannot cover it. Placed by style: the library's own margin would win over a class. */}
+        <Panel position="top-right" className="flex gap-2" style={{ margin: 16 }}>
+          <Island>
+            <AgentStatus />
+          </Island>
+          <Island>
+            <ZoomMenu selected={selected} />
+          </Island>
+        </Panel>
       </ReactFlow>
       {/* The ground sits below the chrome around it. */}
       <div className="pointer-events-none absolute inset-0 shadow-[inset_2px_2px_0_var(--ground-edge)]" />
@@ -292,24 +310,48 @@ function WireScale() {
   return <style>{`.react-flow__edges { --wire-scale: ${Math.max(1, 1 / zoom)}; }`}</style>;
 }
 
-/** Zoom out, the zoom now, zoom in, and fit. */
-function ZoomControls() {
+type ZoomAction = { id: string; label: string; shortcut: string; run: () => void; disabled?: boolean };
+
+/** What the zoom menu and the zoom keys do: in, out, to 100%, to fit everything, and to fit the selection. */
+function useZoomActions(selected: ReadonlyArray<NodeId>): ReadonlyArray<ZoomAction> {
   const flow = useReactFlow();
+  return [
+    { id: "in", label: "Zoom in", shortcut: "+", run: () => void flow.zoomIn() },
+    { id: "out", label: "Zoom out", shortcut: "−", run: () => void flow.zoomOut() },
+    { id: "100", label: "Zoom to 100%", shortcut: "⇧0", run: () => void flow.zoomTo(1) },
+    { id: "fit", label: "Zoom to fit", shortcut: "⇧1", run: () => void flow.fitView(FIT) },
+    { id: "selection", label: "Zoom to selection", shortcut: "⇧2", run: () => void flow.fitView({ ...FIT, nodes: selected.map((id) => ({ id })) }), disabled: selected.length === 0 },
+  ];
+}
+
+/** The zoom key an event presses, by the id of its action. Shift with a digit is read from the key's place, since its character differs by layout. */
+function zoomKey(event: KeyboardEvent): string | undefined {
+  if (event.shiftKey) { return { Digit0: "100", Digit1: "fit", Digit2: "selection" }[event.code]; }
+  return { "+": "in", "=": "in", "-": "out" }[event.key];
+}
+
+/** The zoom now, on a button that opens the ways to change it. */
+function ZoomMenu({ selected }: { selected: ReadonlyArray<NodeId> }) {
+  const actions = useZoomActions(selected);
   const { zoom } = useViewport();
+  const percent = `${Math.round(zoom * 100)}%`;
   return (
-    <>
-      <Hint label="Zoom out" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
-        <Minus />
-      </Hint>
-      <span className="w-12 text-center tabular-nums" data-testid="board-zoom">
-        {Math.round(zoom * 100)}%
-      </span>
-      <Hint label="Zoom in" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
-        <Plus />
-      </Hint>
-      <Hint label="Fit to view" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
-        <FitView />
-      </Hint>
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" aria-label={`Zoom: ${percent}`} className="text-muted-foreground" />}>
+        <ZoomIn />
+        <span className="w-10 text-right text-foreground tabular-nums" data-testid="board-zoom">{percent}</span>
+        <ChevronDown />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuGroup>
+          {actions.map(({ id, label, shortcut, run, disabled }) => (
+            <DropdownMenuItem key={id} disabled={disabled} data-testid={`zoom-${id}`} onClick={run}>
+              {label}
+              <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

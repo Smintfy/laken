@@ -39,7 +39,6 @@ import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
 import { PaintingCount, Sidebar } from "./sidebar";
-import { StatusBar } from "./status-bar";
 import type { SidebarTab } from "./sidebar";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
@@ -106,8 +105,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   // Held here, so the sidebar is as it was on the way back from an open node, which has no room for it.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
-  // A node, so the board's zoom controls can be portalled into the status bar, outside the board's React Flow.
-  const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null);
   const { doc, view, page, storage } = snapshot;
   const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
@@ -175,7 +172,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
               <ResizablePanel id="board" minSize={480} className="flex">
                 {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
                 <main className="relative min-w-0 flex-1">
-                  <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} zoomSlot={zoomSlot} />
+                  <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
                   {!sidebarOpen && (
                     <Island className="absolute top-4 left-4">
                       <Hint
@@ -208,7 +205,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                 </main>
               </ResizablePanel>
             </ResizablePanelGroup>
-            <StatusBar tool={tool} zoomSlot={setZoomSlot} />
           </div>
         )}
       </div>
