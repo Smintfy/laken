@@ -102,7 +102,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
               aria-current={active ? "page" : undefined}
               data-testid="page-row"
               data-active={active || undefined}
-              className={cn(ROW, "text-muted-foreground outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=page]:text-foreground")}
+              className={cn(ROW, "text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground")}
               onClick={() => store.switchPage(page.id)}
               onDoubleClick={() => onRenamingChange(true)}
             />

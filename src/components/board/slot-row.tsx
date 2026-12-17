@@ -62,7 +62,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
   const mark = SLOT_MARK[status];
 
   return (
-    <div data-testid="slot-row" data-slot={name} className="group/slot flex items-center hover:bg-muted/50">
+    <div data-testid="slot-row" data-slot={name} className="group/slot flex items-center hover:bg-accent">
       {renaming ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
           {thumb}
@@ -79,7 +79,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
       ) : (
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left outline-none focus-visible:bg-muted disabled:cursor-default"
+          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left outline-none focus-visible:bg-accent disabled:cursor-default"
           disabled={node === null}
           title={from ?? undefined}
           onClick={() => node && store.show([node.id])}
