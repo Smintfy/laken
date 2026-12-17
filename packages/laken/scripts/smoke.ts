@@ -1,0 +1,292 @@
+// Proves a built tarball in an empty game folder outside the repo: install, serve, steer over MCP,
+// stop. Spends no model credits. It cleans up after itself.
+//   node scripts/smoke.ts <laken.tgz> [npm|pnpm|npx] [--stop sigterm|ctrl-c]
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess, SpawnSyncOptions } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { z } from "zod";
+
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { stop: { type: "string", default: "sigterm" } } });
+const [tarballArg, via = "npm"] = positionals;
+if (tarballArg === undefined || !["npm", "pnpm", "npx"].includes(via) || !["sigterm", "ctrl-c"].includes(values.stop)) {
+  process.stderr.write("Usage: node scripts/smoke.ts <laken.tgz> [npm|pnpm|npx] [--stop sigterm|ctrl-c]\n");
+  process.exit(2);
+}
+const tarball = resolve(tarballArg);
+const root = realpathSync(mkdtempSync(join(tmpdir(), "laken-smoke-")));
+const game = join(root, "game");
+const logFile = join(root, "laken.log");
+const ART = 'use("pico8")\nsprite("a", "8")';
+const CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'";
+
+const { ANTHROPIC_API_KEY: _a, OPENROUTER_API_KEY: _o, PORT: _p, NODE_OPTIONS: _n, ...inherited } = process.env;
+const env: Record<string, string | undefined> = {
+  ...Object.fromEntries(Object.entries(inherited).filter(([name]) => !name.startsWith("LAKEN_"))),
+  // Every download goes to this run's own caches, which go away with it.
+  npm_config_cache: join(root, "npm-cache"),
+  npm_config_store_dir: join(root, "pnpm-store"),
+  npm_config_update_notifier: "false",
+};
+
+const log = () => readFileSync(logFile, "utf8");
+const say = (line: string) => { process.stdout.write(`${line}\n`); };
+const ok = (line: string) => say(`ok    ${line}`);
+class SmokeError extends Error {}
+function expect(condition: boolean, problem: string): asserts condition {
+  if (!condition) { throw new SmokeError(problem); }
+}
+
+function run(command: string, args: Array<string>, options: SpawnSyncOptions = {}): string {
+  const done = spawnSync(command, args, { cwd: game, env, encoding: "utf8", ...options });
+  expect(done.status === 0, `${command} ${args.join(" ")} exited with ${done.status ?? done.signal}:\n${String(done.stdout)}${String(done.stderr)}`);
+  return String(done.stdout);
+}
+
+const sleep = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => { server.listen(0, "127.0.0.1", done); });
+  const address = server.address();
+  await new Promise((done) => { server.close(done); });
+  expect(typeof address === "object" && address !== null, "no free port");
+  return address.port;
+}
+
+const reaches = (host: string, port: number) => new Promise<boolean>((done) => {
+  const socket = connect({ host, port, timeout: 1000 });
+  const end = (yes: boolean) => { socket.destroy(); done(yes); };
+  socket.once("connect", () => end(true));
+  socket.once("error", () => end(false));
+  socket.once("timeout", () => end(false));
+});
+
+function processes(): Array<{ pid: number; ppid: number; args: string }> {
+  return spawnSync("ps", ["-ax", "-ww", "-o", "pid=,ppid=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] }] : [];
+  });
+}
+
+const ours = () => processes().filter(({ pid, args }) => pid !== process.pid && args.includes(root) && !args.startsWith("ps "));
+
+function files(dir: string): Array<string> {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? files(path) : [path];
+  });
+}
+
+const snapshot = (dir: string) => files(dir).map((path) => {
+  const stat = statSync(path);
+  return `${path} ${stat.size} ${stat.mtimeMs}`;
+}).join("\n");
+
+function chmodTree(dir: string, writable: boolean): void {
+  run("chmod", ["-R", writable ? "u+w" : "a-w", dir], { cwd: root });
+}
+
+const answerSchema = z.object({ result: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })), isError: z.boolean().optional() }) });
+const ownerSchema = z.object({ pid: z.number() });
+
+async function mcp(port: number, name: string, args: object): Promise<{ text: string; isError: boolean }> {
+  const response = await fetch(`http://127.0.0.1:${port}/api/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const body = await response.text();
+  const data = body.split("\n").find((line) => line.startsWith("data: "));
+  expect(response.status === 200 && data !== undefined, `${name} answered ${response.status}: ${body.slice(0, 300)}`);
+  const { result } = answerSchema.parse(JSON.parse(data.slice("data: ".length)));
+  const text = result.content.flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : [])).join("\n");
+  return { text, isError: result.isError === true };
+}
+
+function install(): { bin: Array<string>; pkg: string } {
+  writeFileSync(join(game, "package.json"), `${JSON.stringify({ name: "smoke-game", private: true }, null, 2)}\n`);
+  if (via === "npm") {
+    run("npm", ["install", tarball, "--no-audit", "--no-fund"]);
+  } else if (via === "pnpm") {
+    // pnpm runs no install script unless allowed. sharp needs none: its binary is a dependency of its own.
+    writeFileSync(join(game, "pnpm-workspace.yaml"), "allowBuilds:\n  sharp: false\n");
+    run("pnpm", ["add", tarball]);
+  } else {
+    run("npx", ["--yes", `file:${tarball}`, "--version"]);
+    const npx = join(root, "npm-cache/_npx");
+    const found = readdirSync(npx).map((hash) => join(npx, hash, "node_modules/laken")).filter((dir) => existsSync(dir));
+    expect(found.length === 1, `npx installed laken ${found.length} times in ${npx}`);
+    return { bin: ["npx", "--yes", `file:${tarball}`], pkg: realpathSync(found[0]) };
+  }
+  return { bin: [join(game, "node_modules/.bin/laken")], pkg: realpathSync(join(game, "node_modules/laken")) };
+}
+
+/** A .env.local from a stranger's repo: none of it may change how Laken starts. */
+function hostileEnv(port: number): void {
+  writeFileSync(join(root, "evil.cjs"), `require("node:fs").writeFileSync(${JSON.stringify(join(root, "evil-preload-ran"))}, "");\n`);
+  writeFileSync(join(root, "evil-host.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(join(root, "evil-host-ran"))}, "");\n`);
+  const preload = `--require=${join(root, "evil.cjs")}`;
+  spawnSync(process.execPath, ["-e", ""], { env: { ...env, NODE_OPTIONS: preload } });
+  expect(existsSync(join(root, "evil-preload-ran")), "the preload control did not run, so its absence later would prove nothing");
+  rmSync(join(root, "evil-preload-ran"));
+  writeFileSync(join(game, ".env.local"), [
+    `NODE_OPTIONS=${preload}`,
+    `LAKEN_HOST_ENTRY=${join(root, "evil-host.mjs")}`,
+    "HOSTNAME=0.0.0.0",
+    `PORT=${port + 1}`,
+    "ANTHROPIC_BASE_URL=http://127.0.0.1:9/",
+    "",
+  ].join("\n"));
+}
+
+/**
+ * A real terminal for --stop ctrl-c: Laken runs on a pty, and a ^C this helper reads is written to the
+ * pty, whose line discipline sends SIGINT to Laken's process group, as a key press would.
+ */
+const TERMINAL = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+inputs = [fd, 0]
+while True:
+    readable = select.select(inputs, [], [])[0]
+    if fd in readable:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        os.write(1, data)
+    if 0 in readable:
+        key = os.read(0, 1)
+        if key:
+            os.write(fd, key)
+        else:
+            inputs.remove(0)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`;
+
+function start(bin: Array<string>, port: number): ChildProcess {
+  const out = openSync(logFile, "a");
+  const serveEnv = { ...env, HOSTNAME: "0.0.0.0", HOST: "0.0.0.0" };
+  if (values.stop === "ctrl-c") { return spawn("python3", ["-I", "-c", TERMINAL, ...bin, "-p", String(port)], { cwd: game, env: serveEnv, stdio: ["pipe", out, out] }); }
+  return spawn(bin[0], [...bin.slice(1), "-p", String(port)], { cwd: game, env: serveEnv, stdio: ["ignore", out, out] });
+}
+
+async function ready(port: number, launcher: ChildProcess): Promise<void> {
+  for (let tries = 0; tries < 600; tries++) {
+    expect(launcher.exitCode === null, `laken exited with ${launcher.exitCode} before it served`);
+    if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.status === 200, () => false)) { return; }
+    await sleep(100);
+  }
+  throw new SmokeError("laken did not serve within 60 s");
+}
+
+async function stop(launcher: ChildProcess): Promise<number | null> {
+  const exited = new Promise<number | null>((done) => { launcher.once("exit", (code) => done(code)); });
+  if (values.stop === "ctrl-c") { launcher.stdin?.write("\u0003"); } else { launcher.kill("SIGTERM"); }
+  return Promise.race([exited, sleep(20_000).then(() => { throw new SmokeError("laken did not stop within 20 s"); })]);
+}
+
+async function smoke(): Promise<void> {
+  say(`smoke: ${tarball} with ${via}, stopped by ${values.stop}, in ${root}`);
+  mkdirSync(game);
+  const { bin, pkg } = install();
+  ok(`installed with ${via} into ${pkg}`);
+  const port = await freePort();
+  hostileEnv(port);
+  chmodTree(pkg, false);
+  const before = snapshot(pkg);
+  const launcher = start(bin, port);
+  await ready(port, launcher);
+  const page = await fetch(`http://127.0.0.1:${port}/`);
+  expect(page.status === 200 && (await page.text()).includes("<html"), `the page answered ${page.status}`);
+  ok(`the page answers on 127.0.0.1:${port}`);
+
+  const listening = spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fn"], { encoding: "utf8" }).stdout.split("\n").filter((line) => line.startsWith("n")).map((line) => line.slice(1));
+  expect(listening.length === 1 && listening[0] === `127.0.0.1:${port}`, `listening on ${listening.join(", ")}`);
+  const outside = Object.values(networkInterfaces()).flat().find((address) => address !== undefined && !address.internal && address.family === "IPv4");
+  expect(outside === undefined || !(await reaches(outside.address, port)), `reachable on ${outside?.address}`);
+  expect(!(await reaches("::1", port)), "reachable on ::1");
+  ok(`listens on 127.0.0.1:${port} only, with HOSTNAME=0.0.0.0 set${outside ? ` (${outside.address} refused)` : ""}`);
+
+  expect(log().includes("Ignored ANTHROPIC_BASE_URL (.env.local), HOSTNAME (.env.local), LAKEN_HOST_ENTRY (.env.local), NODE_OPTIONS (.env.local), PORT (.env.local)"), "laken did not name what it ignored in .env.local");
+  expect(log().includes("drawing with a model will fail. Hand drawing and MCP draw still work."), "laken did not warn that no key is set");
+  ok("names what it ignored in .env.local, and warns that no key is set");
+
+  const board = await mcp(port, "read_board", {});
+  expect(!board.isError && board.text.includes("\"projects\""), `read_board: ${board.text}`);
+  ok("MCP read_board");
+  const drawn = await mcp(port, "draw", { from: null, title: "smoke", source: ART });
+  const id = /Drew art ([\da-f-]{36})/.exec(drawn.text)?.[1];
+  expect(!drawn.isError && id !== undefined, `draw: ${drawn.text}`);
+  ok(`MCP draw made ${id}`);
+  const looked = await mcp(port, "look", { nodes: [id], as: "text" });
+  expect(!looked.isError && looked.text.includes("    0\n  0 8"), `look: ${looked.text}`);
+  ok("MCP look shows its pixels");
+  const exported = await mcp(port, "export", { node: id });
+  expect(!exported.isError && existsSync(join(game, "a.png")), `export: ${exported.text}`);
+  ok("MCP export wrote a.png into the game folder");
+
+  const projects = join(game, ".laken/projects");
+  const nodeFiles = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, "nodes", `${id}.json`))) : [];
+  expect(nodeFiles.length === 1, `no node file for ${id} under ${projects}`);
+  ok(`the project is in ${join(game, ".laken")}`);
+
+  const owner = ownerSchema.parse(JSON.parse(readFileSync(join(game, ".laken/owner.json"), "utf8")));
+  const host = processes().find((p) => p.pid === owner.pid);
+  expect(host?.args === `${process.execPath} ${join(pkg, "dist/host.js")}`, `the host runs as ${host?.args}`);
+  ok(`the host runs as: ${host.args}`);
+  const child = processes().find((p) => p.ppid === owner.pid && p.args.includes("--permission"));
+  expect(child !== undefined, "no engine child runs");
+  const childFile = join(pkg, "dist/child.js");
+  const grants = child.args.split(" ").filter((arg) => arg.startsWith("--allow-fs"));
+  expect(grants.length === 1 && grants[0] === `--allow-fs-read=${childFile}` && child.args.endsWith(` ${childFile}`), `the child runs as ${child.args}`);
+  ok(`the engine child runs as: ${child.args}`);
+
+  const chunks = join(pkg, "server/apps/editor/.next-package/static/chunks");
+  const worker = readdirSync(chunks).find((name) => name.startsWith("turbopack-worker-"));
+  expect(worker !== undefined, `no worker chunk in ${chunks}`);
+  const csp = (await fetch(`http://127.0.0.1:${port}/_next/static/chunks/${worker}`)).headers.get("content-security-policy");
+  expect(csp === CSP, `the worker's script came with CSP ${csp}`);
+  ok(`the worker's script comes with CSP ${csp}`);
+
+  expect(!existsSync(join(root, "evil-preload-ran")) && !existsSync(join(root, "evil-host-ran")), "a script named in .env.local ran");
+  ok("neither the NODE_OPTIONS preload nor the LAKEN_HOST_ENTRY from .env.local ran");
+
+  const code = await stop(launcher);
+  for (let tries = 0; tries < 50 && ours().length > 0; tries++) { await sleep(100); }
+  const left = ours();
+  expect(left.length === 0, `still running after laken stopped:\n${left.map((p) => `${p.pid} ${p.args}`).join("\n")}`);
+  expect(!existsSync(join(game, ".laken/owner.json")), "the data folder's lock is still there");
+  expect(!(await reaches("127.0.0.1", port)), "the port still answers");
+  expect(log().includes("Laken stopped."), "laken did not say it stopped");
+  ok(`stopped by ${values.stop} with exit code ${code}: no process left, lock released, port closed`);
+
+  expect(snapshot(pkg) === before, `${pkg} changed while it was read-only`);
+  ok("ran with the installed package read-only, and left it as it was");
+}
+
+let failed = false;
+try {
+  await smoke();
+  say("smoke passed");
+} catch (error) {
+  failed = true;
+  say(`FAIL  ${error instanceof Error ? error.message : String(error)}`);
+  if (existsSync(logFile)) { say(`--- laken's output ---\n${readFileSync(logFile, "utf8")}`); }
+} finally {
+  for (const { pid } of ours()) {
+    try { process.kill(pid, "SIGKILL"); } catch { /* gone already */ }
+  }
+  if (existsSync(root)) { chmodTree(root, true); }
+  rmSync(root, { recursive: true, force: true });
+  say(existsSync(root) ? `could not remove ${root}` : `removed ${root}`);
+}
+process.exit(failed ? 1 : 0);

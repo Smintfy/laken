@@ -11,6 +11,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
+    "package": "turbo run package",
     "bench": "pnpm --filter @laken/engine bench"
   },
   "packageManager": "pnpm@12.11.2",

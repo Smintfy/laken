@@ -23,6 +23,11 @@
     "typecheck": {
       "dependsOn": ["transit", "typegen"]
     },
+    "package": {
+      "description": "Builds the laken package's tarball into packages/laken/out, with its own next build into apps/editor/.next-package",
+      "dependsOn": ["transit"],
+      "outputs": ["out/**"]
+    },
     "test": {
       "dependsOn": ["transit"],
       "env": ["UPDATE_GOLDEN", "UPDATE_PROJECT_FIELDS", "LAKEN_*", "NODE_ENV"]

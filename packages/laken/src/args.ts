@@ -1,0 +1,49 @@
+import { parseArgs } from "node:util";
+
+export const DEFAULT_PORT = 3217;
+
+export type Command =
+  | { kind: "serve"; port: number; chosen: boolean }
+  | { kind: "help" }
+  | { kind: "version" }
+  | { kind: "wrong"; message: string };
+
+export const HELP = `Usage:
+  laken [-p <port>]   serve the editor on 127.0.0.1
+
+Run it from your game's folder.
+
+Options:
+  -p, --port <port>   the port (default ${DEFAULT_PORT}, or PORT from the environment)
+  -h, --help          show this help
+  -v, --version       show Laken's version
+`;
+
+function readPort(text: string, from: string): number | string {
+  const port = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  return Number.isInteger(port) && port >= 1 && port <= 65_535 ? port : `${from} is ${JSON.stringify(text)}, which is not a port from 1 to 65535.`;
+}
+
+/** The command line, with PORT from the environment when -p is not given. */
+export function readCommand(args: ReadonlyArray<string>, envPort: string | undefined): Command {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...args],
+      options: { port: { type: "string", short: "p" }, help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" } },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (error) {
+    return { kind: "wrong", message: error instanceof Error ? error.message : String(error) };
+  }
+  const { values, positionals } = parsed;
+  if (values.help === true) { return { kind: "help" }; }
+  if (values.version === true) { return { kind: "version" }; }
+  const [name] = positionals;
+  if (name !== undefined) { return { kind: "wrong", message: `There is no command ${JSON.stringify(name)}.` }; }
+  const asked = values.port !== undefined ? { text: values.port, from: "-p" } : envPort !== undefined && envPort !== "" ? { text: envPort, from: "PORT" } : null;
+  const port = asked === null ? DEFAULT_PORT : readPort(asked.text, asked.from);
+  if (typeof port === "string") { return { kind: "wrong", message: port }; }
+  return { kind: "serve", port, chosen: asked !== null };
+}

@@ -1,0 +1,41 @@
+{
+  "name": "laken",
+  "version": "0.1.0",
+  "description": "A pixel-art studio on a node board, run from your game's folder.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "laken": "bin/laken.cjs"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "server"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "lint": "oxlint --disable-nested-config",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "package": "node scripts/build.ts",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "@laken/editor": "workspace:*",
+    "@laken/engine": "workspace:*",
+    "@laken/oxlint-config": "workspace:*",
+    "@laken/tsconfig": "workspace:*",
+    "@types/node": "^20",
+    "esbuild": "0.28.2",
+    "oxlint": "^1.97.0",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "^5",
+    "zod": "^4.6.7"
+  }
+}
