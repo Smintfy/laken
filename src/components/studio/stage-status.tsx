@@ -7,7 +7,7 @@ import type { AssetInfo, BuildState } from "@/lib/engine/runtime/protocol";
 
 function ErrorCard({ title, message }: { title: string; message: string }) {
   return (
-    <Alert variant="destructive" data-testid="stage-error" className="pointer-events-auto max-w-[min(640px,100%)]">
+    <Alert variant="destructive" data-testid="stage-error" className="pointer-events-auto max-w-[min(640px,100%)] border-0 shadow-island">
       <CircleAlert />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>

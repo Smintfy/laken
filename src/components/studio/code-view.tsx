@@ -16,8 +16,8 @@ type CodeViewProps = {
 };
 
 const LINE_HEIGHT = 20;
-/** Room over the first line for the islands floating at the top. */
-const TOP = 68;
+/** Room over the first line. */
+const TOP = 12;
 const INDENT = "  ";
 
 function lineNumbers(source: string): string {
@@ -43,12 +43,12 @@ export function CodeView({ studio, source, build, building, covered }: CodeViewP
   }
 
   return (
-    <div className="absolute inset-x-0 top-0 flex flex-col bg-background" style={{ bottom: covered }} data-testid="code-view">
+    <div className="absolute inset-x-0 top-0 flex flex-col bg-well" style={{ bottom: covered }} data-testid="code-view">
       <div className="relative flex min-h-0 flex-1">
         <div
           ref={gutterRef}
           aria-hidden
-          className="w-14 shrink-0 overflow-hidden border-r bg-card pr-3 pb-3 text-right font-mono whitespace-pre text-faint tabular-nums select-none"
+          className="w-14 shrink-0 overflow-hidden border-r bg-muted pr-3 pb-3 text-right font-mono whitespace-pre text-faint tabular-nums select-none"
           style={{ lineHeight: `${LINE_HEIGHT}px`, paddingTop: TOP }}
         >
           {lineNumbers(source)}

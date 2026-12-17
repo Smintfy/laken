@@ -15,7 +15,7 @@ export function ChatError({ text, onDismiss }: { text: string; onDismiss: () => 
   const setup = SETUP.find(({ key }) => text.includes(key));
 
   return (
-    <Alert variant={setup ? "default" : "destructive"} data-testid="chat-error">
+    <Alert variant={setup ? "default" : "destructive"} data-testid="chat-error" className="border-0 shadow-island">
       {setup ? <Key /> : <CircleAlert />}
       <AlertTitle>{setup ? setup.title : "The model ran into a problem"}</AlertTitle>
       <AlertDescription className="[overflow-wrap:anywhere]">{text}</AlertDescription>
