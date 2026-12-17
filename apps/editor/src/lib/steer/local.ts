@@ -7,6 +7,17 @@ const forbidden = (message: string) => Response.json({ jsonrpc: "2.0", error: { 
 const serverOrigin = (request: Request) => `${new URL(request.url).protocol}//${request.headers.get("host")}`;
 
 /**
+ * Null unless a browser sent the request for something other than a fetch. A browser names in
+ * Sec-Fetch-Dest what a request is for, and no page or worker can forge it: the tab's fetches and its
+ * live stream say `empty`, and an art file's import() in the engine worker says `script`. A client that
+ * sends no such header, such as an MCP agent, passes, and the routes' own checks judge it.
+ */
+export function refuseUnlessFetched(request: Request): Response | null {
+  const dest = request.headers.get("sec-fetch-dest");
+  return dest === null || dest === "empty" ? null : forbidden(`Laken's API answers only fetches, and this request is for a ${dest}.`);
+}
+
+/**
  * Null when the request is this machine calling itself, a 403 otherwise. Host must name localhost,
  * which defeats DNS rebinding. An Origin, which browsers send, must be this very server: a page
  * of another dev server on localhost is another origin.

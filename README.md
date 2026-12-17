@@ -132,7 +132,7 @@ Keep Laken on the loopback address (`127.0.0.1`). `pnpm dev`, `pnpm start` and t
 
 On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` and the `laken` command first check the port on both loopback addresses. When the port is taken on either address, it stops and says so, whether the port is 3217 or one you named with `-p` or `PORT`.
 
-Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections and every other origin. The worker cannot read a reply from Laken's own server, but a dynamic `import()` of a same-origin URL still sends a GET to it.
+Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections and every other origin. The worker cannot read a reply from Laken's own server. A dynamic `import()` of a same-origin URL still sends a GET to it, but the browser marks that request as a script load, and Laken's API refuses every request a browser marks as anything other than a fetch before it starts any work. Such an `import()` still reaches pages, static files and Next's image optimizer, and under `pnpm dev` Next's development endpoints.
 
 ## Learn More
 

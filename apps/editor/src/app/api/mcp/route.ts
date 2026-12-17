@@ -7,4 +7,9 @@ async function serve(request: Request): Promise<Response> {
   return refuseUnlessLocal(request) ?? forward(request, "/mcp", refuse);
 }
 
-export { serve as DELETE, serve as GET, serve as POST };
+/** The host's MCP is stateless and answers every GET with this 405, so a GET starts no host to hear it. */
+function get(request: Request): Response {
+  return refuseUnlessLocal(request) ?? Response.json({ jsonrpc: "2.0", error: { code: -32_000, message: "Method not allowed." }, id: null }, { status: 405 });
+}
+
+export { serve as DELETE, get as GET, serve as POST };

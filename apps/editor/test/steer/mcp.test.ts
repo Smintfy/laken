@@ -8,7 +8,8 @@ import type { Host } from "../../src/host/host.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { steerResultSchema } from "../../src/lib/steer/contract.ts";
 import type { SteerResult } from "../../src/lib/steer/contract.ts";
-import { refuseUnlessLocal, refuseUnlessTab } from "../../src/lib/steer/local.ts";
+import { refuseUnlessFetched, refuseUnlessLocal, refuseUnlessTab } from "../../src/lib/steer/local.ts";
+import { config, proxy } from "../../src/proxy.ts";
 import { say, scripted, writeArt } from "../board/chat.ts";
 import { AGENT, world } from "../live/world.ts";
 import { sseData } from "./sse.ts";
@@ -100,6 +101,24 @@ test("only this machine may use the endpoint, and only a page of this server may
   assert.equal(refuseUnlessTab(at("/api/live/ops", { host: "localhost:3001", "sec-fetch-site": "same-origin" })), null);
   assert.equal(refuseUnlessTab(at("/api/live/ops", { host: "localhost:3001", "sec-fetch-site": "same-site" }))?.status, 403);
   assert.equal(refuseUnlessTab(at("/api/live/ops", { host: "localhost:3001" }))?.status, 403);
+});
+
+// The headers headless Chrome sent: the tab's own requests, and an art file's import() from the engine worker.
+const tab = { host: "localhost:3001", "sec-fetch-dest": "empty", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+const imported = { host: "localhost:3001", "sec-fetch-dest": "script", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", origin: "http://localhost:3001" };
+
+test("every API request passes the proxy, which refuses any a browser sent for something other than a fetch, before a route can start the host", async () => {
+  assert.equal(config.matcher, "/api/:path*");
+  for (const path of ["/api/mcp", "/api/live/stream?project=p", "/api/models", "/api/live/ops", "/api/live/ask"]) {
+    const refused = proxy(at(path, imported));
+    assert.deepEqual([path, refused?.status, await refused?.json()], [path, 403, { jsonrpc: "2.0", error: { code: -32_000, message: "Laken's API answers only fetches, and this request is for a script." }, id: null }]);
+    assert.equal(proxy(at(path, tab)), undefined);
+  }
+  assert.equal(proxy(at("/api/mcp", { host: "localhost:3001", accept: "application/json, text/event-stream" })), undefined);
+  for (const dest of ["document", "iframe", "worker", "style", "image", "audio", "font", "object", "embed", "manifest", "report", "json"]) {
+    assert.equal(refuseUnlessFetched(at("/api/models", { ...tab, "sec-fetch-dest": dest }))?.status, 403, dest);
+  }
+  assert.equal(refuseUnlessFetched(at("/api/models", tab)), null);
 });
 
 test("export and export_slots with no export folder set refuse at once", async () => {
