@@ -5,7 +5,7 @@ import type { NodeId } from "../../src/lib/board/doc.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
 import type { Host } from "../../src/host/host.ts";
-import { converged, direct, ready, world } from "./world.ts";
+import { converged, direct, ready, when, world } from "./world.ts";
 
 /** Two tabs on one project of a fresh host. */
 async function pair() {
@@ -38,6 +38,21 @@ function slow(host: Host) {
     return response;
   };
   return { link, hold: () => { gate = Promise.withResolvers(); }, release: () => { gate?.resolve(); gate = null; } };
+}
+
+/** One tab on a fresh host, over a link whose answers to ops can be held. */
+async function held() {
+  const made = await world();
+  const { link, hold, release } = slow(made.host);
+  const tab = new LiveStore(link, "a", made.project);
+  await ready(tab);
+  const { store } = made.room.board;
+  const onHost = (done: () => boolean) => when(done, [store.subscribe]);
+  const end = async () => {
+    await tab.close();
+    await made.host.close();
+  };
+  return { ...made, tab, hold, release, onHost, end };
 }
 
 /** Whether `tab` shows node `id` as a component. */
@@ -337,4 +352,53 @@ test("a tab that opens another page while its undo is on the way stays on the pa
   assert.deepEqual([tab.getSnapshot().doc.title, tab.getSnapshot().page], ["Garden", two]);
   await tab.close();
   await host.close();
+});
+
+test("two pages added one right after the other open in turn, so the tab ends on the second", async () => {
+  const { tab, room, hold, release, onHost, end } = await held();
+  hold();
+  tab.addPage("Two");
+  await onHost(() => room.board.store.getSnapshot().doc.pages.length === 2);
+  const three = tab.addPage("Three");
+  release();
+  await tab.settled();
+  assert.equal(tab.getSnapshot().page, three);
+  await end();
+});
+
+test("undo pressed right after removing the open page, before the removal shows, brings the page back and opens it", async () => {
+  const { tab, hold, release, end } = await held();
+  const two = tab.addPage("Two");
+  const three = tab.addPage("Three");
+  await tab.settled();
+  tab.switchPage(two);
+  await tab.settled();
+
+  hold();
+  tab.removePage(two);
+  tab.undo();
+  await when(() => tab.getSnapshot().page === three, [tab.subscribe]);
+  release();
+  await tab.settled();
+  assert.deepEqual([titles(tab), tab.getSnapshot().page], [["Page 1", "Two", "Three"], two]);
+  await end();
+});
+
+test("a page a tab adds opens, even when an outside agent removes the tab's page while the answer is on the way", async () => {
+  const { host, room, tab, hold, release, onHost, end } = await held();
+  const two = tab.addPage("Two");
+  tab.addPage("Three");
+  await tab.settled();
+  tab.switchPage(two);
+  await tab.settled();
+
+  hold();
+  const four = tab.addPage("Four");
+  await onHost(() => room.board.store.getSnapshot().doc.pages.length === 4);
+  (await host.desk.board()).store.removePage(two);
+  await when(() => tab.getSnapshot().page !== two, [tab.subscribe]);
+  release();
+  await tab.settled();
+  assert.equal(tab.getSnapshot().page, four);
+  await end();
 });

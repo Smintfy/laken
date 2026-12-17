@@ -111,8 +111,10 @@ export class LiveStore {
   private inflight: Array<Op> | null = null;
   /** The host carried out every op up to `seq`, and its board has them from revision `rev` on. */
   private acks: Array<{ seq: number; rev: number }> = [];
-  /** What this tab's commands made, to follow once the board has caught up with them, and the page each was asked on. */
-  private follows: Array<{ rev: number; intent: Intent; asked: PageId }> = [];
+  /** What this tab's commands made, to follow once the board has caught up with them, by the seq of the command. */
+  private follows: Array<{ rev: number; intent: Intent; seq: number }> = [];
+  /** The last seq asked when this tab last opened a page, by its user's hand or as another asker showed it. What it asked up to then moves it to no other page. */
+  private opened = 0;
   private failures: Array<string> = [];
   /** Where the tab looks changed since the host last heard: it hears with the next batch, empty if need be. */
   private looked = false;
@@ -228,6 +230,7 @@ export class LiveStore {
     if (!this.snapshot.doc.pages.some((page) => page.id === id)) { throw new Error(`page ${id} is not on the board`); }
     if (id === this.look.page) { return; }
     this.look = { page: id, view: BOARD_VIEW };
+    this.opened = this.seq;
     this.paged = true;
     this.publish();
   }
@@ -518,17 +521,19 @@ export class LiveStore {
     const due = this.follows.filter((follow) => follow.rev <= this.rev);
     this.follows = this.follows.filter((follow) => follow.rev > this.rev);
     const doc = this.overlaid();
-    for (const { intent, asked } of due) {
+    for (const { intent, seq } of due) {
       const next = lookAfter(this.look, intent, doc);
       // A tab that opened another page since it asked stays on it.
-      if (next.page !== this.look.page && asked !== this.look.page) { continue; }
+      if (next.page !== this.look.page && seq <= this.opened) { continue; }
       this.look = next;
     }
   }
 
   /** Moves this tab's page and view as `intent` asks, on the board it shows now. */
   private follow(intent: Intent): void {
-    this.look = lookAfter(this.look, intent, this.overlaid());
+    const next = lookAfter(this.look, intent, this.overlaid());
+    if (next.page !== this.look.page) { this.opened = this.seq; }
+    this.look = next;
   }
 
   private pump(): void {
@@ -555,10 +560,9 @@ export class LiveStore {
           // a hidden tab's once it shows, an outdated page's never.
           if ("epoch" in answer) { return; }
           this.acks.push({ seq: answer.applied, rev: answer.rev });
-          const asked = new Map(ops.flatMap((op) => (op.kind === "set" ? [] : [[op.seq, op.at.page] as const])));
           for (const result of answer.results) {
             if (!result.ok) { this.failures.push(result.error); }
-            else if (result.intent) { this.follows.push({ rev: result.rev, intent: result.intent, asked: asked.get(result.seq) ?? this.look.page }); }
+            else if (result.intent) { this.follows.push({ rev: result.rev, intent: result.intent, seq: result.seq }); }
           }
           break;
         }
