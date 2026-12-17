@@ -3,7 +3,7 @@ import { defineConfig } from "oxlint";
 
 export default defineConfig({
   ...base,
-  ignorePatterns: [...base.ignorePatterns, ".next/**", "out/**", "build/**", "next-env.d.ts"],
+  ignorePatterns: [...base.ignorePatterns, ".next/**", ".next-package/**", "out/**", "build/**", "next-env.d.ts"],
   plugins: [...base.plugins, "nextjs"],
   rules: {
     ...base.rules,
