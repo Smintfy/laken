@@ -2,10 +2,11 @@
 // trust what was read back, and the import of the single-file studio that came before the board.
 // storage-idb.ts does the IndexedDB calls.
 import { z } from "zod";
-import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, slotNameSchema } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { dependents, inputTaken } from "./graph.ts";
-import { reduce } from "./reduce.ts";
+import { findPage } from "./pages.ts";
+import { cutAcrossPages, reduce } from "./reduce.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
 
 /** An art node's conversation (its turn, and what it was built on) and the art it had before. Any can be megabytes, so they live in a store of their own. */
@@ -17,7 +18,9 @@ export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, keyof Sa
 export interface BoardMeta {
   title: string;
   edges: ReadonlyArray<Edge>;
-  viewport: Viewport | null;
+  pages: ReadonlyArray<Page>;
+  viewports: Readonly<Record<PageId, Viewport>>;
+  page: PageId;
   exportFolder: string;
 }
 
@@ -29,7 +32,12 @@ export interface StoredBoard {
   /** As the document holds them: in slot-name order, and a kept copy exactly in a fill whose node is not among `nodes`. */
   slots: Array<Slot>;
   exportFolder: string;
-  viewport: Viewport | null;
+  /** In tab order, at least one, each id once; every node is on one of them. */
+  pages: Array<Page>;
+  /** Where the user left the view of each page that has been shown, by page. */
+  viewports: Readonly<Record<PageId, Viewport>>;
+  /** The page open last, one of `pages`. */
+  page: PageId;
 }
 
 export interface BoardWrites {
@@ -51,10 +59,11 @@ export interface BoardStorage {
   write(writes: BoardWrites): Promise<void>;
 }
 
-/** What gets saved: the document and where the user left the view. */
+/** What gets saved: the document, the page open, and where the user left the view of each page. */
 export interface BoardState {
   doc: BoardDoc;
-  viewport: Viewport | null;
+  viewports: Readonly<Record<PageId, Viewport>>;
+  page: PageId;
 }
 
 /** `node` as stored: an art node without its conversation. */
@@ -69,11 +78,20 @@ export function storedNode(node: BoardNode): StoredNode {
   }
 }
 
+/**
+ * The views of `pages` only. The store keeps the view of a page it no longer has, so undo can bring
+ * the page back as the user left it; storage and a project file hold only listed pages.
+ */
+function listedViews(pages: ReadonlyArray<Page>, viewports: Readonly<Record<PageId, Viewport>>): Record<PageId, Viewport> {
+  return Object.fromEntries(pages.flatMap(({ id }) => (viewports[id] ? [[id, viewports[id]]] : [])));
+}
+
 /** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
 export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | null {
-  const { title, edges, exportFolder } = next.doc;
-  const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.viewport !== next.viewport || saved.doc.exportFolder !== exportFolder
-    ? { title, edges, viewport: next.viewport, exportFolder }
+  const { title, edges, pages, exportFolder } = next.doc;
+  const { viewports, page } = next;
+  const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.doc.pages !== pages || saved.viewports !== viewports || saved.page !== page || saved.doc.exportFolder !== exportFolder
+    ? { title, edges, pages, viewports: listedViews(pages, viewports), page, exportFolder }
     : undefined;
   const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [], slots: [], unslot: [] };
   for (const node of Object.values(next.doc.nodes)) {
@@ -94,30 +112,31 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
 
 /** Everything to write to store `board` from nothing. */
 export function writesFor(board: StoredBoard): BoardWrites {
-  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, boardState(board));
-  const { title, edges, viewport, exportFolder } = board;
-  return { nodes: [], turns: [], remove: [], slots: [], unslot: [], ...writes, meta: { title, edges, viewport, exportFolder } };
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID }, boardState(board));
+  const { title, edges, pages, viewports, page, exportFolder } = board;
+  return { nodes: [], turns: [], remove: [], slots: [], unslot: [], ...writes, meta: { title, edges, pages, viewports, page, exportFolder } };
 }
 
 /** A board with nothing on it yet. */
 export function emptyBoard(title: string): StoredBoard {
-  return { title, edges: [], nodes: [], slots: [], exportFolder: "", viewport: null };
+  return { title, edges: [], nodes: [], slots: [], exportFolder: "", pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID };
 }
 
 export function boardState(stored: StoredBoard): BoardState {
-  const { title, edges, slots, exportFolder, viewport } = stored;
-  return { doc: { title, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges, slots, exportFolder }, viewport };
+  const { title, pages, edges, slots, exportFolder, viewports, page } = stored;
+  return { doc: { title, pages, nodes: Object.fromEntries(stored.nodes.map((n) => [n.id, n])), edges, slots, exportFolder }, viewports, page };
 }
 
 /** The board as `state` holds it, as storage would read it back. */
-export function storedBoard({ doc, viewport }: BoardState): StoredBoard {
-  const { title, edges, slots, exportFolder } = doc;
-  return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, viewport };
+export function storedBoard({ doc, viewports, page }: BoardState): StoredBoard {
+  const { title, pages, edges, slots, exportFolder } = doc;
+  return { title, edges: [...edges], nodes: Object.values(doc.nodes), slots: [...slots], exportFolder, pages: [...pages], viewports: listedViews(pages, viewports), page };
 }
 
 /**
  * A copy of `board` whose nodes and edges have new ids, and every reference to a node follows it:
  * edges and slots, a slot whose node is gone included. Ids are unique across every project stored.
+ * Page ids stay: they are unique only within their project.
  */
 export function freshIds(board: StoredBoard): StoredBoard {
   const ids = new Map<NodeId, NodeId>();
@@ -139,13 +158,41 @@ const position = z.object({ x: z.number(), y: z.number() });
 const portRef = z.object({ node: nodeIdSchema, port: z.string() });
 export const edgeSchema = z.object({ id: edgeIdSchema, from: portRef, to: portRef });
 export const viewportSchema = position.extend({ zoom: z.number().positive() });
+export const pageSchema = z.object({ id: pageIdSchema, title: z.string() });
 const metaSchema = z.object({
   title: z.string().catch(DEFAULT_BOARD_TITLE),
   edges: z.array(z.unknown()).catch([]),
+  pages: z.array(z.unknown()).catch([]),
+  viewports: z.record(z.string(), z.unknown()).catch({}),
+  page: z.string().catch(""),
+  // Saved before pages: the view of the board's one page.
   viewport: viewportSchema.nullable().catch(null),
   // Saved before the Assets panel: the slots export into the export folder itself.
   exportFolder: exportFolderSchema.catch(""),
 });
+type Meta = z.output<typeof metaSchema>;
+const NO_META: Meta = { title: DEFAULT_BOARD_TITLE, edges: [], pages: [], viewports: {}, page: "", viewport: null, exportFolder: "" };
+
+/**
+ * The pages a meta record gives its board, and where the user left them: each page once, the first
+ * kept, or the one first page when it lists none, as before pages, holding the board's one view. A
+ * view of a page not listed is dropped, and an open page not listed gives way to the first.
+ */
+function metaPages(meta: Pick<Meta, "pages" | "viewports" | "page" | "viewport">): Pick<StoredBoard, "pages" | "viewports" | "page"> {
+  const listed: Array<Page> = [];
+  for (const record of meta.pages) {
+    const parsed = pageSchema.safeParse(record);
+    if (parsed.success && !listed.some((p) => p.id === parsed.data.id)) { listed.push(parsed.data); }
+  }
+  const pages = listed.length > 0 ? listed : [FIRST_PAGE];
+  const viewports: Record<PageId, Viewport> = {};
+  for (const { id } of pages) {
+    const view = viewportSchema.safeParse(meta.viewports[id]);
+    if (view.success) { viewports[id] = view.data; }
+  }
+  if (listed.length === 0 && meta.viewport !== null) { viewports[FIRST_PAGE_ID] = meta.viewport; }
+  return { pages, viewports, page: pages.find((p) => p.id === meta.page)?.id ?? pages[0].id };
+}
 const ended = { started: z.number(), ended: z.number() };
 const runRecord = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("running"), started: z.number() }),
@@ -170,6 +217,8 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
       z.object({
         id: nodeIdSchema,
         kind: z.literal("art"),
+        // Saved before pages: on the one page there was.
+        page: later(pageIdSchema, FIRST_PAGE_ID),
         position,
         data: z.object({
           title: z.string(),
@@ -185,7 +234,7 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
           wrote: later(z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable(), null),
         }),
       }),
-      z.object({ id: nodeIdSchema, kind: z.literal("style"), position, data: z.object({ title: z.string(), text: z.string() }) }),
+      z.object({ id: nodeIdSchema, kind: z.literal("style"), page: later(pageIdSchema, FIRST_PAGE_ID), position, data: z.object({ title: z.string(), text: z.string() }) }),
     ]),
     // Saved before a node could outlive its parent: it was built on nothing. Saved before versions were kept: it has none.
     turn: z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: later(z.array(versionSchema), []) }),
@@ -227,10 +276,13 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot>
  * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
  * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
+ * A node on a page not listed goes on the first page. An edge between two pages is cut, as moving a
+ * node to another page cuts it: a node whose parent is on another page keeps the conversation.
  */
 export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }): StoredBoard | null {
   if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
-  const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? { title: DEFAULT_BOARD_TITLE, edges: [], viewport: null, exportFolder: "" };
+  const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? NO_META;
+  const { pages, viewports, page } = metaPages(meta);
   const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
     const parsed = turnSchema.safeParse(record);
@@ -240,11 +292,11 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     said.set(id, { turn, inherited, versions } as unknown as Said);
   }
 
-  let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title };
+  let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title, pages };
   for (const record of raw.nodes) {
     const parsed = nodeSchema.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
-    const stored = parsed.data;
+    const stored = findPage(doc, parsed.data.page) ? parsed.data : { ...parsed.data, page: pages[0].id };
     const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [], versions: [] }) } } : stored;
     doc = reduce(doc, { type: "node/add", node });
   }
@@ -265,10 +317,10 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   // The slots first, so a slot whose node goes with its lineage keeps a copy of its art.
-  doc = { ...doc, edges, slots: parseSlots(raw.slots, doc) };
+  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc) });
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
-  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, viewport: meta.viewport };
+  return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, pages, viewports, page };
 }
 
 /** The title a stored meta record gives its board, as parseBoard reads it. */
@@ -293,7 +345,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
   return {
     ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
-      id: newNodeId(), kind: "art", position: { x: 0, y: 0 },
+      id: newNodeId(), kind: "art", page: FIRST_PAGE_ID, position: { x: 0, y: 0 },
       data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], component: false, unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null },
     }],
   };

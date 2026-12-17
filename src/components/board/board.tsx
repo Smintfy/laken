@@ -28,12 +28,13 @@ import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
 import type { NodeId } from "@/lib/board/doc";
 import type { OpenProjects } from "@/lib/board/projects";
-import { activeNode } from "@/lib/board/store";
+import { activeNode, promptPage } from "@/lib/board/store";
 import type { BoardSnapshot } from "@/lib/board/store";
 import { connectSteering } from "@/lib/steer/tab";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
+import { PageTabs } from "./page-tabs";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
@@ -136,7 +137,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   const [tool, setTool] = useState<BoardTool>("select");
   // Held here, so the panel is open again on the way back from an open node, which has no room for it.
   const [assetsOpen, setAssetsOpen] = useState(false);
-  const { doc, view, storage } = snapshot;
+  const { doc, view, page, storage } = snapshot;
   const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
     <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg border-0 shadow-island">
@@ -148,7 +149,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
 
   function toggleInPrompt(id: NodeId) {
     const current = store.getSnapshot();
-    setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, activeNode(current.view), d.attached, id) }));
+    const active = activeNode(current.view);
+    setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)) }));
   }
 
   return (
@@ -166,10 +168,12 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
         ) : (
           <>
             <main className="relative min-w-0 flex-1">
-              <BoardCanvas coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
+              <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
               <Island className="absolute top-4 left-4">
                 <ProjectMenu title={doc.title} projects={projects} />
                 <PaintingCount />
+                <IslandSeparator />
+                <PageTabs />
                 <IslandSeparator />
                 <AssetsToggle open={assetsOpen} onOpenChange={setAssetsOpen} />
               </Island>

@@ -53,8 +53,8 @@ function newProject() {
 
 /** Downloads the open project as a file, as it is in the page: what is not saved yet is in it too. */
 function exportProject() {
-  const { doc, viewport } = getBoard().store.getSnapshot();
-  download(new Blob([encodeProject(storedBoard({ doc, viewport }))], { type: "application/json" }), projectFileName(doc.title, new Date()));
+  const { doc, viewports, page } = getBoard().store.getSnapshot();
+  download(new Blob([encodeProject(storedBoard({ doc, viewports, page }))], { type: "application/json" }), projectFileName(doc.title, new Date()));
 }
 
 /** Makes the project in `file` a new project and opens it, or says why it could not. A file refused writes nothing. */

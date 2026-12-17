@@ -156,7 +156,7 @@ test("a new project is an empty Untitled board, listed, opened and remembered", 
   await ready(board);
   assert.deepEqual(
     [shown(projects).projects, shown(projects).current, kept.lastOpen(), kept.created, board.store.getSnapshot().doc],
-    [[{ id: "a", title: "Game A" }, { id: made, title: "Untitled" }], made, made, [{ id: made, title: "Untitled" }], { title: "Untitled", nodes: {}, edges: [], slots: [], exportFolder: "" }],
+    [[{ id: "a", title: "Game A" }, { id: made, title: "Untitled" }], made, made, [{ id: made, title: "Untitled" }], { title: "Untitled", pages: [{ id: "page-1", title: "Page 1" }], nodes: {}, edges: [], slots: [], exportFolder: "" }],
   );
 });
 

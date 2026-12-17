@@ -1,7 +1,8 @@
 // The board as an outside agent reads it: a header, then one record per node. Pure functions of
 // the board's snapshot, its runs and what each node's art file defines.
-import type { ArtNode, BoardDoc, BoardNode, NodeId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
+import { findPage } from "../board/pages.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
@@ -61,8 +62,8 @@ function clip(text: string, max: number): string {
 
 /**
  * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
- * then one short line per node with its kind, id, title, place on the board, whether it is a
- * component, and the node it was made from.
+ * then one short line per node with its kind, id, title, page when there are several, place on the
+ * board, whether it is a component, and the node it was made from.
  */
 export function nodeContext(doc: BoardDoc, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
@@ -70,8 +71,9 @@ export function nodeContext(doc: BoardDoc, project: { id: string; title: string 
     if (!node) { return []; }
     const base = baseOf(doc, id);
     const { x, y } = node.position;
+    const page = doc.pages.length > 1 ? ` on page ${JSON.stringify(findPage(doc, node.page)?.title)}` : "";
     const component = node.kind === "art" && node.data.component ? ", a component" : "";
-    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))} at (${Math.round(x)}, ${Math.round(y)})${component}${base ? `, made from ${base}` : ""}.`];
+    return [`${node.kind} ${id} ${JSON.stringify(clip(node.data.title, 60))}${page} at (${Math.round(x)}, ${Math.round(y)})${component}${base ? `, made from ${base}` : ""}.`];
   });
   return [`Laken project ${JSON.stringify(project.title)} ${project.id}:`, ...lines].join("\n");
 }
@@ -87,6 +89,7 @@ export interface BoardQuery {
   search?: string;
   selected?: boolean;
   branch?: NodeId;
+  page?: PageId;
   /** The prints of an earlier read, to list only what changed since; "unknown" when its cursor was not found. */
   since?: { cursor: string; prints: Prints | "unknown" };
 }
@@ -95,6 +98,8 @@ export interface BoardQuery {
 interface ArtRecord {
   id: NodeId;
   kind: "art";
+  /** Left out while the board has one page. */
+  page?: PageId;
   title: string;
   /** A prompt from it makes a new piece that starts from its art, not its next version. */
   component?: true;
@@ -128,6 +133,7 @@ interface ArtRecord {
 interface StyleRecord {
   id: NodeId;
   kind: "style";
+  page?: PageId;
   title: string;
   text: string;
   at?: [number, number];
@@ -138,6 +144,8 @@ export type NodeRecord = ArtRecord | StyleRecord;
 /** The line before the nodes: the board, what the user looks at, and what was listed. */
 export interface BoardHeader {
   board: string;
+  /** In tab order, each with how many nodes it holds, the one the user has open, and those Claude paints on. */
+  pages: Array<{ id: PageId; title: string; nodes: number; open?: true; working?: true }>;
   /** How many slots the board's Assets panel has. */
   slots: number;
   storage: BoardSnapshot["storage"];
@@ -162,7 +170,7 @@ function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: 
   const [style] = into(doc, node.id, "style");
   const uses = into(doc, node.id, "uses");
   const record: ArtRecord = {
-    id: node.id, kind: "art", title: cut(node.data.title, compact?.title),
+    id: node.id, kind: "art", page: node.page, title: cut(node.data.title, compact?.title),
     ...(node.data.component && { component: true }),
     status: status.kind,
     ...(status.kind === "failed" && { error: cut(status.error, compact?.error) }),
@@ -200,10 +208,10 @@ function nodeRecord(doc: BoardDoc, node: BoardNode, { runs, definitions, behind 
   if (node.kind === "art") { return artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail); }
   const compact = detail === "compact" ? COMPACT : undefined;
   const { x, y } = node.position;
-  return { id: node.id, kind: "style", title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
 }
 
-/** A node's print: changes when anything read_board says of it changes, except where it sits. */
+/** A node's print: changes when anything read_board says of it changes, its page too, except where it sits. */
 function print(record: NodeRecord): string {
   const { at: _at, ...rest } = record;
   return revOf(JSON.stringify(rest));
@@ -250,14 +258,28 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
     if (before !== undefined && before !== "unknown" && before.get(node.id) === prints.get(node.id)) { return false; }
     if (query.selected && !looking.includes(node.id)) { return false; }
     if (branch && !branch.has(node.id)) { return false; }
+    if (query.page !== undefined && node.page !== query.page) { return false; }
     if (needle === undefined) { return true; }
     const names = node.kind === "art" ? (definitions.get(node.id) ?? []).map((d) => d.name) : [];
     return [node.data.title, ...names].some((text) => text.toLowerCase().includes(needle));
   };
-  const records = order.filter(keep).map((node) => (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail));
+  // The page goes into every print, so a second page does not change them all, but is said only once there are several.
+  const records = order.filter(keep).map((node) => {
+    const record = (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail);
+    if (doc.pages.length > 1) { return record; }
+    const { page: _page, ...rest } = record;
+    return rest;
+  });
+  const onEach = Map.groupBy(order, (node) => node.page);
+  const painting = new Set(order.flatMap((node) => (runs.get(node.id)?.state.status === "working" ? [node.page] : [])));
   const since = query.since;
   const header: BoardHeader = {
     board: doc.title,
+    pages: doc.pages.map(({ id, title }) => ({
+      id, title, nodes: onEach.get(id)?.length ?? 0,
+      ...(id === snapshot.page && { open: true as const }),
+      ...(painting.has(id) && { working: true as const }),
+    })),
     slots: doc.slots.length,
     storage: snapshot.storage,
     view: view.mode === "focus" ? { open: view.node } : { selected: view.selected },

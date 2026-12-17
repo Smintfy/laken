@@ -10,7 +10,8 @@ import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
 import { attachedProblem } from "../board/attach.ts";
 import type { Board } from "../board/board.ts";
-import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, SlotName } from "../board/doc.ts";
+import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotName } from "../board/doc.ts";
+import { findPage } from "../board/pages.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
@@ -19,7 +20,8 @@ import type { Run, Runs } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
-import type { BoardStore } from "../board/store.ts";
+import { promptPage } from "../board/store.ts";
+import type { BoardSnapshot, BoardStore } from "../board/store.ts";
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import { CHECKS } from "../engine/core/validate.ts";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
@@ -57,6 +59,25 @@ function missing(doc: BoardDoc, ids: ReadonlyArray<NodeId>): SteerResult | null 
   const gone = [...new Set(ids)].filter((id) => doc.nodes[id] === undefined);
   if (gone.length === 0) { return null; }
   return refuse(`${gone.length === 1 ? "Node" : "Nodes"} ${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not on the board. Call read_board for the nodes it has.`);
+}
+
+/** Refuses a call that names a page the board does not have. */
+function missingPage(doc: BoardDoc, page: PageId | undefined): SteerResult | null {
+  if (page === undefined || findPage(doc, page)) { return null; }
+  return refuse(`Page ${page} is not on the board. Call read_board for the pages it has.`);
+}
+
+/** A page as the agent reads it: its id, then its title. */
+const pageNamed = (doc: BoardDoc, id: PageId) => `page ${id} ${JSON.stringify(findPage(doc, id)?.title ?? "")}`;
+
+/** Where a call's nodes go, on a board of several pages: " on page …", or nothing on a board of one. */
+const onPageText = (doc: BoardDoc, id: PageId) => (doc.pages.length > 1 ? ` on ${pageNamed(doc, id)}` : "");
+
+/** Why the nodes made from `from` cannot go on `page`, as a sentence, or null when they can: they go on from's page. */
+function offPage(doc: BoardDoc, from: NodeId | null, page: PageId | undefined): string | null {
+  const parent = from === null ? undefined : doc.nodes[from];
+  if (parent === undefined || page === undefined || parent.page === page) { return null; }
+  return `${named(parent)} is on ${pageNamed(doc, parent.page)}, and the nodes made from it go there. Leave page out, or give page: ${parent.page}`;
 }
 
 /** Resolves once none of `ids` has a model working on it, or after `seconds`. */
@@ -220,12 +241,12 @@ function loaded(board: Board): Promise<Board> {
 }
 
 /** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
-async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, since }: SteerInput<"read_board">): Promise<string> {
+async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, page, since }: SteerInput<"read_board">): Promise<string> {
   const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
   // A file whose last build loaded nothing is not run again to list its assets: one that hung would hang each read.
   const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, n.data.built?.assets === 0 ? [] : await definitionsOf(board, n.id, n.data.source)] as const)));
   // Read after the definitions: the board may have changed while they loaded.
-  const query = { detail, search, selected, branch, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
+  const query = { detail, search, selected, branch, page, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
   const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
   const projects = desk.projects.getSnapshot();
   const listed = projects.status === "open"
@@ -242,13 +263,14 @@ const MAX_BROKEN = 3;
 /** Where draw puts its art: in place on a node no prompt made, or on a new node it makes from `from`. */
 type Canvas =
   | { kind: "in place"; node: ArtNode; title: string | undefined }
-  | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId> };
+  | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId>; page: PageId };
 
-/** Where a draw call puts its art, or why it may not, as a sentence. Its node and from are on the board. */
-function canvasOf(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+/** Where a draw call puts its art, or why it may not, as a sentence. Its node, from and page are on the board. */
+function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+  const { doc } = snapshot;
   const { node: id, from = null, title, attached = [] } = input;
   if (id !== undefined) {
-    if (input.from !== undefined || input.attached !== undefined) { return "with node, draw changes that node in place, so leave from and attached out."; }
+    if (input.from !== undefined || input.attached !== undefined || input.page !== undefined) { return "with node, draw changes that node in place, so leave from, attached and page out."; }
     const node = doc.nodes[id];
     if (node.kind === "style") { return `${named(node)} is a style; write_style changes a style. To draw a new piece in it, give from: ${id}.`; }
     if (working(runs, id)) { return `${named(node)} is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${id}.`; }
@@ -258,9 +280,12 @@ function canvasOf(doc: BoardDoc, runs: ReadonlyMap<NodeId, Run>, input: SteerInp
   if (title === undefined) { return "a new node needs a title. Give title, or node to change a node no prompt made in place."; }
   const parent = from === null ? null : doc.nodes[from];
   if (parent !== null && working(runs, parent.id)) { return `${named(parent)} is still working. Call look with wait_seconds to wait for it.`; }
-  const problem = attachedProblem(doc, from, attached);
+  const off = offPage(doc, from, input.page);
+  if (off !== null) { return `${off}.`; }
+  const page = promptPage(snapshot, from, input.page);
+  const problem = attachedProblem(doc, from, attached, page);
   if (problem !== null) { return `${problem}.`; }
-  return { kind: "new", from: parent, title, attached };
+  return { kind: "new", from: parent, title, attached, page };
 }
 
 /** Why one of draw's edits does not apply, as the outside agent reads it: it reads the file with look and writes it with draw. */
@@ -294,7 +319,7 @@ async function drawnSource(board: Board, base: string, { source, edits, ops }: S
 
 /** The node draw writes to: the one it changes in place, or a new one, which the board selects. */
 function drawOn(store: BoardStore, canvas: Canvas): NodeId {
-  return canvas.kind === "new" ? store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached)[0] : canvas.node.id;
+  return canvas.kind === "new" ? store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached, canvas.page)[0] : canvas.node.id;
 }
 
 /** Why a rev given with a write does not match the art it names, as a sentence, or null when it does. */
@@ -348,9 +373,9 @@ const changedMeanwhile = (what: string, node: string) => refuse(`${what}: ${node
 async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
-  const refused = missing(doc, [input.node, input.from].filter((id) => id !== undefined && id !== null));
+  const refused = missing(doc, [input.node, input.from].filter((id) => id !== undefined && id !== null)) ?? missingPage(doc, input.page);
   if (refused) { return refused; }
-  const canvas = canvasOf(doc, runs.getSnapshot(), input);
+  const canvas = canvasOf(store.getSnapshot(), runs.getSnapshot(), input);
   if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
   const start = canvas.kind === "in place" ? canvas.node : canvas.from?.kind === "art" ? canvas.from : null;
   if (input.rev !== undefined) {
@@ -372,7 +397,7 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const id = drawOn(store, canvas);
   const node = store.getSnapshot().doc.nodes[id];
   const drawn = named(canvas.kind === "in place" && canvas.title !== undefined && node.kind === "art" ? { ...node, data: { ...node.data, title: canvas.title } } : node);
-  const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}.`;
+  const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}${onPageText(store.getSnapshot().doc, canvas.page)}.`;
   const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? { expected: base, title: canvas.title } : undefined);
   return content === null ? changedMeanwhile("Nothing was drawn", named(node)) : { content };
 }
@@ -667,7 +692,7 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
   const { doc } = store.getSnapshot();
   switch (call.tool) {
     case "read_board": {
-      const refused = call.input.branch === undefined ? null : missing(doc, [call.input.branch]);
+      const refused = (call.input.branch === undefined ? null : missing(doc, [call.input.branch])) ?? missingPage(doc, call.input.page);
       return refused ?? answer(await boardRead(desk, board, call.input));
     }
 
@@ -682,19 +707,22 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
     }
 
     case "prompt": {
-      const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, wait_seconds } = call.input;
-      const refused = missing(doc, from === null ? [] : [from]);
+      const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, page: given, wait_seconds } = call.input;
+      const refused = missing(doc, from === null ? [] : [from]) ?? missingPage(doc, given);
       if (refused) { return refused; }
-      const problem = attachedProblem(doc, from, attached);
+      const off = offPage(doc, from, given);
+      if (off !== null) { return refuse(`The prompt was not sent: ${off}.`); }
+      const page = promptPage(store.getSnapshot(), from, given);
+      const problem = attachedProblem(doc, from, attached, page);
       if (problem !== null) { return refuse(`The prompt was not sent: ${problem}.`); }
       const { label } = MODELS[model];
       const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);
-      const made = runs.prompt(from, { text: prompt, attached, model, effort: runsAt, variations });
+      const made = runs.prompt(from, { text: prompt, attached, model, effort: runsAt, variations, page });
       await settled(runs, made, wait_seconds);
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
       const lacking = effort !== undefined && runsAt !== effort ? [`${label} does not offer effort ${effort}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
-      return { content: [text([`Made ${plural(made.length, "node")}${origin} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, AT_A_GLANCE))] };
+      return { content: [text([`Made ${plural(made.length, "node")}${origin}${onPageText(doc, page)} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, AT_A_GLANCE))] };
     }
 
     case "look": {
@@ -706,15 +734,19 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
     }
 
     case "write_style": {
-      const { id, title, text: look } = call.input;
+      const { id, title, text: look, page } = call.input;
       const patch = { ...(title !== undefined && { title }), ...(look !== undefined && { text: look }) };
       if (id === undefined) {
         if (look === undefined) { return refuse("A new style needs its text. Give text, or the id of a style to change."); }
-        const made = store.addStyle();
+        const refused = missingPage(doc, page);
+        if (refused) { return refused; }
+        const made = store.addStyle(page);
         store.dispatch({ type: "style/patch", id: made, patch });
         await store.flush();
-        return answer(`Made ${named(store.getSnapshot().doc.nodes[made])}.`);
+        const after = store.getSnapshot().doc;
+        return answer(`Made ${named(after.nodes[made])}${onPageText(after, after.nodes[made].page)}.`);
       }
+      if (page !== undefined) { return refuse("page places a new style. To put this style on another page, use move_to_page."); }
       const refused = missing(doc, [id]);
       if (refused) { return refused; }
       if (doc.nodes[id].kind !== "style") { return refuse(`${named(doc.nodes[id])} is not a style. Give the id of a style, or leave id out to make one.`); }
@@ -753,8 +785,32 @@ async function run(desk: Desk, call: SteerCall): Promise<TabResult> {
         store.focus(node.id);
         return answer(`Opened ${named(node)} for the user.`);
       }
-      store.show(nodes);
-      return answer(`Showed the user ${[...new Set(nodes)].map((id) => named(doc.nodes[id])).join(", ")}.`);
+      const shown = store.show(nodes);
+      const left = [...new Set(nodes).difference(new Set(shown))];
+      return answer(
+        `Showed the user ${shown.map((id) => named(doc.nodes[id])).join(", ")}${onPageText(doc, doc.nodes[shown[0]].page)}.`,
+        ...(left.length > 0 ? [`Left out ${left.join(", ")}: ${left.length === 1 ? "it is" : "they are"} on another page, and the board shows one page at a time.`] : []),
+      );
+    }
+
+    case "add_page": {
+      const made = store.addPage(call.input.title);
+      await store.flush();
+      return answer(`Added ${pageNamed(store.getSnapshot().doc, made)} and opened it.`);
+    }
+
+    case "move_to_page": {
+      const { nodes, page } = call.input;
+      const refused = missing(doc, nodes) ?? missingPage(doc, page);
+      if (refused) { return refused; }
+      const { moved } = store.moveToPage(nodes, page);
+      const cut = doc.edges.length - store.getSnapshot().doc.edges.length;
+      await store.flush();
+      const there = [...new Set(nodes).difference(new Set(moved))];
+      return answer(
+        ...(moved.length > 0 ? [`Moved ${plural(moved.length, "node")} to ${pageNamed(doc, page)}: ${moved.join(", ")}. Cut ${plural(cut, "link")}.`] : []),
+        ...(there.length > 0 ? [`${there.join(", ")} ${there.length === 1 ? "is" : "are"} on ${pageNamed(doc, page)} already.`] : []),
+      );
     }
 
     case "draw":

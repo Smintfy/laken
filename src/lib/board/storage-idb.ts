@@ -83,7 +83,7 @@ function boardToProject(transaction: IDBTransaction): void {
 }
 
 function connect(events: ProjectsEvents): Promise<IDBDatabase> {
-  const request = indexedDB.open(DB, 3);
+  const request = indexedDB.open(DB, 4);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
     if (oldVersion === 0) {
@@ -97,6 +97,8 @@ function connect(events: ProjectsEvents): Promise<IDBDatabase> {
     }
     // Version 3 keeps the Assets panel's slots, each under its project and name.
     if (oldVersion < 3) { db.createObjectStore("slots", { keyPath: ["project", "name"] }).createIndex("project", "project"); }
+    // Version 4 changes no store. Its meta records hold pages, which a tab still on version 3 would
+    // save over without them: the upgrade has that tab save what it has, close, and ask for a reload.
   };
   // A tab on an older version keeps the database open at it. The upgrade goes on once that tab reloads or closes.
   request.onblocked = () => events.blocked();

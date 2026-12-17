@@ -14,7 +14,8 @@ import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
-import type { ArtNode, NodeId, RunRecord, StyleNode } from "./doc.ts";
+import type { ArtNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
+import { promptPage } from "./store.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
@@ -26,9 +27,10 @@ export type RunState = { status: "working"; since: number } | { status: "failed"
  * What the user sends: text and reference images, either of which may be empty but not both, and
  * the other nodes of the board it brings in. It goes to `model`, Claude when it is not given, which
  * thinks at `effort`, or at its own default when it is not given. `variations` is how many nodes the
- * prompt makes, each its own run on the same model; one when it is not given.
+ * prompt makes, each its own run on the same model; one when it is not given. `page` is where a new
+ * piece goes, the open page when it is not given; the nodes made from a node go on its page.
  */
-export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations };
+export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations; page?: PageId };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -100,9 +102,10 @@ export class Runs {
    * brings in go with it. Returns the nodes it makes. A node Claude is still working on cannot be
    * prompted from: its turn is not written yet.
    */
-  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1 }: Prompt): Array<NodeId> {
+  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1, page: given }: Prompt): Array<NodeId> {
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
     const { doc } = this.store.getSnapshot();
+    const page = promptPage(this.store.getSnapshot(), from, given);
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
     // A new piece from a component starts from its art, which goes with the prompt, and none of its conversation.
@@ -110,12 +113,12 @@ export class Runs {
     const base = component ? undefined : art;
     const history = base ? thread(doc, base.id) : [];
     const unseen = base?.data.unseen ?? false;
-    const brought = promptAttachments(doc, from, attached);
+    const brought = promptAttachments(doc, from, attached, page);
     // The attach rules let at most one style into a prompt, counting the one it is sent from.
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
-    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations, attached);
+    const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations, attached, page);
     // The style, then the component's art, then the art brought in, then images, then the text: Claude reads a prompt best that way.
     const parts = [
       ...(style ? [{ type: "data-style" as const, data: style }] : []),

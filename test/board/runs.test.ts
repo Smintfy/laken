@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
-import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import { artStatus } from "../../src/lib/board/status.ts";
 import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
@@ -13,7 +13,7 @@ const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 
 /** Art node `id` as a reload reads it back from `doc` saved whole. */
 function reloaded(doc: BoardDoc, id: NodeId): ArtNode {
-  const writes = diffBoards({ doc: EMPTY_BOARD, viewport: null }, { doc, viewport: null });
+  const writes = diffBoards({ doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID }, { doc, viewports: {}, page: FIRST_PAGE_ID });
   const node = parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: writes?.slots ?? [] })?.nodes.find((n) => n.id === id);
   if (node?.kind !== "art") { throw new Error(`art node ${id} did not read back`); }
   return node;

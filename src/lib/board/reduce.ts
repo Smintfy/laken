@@ -2,8 +2,9 @@
 // may finish after its node was removed, so moving or patching a missing node does nothing.
 // Anything that would corrupt the document throws.
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
-import { baseOf, canConnect, inputTaken } from "./graph.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import { canConnect, inputSpec, inputTaken } from "./graph.ts";
+import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
 import { builtOn } from "./thread.ts";
 
@@ -18,6 +19,16 @@ export type BoardAction =
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   /** Takes the node and every edge that touches it, and nothing else. Each node made from it keeps the conversation it was built on. */
   | { type: "node/remove"; id: NodeId }
+  /**
+   * Puts the nodes on `page`, each at its position, then cuts every edge between two pages: a node
+   * whose parent stays behind keeps the conversation it was built on. Throws when `page` is not on the board.
+   */
+  | { type: "node/page"; page: PageId; nodes: ReadonlyArray<{ id: NodeId; position: Position }> }
+  /** Goes after the last page. Throws when a page has its id. */
+  | { type: "page/add"; page: Page }
+  | { type: "page/rename"; id: PageId; title: string }
+  /** Takes the page and every node on it, each as node/remove takes one. Throws for the only page. */
+  | { type: "page/remove"; id: PageId }
   | { type: "edge/add"; edge: Edge }
   | { type: "edge/remove"; id: EdgeId }
   /** An empty slot. Throws when a slot of the name in another case is there: on a case-blind disk both would write one file. */
@@ -43,6 +54,24 @@ function checkNewEdge(doc: BoardDoc, edge: Edge): void {
   if (!output || !input) { throw new Error(`edge ${edge.id} names a port its node does not have`); }
   if (output.type !== input.type) { throw new Error(`edge ${edge.id} joins ${output.type} to ${input.type}`); }
   if (inputTaken(doc.edges, edge.from, edge.to, input)) { throw new Error(`edge ${edge.id} leads into '${edge.to.port}', which is already connected`); }
+  if (from.page !== to.page) { throw new Error(`edge ${edge.id} joins page ${from.page} to page ${to.page}`); }
+}
+
+/** `doc` without the edges `cut` picks. An art node whose lineage goes with them keeps the conversation it was built on, as `doc` gives it. */
+function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
+  const gone = new Set(doc.edges.filter(cut));
+  if (gone.size === 0) { return doc; }
+  const nodes = { ...doc.nodes };
+  for (const edge of gone) {
+    const node = doc.nodes[edge.to.node];
+    if (node.kind === "art" && inputSpec(node, edge.to.port)?.fixed) { nodes[node.id] = { ...node, data: { ...node.data, inherited: builtOn(doc, node.id) } }; }
+  }
+  return { ...doc, nodes, edges: doc.edges.filter((e) => !gone.has(e)) };
+}
+
+/** `doc` without the edges between two pages. An art node whose parent is on another page keeps the conversation it was built on. */
+export function cutAcrossPages(doc: BoardDoc): BoardDoc {
+  return cutEdges(doc, (e) => doc.nodes[e.from.node].page !== doc.nodes[e.to.node].page);
 }
 
 function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
@@ -69,6 +98,7 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
     case "node/add": {
       const { node, edges = [] } = action;
       if (doc.nodes[node.id]) { throw new Error(`node ${node.id} is already on the board`); }
+      if (!findPage(doc, node.page)) { throw new Error(`node ${node.id} is on page ${node.page}, which is not on the board`); }
       const next = withNode(doc, node);
       if (edges.length === 0) { return next; }
       const all = [...next.edges];
@@ -109,13 +139,39 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
     case "node/remove": {
       const gone = doc.nodes[action.id];
       if (!gone) { return doc; }
+      const cut = cutEdges(doc, (e) => e.from.node === action.id || e.to.node === action.id);
       const nodes: Record<NodeId, BoardNode> = {};
-      for (const node of Object.values(doc.nodes)) {
-        if (node.id === action.id) { continue; }
-        nodes[node.id] = node.kind === "art" && baseOf(doc, node.id) === action.id ? { ...node, data: { ...node.data, inherited: builtOn(doc, node.id) } } : node;
+      for (const node of Object.values(cut.nodes)) { if (node.id !== action.id) { nodes[node.id] = node; } }
+      return { ...cut, nodes, slots: gone.kind === "art" ? keepCopies(doc.slots, gone) : doc.slots };
+    }
+
+    case "node/page": {
+      if (!findPage(doc, action.page)) { throw new Error(`page ${action.page} is not on the board`); }
+      const nodes = { ...doc.nodes };
+      for (const { id, position } of action.nodes) {
+        const node = doc.nodes[id];
+        if (node && (node.page !== action.page || node.position.x !== position.x || node.position.y !== position.y)) { nodes[id] = { ...node, page: action.page, position }; }
       }
-      const edges = doc.edges.filter((e) => e.from.node !== action.id && e.to.node !== action.id);
-      return { ...doc, nodes, edges, slots: gone.kind === "art" ? keepCopies(doc.slots, gone) : doc.slots };
+      if (action.nodes.every(({ id }) => nodes[id] === doc.nodes[id])) { return doc; }
+      return cutAcrossPages({ ...doc, nodes });
+    }
+
+    case "page/add": {
+      if (findPage(doc, action.page.id)) { throw new Error(`page ${action.page.id} is already on the board`); }
+      return { ...doc, pages: [...doc.pages, action.page] };
+    }
+
+    case "page/rename": {
+      const page = findPage(doc, action.id);
+      if (!page || page.title === action.title) { return doc; }
+      return { ...doc, pages: doc.pages.map((p) => (p === page ? { ...p, title: action.title } : p)) };
+    }
+
+    case "page/remove": {
+      if (!findPage(doc, action.id)) { return doc; }
+      if (doc.pages.length === 1) { throw new Error(`page ${action.id} is the board's only page`); }
+      const left = Object.values(doc.nodes).filter((n) => n.page === action.id).reduce((next, node) => reduce(next, { type: "node/remove", id: node.id }), doc);
+      return { ...left, pages: left.pages.filter((p) => p.id !== action.id) };
     }
 
     case "edge/add": {

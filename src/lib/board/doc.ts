@@ -15,6 +15,18 @@ export const toEdgeId = (id: string): EdgeId => edgeIdSchema.parse(id);
 export const newNodeId = (): NodeId => toNodeId(crypto.randomUUID());
 export const newEdgeId = (): EdgeId => toEdgeId(crypto.randomUUID());
 
+/** A page id is unique within its project only. */
+export const pageIdSchema = z.string().min(1).brand<"PageId">();
+export type PageId = z.infer<typeof pageIdSchema>;
+export const toPageId = (id: string): PageId => pageIdSchema.parse(id);
+export const newPageId = (): PageId => toPageId(crypto.randomUUID());
+
+/** A canvas of its own inside a project, such as one for UI and one for characters. Its nodes are those whose `page` it is. */
+export interface Page {
+  id: PageId;
+  title: string;
+}
+
 export interface Position {
   x: number;
   y: number;
@@ -127,6 +139,7 @@ export interface StyleData {
 interface NodeOf<K extends string, D> {
   id: NodeId;
   kind: K;
+  page: PageId;
   position: Position;
   data: D;
 }
@@ -205,6 +218,8 @@ export interface Slot {
 
 export interface BoardDoc {
   title: string;
+  /** In tab order, at least one, each id once. Every node is on one of them, and every edge joins two nodes of one page. */
+  pages: ReadonlyArray<Page>;
   nodes: Readonly<Record<NodeId, BoardNode>>;
   edges: ReadonlyArray<Edge>;
   /** The Assets panel, in slot-name order (numeric, case and accents ignored, then by code unit), each name once ignoring case. */
@@ -216,4 +231,9 @@ export interface BoardDoc {
 export const DEFAULT_BOARD_TITLE = "Untitled";
 export const DEFAULT_STYLE_TITLE = "Style";
 
-export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, nodes: {}, edges: [], slots: [], exportFolder: "" };
+/** The page every project starts with. A board saved before pages has its nodes on it, under the same id at every load. */
+export const FIRST_PAGE_ID = toPageId("page-1");
+export const DEFAULT_PAGE_TITLE = "Page 1";
+export const FIRST_PAGE: Page = { id: FIRST_PAGE_ID, title: DEFAULT_PAGE_TITLE };
+
+export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, pages: [FIRST_PAGE], nodes: {}, edges: [], slots: [], exportFolder: "" };
