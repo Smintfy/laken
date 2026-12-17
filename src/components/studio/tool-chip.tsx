@@ -1,9 +1,9 @@
 "use client";
 
-import { CircleAlert, Eye, FilePen, FileText, Grid3x3, ImageDown, PenLine, ScanLine, Search } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 
+import { CircleAlert, Eye, FilePen, FileText, Grid, ImageDown, PenLine, ScanLine, Search } from "@/components/icons";
+import type { PixelIcon } from "@/components/icons";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import {
   TraceCollapsible,
@@ -24,7 +24,7 @@ export type ToolPart = Extract<StudioUIMessage["parts"][number], { type: `tool-$
 
 type Outcome = { label: string; meta?: string; metaIsError?: boolean; detail?: string; previews?: Array<PreviewOutput>; reference?: ReferenceImage };
 
-type Chip = Outcome & { icon: LucideIcon; status: "running" | "done" | "error" };
+type Chip = Outcome & { icon: PixelIcon; status: "running" | "done" | "error" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const lineCount = (text: string) => text.split("\n").length;
@@ -38,7 +38,7 @@ function artOutcome(label: string, output: ArtOutput): Outcome {
 }
 
 /** Every state but a finished output: still running, or failed. */
-function pending(icon: LucideIcon, part: Exclude<ToolPart, { state: "output-available" }>, running: Outcome, failed: string): Chip {
+function pending(icon: PixelIcon, part: Exclude<ToolPart, { state: "output-available" }>, running: Outcome, failed: string): Chip {
   switch (part.state) {
     case "input-streaming":
     case "input-available":
@@ -56,7 +56,7 @@ function pending(icon: LucideIcon, part: Exclude<ToolPart, { state: "output-avai
   }
 }
 
-const done = (icon: LucideIcon, outcome: Outcome): Chip => ({ icon, status: "done", ...outcome });
+const done = (icon: PixelIcon, outcome: Outcome): Chip => ({ icon, status: "done", ...outcome });
 
 function describe(part: ToolPart): Chip {
   switch (part.type) {
@@ -78,8 +78,8 @@ function describe(part: ToolPart): Chip {
       }
       return pending(Eye, part, { label: `Looking at ${nameList(part.input?.names)}` }, "Could not show the assets");
     case "tool-ascii_asset":
-      if (part.state === "output-available") { return done(Grid3x3, { label: `Read the pixels of ${part.input.name}`, detail: part.output }); }
-      return pending(Grid3x3, part, { label: `Reading the pixels of ${part.input?.name ?? "an asset"}` }, "Could not read the pixels");
+      if (part.state === "output-available") { return done(Grid, { label: `Read the pixels of ${part.input.name}`, detail: part.output }); }
+      return pending(Grid, part, { label: `Reading the pixels of ${part.input?.name ?? "an asset"}` }, "Could not read the pixels");
     case "tool-read_art":
       if (part.state === "output-available") {
         return done(FileText, { label: `Read ${ART_FILE}`, meta: plural(lineCount(part.output), "line"), detail: part.output });

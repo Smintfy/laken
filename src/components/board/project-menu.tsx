@@ -1,10 +1,10 @@
 "use client";
 
-import { ChevronDown, Download, Monitor, Moon, Pencil, Plus, Sun, SunMoon, Trash2, Upload } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ChevronDown, Contrast, Download, Monitor, Moon, Pencil, Plus, Sun, Trash, Upload } from "@/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -179,14 +179,14 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
               disabled={projects.projects.length === 1}
               onClick={() => setDeleting(true)}
             >
-              <Trash2 />
+              <Trash />
               Delete project…
             </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <DropdownMenuSub>
             <DropdownMenuSubTrigger data-testid="theme-menu">
-              <SunMoon />
+              <Contrast />
               Theme
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-36">

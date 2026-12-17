@@ -1,9 +1,9 @@
 "use client";
 
-import { Library, Package, Palette, SquarePlus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { Library, Package, Palette, SquarePlus, TriangleAlert } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";

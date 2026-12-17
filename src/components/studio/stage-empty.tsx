@@ -1,7 +1,6 @@
 "use client";
 
-import { Shapes } from "lucide-react";
-
+import { Shapes } from "@/components/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 export function StageEmpty() {

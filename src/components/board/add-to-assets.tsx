@@ -1,10 +1,10 @@
 "use client";
 
-import { PackagePlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
+import { PackagePlus } from "@/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,

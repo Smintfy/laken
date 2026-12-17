@@ -1,8 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
 
+import { Minus, Plus, Trash } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -106,7 +106,7 @@ export function PropertiesPanel({
           </ToggleGroup>
         </Row>
         <Button variant="outline" disabled={!canClear} onClick={onClear}>
-          <Trash2 data-icon="inline-start" />
+          <Trash data-icon="inline-start" />
           Clear canvas
         </Button>
       </Section>

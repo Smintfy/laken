@@ -1,10 +1,10 @@
 "use client";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, Ref } from "react";
 import { toast } from "sonner";
 
+import { Pencil, Plus, Trash } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -124,7 +124,7 @@ function PageTab({ page, active, working, only, renaming, onRenamingChange }: Pa
           }
         >
           <span className="max-w-40 truncate">{page.title}</span>
-          {working && <Spinner className="size-3" aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
+          {working && <Spinner aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
         </ContextMenuTrigger>
       )}
       <ContextMenuContent className="w-40">
@@ -134,7 +134,7 @@ function PageTab({ page, active, working, only, renaming, onRenamingChange }: Pa
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem variant="destructive" data-testid="page-delete" disabled={only} onClick={remove}>
-          <Trash2 />
+          <Trash />
           Delete page
         </ContextMenuItem>
       </ContextMenuContent>

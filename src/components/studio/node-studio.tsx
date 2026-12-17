@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, History, PanelRight } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { ArrowLeft, History, PanelRight } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useLeasedStudio, useStudioSnapshot } from "@/components/board/use-board";
 import { Island, IslandSeparator } from "@/components/island";

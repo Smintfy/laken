@@ -1,8 +1,8 @@
 "use client";
 
-import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Search } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/replay";
