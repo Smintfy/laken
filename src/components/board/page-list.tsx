@@ -48,7 +48,7 @@ export function PageList() {
         </Hint>
       </div>
       {shown && (
-        <div className="flex max-h-44 flex-col gap-1 overflow-y-auto px-2">
+        <div className="mt-1 flex max-h-44 flex-col gap-1 overflow-y-auto px-2">
           {doc.pages.map((p) => (
             <PageRow
               key={p.id}
