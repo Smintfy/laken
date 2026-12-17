@@ -1,5 +1,3 @@
-// Gives the engine tests the Node-shaped API they use (files on disk, Buffers), backed by the
-// in-memory runtime.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Img } from "../../../src/lib/engine/core/image.ts";

@@ -103,7 +103,6 @@ test("for a game, an asset or sheet that would write a file another already writ
   ]);
 });
 
-/** Builds for a game with `rename`, only of `only`. */
 const renamed = (body: string, only: Array<string>, rename: Record<string, string>) => build(body, { ...GAME, only, rename: new Map(Object.entries(rename)) });
 
 test("an asset written under another name names every file after it: its normal map, its layers in its own folder, and the line says both names", () => {

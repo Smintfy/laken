@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { failure, keys, PAL } from "./helpers.ts";
 import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 
-// Black 20x5 strip with one red "flame" pixel at (10, 2).
 const strip = (glow: string) =>
   loadSource(PAL + `scene("s", { w: 20, h: 5, bg: "k" }, px(10, 2, "r"), ${glow})`, "t.js");
 const red = (p: ReturnType<typeof loadSource>, x: number, y: number) => p.image("s").get(x, y) >>> 24;

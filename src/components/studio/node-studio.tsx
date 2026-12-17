@@ -43,20 +43,16 @@ const MODES: Array<{ value: Mode; label: string }> = [
   { value: "code", label: "Code" },
 ];
 
-/** A ghost button that shows a panel: pressed in while the panel is open. */
 const PANEL_TOGGLE = "text-muted-foreground aria-pressed:bevel-in aria-pressed:bg-well aria-pressed:text-foreground";
 
 type NodeStudioProps = {
   id: NodeId;
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
-  /** The composer, floating over the bottom of the stage. */
   dock: ReactNode;
-  /** A problem with the whole board, shown above the stage's own messages. */
   alert: ReactNode;
 };
 
-/** One art node, open: its stage or code, its history and assets, a composer, and a way back to the board. */
 export function NodeStudio({ id, ...rest }: NodeStudioProps) {
   const studio = useLeasedStudio(id);
   return studio === null ? null : <OpenNode id={id} studio={studio} {...rest} />;
@@ -82,7 +78,6 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
   const info = assets.find((a) => a.name === selected) ?? null;
   const groups = useMemo(() => groupAssets(assets, filter), [assets, filter]);
 
-  // The composer floats over the bottom of the stage; the art and the code keep clear of it.
   const controls = useRef<HTMLDivElement>(null);
   const [covered, setCovered] = useState(0);
   useLayoutEffect(() => {
@@ -245,7 +240,6 @@ type CanvasModeProps = {
   info: AssetInfo | null;
 };
 
-/** The selected asset on the stage, with its build status. */
 function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info }: CanvasModeProps) {
   const { payload, pic } = playback;
   const { geo } = stageView;
@@ -284,7 +278,6 @@ type OpenNodeActionsProps = {
   onPanelOpenChange: (open: boolean) => void;
 };
 
-/** History, the view, Export, and the assets panel, at the right of the top bar. */
 function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange, exportTarget, canExportAll, exporting, onExport, panelOpen, onPanelOpenChange }: OpenNodeActionsProps) {
   return (
     <div className="flex shrink-0 items-center gap-1">

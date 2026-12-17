@@ -28,7 +28,6 @@ function loadSprite(): StoredSprite {
     const stored = raw === null ? null : parseStoredSprite(JSON.parse(raw));
     if (stored !== null) { return stored; }
   } catch {
-    // Unreadable or blocked storage falls through to a fresh sprite.
   }
   return { title: DEFAULT_TITLE, pixels: emptyPixels() };
 }
@@ -59,7 +58,6 @@ export function PixelEditor() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, pixels: doc.pixels }));
     } catch {
-      // Quota or blocked storage: keep editing in memory.
     }
   }, [title, doc.pixels]);
 

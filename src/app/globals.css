@@ -16,7 +16,6 @@
   --text-xs--line-height: var(--text-base--line-height);
   --text-sm: var(--text-base);
   --text-sm--line-height: var(--text-base--line-height);
-  /* A pixel UI: every control is one of three heights on an 8px grid. */
   --spacing-control-sm: 24px;
   --spacing-control: 32px;
   --spacing-control-lg: 40px;
@@ -102,17 +101,14 @@
   }
 }
 
-/* Behind the transparent parts of art. */
 @utility bg-checker {
   background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px;
 }
 
-/* Light moving across a picture while Claude paints it. */
 @utility painting-sheen {
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--port-art) 14%, transparent) 50%, transparent 70%) 0 0 / 300% 100%;
 }
 
-/* A dot every 16px. Fixed, so every surface that shows it lines its dots up. */
 @utility bg-dot-grid {
   background:
     linear-gradient(90deg, var(--background) 15px, transparent 15px) 0 0 / 16px 16px fixed,
@@ -120,43 +116,32 @@
     var(--background);
 }
 
-/*
- * Pixel chrome. A frame is drawn with inset shadows: it takes no space from the content, and a
- * focus ring or a drop shadow still adds to it, since each sets its own layer of the one box-shadow.
- * A control carries one frame; cn() in lib/utils.ts lets the last one named win.
- */
-
-/* Raised: an ink outline, light on the top and left, shade on the right, and a 2px lip below. */
 @utility bevel {
   --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--bevel-hi), inset -2px -3px 0 var(--bevel-lo);
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 
-/* Pressed in: the shade moves to the top and left. */
 @utility bevel-in {
   --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 3px 0 var(--bevel-lo);
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 
-/* Sunk into the chrome: what a field or a list sits in. Pair it with bg-well. */
 @utility well {
   --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--well-edge);
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 
-/* The face of a docked panel: lit from the top left, with no outline. Its neighbours draw the ink line between them. */
 @utility slab {
   --tw-inset-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 
-/* No frame, for a control inside one that already has it. */
 @utility frame-none {
   --tw-inset-shadow: 0 0 #0000;
   box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
 }
 
-/* One pixel cut from each corner, stepped, not curved. A browser without corner-shape rounds by 1px. */
+/* A browser without corner-shape rounds by 1px. */
 @utility notch {
   border-radius: 1px;
   corner-shape: notch;
@@ -164,19 +149,15 @@
 
 :root {
   color-scheme: light;
-  /* The ground: the board and the stage, behind all chrome. */
   --background: #4c4c4c;
-  /* Text on chrome. Text set straight on the ground takes --ground-foreground. */
   --foreground: #141414;
   --ground-foreground: #efefef;
   --ground-muted: #a8a8a8;
-  /* The shaded top and left edge of the ground, which sits below the chrome around it. */
   --ground-edge: #3a3a3a;
   --card: #9c9c9c;
   --card-foreground: #141414;
   --popover: #9c9c9c;
   --popover-foreground: #141414;
-  /* The one accent: what is selected, and the button that sends or exports. */
   --primary: #2f55d4;
   --primary-foreground: #ffffff;
   --primary-hi: #7694f5;
@@ -205,43 +186,30 @@
   --sidebar-accent-foreground: #141414;
   --sidebar-border: #727272;
   --sidebar-ring: #2f55d4;
-  /* Quieter than muted-foreground: sizes, counts and other meta beside a label. */
   --faint: #525252;
-  /* The outline of every frame, and the line between two docked panels. */
   --ink: #141414;
-  /* The lit and the shaded edge of a raised face. */
   --bevel-hi: #c2c2c2;
   --bevel-lo: #727272;
   --raised-hover: #a9a9a9;
-  /* Sunk into the chrome: fields, and a pressed toggle. */
   --well: #c9c9c9;
   --well-edge: #a5a5a5;
-  /* The title bar of a node, and of a window such as the prompt. */
   --bar: #858585;
   --winbar: #2a2a2a;
   --winbar-foreground: #efefef;
-  /* Around a selected node, on the ground. */
   --select-ring: #ffffff;
-  /* The title bar of a component. White text reads on it in both themes, which it does not on port-component. */
   --component-bar: #7c46e8;
   --tip: #2a2a2a;
   --tip-foreground: #efefef;
-  /* Under floating chrome: offset, never blurred. */
   --hard-shadow: rgb(0 0 0 / 50%);
-  /* What flows along an edge, one colour per port type: the ports and the square by a node's title. */
   --port-art: #2450d0;
   --port-style: #f2b530;
-  /* A component: its title bar, and the port of each new piece made from it. */
   --port-component: #7a2df0;
-  /* The same three on the ground, where a wire runs: tints that read on the grey ground. */
   --wire-art: #a9c1ff;
   --wire-style: #ffd166;
   --wire-component: #d6b3ff;
   --dot: #5e5e5e;
-  /* Behind art, where it is transparent. */
   --checker-a: #b9b9b9;
   --checker-b: #a8a8a8;
-  /* A floating slab: lit like a docked one, outlined in ink outside its box, over a hard shadow. */
   --island-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 0 0 1px var(--ink), 5px 5px 0 0 var(--hard-shadow);
 }
 
@@ -310,7 +278,6 @@
   --island-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 0 0 1px var(--ink), 5px 5px 0 0 var(--hard-shadow);
 }
 
-/* The board canvas draws in the theme's colours, not React Flow's own. */
 .react-flow {
   --xy-background-color: var(--background);
   --xy-edge-stroke: var(--ground-muted);
@@ -318,14 +285,12 @@
   --xy-connectionline-stroke: var(--ground-muted);
   --xy-handle-background-color: var(--ground-muted);
   --xy-handle-border-color: var(--background);
-  /* Only an outline, so the nodes under the box drawn to select stay in sight. */
   --xy-selection-background-color: transparent;
   --xy-selection-border: 1px solid var(--ground-foreground);
   --xy-node-color: var(--card-foreground);
   --xy-attribution-background-color: var(--muted);
 }
 
-/* A port: a square in its type's colour, which port-handles.tsx sets, ringed by the board. */
 .react-flow__handle {
   width: 10px;
   height: 10px;
@@ -336,25 +301,22 @@
   box-shadow: 0 0 0 1px var(--ink);
 }
 
-/* Empty board shows the arrow in the Select tool, as in Figma, not a pointing hand. */
 .react-flow__pane.selection,
 .react-flow__pane.selection::before {
   cursor: default;
 }
 
-/* A box selection leaves a box over the nodes it took, which would catch every click on them. The cards show they are selected. */
+/* A box selection leaves a box over the nodes it took, which would catch every click on them. */
 .react-flow__nodesselection {
   display: none;
 }
 
-/* A toast is floating chrome: the UI font, square corners and a hard shadow, where Sonner sets its own. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   border-radius: 0;
   box-shadow: 4px 4px 0 var(--hard-shadow);
   font-family: var(--font-sans);
 }
 
-/* The React Flow credit is not shown. */
 .react-flow .react-flow__attribution {
   display: none;
 }
@@ -366,7 +328,7 @@
 }
 
 @layer base {
-  /* Nothing rubber-bands or hands its scroll on: a list stops at its end, as in a desktop app. The property is not inherited, so it is set on everything. */
+  /* overscroll-behavior is not inherited, so it is set on everything. */
   * {
     @apply border-border outline-ring/50;
     overscroll-behavior: none;
@@ -374,7 +336,6 @@
   body {
     @apply bg-background text-foreground;
   }
-  /* The UI font has one weight: never fake a bolder one (ui/ keeps its stock font-medium). */
   html {
     @apply font-sans;
     font-synthesis-weight: none;

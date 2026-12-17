@@ -1,5 +1,3 @@
-// Small shared helpers: grids, randomness, regions, dithering.
-
 /** Grid string -> rows: each row trimmed, blank leading/trailing rows dropped. */
 export function gridRows(s: string): Array<string> {
   const rows = s.replaceAll("\r", "").split("\n").map((r) => r.trim());
@@ -14,7 +12,6 @@ export function isStringArray(v: unknown): v is Array<string> {
 
 /** A string's characters. The language counts one code point as one character: a pixel in a grid row, a palette key. */
 export function codePoints(s: string): Array<string> {
-  // oxlint-disable-next-line typescript/no-misused-spread -- code points, not grapheme clusters, are the language's characters
   return [...s];
 }
 
@@ -104,7 +101,6 @@ export function inPoly(pts: Array<number>): (x: number, y: number) => boolean {
   };
 }
 
-/** Bounding box of a polygon point list. */
 export function polyBounds(pts: Array<number>): { x0: number; y0: number; x1: number; y1: number } {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i < pts.length; i += 2) {
@@ -124,7 +120,6 @@ export function globRe(pattern: string): RegExp {
   return new RegExp("^" + pattern.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll("*", ".*") + "$");
 }
 
-/** Compact, readable argument formatting for op labels. */
 export function fmtArgs(args: Array<unknown>): string {
   const f = (v: unknown, depth: number): string => {
     if (typeof v === "string") { return v.includes("\n") ? "`" + v.trim().split("\n")[0].trim() + "…`" : JSON.stringify(v); }

@@ -1,7 +1,3 @@
-// A project's board as plain JSON files in a folder of its own, which the host alone writes. A
-// save is all or nothing: every changed file is written beside its place first, then a journal of
-// the renames that put them there, and only then the renames. A crash before the journal leaves the
-// board as it was; after it, the next load finishes the save.
 import { mkdir, open, readFile, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -12,7 +8,6 @@ import { compareSlotNames } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
-/** Raised whenever a folder of this version would be misread by a Laken that reads only the ones before. */
 const VERSION = 2;
 
 const PROJECT = "project.json";
@@ -23,7 +18,6 @@ const NODES = "nodes";
 const TURNS = "turns";
 const TEMP = ".tmp";
 
-/** An id the board or the host minted, which names a file or folder. Anything else is refused before it reaches a path. */
 const STEM = /^[\dA-Za-z][\w-]{0,127}$/;
 
 export const isStem = (name: string): boolean => STEM.test(name);
@@ -33,7 +27,6 @@ export function stem(id: string): string {
   return id;
 }
 
-/** A save between its files and their renames: each of `renames` waits at `<path>.<batch>.tmp`. Paths are relative to the project's folder. */
 export interface Journal {
   batch: string;
   renames: Array<string>;
@@ -43,7 +36,6 @@ export interface Journal {
 const relative = z.string().refine((path) => pathNames(path) !== null);
 const journalSchema = z.object({ batch: z.string().regex(STEM), renames: z.array(relative), unlinks: z.array(relative) });
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number() });
-// Where the board was last looked at: the page and each page's view, or the one view of a folder saved before pages.
 const viewSchema = z.object({ page: z.string().optional(), viewports: z.record(z.string(), z.unknown()).optional(), viewport: viewportSchema.nullable().optional() });
 const named = z.looseObject({ name: z.string() });
 const listed = z.array(z.unknown());
@@ -51,7 +43,6 @@ const RECORDS = jsonRecords("storage");
 
 const temp = (path: string, batch: string) => `${path}.${batch}${TEMP}`;
 
-/** Writes `text` at `path` and waits until the disk has it. */
 export async function writeDurable(path: string, text: string): Promise<void> {
   const handle = await open(path, "w");
   try {
@@ -62,7 +53,6 @@ export async function writeDurable(path: string, text: string): Promise<void> {
   }
 }
 
-/** Waits until the disk has every name made, renamed or removed in folder `dir`. */
 export async function syncFolder(dir: string): Promise<void> {
   let handle;
   try {
@@ -76,7 +66,6 @@ export async function syncFolder(dir: string): Promise<void> {
   }
 }
 
-/** `text` written at `path` whole or not at all: beside it first, then renamed into place. */
 export async function replaceDurable(path: string, text: string, dir: string): Promise<void> {
   const beside = temp(path, crypto.randomUUID());
   await writeDurable(beside, text);
@@ -84,7 +73,6 @@ export async function replaceDurable(path: string, text: string, dir: string): P
   await syncFolder(dir);
 }
 
-/** `work` on each of `items`, a few at a time, so a big board does not run out of open files. */
 async function each<T, R>(items: ReadonlyArray<T>, work: (item: T) => Promise<R>): Promise<Array<R>> {
   const results: Array<R> = [];
   for (let i = 0; i < items.length; i += 32) { results.push(...await Promise.all(items.slice(i, i + 32).map(work))); }
@@ -95,7 +83,6 @@ export function isCode(error: unknown, ...codes: Array<string>): boolean {
   return error instanceof Error && "code" in error && typeof error.code === "string" && codes.includes(error.code);
 }
 
-/** The JSON in file `path` as `schema` reads it, or undefined when there is none, it is not JSON or it does not fit. */
 export async function readJson<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S> | undefined> {
   let text;
   try {
@@ -122,10 +109,6 @@ export async function names(dir: string): Promise<Array<string>> {
   }
 }
 
-/**
- * The records in folder `dir`, one per `<id>.json`, in id order as a store keyed by id lists them.
- * A record that is not JSON, or names another id than its file, is left out.
- */
 async function readRecords(dir: string): Promise<Array<{ id: string }>> {
   const files = (await names(dir)).filter((name) => name.endsWith(".json")).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const records = await each(files, async (name) => {
@@ -135,7 +118,6 @@ async function readRecords(dir: string): Promise<Array<{ id: string }>> {
   return records.flat();
 }
 
-/** The files of `writes`, by path, and the paths they delete. The slots are written whole, over `stored`. */
 function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<string, string>; unlinks: Array<string> } {
   const put = new Map<string, string>();
   if (writes.meta) {
@@ -158,11 +140,6 @@ function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<
   return { put, unlinks };
 }
 
-/**
- * Writes each file of `writes` beside its place in folder `dir`, which must exist: a project
- * removed while its board saves is not made again. Null when there is nothing to write. Nothing
- * changes until the journal is committed.
- */
 export async function stage(dir: string, writes: BoardWrites): Promise<Journal | null> {
   const stored = writes.slots.length > 0 || writes.unslot.length > 0 ? await readJson(join(dir, SLOTS), listed) : undefined;
   const { put, unlinks } = files(writes, stored ?? []);
@@ -181,28 +158,23 @@ export async function stage(dir: string, writes: BoardWrites): Promise<Journal |
   return { batch, renames: [...put.keys()], unlinks };
 }
 
-/** The point of no return: once the journal is on disk, the save happens, now or at the next load. */
 export function commit(dir: string, journal: Journal): Promise<void> {
   return replaceDurable(join(dir, JOURNAL), JSON.stringify(journal), dir);
 }
 
-/** Puts each file of `journal` in place and deletes what it deletes, then the journal. Done again, it changes nothing more. */
 export async function finish(dir: string, journal: Journal): Promise<void> {
   for (const path of journal.renames) {
     try {
       await rename(join(dir, temp(path, journal.batch)), join(dir, path));
     } catch (error) {
-      // Renamed before a crash.
       if (!isCode(error, "ENOENT")) { throw error; }
     }
   }
   await each(journal.unlinks, (path) => rm(join(dir, path), { force: true }));
-  // The renames are on disk before the journal that would redo them goes.
   await Promise.all([dir, join(dir, NODES), join(dir, TURNS)].map(syncFolder));
   await rm(join(dir, JOURNAL), { force: true });
 }
 
-/** Finishes a save the journal committed, and deletes the files of one that never was. */
 async function recover(dir: string): Promise<void> {
   const journal = await readJson(join(dir, JOURNAL), journalSchema);
   if (journal) { await finish(dir, journal); }
@@ -212,7 +184,6 @@ async function recover(dir: string): Promise<void> {
   }
 }
 
-/** Raised when a folder was written by a newer Laken: reading on would lose what it added, and saving would overwrite it. */
 export class NewerFolderError extends Error {
   constructor(dir: string) {
     super(`${dir} was saved by a newer version of Laken`);
@@ -220,9 +191,7 @@ export class NewerFolderError extends Error {
   }
 }
 
-/** The board kept in folder `dir`. The caller writes one save at a time, as BoardStore does. */
 export function fileBoardStorage(dir: string): BoardStorage {
-  /** The meta of a folder an earlier version wrote, until a save says it is of this version. */
   let older: BoardMeta | null = null;
   return {
     async load(): Promise<StoredBoard | null> {
@@ -237,7 +206,6 @@ export function fileBoardStorage(dir: string): BoardStorage {
       return board;
     },
     async write(writes: BoardWrites): Promise<void> {
-      // A save may write into any file what only this version reads: the first one into an older folder says so in the same journal.
       const journal = await stage(dir, older !== null && writes.meta === undefined ? { ...writes, meta: older } : writes);
       if (journal === null) { return; }
       await commit(dir, journal);

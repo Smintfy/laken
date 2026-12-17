@@ -27,10 +27,8 @@ const edit = (assets: Record<string, Flags>, current = "slime") => pickSelection
 test("later builds follow what was edited, errors first", () => {
   assert.deepEqual(edit({ slime: {}, cat: {} }), { selected: "slime", repainted: false });
   assert.deepEqual(edit({ slime: {}, cat: { changed: true, edited: true } }), { selected: "cat", repainted: true });
-  // Both edited: stay on the one being looked at.
   assert.deepEqual(edit({ cat: { changed: true, edited: true }, slime: { changed: true, edited: true } }), { selected: "slime", repainted: true });
   assert.deepEqual(edit({ slime: { changed: true, edited: true }, cat: { changed: true, edited: true, error: true } }), { selected: "cat", repainted: false });
-  // A part was edited and a scene changed because it stamps the part: show the exported one.
   assert.deepEqual(edit({ slime: {}, _eye: { changed: true, edited: true }, face: { changed: true } }, "slime"), { selected: "_eye", repainted: true });
   assert.deepEqual(edit({ slime: {}, _eye: { changed: true }, face: { changed: true } }, "slime"), { selected: "face", repainted: true });
 });

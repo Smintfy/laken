@@ -152,7 +152,6 @@ test("only what the studio itself sends is accepted: no files to fetch, no syste
   await assert.rejects(parseStudioMessages(Array.from({ length: 401 }, (_, i) => ({ id: String(i), role: "user", parts: [{ type: "text", text: "x" }] }))), /more than 400 messages; duplicate the node to start a fresh conversation from its art$/);
 });
 
-/** A history whose one assistant turn shows `count` previews. */
 const previewHistory = (count: number): Array<StudioUIMessage> => [
   user("u", "draw"),
   {
@@ -176,7 +175,6 @@ test("old previews are dropped ten at a time; captions and the rest of the histo
   const dropped = dropOldImages(many);
   assert.deepEqual(pngs(dropped), [...Array(10).fill(""), ...Array.from({ length: 13 }, (_, i) => `png${i + 10}`)]);
   assert.deepEqual(pngs(many).slice(0, 2), ["png0", "png1"], "the chat's own copy keeps its images");
-  // Sending the already-trimmed history again changes nothing more: 13 images are left.
   assert.deepEqual(pngs(dropOldImages(dropped)), pngs(dropped));
 });
 
@@ -186,7 +184,6 @@ const reference = (source: string, data: string, more: Partial<ReferenceImage> =
 const prompt = (id: string, text: string, references: Array<ReferenceImage>): StudioUIMessage =>
   ({ id, role: "user", parts: [{ type: "text", text }, ...references.map((data) => ({ type: "data-reference" as const, data }))] });
 
-/** The image data of every reference in the history, attached or fetched, oldest first. */
 const referenceData = (messages: Array<StudioUIMessage>) =>
   messages.flatMap((m) => m.parts.flatMap((p) => (p.type === "data-reference" ? [p.data.data] : p.type === "tool-fetch_image" && p.state === "output-available" ? [p.output.data] : [])));
 
@@ -196,7 +193,6 @@ const fetched = (id: string, output: ReferenceImage): StudioUIMessage =>
 test("reference images are dropped four at a time, counted apart from previews", () => {
   assert.deepEqual([0, 7, 8, 11, 12, 13].map((n) => imagesToDrop(n, { keep: 4, step: 4 })), [0, 0, 4, 4, 8, 8]);
 
-  // One reference, then a turn of 25 previews: the previews make room among themselves.
   const early = [prompt("u", "like this", [reference("a.png", "A")]), ...previewHistory(25).slice(1)];
   const kept = dropOldImages(early);
   assert.deepEqual(referenceData(kept), ["A"]);
@@ -392,8 +388,6 @@ test("a component's art reaches the model as a note and its file, after the styl
 });
 
 test("a request recorded from the running studio parses and converts, image included", async () => {
-  // The body of the second request of a real conversation: Claude's reply as the AI SDK stores
-  // it (provider records, signed reasoning, a tool call with its output), sent back for step two.
   const recorded: { messages: unknown } = JSON.parse(readFileSync(new URL("./fixtures/live-request.json", import.meta.url), "utf8"));
   const messages = await parseStudioMessages(recorded.messages);
   assert.deepEqual(messages.map((m) => m.role), ["user", "assistant"]);

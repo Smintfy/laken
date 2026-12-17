@@ -21,17 +21,14 @@ import { usePreviewRef } from "./use-preview-ref";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The air around a preview: more around art shown enlarged. */
 const PAD = { fitted: 8, enlarged: 18 };
 
-/** Art that fits at 1× or more is enlarged by a whole number, so its pixels stay square; larger art is fitted. */
 function previewSize({ w, h }: ArtPreview) {
   const room = (pad: number) => Math.min((CARD_BODY.width - 2 * pad) / w, (CARD_BODY.height - 2 * pad) / h);
   const scale = room(PAD.fitted) >= 1 ? Math.max(1, Math.floor(room(PAD.enlarged))) : room(PAD.fitted);
   return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 
-/** One clock for every painting node: the current second, ticking while any node shows it. */
 const second = () => Math.floor(Date.now() / 1000);
 let clockNow = second();
 let clockTimer: ReturnType<typeof setInterval> | null = null;
@@ -59,7 +56,6 @@ function subscribeClock(listener: () => void) {
 
 const clockSecond = () => clockNow;
 
-/** Minutes and seconds since `since`, ticking. */
 function Elapsed({ since }: { since: number }) {
   const now = useSyncExternalStore(subscribeClock, clockSecond, clockSecond);
   const seconds = Math.max(0, now - Math.floor(since / 1000));
@@ -70,7 +66,6 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-/** How a run ended, with what happened on hover. A failure stands out; the rest stay quiet. */
 function Outcome({ label, detail, failed = false }: { label: string; detail: string; failed?: boolean }) {
   return (
     <Tooltip>
@@ -115,7 +110,6 @@ function Preview({ art, painting }: { art: ArtCard; painting: boolean }) {
   return (
     <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-checker">
       {preview && (
-        // The source is an object URL set by the ref; next/image has nothing to optimize.
         // oxlint-disable-next-line nextjs/no-img-element
         <img
           ref={previewRef}

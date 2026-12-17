@@ -206,7 +206,6 @@ test("removing a node keeps a copy of its art in each slot it fills; other slots
 });
 
 const NPCS = toPageId("npcs");
-/** Root, kid and grand in a chain on the first page, with a style on grand, and an empty page NPCs. */
 const paged = reduce(
   reduce(board([art("root", { turn: talk("root") })], [art("kid", { turn: talk("kid") }), "root"], [art("grand", { turn: talk("grand") }), "kid"]), { type: "node/add", node: style("look") }),
   { type: "page/add", page: { id: NPCS, title: "NPCs" } },

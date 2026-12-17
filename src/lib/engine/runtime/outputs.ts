@@ -1,4 +1,3 @@
-// Builds a project's output files in memory: PNGs, layer PNGs, sheets + JSON and Lua, previews.
 import { ArtError, didYouMean, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import { normalImage } from "../core/normals.ts";
@@ -9,26 +8,15 @@ import { encodeGif } from "./gif.ts";
 import { encodePng } from "./png.ts";
 
 export interface OutputOptions {
-  /** Only these assets/sheets (default: everything exported). */
   only?: Array<string>;
-  /** Include upscaled previews under _preview/ (default true). */
   preview?: boolean;
-  /** Fixed preview scale (default: auto). */
   scale?: number;
-  /** Include a GIF of each animated asset (default true). */
   gif?: boolean;
-  /** Put sprites, anims and scenes in a folder by kind (default true). Without, every file but a layer sits at the root. */
   folders?: boolean;
-  /**
-   * The name to write an asset or sheet under, by its name in the art file: the stem of each of its
-   * files, the image its frame data names, and an anim's tag and frame names. A sheet's frames keep
-   * their entries' names.
-   */
   rename?: ReadonlyMap<string, string>;
 }
 
 export interface OutputFile {
-  /** Path relative to the output root, e.g. "sprites/slime.png". */
   path: string;
   bytes: Uint8Array;
 }
@@ -39,10 +27,6 @@ export interface OutputResult {
   errors: Array<ArtError>;
 }
 
-/**
- * What a preview shows: an anim's frames side by side, anything else as it is. The scale is
- * capped so a long strip stays under 2048px wide.
- */
 export function previewImage(p: Project, name: string, scale?: number): { img: Img; scale: number } {
   const b = p.build(name);
   const frames = p.assets.get(name)?.kind === "anim" ? p.frames(name) : [];
@@ -51,10 +35,8 @@ export function previewImage(p: Project, name: string, scale?: number): { img: I
   return { img: preview(shown, s), scale: s };
 }
 
-/** `name` as a line of output names it: with the name it is written under, when that is another. */
 const lineName = (name: string, out: string) => (out === name ? name : `${name} as ${out}`);
 
-/** Build every output. Each asset fails independently; errors are collected, not thrown. */
 export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult {
   const files: Array<OutputFile> = [], lines: Array<string> = [], errors: Array<ArtError> = [];
   const png = (path: string, img: Img) => files.push({ path, bytes: encodePng(img) });
@@ -63,8 +45,6 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
     text(`${stem}.json`, sheetJson(image, sheet, frames, tags));
     text(`${stem}.lua`, sheetLua(image, sheet, frames, tags));
   };
-  // Without kind folders a sheet and a sprite of one name would write one file, and so would two
-  // names that differ only in case on a case-blind disk. The first to write a path keeps it.
   const taken = new Set<string>();
   const own = (from: number, path: Array<string> = [], loc?: string) => {
     if (opts.folders !== false) { return; }
@@ -99,13 +79,12 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
       const frames = b.anim ? p.frames(n) : [];
       let info = "";
       if (def.kind === "anim") {
-        // Anims: a horizontal strip of frames + Aseprite-style JSON and a Lua table, plus a GIF.
         const { sheet, frames: fr } = packSheet(frames.map((f, i) => ({ name: `${out}_${i}`, img: f.img, ms: f.ms })), frames.length);
         png(`${dir}${out}.png`, sheet);
         frameData(`${dir}${out}`, out + ".png", sheet, fr, [{ name: out, from: 0, to: fr.length - 1 }]);
       } else {
         png(`${dir}${out}.png`, b.img);
-        if (b.img.norm) { png(`${dir}${out}_n.png`, normalImage(b.img)); } // for engine lights
+        if (b.img.norm) { png(`${dir}${out}_n.png`, normalImage(b.img)); }
       }
       if (b.anim && frames.length) {
         if (opts.gif !== false) { files.push({ path: `${dir}${out}.gif`, bytes: encodeGif(frames) }); }
@@ -114,7 +93,6 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
       if (def.opts.layers) { for (const l of b.layers) { png(`${dir}${out}/${l.name}.png`, l.img); } }
       let pv = "";
       if (opts.preview !== false) {
-        // Previews: anims show every frame side by side; anything animated also gets a GIF.
         const shown = previewImage(p, n, opts.scale);
         png(`_preview/${out}.png`, shown.img);
         if (frames.length) { files.push({ path: `_preview/${out}.gif`, bytes: encodeGif(frames.map((f) => ({ img: preview(f.img, shown.scale), ms: f.ms }))) }); }
@@ -132,7 +110,6 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
     const out = outName(s.name);
     const from = files.length;
     try {
-      // Animated entries expand to one frame each (name_0, name_1, ...) with durations and a tag.
       const items: Array<{ name: string; img: Img; ms?: number }> = [], tags: Array<FrameTag> = [];
       for (const name of p.sheetNames(s)) {
         const fr = p.frames(name);

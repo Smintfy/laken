@@ -1,6 +1,3 @@
-// Facts about built images, for checking art without looking at it: where the opaque pixels
-// are, which colors appear and how often, what changed between two images, and which frames of a
-// long animation differ most.
 import { TRANSPARENT, toHex } from "./color.ts";
 import type { Color } from "./color.ts";
 import { Img } from "./image.ts";
@@ -9,7 +6,6 @@ import type { Palette } from "./palette.ts";
 /** A rectangle in art pixels: [x, y, w, h]. Null where there is nothing to bound. */
 export type Box = [x: number, y: number, w: number, h: number] | null;
 
-/** The smallest box holding every one of `boxes`. */
 export function union(boxes: ReadonlyArray<Box>): Box {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const box of boxes) {
@@ -118,7 +114,6 @@ export function difference(a: Pictures, b: Pictures): Difference {
   };
 }
 
-/** The colors of `counts` that `other` lacks. */
 const only = (counts: Map<Color, number>, other: Map<Color, number>) => new Map([...counts].filter(([c]) => !other.has(c)));
 
 /** Frame `i` of a side: its one image when it has one, nothing past its last frame. */

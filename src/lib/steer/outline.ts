@@ -1,5 +1,3 @@
-// The board as an outside agent reads it: a header, then one record per node. Pure functions of
-// the board's snapshot, its runs and what each node's art file defines.
 import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
@@ -33,12 +31,10 @@ function statusText(status: ArtStatus): string {
   }
 }
 
-/** A node as other lines name it: kind, id and title. */
 export function named(node: BoardNode<ArtFields>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
 }
 
-/** The first line about an art node: what it is, where it stands, and what its last build made. */
 export function artHeader(node: ArtNode, status: ArtStatus, built = node.data.built): string {
   return `${named(node)}: ${statusText(status)}. ${built ? `${built.assets} assets, ${built.errors} errors` : "Not built yet"}.`;
 }
@@ -52,17 +48,11 @@ export function promptText(node: ArtNode): string | null {
   return lastPrompt(node.data.turn);
 }
 
-/** `text` on one line, cut to `max` characters. */
 function clip(text: string, max: number): string {
   const line = text.replaceAll(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
-/**
- * The nodes `ids`, named for an outside agent the user hands them to: the project they are in,
- * then one short line per node with its kind, id, title, page when there are several, place on the
- * board, whether it is a component, and the node it was made from.
- */
 export function nodeContext<A extends ArtFields>(doc: BoardDoc<A>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
     const node = doc.nodes[id];
@@ -78,17 +68,14 @@ export function nodeContext<A extends ArtFields>(doc: BoardDoc<A>, project: { id
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Longest title, style text and error a compact read gives. */
 const COMPACT = { title: 60, text: 80, error: 120 } as const;
 
-/** What read_board lists: every node, or the nodes each filter given keeps. */
 export interface BoardQuery {
   detail: Detail;
   search?: string;
   selected?: boolean;
   branch?: NodeId;
   page?: PageId;
-  /** The prints of an earlier read, to list only what changed since; "unknown" when its cursor was not found. */
   since?: { cursor: string; prints: Prints | "unknown" };
 }
 
@@ -109,7 +96,6 @@ interface ArtRecord {
   instanceOf?: NodeId;
   style?: NodeId;
   uses?: Array<NodeId>;
-  /** The Assets panel slots it fills. */
   slots?: Array<SlotName>;
   /** The assets and sheets it exports, by name. */
   assets: Array<string>;
@@ -119,7 +105,6 @@ interface ArtRecord {
   model?: string;
   reply?: string;
   rev?: Rev;
-  /** Length of its art file, in characters. */
   chars?: number;
   /** Assets named with a leading "_", which others use and the game does not get. */
   parts?: Array<string>;
@@ -139,12 +124,10 @@ interface StyleRecord {
 
 export type NodeRecord = ArtRecord | StyleRecord;
 
-/** The line before the nodes: the board, what the user looks at, and what was listed. */
 export interface BoardHeader {
   board: string;
   /** In tab order, each with how many nodes it holds, the one the user has open, and those Claude paints on. */
   pages: Array<{ id: PageId; title: string; nodes: number; open?: true; working?: true }>;
-  /** How many slots the board's Assets panel has. */
   slots: number;
   storage: BoardSnapshot["storage"];
   view: { open: NodeId } | { selected: ReadonlyArray<NodeId> };
@@ -156,7 +139,6 @@ export interface BoardHeader {
   removed?: Array<NodeId>;
 }
 
-/** The edges into `id`'s input `port`, by the node they come from. */
 const into = (doc: BoardDoc, id: NodeId, port: string) => doc.edges.filter((e) => e.to.node === id && e.to.port === port).map((e) => e.from.node);
 
 const cut = (text: string, max: number | undefined) => (max === undefined ? text : clip(text, max));
@@ -195,7 +177,6 @@ function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: 
   };
 }
 
-/** What a node's record is made from, besides the node: the board's runs, what each art file defines and the slots each node fills. */
 interface Sources {
   runs: ReadonlyMap<NodeId, Run>;
   definitions: ReadonlyMap<NodeId, ReadonlyArray<Definition>>;
@@ -209,13 +190,11 @@ function nodeRecord(doc: BoardDoc, node: BoardNode, { runs, definitions, behind 
   return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
 }
 
-/** A node's print: changes when anything read_board says of it changes, its page too, except where it sits. */
 function print(record: NodeRecord): string {
   const { at: _at, ...rest } = record;
   return revOf(JSON.stringify(rest));
 }
 
-/** Every node, each before the nodes made from it. */
 function treeOrder(doc: BoardDoc): Array<BoardNode> {
   const all = Object.values(doc.nodes);
   const children = Map.groupBy(all, (node) => baseOf(doc, node.id));
@@ -228,7 +207,6 @@ function treeOrder(doc: BoardDoc): Array<BoardNode> {
   return order;
 }
 
-/** `id` and every node made from it, at any depth. */
 function branchOf(doc: BoardDoc, id: NodeId): Set<NodeId> {
   const kept = new Set([id]);
   for (const node of treeOrder(doc)) {
@@ -238,10 +216,6 @@ function branchOf(doc: BoardDoc, id: NodeId): Set<NodeId> {
   return kept;
 }
 
-/**
- * The board as read_board gives it: a header, then the nodes the query keeps in tree order, and the
- * print of every node on the board for the cursor this read hands out.
- */
 export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, definitions: ReadonlyMap<NodeId, ReadonlyArray<Definition>>, query: BoardQuery): { header: BoardHeader; records: Array<NodeRecord>; prints: Prints } {
   const { doc, view } = snapshot;
   const order = treeOrder(doc);
@@ -261,7 +235,6 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
     const names = node.kind === "art" ? (definitions.get(node.id) ?? []).map((d) => d.name) : [];
     return [node.data.title, ...names].some((text) => text.toLowerCase().includes(needle));
   };
-  // The page goes into every print, so a second page does not change them all, but is said only once there are several.
   const records = order.filter(keep).map((node) => {
     const record = (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail);
     if (doc.pages.length > 1) { return record; }
@@ -290,14 +263,12 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
   return { header, records, prints };
 }
 
-/** What fills a slot: an asset or sheet of an art node on the board, or of a deleted node whose art the slot keeps. */
 export function fillText<A extends ArtFields>(doc: BoardDoc<A>, fill: SlotFill): string {
   const node = doc.nodes[fill.node];
   if (node?.kind === "art") { return `${fill.asset} of ${named(node)}`; }
   return `${fill.asset} of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its art)`;
 }
 
-/** The Assets panel: how many slots, where they export to, then one line per slot with what fills it. */
 export function slotsOutline<A extends ArtFields>(doc: BoardDoc<A>, runs: ReadonlyMap<NodeId, Run>): string {
   const filled = doc.slots.filter((slot) => slot.fill !== null).length;
   const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;

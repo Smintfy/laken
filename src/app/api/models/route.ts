@@ -3,7 +3,6 @@ import { cacheLife } from "next/cache";
 import { STATIC_CATALOG, fetchCatalog } from "@/lib/agent/models";
 import type { ModelCatalog } from "@/lib/agent/models";
 
-/** The efforts each model offers, from OpenRouter's listing. When it cannot be read, only Claude's, and another try soon. */
 async function modelCatalog(): Promise<ModelCatalog> {
   "use cache";
   try {
@@ -11,7 +10,7 @@ async function modelCatalog(): Promise<ModelCatalog> {
     cacheLife("hours");
     return catalog;
   } catch (error) {
-    // oxlint-disable-next-line no-console -- the composer falls back to Claude's efforts; the server log keeps the cause
+    // oxlint-disable-next-line no-console
     console.error("[models]", error);
     cacheLife("minutes");
     return STATIC_CATALOG;

@@ -1,7 +1,3 @@
-// The tools Claude draws with. They have no execute function: the art file and the engine live
-// in the browser, so the studio runs each call there (execute.ts) and sends the output back.
-// Web search is the exception: Anthropic runs it. This module is the contract both sides share.
-
 // Only the tool factories: the browser loads this module, and the provider itself would add about 38 KB of gzipped JS.
 import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
@@ -29,7 +25,6 @@ const preview = z.object({
 });
 export type PreviewOutput = z.infer<typeof preview>;
 
-/** An image Claude looks at for reference: one the user attached, or one it fetched. */
 const referenceImage = z.object({
   /** The attached file's name, or the URL the image came from. */
   source: z.string().min(1).max(MAX_REFERENCE_SOURCE),
@@ -44,14 +39,12 @@ const referenceImage = z.object({
 });
 export type ReferenceImage = z.infer<typeof referenceImage>;
 
-/** A style the user keeps on their board: the look a prompt sent from it asks for. */
 const styleNote = z.object({
   title: z.string().max(MAX_STYLE_TITLE),
   text: z.string().min(1).max(MAX_STYLE_TEXT),
 });
 export type StyleNote = z.infer<typeof styleNote>;
 
-/** The art file of another node on the user's board, brought into a prompt for Claude to use, or of the component a new piece starts from. */
 const attachedArt = z.object({
   title: z.string().max(MAX_ATTACHED_TITLE),
   source: z.string().min(1).max(MAX_ATTACHED_SOURCE),
@@ -59,7 +52,6 @@ const attachedArt = z.object({
 export type AttachedArt = z.infer<typeof attachedArt>;
 
 const artOutput = z.object({
-  /** Build report: what changed and every error, as Claude reads it. */
   report: z.string(),
   /** Assets in the file after this change. */
   assets: z.number(),
@@ -103,7 +95,6 @@ export function referenceCaption(r: ReferenceImage, again = ""): string {
   return `Reference image ${r.source}: ${r.w}x${r.h}, ${shown}${dropped}`;
 }
 
-/** The image itself, inline: nothing is downloaded on the way to Claude. */
 export const referenceFile = (r: ReferenceImage) => ({ type: "file" as const, mediaType: r.mediaType, data: { type: "data" as const, data: r.data } });
 
 const content = (text: Array<string>, previews: Array<PreviewOutput>) => ({
@@ -169,7 +160,6 @@ export const studioTools = {
       "Fetch an image from the web to use as a reference: a direct link to an image, or a web page, whose preview image " +
       "(og:image) is taken. Only fetch URLs that appear in the conversation. Returns the image with its source, its original " +
       "size and the scale it is shown at.",
-    // A plain string: the route answers a bad address with a sentence Claude can act on, not a schema error.
     inputSchema: z.object({ url: z.string().describe("The http or https address of the image, or of a page that shows it.") }),
     outputSchema: referenceImage,
     toModelOutput: ({ output }) => ({
@@ -220,10 +210,6 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-/**
- * Custom parts of a message: the reference images, the style, the art of other nodes, and the art of
- * the component a new piece starts from, that a user message carries.
- */
 export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; art: AttachedArt; component: AttachedArt };
 export const studioDataSchemas = { reference: referenceImage, style: styleNote, art: attachedArt, component: attachedArt };
 

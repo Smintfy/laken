@@ -1,6 +1,3 @@
-// The Laken host: the one process that holds the projects, their boards and the runs on them.
-// Tabs reach it with web requests: a stream of events per tab, ops a tab sends in order, and
-// asks that answer at once. The same handler serves a TCP port and, in tests, a call in process.
 import { z } from "zod";
 import { STATIC_CATALOG } from "../lib/agent/models.ts";
 import type { ModelCatalog } from "../lib/agent/models.ts";
@@ -25,48 +22,31 @@ import { destination, exportSlots } from "./export.ts";
 import { KeptClips, Room, loaded } from "./room.ts";
 import type { Send } from "./room.ts";
 
-/** How many command results the host keeps per tab, for a tab that sends its ops again after losing an answer. */
 const KEPT_RESULTS = 256;
 
 export interface HostOptions {
   folders: ProjectFolders;
   makeBoard: (storage: BoardStorage) => Board;
-  /** Names this run of the host, so a tab can tell it restarted. */
   epoch?: string;
-  /** The efforts each model offers. */
   catalog?: () => Promise<ModelCatalog>;
-  /** LAKEN_EXPORT_DIR: the folder export writes into, absolute. Unset, export refuses. */
   exportDir?: string;
 }
 
 export interface Host {
   readonly epoch: string;
   fetch(request: Request): Promise<Response>;
-  /** What an outside agent works on: the open project, on the host's own boards. */
   readonly desk: Desk;
-  /** The open room of project `id`, opened when no one has asked for it yet. */
   room(id: ProjectId): Promise<Room>;
   projects(): Promise<Array<ProjectEntry>>;
-  /** Resolves once no run works and no request is being answered, streams aside. */
   idle(): Promise<void>;
-  /**
-   * Refuses every request from now on, saves every board, keeps none from then on, and closes the
-   * streams. A run cut off here reads as interrupted.
-   */
   close(): Promise<void>;
 }
 
 const json = (body: unknown, status = 200) => new Response(toWire(body), { status, headers: { "content-type": "application/json" } });
 const refuse = (error: string, status = 400) => json({ error }, status);
-/** The answer of a host that is closing: the request did nothing, so the Next server sends it to the next host. */
 const closed = () => new Response(toWire({ error: "Laken's host is restarting." }), { status: 503, headers: { "content-type": "application/json", [CLOSING_HEADER]: "1" } });
-/** An MCP stream that stays open for notifications, which a reload does not wait for. */
 const LISTEN = z.object({ method: z.literal("subscriptions/listen") });
 
-/**
- * An event stream that `join` sends into until the request is aborted or the reader cancels,
- * either of which may come before `join` is done.
- */
 function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promise<() => void>): Response {
   const encoder = new TextEncoder();
   let leave: (() => void) | null = null;
@@ -80,7 +60,7 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
     start: async (controller) => {
       const end = () => {
         stop();
-        try { controller.close(); } catch { /* cancelled */ }
+        try { controller.close(); } catch { }
       };
       leave = await join((text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)));
       if (ended || signal.aborted) {
@@ -97,27 +77,19 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
 export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
   const rooms = new Map<ProjectId, Promise<Room>>();
   const clips = new KeptClips();
-  /** The rooms opened so far. */
   const open = new Map<ProjectId, Room>();
-  /** Every open stream, to tell them when the list of projects changes. */
   const streams = new Set<Send>();
-  /** Aborted once the host has closed, ending every stream: a tab's reconnect reaches the next host. */
   const shut = new AbortController();
-  /** Per tab: the last op it sent that the host carried out, and the results of its last commands. */
   const sessions = new Map<string, { applied: number; results: Map<number, OpResult> }>();
-  /** The projects as the folders were last read. */
   let stored: Array<ProjectEntry> = [];
   let closing = false;
-  /** The project an outside agent works in and a new tab opens; it may be gone since. */
   let current: ProjectId | null = null;
   const started = (async () => {
     stored = await folders.open();
-    // Pinned at start: a project made later that sorts first does not take the agent elsewhere.
     const kept = await folders.current();
     current = stored.find((p) => p.id === kept)?.id ?? listOrder(stored)[0].id;
   })();
 
-  /** Every project in list order, under the title its board has when it is open. */
   function projects(): Array<ProjectEntry> {
     return listOrder(stored.map(({ id, title }) => ({ id, title: open.get(id)?.board.store.getSnapshot().doc.title ?? title })));
   }
@@ -126,9 +98,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return [...open].flatMap(([id, opened]) => ([...opened.board.runs.getSnapshot().values()].some((run) => run.state.status === "working") ? [id] : []));
   }
 
-  /** Requests being answered, streams aside. */
   let busy = 0;
-  /** Who waits for no run to work and no request to be in flight. */
   const quiet = new Set<() => void>();
   const still = () => busy === 0 && working().length === 0;
   function idle(): Promise<void> {
@@ -142,7 +112,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     for (const resolve of quiet) { resolve(); }
     quiet.clear();
   }
-  /** Counts a request until the returned function is called, once. */
   function begin(): () => void {
     busy++;
     let ended = false;
@@ -154,7 +123,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     };
   }
 
-  /** What the list shows, to compare before telling every tab. */
   let shown = "";
   function relisted(): void {
     settle();
@@ -177,17 +145,14 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return { type: "agent", agent: status === null ? null : { ...status, project: opened() } };
   }
   function toldAgent(): void {
-    // A stream joins only once the projects are read, and the event names one of them.
     if (streams.size > 0) { tellAll(agentEvent()); }
   }
 
-  /** The open project: the one kept when it is listed, else the first. */
   function opened(): ProjectId {
     const list = projects();
     return list.find((p) => p.id === current)?.id ?? list[0].id;
   }
 
-  /** Each room's board as the agent sees it, and the tab's look it last took. */
   const agents = new Map<Room, { board: AgentBoard; took: Presence | null }>();
   function agentBoard(opened: Room): AgentBoard {
     let agent = agents.get(opened);
@@ -196,7 +161,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, client: opened.board.client }, took: null };
       agents.set(opened, agent);
     }
-    // The agent sees what the user looks at, and its own moves from there.
     const look = opened.presence();
     if (look !== null && look !== agent.took) {
       agent.took = look;
@@ -222,7 +186,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   };
   const mcp = steerMcpHandler(desk, { exportDir });
 
-  /** Projects being removed: unlisted until their folder is gone, whatever else reads the folders meanwhile. */
   const removing = new Set<ProjectId>();
 
   async function reread(): Promise<void> {
@@ -233,7 +196,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   function room(id: ProjectId): Promise<Room> {
     const opening = rooms.get(id);
     if (opening === undefined) {
-      // close() saves the rooms open when it starts; none opens after.
       if (closing) { return Promise.reject(new Error("Laken's host is closing")); }
       const made = (async () => {
         await started;
@@ -241,26 +203,22 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         const board = makeBoard(folders.board(id));
         await loaded(board);
         if (!stored.some((p) => p.id === id)) {
-          // Removed while it loaded.
           await board.store.close();
           throw new Error(`project ${id} is not listed`);
         }
         const opened = new Room(board, clips);
         open.set(id, opened);
-        // A new title, or a run that starts or ends, changes the list.
         board.store.subscribe(relisted);
         board.runs.subscribe(relisted);
         return opened;
       })();
       rooms.set(id, made);
-      // Only this opening: a later one for the same project may stand in its place by now.
       made.catch(() => { if (rooms.get(id) === made) { rooms.delete(id); } });
       return made;
     }
     return opening;
   }
 
-  /** The room of project `id` while it is open, else null: a project removed meanwhile is gone. */
   async function present(id: ProjectId): Promise<Room | null> {
     const opened = await room(id).catch(() => null);
     return opened !== null && open.get(id) === opened ? opened : null;
@@ -279,7 +237,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       if (project !== null && opened === null) { send(toWire({ type: "gone" } satisfies LiveEvent)); }
       send(toWire(agentEvent()));
       const leave = opened?.join(since, send);
-      // The turn of the node whose history the tab shows, after the board it belongs to.
       const unwatch = turn === null ? undefined : opened?.watch(turn, send);
       streams.add(send);
       return () => {
@@ -296,7 +253,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     const { session, project, presence, ops: sent } = parsed.data;
     if (parsed.data.epoch !== epoch) { return json({ epoch } satisfies OpsAnswer, 409); }
     const opened = await present(project);
-    // Past this point the ops are on the board before close() saves it; refused, they are sent again to the next host.
     if (closing) { return closed(); }
     if (opened === null) { return refuse(`project ${project} is gone`, 404); }
     const kept = sessions.get(session) ?? { applied: 0, results: new Map<number, OpResult>() };
@@ -356,7 +312,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       }
       case "remove": {
         if (projects().length === 1) { return refuse("the only project cannot be removed"); }
-        // Unlisted at once, so no request opens it again while it goes.
         removing.add(asked.project);
         stored = stored.filter((p) => p.id !== asked.project);
         const opening = rooms.get(asked.project);
@@ -433,7 +388,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         end();
         return response;
       }
-      // An MCP answer streams while its tool works: counted until it ends. (TypeScript's DOM types lack a transformer's cancel.)
+      // TypeScript's DOM types lack a transformer's cancel.
       const counted = { flush: end, cancel: end };
       return new Response(response.body.pipeThrough(new TransformStream(counted)), response);
     },
@@ -445,7 +400,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       await Promise.all([...rooms.values()].map(async (opening) => {
         const opened = await opening.catch(() => null);
         if (!opened) { return; }
-        // A run is not stopped: its record still says the model works, so it reads as interrupted when the host starts again.
         await opened.board.store.flush();
         await opened.board.store.close();
         opened.close();

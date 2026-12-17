@@ -14,7 +14,6 @@ type PaletteInspectorProps = {
   hover: Vec | null;
 };
 
-/** The Palette heading and swatches. The heading counts the colours, or reads out the pixel under the pointer. */
 export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps) {
   const keys = useMemo(() => paletteKeys(palette), [palette]);
   const entries = Object.entries(palette);
@@ -29,7 +28,6 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
     <>
       <Heading title="Palette" aside={inside && color !== null ? <Readout at={hover} color={color} /> : count} />
       {entries.length > 0 && (
-        // Each cell's ring lies in the 1px gap beside it, so neighbours share one ink line.
         <div className="ml-px grid grid-cols-[repeat(auto-fill,31px)] gap-px" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
@@ -48,7 +46,6 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
   );
 }
 
-/** The pixel at `at`: where it is, a swatch, and its hex. Colour 0 is transparent. */
 function Readout({ at, color }: { at: Vec; color: number }) {
   const hex = color === 0 ? null : hexOf(color);
   return (

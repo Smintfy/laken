@@ -9,10 +9,8 @@ import { random } from "../board/sessions.ts";
 import { pause } from "../board/chat.ts";
 import { AGENT, art, converged, direct, ready, when, world } from "./world.ts";
 
-/** What the faulty links did, over the whole run. */
 const faults = { cuts: 0, lost: 0, streams: 0 };
 
-/** A link that is slow by up to `delay` ms each way, cuts the stream now and then, and loses some answers to ops after the host carried them out. */
 function faulty(host: Host, next: () => number, { delay = 4, cut = 0.02, lose = 0.1 } = {}): Link {
   return async (path, init) => {
     await pause(Math.floor(next() * delay));
@@ -57,7 +55,7 @@ test("two tabs and an agent working at once all end on the host's board, and eve
         try {
           if (target && next() < 0.5) { room.board.store.dispatch({ type: "node/move", id: target, position: { x: step * 7, y: 3 } }, AGENT); }
           else { room.board.store.addArt({ title: `agent ${step}`, source: "" }, AGENT); }
-        } catch { /* a stale target, as an agent can have */ }
+        } catch {}
       } else {
         const tab = tabs[i];
         const { doc } = tab.getSnapshot();
@@ -93,7 +91,6 @@ test("two tabs and an agent working at once all end on the host's board, and eve
     const { nodes, pages } = room.board.store.getSnapshot().doc;
     checked.pages += pages.length - 1;
     for (const tab of tabs) { assert.ok(pages.some((p) => p.id === tab.getSnapshot().page), `seed ${seed}: a tab has a page of the board open`); }
-    // A copy of a node the model drew has its run too; the model drew only the nodes it was asked for.
     const drawn = Object.values(nodes).filter((node) => node.kind === "art" && node.data.lastRun?.outcome === "done" && drawer.wrote.has(node.id));
     checked.runs += drawn.length;
     checked.nodes += Object.keys(nodes).length;
@@ -106,7 +103,6 @@ test("two tabs and an agent working at once all end on the host's board, and eve
     for (const tab of tabs) { await tab.close(); }
     await host.close();
   }
-  // A removed page takes its nodes and their runs, so how many are left varies with the timing: 10 to 34 over 30 loaded runs.
   assert.ok(checked.runs >= 5 && checked.nodes >= 50 && checked.pages >= 3, `a test with something in it: ${JSON.stringify(checked)}`);
   assert.ok(faults.cuts >= 5 && faults.lost >= 5, `faults that happened: ${JSON.stringify(faults)}`);
 });

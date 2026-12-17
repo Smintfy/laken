@@ -1,4 +1,3 @@
-// Platform-independent core: no Node or DOM APIs.
 export * from "./color.ts";
 export * from "./errors.ts";
 export * from "./image.ts";

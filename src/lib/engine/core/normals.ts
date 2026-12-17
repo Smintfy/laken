@@ -1,6 +1,3 @@
-// Normal maps: per-pixel surface directions that make lighting() rake across relief (bricks,
-// domes, bevels) instead of lighting everything flat. Generated from shape (bump) or painted
-// with numpad direction grids (normals); stored on the image (Img.norm) so they travel with it.
 import { TRANSPARENT, pack } from "./color.ts";
 import { ArtError } from "./errors.ts";
 import { Img } from "./image.ts";
@@ -12,13 +9,9 @@ export function setNormal(n: Int8Array, i: number, nx: number, ny: number, nz: n
   const len = Math.hypot(nx, ny, nz) || 1;
   n[i * 3] = Math.round((nx / len) * 127);
   n[i * 3 + 1] = Math.round((ny / len) * 127);
-  n[i * 3 + 2] = Math.max(1, Math.round((nz / len) * 127)); // 0 is "no normal"
+  n[i * 3 + 2] = Math.max(1, Math.round((nz / len) * 127));
 }
 
-/**
- * Numpad directions for normals() grids: the way the surface faces. 8 = up, 3 = down-right,
- * 5 = straight at the viewer; lowercase-style softer tilts use the shifted row (q w e / a s d / z x c).
- */
 const DIRS: Record<string, [number, number, number]> = {};
 const steep = 1, soft = 0.4;
 for (const [keys, t] of [["789456123", steep], ["qweasdzxc", soft]] as const) {
@@ -60,7 +53,6 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
       const bw = Math.max(1, o.w ?? 2);
       for (let i = 0; i < n; i++) { ht[i] = Math.min(d[i], bw); }
     } else {
-      // Per blob: a circular profile over its own deepest distance.
       const blob = new Int32Array(n).fill(-1), peak: Array<number> = [];
       for (let s = 0; s < n; s++) {
         if (!mask[s] || blob[s] >= 0) { continue; }
@@ -100,7 +92,6 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
   }
 }
 
-/** Chamfer distance (1, √2) from each mask pixel to the nearest non-mask pixel or the border. */
 function distance(mask: Uint8Array, w: number, h: number): Float32Array {
   const d = new Float32Array(w * h), D = Math.SQRT2;
   const get = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : d[y * w + x]);
@@ -120,7 +111,6 @@ function distance(mask: Uint8Array, w: number, h: number): Float32Array {
   return d;
 }
 
-/** A normal component in -1..1 as a byte: -1 is 0, 0 is 128, 1 is 255. */
 function axisByte(v: number): number {
   return Math.min(255, Math.max(0, Math.round((v * 0.5 + 0.5) * 255)));
 }

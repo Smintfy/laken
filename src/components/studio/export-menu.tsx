@@ -19,7 +19,6 @@ export type ExportTarget = { name: string; w: number; h: number; animated: boole
 type ExportMenuProps = {
   target: ExportTarget | null;
   canExportAll: boolean;
-  /** While a file is made, the menu waits for it. */
   busy: boolean;
   onExport: (job: ExportJob) => void;
 };

@@ -12,7 +12,6 @@ export type StageScene = {
 
 export const GRID_MIN_ZOOM = 6;
 
-/** A theme's --checker-a, --checker-b, --ink and --hard-shadow, as the 2D canvas cannot read CSS variables. */
 export type StageInk = {
   checkerA: string;
   checkerB: string;
@@ -25,10 +24,8 @@ export const STAGE_INK = {
   dark: { checkerA: "#292929", checkerB: "#232323", ink: "#0c0c0c", hardShadow: "rgb(0 0 0 / 60%)" },
 } satisfies Record<"light" | "dark", StageInk>;
 
-/** Mid grey shows over dark pixels and light ones alike. */
 const GRID_MINOR = "rgb(128 128 128 / 0.28)";
 const GRID_MAJOR = "rgb(128 128 128 / 0.6)";
-/** How far the hard shadow under the art falls, right and down, in CSS pixels. */
 const SHADOW_OFFSET = 4;
 
 let checkerTile: { ink: StageInk; tile: OffscreenCanvas } | undefined;
@@ -73,7 +70,6 @@ function gridPath(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContex
   }
 }
 
-/** Grid lines kept only over painted pixels: the checkerboard already marks transparent ones. */
 function gridOverArt(canvas: HTMLCanvasElement, art: OffscreenCanvas, pic: Pic, z: number, ox: number, oy: number): OffscreenCanvas {
   if (gridLayer?.width !== canvas.width || gridLayer.height !== canvas.height) {
     gridLayer = new OffscreenCanvas(canvas.width, canvas.height);
@@ -94,7 +90,6 @@ function gridOverArt(canvas: HTMLCanvasElement, art: OffscreenCanvas, pic: Pic, 
   return gridLayer;
 }
 
-/** Paints the whole stage: the 1x image is scaled up whole, never pixel by pixel. */
 export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, ink }: StageScene) {
   const ctx = canvas.getContext("2d");
   if (!ctx) { return; }
@@ -102,14 +97,12 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, ink 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!pic || !geo) { return; }
 
-  // Whole numbers already: the geometry snaps zoom and origin to device pixels.
   const z = Math.round(geo.zoom * dpr);
   const ox = Math.round(geo.origin.x * dpr);
   const oy = Math.round(geo.origin.y * dpr);
   const w = pic.w * z;
   const h = pic.h * z;
 
-  // The shadow falls from the outline, which lies one pixel outside the art.
   const shadow = SHADOW_OFFSET * dpr;
   ctx.fillStyle = ink.hardShadow;
   ctx.fillRect(ox - dpr + shadow, oy - dpr + shadow, w + 2 * dpr, h + 2 * dpr);

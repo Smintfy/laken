@@ -9,7 +9,6 @@ const INFO_MS = 6000;
 
 export type ExportJob = { kind: "asset"; name: string; format: "png" | "gif"; scale: number } | { kind: "all" };
 
-/** `partial` is a zip that left out `skipped` assets with errors. */
 export type ExportState =
   | { status: "idle" }
   | { status: "exporting"; job: ExportJob }
@@ -39,7 +38,6 @@ function save(file: ExportFile) {
   download(new Blob([file.bytes.slice()], { type: file.mime }), file.filename);
 }
 
-/** Exports and downloads the file, and says how it went. */
 async function exported(studio: ArtStudio, job: ExportJob): Promise<ExportEvent> {
   try {
     if (job.kind === "asset") {
@@ -69,7 +67,6 @@ export const exportArtMachine = defineReducerMachine<ExportState, ExportEvent, {
         fail: (_state, { error }) => ({ status: "failed", error }),
         skip: (_state, { skipped }) => ({ status: "partial", skipped }),
       },
-      // Not cancelled when the open node closes: if the file is still made, it downloads, and only the notice is lost.
       effect: ({ job }, send, input) => {
         void exported(input().studio, job).then(send);
       },

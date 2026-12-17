@@ -63,13 +63,11 @@ function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
   );
 }
 
-/** `working`: Claude is still on this message, so its steps line says so. */
 export function ChatMessage({ message, working }: { message: StudioUIMessage; working: boolean }) {
   if (message.role === "user") {
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     const references = message.parts.flatMap((part) => (part.type === "data-reference" ? [part.data] : []));
     const [style] = message.parts.flatMap((part) => (part.type === "data-style" ? [part.data] : []));
-    // The art itself is for Claude; the user sees which nodes it came from.
     const component = message.parts.find((part) => part.type === "data-component")?.data.title;
     const arts = message.parts.flatMap((part) => (part.type === "data-art" ? [part.data.title] : []));
     return (
@@ -116,7 +114,6 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
 
   const { steps, stepCount, reply } = foldSteps(message.parts);
   const count = plural(stepCount, "step");
-  // With nothing folded away, text among the steps would otherwise go unshown.
   const answer = stepCount > 0 ? reply : message.parts;
 
   return (

@@ -80,7 +80,6 @@ test("anims report their frames; payload carries one loop", () => {
   const [blink] = assets(s.build);
   assert.deepEqual(blink.result.ok && [blink.result.frames, blink.result.loopMs], [2, 750]);
   assert.deepEqual(s.asset("blink", true)!.anim.map((f) => [f.ms, [...f.image]]), [[250, [0xff_00_4d_ff, 0]], [500, [0, 0xff_f1_e8_ff]]]);
-  // The image-only payload, used for thumbnails, leaves the frames out.
   assert.deepEqual([s.asset("blink", false)!.anim, [...s.asset("blink", false)!.image]], [[], [0xff_00_4d_ff, 0]]);
   assert.equal(s.ascii("blink"), "frame 0 (250ms)\n    01\n  0 8.\n\nframe 1 (500ms)\n    01\n  0 .7");
 });
@@ -102,9 +101,7 @@ test("ascii, preview and exports read the build", () => {
   const p = s.preview("a");
   assert.deepEqual([p.w, p.h, p.scale, p.frames, p.totalFrames], [2, 1, 16, 1, 1]);
   assert.deepEqual(pngSize(p.png), [32, 16]);
-  // Rulers add a margin on the left for the widest y number ("0" plus 2 on each side) and on top for a line of digits.
   assert.deepEqual(pngSize(s.preview("a", { rulers: true }).png), [10 + 32, 14 + 16]);
-  // An anim's preview lays its frames side by side with a 1px gap.
   assert.deepEqual([s.preview("spin").frames, ...pngSize(s.preview("spin").png)], [2, 48, 16]);
 
   const png = s.exportAsset("a", "png", 4);
@@ -147,12 +144,10 @@ test("previews stay a size a vision model accepts, however many frames or pixels
     `scene("lively", { w: 100, h: 50 }, stamp("tiny", 0, 0))`,
     `scene("huge", { w: 2001, h: 10 })`,
   ].join("\n"));
-  // 32 frames of 320px would be a 10,271px strip. Four fit in 1568px: frames 0, 8, 16, 24.
   const wide = s.preview("wide");
   assert.deepEqual([wide.frames, wide.totalFrames, wide.scale, ...pngSize(wide.png)], [4, 32, 1, 1283, 180]);
   const tiny = s.preview("tiny");
   assert.deepEqual([tiny.frames, tiny.totalFrames, tiny.scale, ...pngSize(tiny.png)], [8, 12, 16, 624, 64]);
-  // A scene that stamps an anim is animated too, so it shows as a strip of frames like an anim.
   const lively = s.preview("lively");
   assert.deepEqual([lively.frames, lively.totalFrames, ...pngSize(lively.png)], [8, 12, 807, 50]);
   assert.throws(() => s.preview("huge"), /'huge' is 2001x10, too large to show as one image \(the limit is 2000 pixels a side\)/);
@@ -164,7 +159,6 @@ test("ascii can print one frame or a region with the image's real coordinates", 
   assert.equal(s.ascii("b", 1), "frame 1 (125ms)\n    01\n  0 .8");
   assert.throws(() => s.ascii("b", 2), /'b' has frames 0 to 1, not 2/);
   assert.throws(() => s.ascii("nope", 1), /unknown asset 'nope'/);
-  // Row numbers from 1000 on are a character wider; the pixels must not shift with them.
   const tall = new Session(`use("pico8")\nsprite("tall", { w: 12, h: 1003 }, px(11, 999, "8"), px(11, 1001, "7"))`);
   assert.equal(tall.ascii("tall", undefined, [9, 999, 3, 3]), "region x 9..11, y 999..1001\n     1 \n    901\n999 ..8\n1000 ...\n1001 ..7");
 });
@@ -176,7 +170,6 @@ test("a preview can zoom into a region, even of an asset too large to show whole
     `anim("b", { w: 2, h: 1, frames: 2 }, (c) => c.px(c.frame, 0, "8"))`,
     `scene("huge", { w: 2001, h: 10 })`,
   ].join("\n"));
-  // The region is clipped to the asset, then zoomed past the 16x a whole asset stops at.
   const zoom = s.preview("a", { region: [9, 1, 5, 2] });
   assert.deepEqual([zoom.region, zoom.scale, ...pngSize(zoom.png)], [[9, 1, 3, 2], 32, 96, 64]);
   assert.deepEqual(pngSize(s.preview("a", { region: [9, 1, 3, 2], rulers: true }).png), [10 + 96, 14 + 64]);
@@ -184,7 +177,6 @@ test("a preview can zoom into a region, even of an asset too large to show whole
   const corner = s.preview("huge", { region: [1990, 0, 11, 10] });
   assert.deepEqual([corner.region, corner.scale, ...pngSize(corner.png)], [[1990, 0, 11, 10], 32, 352, 320]);
   assert.throws(() => s.preview("huge", { region: [0, 0, 2001, 1] }), /the region of 'huge' is 2001x1, too large/);
-  // An anim's region is cut from every frame of its strip.
   const strip = s.preview("b", { region: [1, 0, 1, 1] });
   assert.deepEqual([strip.frames, ...pngSize(strip.png)], [2, 96, 32]);
   const one = s.preview("b", { frame: 1 });

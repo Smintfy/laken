@@ -14,7 +14,6 @@ type CanvasStageProps = {
   grid: boolean;
   geo: Geometry | null;
   stage: StageSize | null;
-  /** The shown asset's name, over the art. */
   label: string | null;
   hover: Vec | null;
   onStageChange: (stage: StageSize) => void;

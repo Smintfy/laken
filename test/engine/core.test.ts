@@ -78,7 +78,6 @@ test("scatter: count, on-mask, clip, below", () => {
   for (const row of a.split("\n")) { eq(row.slice(5), "....."); }
   eq(art(PAL + String.raw`sprite("_d", "www\nwww\nwww"); sprite("t", { w: 6, h: 3 }, rect(0, 0, 3, 3, "r"), scatter("_d", 2, 1, 1, 1, 1, { on: "r", clip: true }))`, "t"),
     "rww...\nrww...\nrww...");
-  // below: a layer's brush can see the composite under it
   eq(art(PAL + 'sprite("_d", "w"); sprite("t", { w: 4, h: 1 }, rect(0, 0, 2, 1, "r"), layer("x", scatter("_d", 0, 0, 4, 1, 20, { on: "r", below: true })))', "t"), "ww..");
 });
 
@@ -123,5 +122,5 @@ test("trace records each top-level op, layer and post step", () => {
   assert.deepEqual(frames.map((f) => f.label), ['rect(0, 0, 3, 1, "r")', 'px(0, 0, "w")', 'px(2, 0, "w")', "outline k"]);
   assert.equal(frames[0].loc, "t.js:2:3");
   assert.equal(frames[1].loc, "t.js:3:14");
-  assert.equal(frames[3].w, 5); // outline frame shows the grown image
+  assert.equal(frames[3].w, 5);
 });

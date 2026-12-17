@@ -8,11 +8,6 @@ import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
 const user: StudioUIMessage = { id: "u1", role: "user", parts: [{ type: "text", text: "fix the eye" }] };
 
-/**
- * Claude's reply when its one step is this tool call, as the chat holds it. The Anthropic provider
- * streams a call's input before the call, and the chat then keeps a refused call under the tool's own
- * name; a call that arrives whole becomes a dynamic tool part.
- */
 async function replyCalling(toolName: string, input: unknown, streamed: boolean): Promise<StudioUIMessage> {
   const text = JSON.stringify(input);
   const model = new MockLanguageModelV4({
@@ -50,7 +45,6 @@ test("a call the SDK refused (input that breaks the schema, or a tool that does 
     for (const streamed of [true, false]) {
       const reply = await replyCalling(toolName, input, streamed);
       assert.equal(reply.parts.at(-1)?.type, streamed ? `tool-${toolName}` : "dynamic-tool");
-      // The chat sends the conversation back as JSON, which leaves out the fields the stream set to undefined.
       const body = JSON.stringify([user, reply]);
       const parsed = await parseStudioMessages(JSON.parse(body));
       const model = await convertToModelMessages(parsed, { tools: studioTools, ignoreIncompleteToolCalls: true });

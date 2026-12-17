@@ -10,7 +10,6 @@ import { NodeFrame } from "./node-frame";
 import { PortHandles } from "./port-handles";
 import { getBoard } from "./use-board";
 
-// React Flow ignores keys typed into an input or a textarea, Cmd+Backspace included: typing in the fields never deletes the node.
 export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, selected }: NodeProps<StyleFlowNode>) {
   const id = toNodeId(flowId);
   const { style } = data;
@@ -21,7 +20,6 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
       <NodeFrame
         kind="style"
         title={
-          // Reads as the node's title until hovered or focused.
           <input
             value={style.title}
             aria-label="Style name"

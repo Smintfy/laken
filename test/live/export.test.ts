@@ -14,14 +14,12 @@ const NO_FOLDER = "No export folder is set. Set LAKEN_EXPORT_DIR in .env.local t
 const go = () => new AbortController().signal;
 const unreachable: Link = async () => { throw new TypeError("fetch failed"); };
 
-/** A fresh export folder for one test, as its real path, removed after. */
 function folder(t: { after: (fn: () => void) => void }): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "laken-export-slots-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
-/** Each file under `root`, by its path there, with the first bytes of the file in hex. */
 function written(root: string): Array<[string, string]> {
   return readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -29,7 +27,6 @@ function written(root: string): Array<[string, string]> {
     .toSorted(([a], [b]) => a.localeCompare(b));
 }
 
-/** A host whose project has an office with a desk and a chair, and the slots `fills` name: slot, asset. */
 async function office(exportDir: string | undefined, fills: ReadonlyArray<[string, string]>, folder = "") {
   const opened = await world({ exportDir });
   const { store } = opened.room.board;

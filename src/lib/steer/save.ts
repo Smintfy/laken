@@ -1,7 +1,3 @@
-// Writes an export's files into the user's game folder, the one place the server writes for an
-// outside agent. The folder is the user's setting, never the agent's, and every path is checked
-// to stay inside it: the agent names only a folder within it, and the file paths come from the
-// tab over loopback. Server only.
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -18,7 +14,6 @@ export type Saved = { ok: true; written: Array<string> } | Problem;
 
 const RESTART = "Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.";
 
-/** Whether `path` is `root` or inside it. Both are real paths. */
 function inside(root: string, path: string): boolean {
   const rel = relative(root, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
@@ -44,7 +39,6 @@ export async function exportTarget(configured: string | undefined, dir: string |
   return { ok: true, target: { root, dir: parts } };
 }
 
-/** The real path of `names` inside `root`, made where missing one folder at a time. Null when a folder on the way leads out of `root`, before anything is made out there. */
 async function enter(root: string, names: ReadonlyArray<string>): Promise<string | null> {
   let at = root;
   for (const name of names) {
@@ -58,7 +52,6 @@ async function enter(root: string, names: ReadonlyArray<string>): Promise<string
   return at;
 }
 
-/** Writes `bytes` to `path` whole or not at all, so a game that reloads its files never reads half a PNG. */
 async function writeWhole(path: string, folder: string, name: string, bytes: Uint8Array): Promise<void> {
   const temp = join(folder, `.${name}.${randomUUID()}.tmp`);
   try {
@@ -70,7 +63,6 @@ async function writeWhole(path: string, folder: string, name: string, bytes: Uin
   }
 }
 
-/** The files written before a write failed, as a sentence to add. */
 const wrote = (written: ReadonlyArray<string>) => (written.length === 0 ? "" : ` Written before that: ${written.join(", ")}.`);
 
 /**

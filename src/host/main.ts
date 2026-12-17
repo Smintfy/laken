@@ -1,10 +1,3 @@
-// The host process: `node --experimental-import-text src/host/main.ts`, started by the Next server
-// (src/lib/host/link.ts) with a token in LAKEN_HOST_TOKEN. It takes the data folder, serves the host
-// on a free port of 127.0.0.1 and says so over IPC. It ends when the Next server goes.
-//
-// Environment: LAKEN_DATA_DIR (default ~/.laken), LAKEN_EXPORT_DIR, LAKEN_URL (the Next server's
-// address, for a second server to point at), and LAKEN_WATCH (folders that end the host once no run
-// works, for the link to start one that runs the new code).
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { homedir } from "node:os";
@@ -21,7 +14,6 @@ import { own } from "./owner.ts";
 import { fileProjects } from "./projects.ts";
 import { serve } from "./serve.ts";
 
-/** The exit code of a host that ended to run the code as it is now. */
 const RELOAD = 75;
 
 const tell = (message: HostMessage) => new Promise<void>((done) => {
@@ -46,7 +38,7 @@ async function readCatalog(): Promise<{ catalog: ModelCatalog; until: number }> 
   try {
     return { catalog: await fetchCatalog(), until: Date.now() + HOUR };
   } catch (error) {
-    // oxlint-disable-next-line no-console -- the composer falls back to Claude's efforts; the log keeps the cause
+    // oxlint-disable-next-line no-console
     console.error("[models]", error);
     return { catalog: STATIC_CATALOG, until: Date.now() + FEW_MINUTES };
   }
@@ -79,9 +71,8 @@ function end(code: number): void {
   })();
 }
 
-// One stray rejection must not end every run on the host. Logged, as the Next server logs it.
 process.on("unhandledRejection", (reason) => {
-  // oxlint-disable-next-line no-console -- the dev server's log is where a host bug shows
+  // oxlint-disable-next-line no-console
   console.error("[host] unhandled rejection", reason);
 });
 process.on("disconnect", () => end(0));
@@ -97,6 +88,6 @@ for (const folder of (process.env.LAKEN_WATCH ?? "").split(delimiter).filter(Boo
   }));
 }
 
-// oxlint-disable-next-line no-console -- the dev server's log says where the projects are
+// oxlint-disable-next-line no-console
 console.log(`[host] ${root} on 127.0.0.1:${served.port}`);
 await tell({ type: "ready", port: served.port });

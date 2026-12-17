@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { failure, PAL } from "./helpers.ts";
 import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 
-// White room 40x8 at cell 1 so values are easy to reason about.
 const room = (body: string, lighting = "lighting({ cell: 1 })") =>
   loadSource(PAL + `scene("s", { w: 40, h: 8, bg: "w" }, ${body}, ${lighting})`, "t.js");
 const red = (p: ReturnType<typeof loadSource>, x: number, y: number) => p.image("s").get(x, y) >>> 24;

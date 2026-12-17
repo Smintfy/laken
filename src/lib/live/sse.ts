@@ -1,11 +1,7 @@
-// Reading the host's event streams: the data of each event, and how long to wait before asking again.
-
-/** How long a tab waits before it asks again, after one, two, three or more failures in a row. */
 export const RETRY_MS = [50, 250, 1000, 3000];
 
 export const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** The events in an event stream's body, each as the text of its data. */
 export async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   const reader = body.getReader();

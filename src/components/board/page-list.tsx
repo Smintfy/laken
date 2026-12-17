@@ -14,11 +14,6 @@ import { cn } from "@/lib/utils";
 import { removePage } from "./page-menu";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
-/**
- * The pages of the project: a click opens one, a double click renames it, a right click opens its menu.
- * A page spins while Claude paints on it. It fills the panel the sidebar gives it, and scrolls inside
- * it. `shown` is false when that panel is shut to this heading.
- */
 export function PageList({ shown, onShownChange }: { shown: boolean; onShownChange: (shown: boolean) => void }) {
   const { store } = getBoard();
   const { doc, page: open } = useBoardSnapshot();
@@ -73,7 +68,6 @@ type PageRowProps = {
   page: Page;
   active: boolean;
   working: boolean;
-  /** The board's only page, which cannot be deleted. */
   only: boolean;
   renaming: boolean;
   onRenamingChange: (renaming: boolean) => void;
@@ -88,7 +82,6 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
   return (
     <ContextMenu
       onOpenChangeComplete={(open) => {
-        // Rename closes the menu into the field, which would otherwise lose focus to the closing menu.
         if (!open && renaming) { input.current?.focus(); }
       }}
     >
@@ -138,7 +131,6 @@ type PageTitleInputProps = {
   onDone: () => void;
 };
 
-/** The title of a page being renamed. Enter or leaving the field keeps it, Escape or an empty title keeps the old one. */
 function PageTitleInput({ ref, page, onDone }: PageTitleInputProps) {
   const { store } = getBoard();
   const [draft, setDraft] = useState(page.title);
@@ -156,7 +148,6 @@ function PageTitleInput({ ref, page, onDone }: PageTitleInputProps) {
   return (
     <Input
       ref={ref}
-      // The field shows only while renaming, which the user just asked for.
       autoFocus
       value={draft}
       aria-label="Page title"

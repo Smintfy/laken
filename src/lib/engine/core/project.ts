@@ -1,4 +1,3 @@
-// Project: the registry an art file fills in, plus the lazy, cached, cycle-checked resolver.
 import { buildAsset, frameAt, gcd } from "./build.ts";
 import type { BuildCtx, BuildOut } from "./build.ts";
 import { OPS } from "./canvas.ts";
@@ -11,11 +10,6 @@ import { Palette } from "./palette.ts";
 import { Trace } from "./trace.ts";
 import { globRe, rng } from "./util.ts";
 
-/**
- * Op signatures: name:type, "?" marks the first optional argument.
- * n number, c color, s string, t text (string|number), S colors ("abc" or array),
- * a point array, r region, o object, b boolean, I items (rest).
- */
 export const SIGNATURES: Record<string, string> = {
   px: "x:n y:n c:c",
   rect: "x:n y:n w:n h:n c:c",
@@ -53,7 +47,6 @@ export const SIGNATURES: Record<string, string> = {
   glow: "keys:S ?opts:o",
 };
 
-/** Allowed option keys of ops whose last argument is an options object. */
 const OP_OPTS: Record<string, Array<string>> = {
   lamp: ["r", "color", "power", "z"],
   bump: ["w", "depth", "on", "where"],
@@ -67,15 +60,12 @@ const ASSET_OPTS: Record<AssetKind, Array<string>> = {
   anim: ["w", "h", "base", "mx", "my", "swap", "flip", "rot", "outline", "outline8", "crop", "layers", "fps", "frames", "loop"],
 };
 const FRAME_OPTS = ["ms", "hold"];
-/** Longest loop a combined timeline may have (ms); longer ones are cut. */
 const MAX_LOOP = 60_000;
 const LAYER_OPTS = ["x", "y", "hidden", "shade", "light", "density", "solid", "wall", "unlit"];
 const SHEET_OPTS = ["cols", "pad"];
 const RETOUCH_OPTS = ["frames"];
-/** Most frames of an animated asset that is not an anim, as frames() lists them. */
 const MAX_FRAMES = 600;
 
-/** How many frames look shows of an animated asset: an anim's own, or one per time step of an asset that places anims. */
 function frameCount(tl: Timeline): number {
   return tl.durations ? tl.durations.length : Math.max(1, Math.min(MAX_FRAMES, Math.round(tl.loop / tl.step)));
 }
@@ -149,7 +139,6 @@ interface CallSite {
 const callSites = (_: Error, sites: unknown) => sites;
 /** What `callSites` makes of `new Error().stack` under V8. */
 const isCallSites = (stack: unknown): stack is Array<CallSite> => Array.isArray(stack);
-/** Frames callerLoc() looks at first: itself, the DSL function or op hook, and the art file's own. */
 const NEAR_FRAMES = 8;
 
 export class Project implements BuildCtx {
@@ -169,8 +158,6 @@ export class Project implements BuildCtx {
 
   readonly lightFields = new LightFields();
   private cache = new Map<string, BuildOut>();
-  /** Timelines gathered from animated assets placed by the builds in progress (innermost last). */
-  /** Timing of what each asset being built places: lcm of loops and gcd of steps; 0 until something animated is placed. */
   private collect: Array<Pick<Timeline, "loop" | "step">> = [];
   private building = new Set<string>();
   private cands = new Map<string, Array<string>>();
@@ -181,8 +168,6 @@ export class Project implements BuildCtx {
     this.tracing = !!opts.trace;
   }
 
-  // ---------------------------------------------------------------- locations
-
   addFile(file: string): void {
     if (!this.files.includes(file)) { this.files.push(file); }
   }
@@ -191,7 +176,6 @@ export class Project implements BuildCtx {
     return `${shortName(file)}:${line}:${line === "1" ? Math.max(1, Number(col) - this.shift) : col}`;
   }
 
-  /** The art-file position a line of a stack trace names, if it names one. */
   private locInLine(line: string): string | undefined {
     for (const f of this.files) {
       const i = line.indexOf(f + ":");
@@ -211,11 +195,9 @@ export class Project implements BuildCtx {
   }
 
   callerLoc(): string | undefined {
-    // The art file is almost always among the nearest frames, and a capture costs by the frame.
     return this.locInFrames(NEAR_FRAMES) ?? this.locInFrames(60);
   }
 
-  /** The innermost art-file position among the `depth` nearest stack frames. */
   private locInFrames(depth: number): string | undefined {
     // oxlint-disable-next-line typescript/unbound-method -- kept only to be put back as it was, never called here
     const limit = Error.stackTraceLimit, prepare = Error.prepareStackTrace;
@@ -235,8 +217,6 @@ export class Project implements BuildCtx {
     return undefined;
   }
 
-  // ---------------------------------------------------------------- DSL
-
   /** Functions visible to art files. */
   env(): Record<string, DslBinding> {
     const env: Record<string, DslBinding> = {};
@@ -245,7 +225,6 @@ export class Project implements BuildCtx {
       if (typeof name !== "string" || !name) { throw new ArtError(`${kind} needs a name string first`, loc); }
       const prev = this.assets.get(name) ?? this.groups.get(name);
       if (prev) { throw new ArtError(`'${name}' is already defined at ${prev.loc}`, loc); }
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- art-file options: checkKeys below rejects unknown keys; the values are used as given
       const opts = (isPlainObject(rest[0]) ? rest.shift() : {}) as AssetOpts;
       checkKeys(`${kind} '${name}'`, opts, ASSET_OPTS[kind], loc);
       const items = checkItems(`${kind} '${name}'`, rest, loc);
@@ -279,7 +258,6 @@ export class Project implements BuildCtx {
     env.layer = (name: unknown, ...rest: Array<unknown>): Layer => {
       const loc = this.callerLoc();
       if (typeof name !== "string") { throw new ArtError("layer needs a name string first", loc); }
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- art-file options: checkKeys below rejects unknown keys; the values are used as given
       const opts = (isPlainObject(rest[0]) ? rest.shift() : {}) as LayerOpts;
       checkKeys(`layer '${name}'`, opts, LAYER_OPTS, loc);
       return { __layer: true, name, opts, items: checkItems(`layer '${name}'`, rest, loc), loc };
@@ -341,8 +319,6 @@ export class Project implements BuildCtx {
     }
     return env;
   }
-
-  // ---------------------------------------------------------------- resolving
 
   candidates(name: string, depth = 0): Array<string> {
     const hit = this.cands.get(name);
@@ -417,7 +393,6 @@ export class Project implements BuildCtx {
     try {
       const retouching = edits && { edits, frame: this.frameIndex(name, seed, t) };
       const out = buildAsset(this, def, seed, this.tracing && seed === 0 && t === 0 ? new Trace() : undefined, t, retouching);
-      // Anims keep their own frame timing; other assets are as animated as what they place.
       if (!out.anim && acc.loop) { out.anim = { loop: acc.loop, step: acc.step }; }
       if (edits && t === 0) { checkFrames(name, edits, out.anim); }
       this.cache.set(key, out);
@@ -432,7 +407,6 @@ export class Project implements BuildCtx {
     }
   }
 
-  /** The frame look numbers the picture of `name` at time t: an anim's frame, or the time step of an asset that places anims. */
   private frameIndex(name: string, seed: number, t: number): number {
     const tl = t === 0 ? undefined : this.cache.get(seed === 0 ? name : `${name}@${seed}`)?.anim;
     if (!tl) { return 0; }
@@ -476,7 +450,6 @@ export class Project implements BuildCtx {
   }
 }
 
-/** Throws at a retouch() that names frames its asset does not have. */
 function checkFrames(name: string, edits: ReadonlyArray<RetouchDef>, tl: Timeline | undefined): void {
   for (const { frames, loc } of edits) {
     if (!frames) { continue; }

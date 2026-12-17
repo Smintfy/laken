@@ -1,6 +1,3 @@
-// One project the host holds open: its board, and the tabs that watch it. Every change to the
-// board, whoever made it, goes out once as a delta that every tab gets, and the last ones are kept
-// so a tab that lost its stream for a moment catches up without the whole board.
 import type { Board } from "../lib/board/board.ts";
 import { clipOf, decodeClip, decodeKept } from "../lib/board/clip.ts";
 import type { Clip } from "../lib/board/clip.ts";
@@ -14,14 +11,11 @@ import type { TurnShape } from "../lib/live/turn.ts";
 import { toWire } from "../lib/live/wire.ts";
 import type { BoardEvent, Command, FieldWrite, LiveEvent, Op, Presence, RunStates, TurnEvent } from "../lib/live/wire.ts";
 
-/** How many deltas, and how many bytes of them, a room keeps for a tab to catch up from. */
 const RING_EVENTS = 256;
 const RING_BYTES = 8 * 1024 * 1024;
 
-/** How often a turn that streams is sent at most. */
 const TURN_MS = 60;
 
-/** A stream to one tab, which takes events as the wire text. */
 export type Send = (text: string) => void;
 
 function runStates(runs: ReadonlyMap<NodeId, { state: RunState }>): RunStates {
@@ -34,7 +28,6 @@ function sameRuns(a: RunStates, b: RunStates): boolean {
   return now.length === was.size && now.every(([id, state]) => was.get(id) === JSON.stringify(state));
 }
 
-/** Waits until the store has read the board from storage. */
 export function loaded(board: Board): Promise<void> {
   const { store } = board;
   if (store.getSnapshot().ready) { return Promise.resolve(); }
@@ -47,10 +40,8 @@ export function loaded(board: Board): Promise<void> {
   });
 }
 
-/** How many copies the host keeps for a paste. */
 const KEPT_CLIPS = 16;
 
-/** Nodes copied in any project, as they were then, by clip id: the last few. */
 export class KeptClips {
   private readonly kept = new Map<string, Clip>();
 
@@ -67,19 +58,16 @@ export class KeptClips {
 export class Room {
   readonly board: Board;
   private rev = 0;
-  /** What the tabs have been sent, as of `rev`. */
   private sent: { doc: StoreSnapshot["doc"]; runs: RunStates; storage: StoreSnapshot["storage"] };
   private ring: Array<{ rev: number; text: string }> = [];
   private ringBytes = 0;
   private readonly streams = new Set<Send>();
   private scheduled = false;
   private readonly stops: Array<() => void>;
-  /** Where the tab that sent ops last looks: an outside agent starts there. */
   private looked: Presence | null = null;
 
   private readonly clips: KeptClips;
 
-  /** `board` must be loaded. `clips` are the copies every room shares. */
   constructor(board: Board, clips = new KeptClips()) {
     this.board = board;
     this.clips = clips;
@@ -88,15 +76,10 @@ export class Room {
     this.stops = [board.store.subscribe(() => this.schedule()), board.runs.subscribe(() => this.schedule())];
   }
 
-  /** The revision the tabs have been sent. */
   revision(): number {
     return this.rev;
   }
 
-  /**
-   * Starts sending to a tab: every delta after `since` when they are all kept, else the board whole.
-   * Returns how to stop.
-   */
   join(since: number | null, send: Send): () => void {
     this.publish();
     const first = this.ring[0]?.rev ?? this.rev + 1;
@@ -109,37 +92,31 @@ export class Room {
     return () => this.streams.delete(send);
   }
 
-  /** Takes note of where a tab looks, as it says with its ops, and keeps its page and view for a viewer who has not seen the board. */
   see(presence: Presence): void {
     this.looked = presence;
     this.board.store.keepPage(presence.page);
     if (presence.viewport !== null) { this.board.store.setViewport(presence.page, presence.viewport); }
   }
 
-  /** Where the tab that sent ops last looks, or null when none has. */
   presence(): Presence | null {
     return this.looked;
   }
 
-  /** Every tab follows `intent`, once it has the change that made it. */
   follow(intent: Intent): void {
     this.publish();
     this.tell({ type: "follow", intent });
   }
 
-  /** Sends `event` to every tab of the project, kept nowhere. */
   tell(event: LiveEvent): void {
     const text = toWire(event);
     for (const send of this.streams) { send(text); }
   }
 
-  /** Carries out a tab's ops in order. A command that fails says why and changes nothing; the ops after it still run. */
   apply(ops: ReadonlyArray<Op>, asker: Asker): Array<{ seq: number; ok: true; intent: Intent | null } | { seq: number; ok: false; error: string }> {
     const results = ops.map((op) => {
       try {
         const before = this.board.store.getSnapshot().doc;
         const intent = op.kind === "set" ? this.set(op.write, asker) : this.run(op, { ...asker, ...op.at });
-        // A command that changed nothing, such as an undo with nothing to take back, moves no view.
         return { seq: op.seq, ok: true as const, intent: this.board.store.getSnapshot().doc === before ? null : intent };
       } catch (error) {
         return { seq: op.seq, ok: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -149,10 +126,6 @@ export class Room {
     return results;
   }
 
-  /**
-   * Sends node `node`'s turn to a tab that shows it: whole at first, then each change from the first
-   * part that changed, at most every TURN_MS. A live run's chat is the turn while it works.
-   */
   watch(node: NodeId, send: Send): () => void {
     const { store, runs } = this.board;
     let shape: TurnShape = [];
@@ -174,7 +147,6 @@ export class Room {
       send(toWire({ type: "turn", reading, ...(sent?.patch ?? { keep: shape.length, part: 0, tail: [] }) } satisfies TurnEvent));
     };
     const changed = () => { timer ??= setTimeout(flush, TURN_MS); };
-    /** The turn and the chat last seen: only a change of either is worth comparing the turn for. */
     let seen: { turn: unknown; chat: Run["chat"] | null; stops: Array<() => void> } = { turn: null, chat: null, stops: [] };
     const look = () => {
       const art = store.getSnapshot().doc.nodes[node];
@@ -194,7 +166,6 @@ export class Room {
     };
   }
 
-  /** Stops following the board. Its runs and store are the caller's to end. */
   close(): void {
     for (const stop of this.stops) { stop(); }
     this.streams.clear();
@@ -211,7 +182,6 @@ export class Room {
       case "art.component": store.dispatch({ type: "art/component", id: write.node, component: write.value }, asker); break;
       case "page.title": store.dispatch({ type: "page/rename", id: write.page, title: write.value }, asker); break;
       case "art.source": {
-        // The studio is the one writer of art: it keeps the versions, and builds the preview.
         const lease = studios.acquire(write.node);
         lease.studio.edit(write.value);
         lease.release();
@@ -246,7 +216,6 @@ export class Room {
     }
   }
 
-  /** The nodes clipboard text `text` holds, or names: kept since the copy, else as they are on this board. */
   private clipIn(text: string): Clip {
     const kept = decodeKept(text);
     if (kept === null) {
@@ -266,7 +235,6 @@ export class Room {
     return { type: "snapshot", rev: this.rev, doc: lightDoc(doc), runs, storage, kept: { page, viewports } };
   }
 
-  /** Sends what changed since the last delta, once the change under way is done. */
   private schedule(): void {
     if (this.scheduled) { return; }
     this.scheduled = true;

@@ -8,10 +8,6 @@ import { errInfo } from "../../src/lib/engine/runtime/session.ts";
 
 type Fake = WorkerLike & { terminated: boolean; ran: Array<EngineMethod> };
 
-/**
- * Stands in for the Web Worker: the same dispatch as worker.ts, one call at a time, each taking
- * `ms`. A call whose method is in `hangOn` never answers, and neither does anything after it.
- */
 function fakeWorker({ hangOn = [] as Array<EngineMethod>, ms = 0 } = {}): Fake {
   const engine = new Engine();
   let queue = Promise.resolve();
@@ -39,7 +35,6 @@ function fakeWorker({ hangOn = [] as Array<EngineMethod>, ms = 0 } = {}): Fake {
   return worker;
 }
 
-/** A client whose n-th worker is built from the n-th options, and the workers it spawned. */
 function setup(options: Array<Parameters<typeof fakeWorker>[0]>, timeoutMs?: number) {
   const spawned: Array<Fake> = [];
   const client = new EngineClient(() => {
@@ -77,7 +72,6 @@ test("a build that never answers is stopped and reported; the next call gets a f
 test("the time limit is per call, not per wait in the queue", async () => {
   const { client, spawned } = setup([{ ms: 15 }], 40);
   await client.build(A);
-  // Six calls of 15ms each: the last waits 75ms for its turn, well past the 40ms limit.
   const answers = await Promise.all(Array.from({ length: 6 }, () => client.ascii(A, "a")));
   assert.deepEqual(answers, Array(6).fill("    0\n  0 8"));
   assert.equal(spawned.length, 1);

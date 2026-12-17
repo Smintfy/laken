@@ -11,7 +11,6 @@ type History = {
   future: ReadonlyArray<Pixels>;
 };
 
-/** While a stroke is drawn, `base` is the sprite as it was when the stroke started: undo goes back to it in one step. */
 export type DocState = (History & { status: "idle" }) | (History & { status: "stroking"; base: Pixels });
 
 export type DocAction =
@@ -30,7 +29,6 @@ function commit(state: History, previous: Pixels, pixels: Pixels): DocState {
   return { status: "idle", pixels, past: [...state.past, previous].slice(-HISTORY_LIMIT), future: [] };
 }
 
-/** Undo, redo and clear wait until a stroke ends. */
 export const spriteMachine = defineReducerMachine<DocState, DocAction>()({
   id: "sprite",
   discriminant: "status",

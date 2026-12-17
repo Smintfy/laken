@@ -11,10 +11,8 @@ import { Segmented, SegmentedItem } from "@/components/segmented";
 import { cn } from "@/lib/utils";
 import { useProjects } from "./use-board";
 
-/** Laken's MCP endpoint, as this page reaches the server. */
 export const mcpAddress = () => `${window.location.origin}/api/mcp`;
 
-/** Copies `text`; a failure says so in a toast. Resolves to whether it was copied. */
 export function copyText(text: string): Promise<boolean> {
   return navigator.clipboard.writeText(text).then(
     () => true,
@@ -27,9 +25,7 @@ export function copyText(text: string): Promise<boolean> {
 
 interface AgentSetup {
   name: string;
-  /** The terminal command that adds Laken at `url`. */
   command: (url: string) => string;
-  /** How the agent picks Laken up once it is added. */
   start: string;
 }
 
@@ -48,7 +44,6 @@ const AGENTS: ReadonlyArray<AgentSetup> = [
 
 const EXAMPLES = ["Read my Laken board and tell me what is on it.", "Use Laken to make a 16×16 slime sprite, then show it to me."];
 
-/** Step by step, how to add Laken's MCP server to an agent, with the connection shown live. */
 export function ConnectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [agent, setPicked] = useState(AGENTS[0]);
   const url = open ? mcpAddress() : "";
@@ -110,7 +105,6 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
   );
 }
 
-/** Text to copy, with a button that copies it and says so for a moment. */
 function Snippet({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -128,7 +122,6 @@ function Snippet({ text }: { text: string }) {
   );
 }
 
-/** Whether Laken has heard from agent `name` yet, as it happens. */
 function Heard({ name }: { name: string }) {
   const projects = useProjects();
   const heard = projects.status === "open" && (projects.agent?.agents.some((a) => a.name === name) ?? false);

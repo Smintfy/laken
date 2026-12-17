@@ -23,7 +23,6 @@ import { SPEEDS } from "./playback";
 import type { Speed } from "./playback";
 
 type TransportProps = {
-  /** The asset's animation; empty or a single frame for a still. */
   anim: AssetPayload["anim"];
   frame: number;
   playing: boolean;
@@ -51,7 +50,6 @@ function IconButton({ label, shortcut, disabled, onClick, children }: { label: s
   );
 }
 
-/** Animation playback for the selected asset, with the view's grid and zoom; a still asset gets only the view controls. */
 export function Transport({
   anim,
   frame,
@@ -147,10 +145,8 @@ export function Transport({
   );
 }
 
-/** Seconds with at most one decimal, and none when it is .0. */
 const seconds = (ms: number) => String(Math.round(ms / 100) / 10);
 
-/** The shown frame of the last, as `28/235`, at a width set by the digits so the scrubber holds still. Its tooltip has the timing. */
 function FrameCounter({ anim, frame }: { anim: AssetPayload["anim"]; frame: number }) {
   const last = anim.length - 1;
   const loop = anim.reduce((total, f) => total + f.ms, 0);
@@ -169,12 +165,9 @@ function FrameCounter({ anim, frame }: { anim: AssetPayload["anim"]; frame: numb
   );
 }
 
-/** How wide the strip of frame cells is, whatever the frame count. */
 const STRIP_WIDTH = 256;
-/** A cell narrower than this has no room for its number. */
 const LABEL_MIN_WIDTH = 16;
 
-/** Cell widths in whole pixels that fill the strip between 1px ink lines, or null when the lines would leave a cell under 2px. */
 function cellWidths(frames: number): Array<number> | null {
   const room = STRIP_WIDTH - (frames + 1);
   if (room < frames * 2) { return null; }
@@ -183,7 +176,6 @@ function cellWidths(frames: number): Array<number> | null {
   return Array.from({ length: frames }, (_, i) => base + (i < extra ? 1 : 0));
 }
 
-/** The frames as a strip of cells, the shown one filled. One slider for assistive tech: click or drag across it to seek, arrows to step. */
 function FrameCells({ frames, frame, onSeek }: { frames: number; frame: number; onSeek: (frame: number) => void }) {
   const widths = cellWidths(frames);
   const last = frames - 1;

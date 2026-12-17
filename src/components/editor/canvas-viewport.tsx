@@ -75,7 +75,6 @@ export function CanvasViewport({
       const { width, height } = element.getBoundingClientRect();
       onViewChange({ type: "resize", size: { width, height } });
     };
-    // Measure before first paint so the sprite never flashes in at the wrong spot.
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -274,8 +273,6 @@ function SpriteCanvas({ pixels }: { pixels: Pixels }) {
   );
 }
 
-// Each layer starts 1px in and shifts its lines back by 1px, which clips the line on the
-// sprite's outer edge so only the 31 interior lines show inside the frame outline.
 function PixelGrid({ zoom }: { zoom: number }) {
   const columns: CSSProperties = {
     backgroundImage: `linear-gradient(to right, ${GRID_LINE} 1px, transparent 1px)`,

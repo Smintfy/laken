@@ -44,7 +44,6 @@ export default defineConfig({
     {
       files: ["src/components/ui/**"],
       rules: {
-        // shadcn generates these files; they stay stock so later `shadcn add` output matches.
         "import/consistent-type-specifier-style": "off",
         "import/no-namespace": "off",
         "landmines/no-silent-catch": "off",
@@ -53,7 +52,6 @@ export default defineConfig({
       },
     },
     {
-      // A tab is a live view of the host's board: it never runs a board, a model or the host itself.
       files: ["src/components/**", "src/lib/live/**", "src/app/*.tsx", "src/app/editor/**"],
       rules: {
         "no-restricted-imports": ["error", {
@@ -74,7 +72,6 @@ export default defineConfig({
     {
       files: ["test/**/*.test.ts"],
       rules: {
-        // A host started again is what these tests check: reading the folder back, an interrupted run, a new epoch.
         "landmines/no-cold-start-in-test": ["error", { allow: { "test/host/process.test.ts": 3 } }],
         "typescript/no-floating-promises": [
           "error",

@@ -23,7 +23,6 @@ async function folder(): Promise<string> {
 
 const read = (loaded: StoredBoard | null): BoardState => (loaded ? boardState(loaded) : { doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID });
 
-/** What is left in `dir` that a save in progress makes: its journal and files beside their place. */
 async function leftovers(dir: string): Promise<Array<string>> {
   const all = await readdir(dir, { recursive: true });
   return all.filter((name) => name.endsWith(".tmp") || name.endsWith("journal.json"));
@@ -67,7 +66,6 @@ const later: BoardDoc = [
 const old: BoardState = { doc: before, viewports: { [FIRST_PAGE_ID]: { x: 1, y: 2, zoom: 1 } }, page: FIRST_PAGE_ID };
 const fresh: BoardState = { doc: later, viewports: { [FIRST_PAGE_ID]: { x: 9, y: 9, zoom: 2 } }, page: FIRST_PAGE_ID };
 
-/** A folder holding the old board, and the save that would make it the new one. */
 async function saving() {
   const dir = await folder();
   const storage = fileBoardStorage(dir);

@@ -20,11 +20,6 @@ const SLIME = [
 
 const rgb = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 
-/**
- * A screenshot of `art`: each art pixel `scale` image pixels wide, with `pad` art pixels of
- * `backdrop` around it, the top-left `cut` image pixels cut off, and edges blurred over
- * `blur` pixels either way. "." in the art is the backdrop; a null backdrop is transparency.
- */
 function screenshot(art: Array<string>, { scale, pad = 0, backdrop = GRAY, cut = 0, blur = 0 }: { scale: number; pad?: number; backdrop?: string | null; cut?: number; blur?: number }): Pixels {
   const cols = art[0].length + pad * 2, rows = art.length + pad * 2;
   const w = Math.round(cols * scale) - cut, h = Math.round(rows * scale) - cut;
@@ -54,7 +49,6 @@ function screenshot(art: Array<string>, { scale, pad = 0, backdrop = GRAY, cut =
   return { w, h, data };
 }
 
-/** A trace as rows of the keys of `INK`, "." where it is transparent and "?" for any other color. */
 function keys(traced: Traced, names: Record<string, string> = INK): Array<string> {
   const key = new Map(Object.entries(names).map(([k, color]) => [color, k]));
   return Array.from({ length: traced.h }, (_, y) =>

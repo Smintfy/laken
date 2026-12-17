@@ -11,7 +11,6 @@ export type ZoomDirection = 1 | -1;
 export type Vec = { x: number; y: number };
 export type Size = { width: number; height: number };
 
-/** `pan` is the sprite's top-left corner in viewport coordinates. */
 export type View = { size: Size; zoom: Zoom; pan: Vec };
 
 export type ViewAction =
@@ -24,7 +23,6 @@ export function canZoom(zoom: Zoom, direction: ZoomDirection): boolean {
   return zoom !== (direction === 1 ? MAX_ZOOM : MIN_ZOOM);
 }
 
-/** Rounded so the sprite, hover cell, and dots land on whole CSS pixels. */
 export function spriteOrigin(view: View): Vec {
   return { x: Math.round(view.pan.x), y: Math.round(view.pan.y) };
 }
@@ -70,8 +68,6 @@ function zoomAbout(view: View, direction: ZoomDirection, anchor: Vec): View {
 function resize(view: View | null, size: Size): View {
   if (view === null) { return fitView(size); }
   if (size.width === view.size.width && size.height === view.size.height) { return view; }
-  // Keep the point at the viewport's center fixed, so a centered sprite stays centered
-  // when a panel opens or closes.
   return {
     ...view,
     size,

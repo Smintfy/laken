@@ -11,12 +11,10 @@ type CodeViewProps = {
   source: string;
   build: BuildState | null;
   building: boolean;
-  /** How much of the bottom the composer floating there covers: the view ends above it. */
   covered: number;
 };
 
 const LINE_HEIGHT = 20;
-/** Room over the first line. */
 const TOP = 12;
 const INDENT = "  ";
 
@@ -52,7 +50,6 @@ export function CodeView({ studio, source, build, building, covered }: CodeViewP
           style={{ lineHeight: `${LINE_HEIGHT}px`, paddingTop: TOP }}
         >
           {lineNumbers(source)}
-          {/* Room for the textarea's horizontal scrollbar, so both scroll the same height. */}
           <div className="h-12" />
         </div>
         <textarea

@@ -6,7 +6,6 @@ import type { ReferenceImage } from "@/lib/agent/tools";
 
 export const FULL = `A prompt can carry up to ${MAX_ATTACHMENTS} images.`;
 
-/** While images are prepared, `overflow` says some were left out because the prompt had no room for them. */
 export type AttachState =
   | { status: "idle" }
   | { status: "attaching"; files: ReadonlyArray<File>; overflow: boolean }
@@ -18,7 +17,6 @@ export type AttachEvent =
   | { type: "prepared"; error: string | null }
   | { type: "dismiss" };
 
-/** The message the composer shows above the prompt, if any. */
 export function attachError(state: AttachState): string | null {
   if (state.status === "failed") { return state.error; }
   return state.status === "attaching" && state.overflow ? FULL : null;
@@ -50,7 +48,6 @@ export const attachImagesMachine = defineReducerMachine<AttachState, AttachEvent
       effect: ({ files }, send, draft) => {
         void Promise.allSettled(files.map((file) => prepareReference(file, file.name))).then((results) => {
           const failed = results.find((result) => result.status === "rejected");
-          // Not dropped when the composer unmounts first, such as when a node opens: the draft outlives it.
           draft().add(results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])));
           send({ type: "prepared", error: failed ? (failed.reason instanceof Error ? failed.reason.message : String(failed.reason)) : null });
         });

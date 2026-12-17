@@ -62,7 +62,6 @@ function removeProject(id: ProjectId) {
   });
 }
 
-/** Downloads the open project as a file, with what this tab changed a moment ago. */
 function exportProject() {
   const { title } = getBoard().store.getSnapshot().doc;
   getProjects().file().then(
@@ -75,7 +74,6 @@ function exportProject() {
   );
 }
 
-/** Makes the project in `file` a new project and opens it, or says why it could not. A file refused writes nothing. */
 async function importProject(file: File) {
   const refused = (description: string) => toast.error(`Could not import ${file.name}`, { description });
   try {
@@ -85,7 +83,6 @@ async function importProject(file: File) {
   }
 }
 
-/** Asks for a project file to import. The input is no element of the menu's, so the import goes on whatever the page shows by the time a file is picked. */
 function pickProjectFile() {
   const input = document.createElement("input");
   input.type = "file";
@@ -97,11 +94,9 @@ function pickProjectFile() {
   input.click();
 }
 
-/** The open project's title, renamed in place, and beside it the menu of every project. The title reads as text until hovered or focused. */
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
   const input = useRef<HTMLInputElement>(null);
-  // Rename closes the menu into the title, so the menu sends focus nowhere when it is gone.
   const renaming = useRef(false);
   const [deleting, setDeleting] = useState(false);
   const { theme, setTheme } = useTheme();

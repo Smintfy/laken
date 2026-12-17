@@ -66,7 +66,6 @@ export class Img {
     return (this.norm ??= new Int8Array(this.w * this.h * 3));
   }
 
-  /** Copy pixel i's normal from src pixel j, transforming its x/y (flip: sx/sy = -1, swap = rotate). */
   private static moveNorm(src: Int8Array, j: number, dst: Int8Array, i: number, sx = 1, sy = 1, rot = 0): void {
     let nx = src[j * 3], ny = src[j * 3 + 1];
     if (rot === 90) { [nx, ny] = [-ny, nx]; }
@@ -76,7 +75,6 @@ export class Img {
     dst[i * 3 + 2] = src[j * 3 + 2];
   }
 
-  /** Copy lamps into `o` through a position transform (dropping ones it maps outside). */
   private moveLamps(o: Img, f: (x: number, y: number) => [number, number]): Img {
     if (!this.lamps?.length) { return o; }
     o.lamps = [];
@@ -101,8 +99,6 @@ export class Img {
     dy = Math.floor(dy);
     const s = src.data, d = this.data, sn = src.norm, sw = src.w, w = this.w;
     if (Number.isNaN(dx) || Number.isNaN(dy)) {
-      // No pixel lands anywhere. A source with normals still gives this image a normal channel,
-      // if one of its opaque pixels is inside along the axis that does have a position.
       if (!sn || this.norm) { return; }
       for (let y = 0; y < src.h; y++) {
         if (dy + y < 0 || dy + y >= this.h) { continue; }
@@ -133,7 +129,6 @@ export class Img {
         const c = s[j];
         if (c === TRANSPARENT) { continue; }
         d[i] = c;
-        // Normals come along; flat art drawn over a bumped surface clears it.
         if (sn) {
           dn ??= this.normals();
           dn[i * 3] = sn[j * 3];
@@ -265,7 +260,6 @@ export class Img {
     return o;
   }
 
-  /** Replace colors through a map. */
   remap(map: Map<Color, Color>): Img {
     const o = this.copy();
     for (let i = 0; i < o.data.length; i++) {
@@ -286,7 +280,6 @@ export class Img {
     return o;
   }
 
-  /** FNV-1a over size + pixels, for change detection. */
   hash(): string {
     let h = 0x81_1c_9d_c5 ^ this.w ^ (this.h << 16);
     for (let i = 0; i < this.data.length; i++) {

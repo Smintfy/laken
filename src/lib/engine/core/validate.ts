@@ -1,6 +1,3 @@
-// Checks on built art that need no model: sizes that should match, colors outside a palette,
-// figures that leave their ground line, loops that jump or show a pose twice, and the top of a
-// figure moving apart from the rest of it. Each finding names frames and pixels to look at.
 import { TRANSPARENT, toHex } from "./color.ts";
 import type { Color } from "./color.ts";
 import type { Img } from "./image.ts";
@@ -35,13 +32,9 @@ export interface Allowed {
   what: string;
 }
 
-/** Most colors outside the palette listed for one part, most used first. */
 const MOST_STRAY_COLORS = 8;
-/** Most frames one finding lists. */
 const MOST_FRAMES = 16;
-/** How much of the time a ground shadow shows on its spots, at least. */
 const GROUND_SHOWN = 0.6;
-/** How far the top of a figure is searched for between two frames, in pixels each way. */
 const REACH = 4;
 
 const DIRECTION = /_(n|ne|e|se|s|sw|w|nw|north|south|east|west|up|down|left|right|front|back|side)$/;
@@ -73,7 +66,6 @@ export function validate(parts: ReadonlyArray<Part>, checks: ReadonlySet<Check>,
   return findings;
 }
 
-/** Directions of one family drawn at different sizes. */
 function sizes(family: string, members: ReadonlyArray<number>, parts: ReadonlyArray<Part>): Array<Finding> {
   const bySize = Map.groupBy(members, (i) => `${parts[i].pictures.images[0].w}x${parts[i].pictures.images[0].h}`);
   if (bySize.size < 2) { return []; }
@@ -81,7 +73,6 @@ function sizes(family: string, members: ReadonlyArray<number>, parts: ReadonlyAr
   return [{ check: "size", parts: [...members], message: `The ${family} directions are not one size: ${groups.join("; ")}.` }];
 }
 
-/** Colors `part` uses that `allowed` lacks, and pixels that are partly transparent, each with the first pixel that has it. */
 function strayColors(part: Part, i: number, allowed: Allowed): Array<Finding> {
   const counts = [...colorCounts(part.pictures.images)];
   const stray = counts.filter(([c]) => (c & 255) === 255 && !allowed.colors.has(c)).toSorted((a, b) => b[1] - a[1]);
@@ -103,7 +94,6 @@ function firstPixel(images: ReadonlyArray<Img>, match: (c: Color) => boolean): {
   return undefined;
 }
 
-/** An animated figure as the baseline and jump checks see it: each frame without its ground shadow, and the box around what is left. */
 interface Figure {
   frames: Array<Img>;
   boxes: Array<Box>;
@@ -170,14 +160,12 @@ function box(img: Img, keep: (x: number, y: number) => boolean): Box {
 
 const bottomOf = (b: Box) => (b ? b[1] + b[3] - 1 : null);
 
-/** The row most frames stand on, the earliest such row when frames split evenly. */
 function groundRow(boxes: ReadonlyArray<Box>): number | null {
   const rows = boxes.flatMap((b) => { const r = bottomOf(b); return r === null ? [] : [r]; });
   const counts = Map.groupBy(rows, (r) => r);
   return [...counts].toSorted((a, b) => b[1].length - a[1].length || a[0] - b[0])[0]?.[0] ?? null;
 }
 
-/** Frames whose lowest pixel is off the row the other frames stand on. */
 function baseline({ frames, boxes }: Figure, i: number): Array<Finding> {
   const ground = groundRow(boxes);
   if (ground === null) { return []; }
@@ -191,7 +179,6 @@ function baseline({ frames, boxes }: Figure, i: number): Array<Finding> {
 
 const lowestX = (img: Img, row: number) => Math.max(0, img.data.subarray(row * img.w, (row + 1) * img.w).findIndex((c) => c !== TRANSPARENT));
 
-/** Directions of one family that stand on different rows. */
 function baselines(family: string, members: ReadonlyArray<number>, parts: ReadonlyArray<Part>, figures: ReadonlyArray<Figure | null>): Array<Finding> {
   const rows = members.flatMap((i) => { const fig = figures[i]; const row = fig ? groundRow(fig.boxes) : null; return row === null ? [] : [[i, row] as const]; });
   const byRow = Map.groupBy(rows, ([, row]) => row);
@@ -200,7 +187,6 @@ function baselines(family: string, members: ReadonlyArray<number>, parts: Readon
   return [{ check: "baseline", parts: rows.map(([i]) => i), message: `The ${family} directions stand on different rows: ${groups.join("; ")}.` }];
 }
 
-/** A loop whose last frame jumps back to the first, or shows frame 0's pose just before frame 0 does. */
 function loop(part: Part, i: number): Array<Finding> {
   const { images } = part.pictures;
   const n = images.length;
@@ -215,17 +201,12 @@ function loop(part: Part, i: number): Array<Finding> {
       message: `From the last frame back to frame 0, ${plural(back.count, "pixel")} change, more than twice the most between any other two frames (${most}).`,
     });
   }
-  // Frames that repeat the one before them inside the loop are left alone: that is how a pose is timed.
   if (part.kind === "anim" && back.count === 0) {
     found.push({ check: "loop", parts: [i], frames: [n - 1, 0], message: `The last frame is the same as frame 0, so the loop shows that pose twice in a row.` });
   }
   return found;
 }
 
-/**
- * Frames where the top of the figure (its head, for a character) moves more than a pixel apart
- * from the rows under it (the body): each part's move is the shift that best lays it on the next frame.
- */
 function jumps({ frames, boxes }: Figure, i: number): Array<Finding> {
   const found: Array<Finding> = [];
   const n = frames.length;
@@ -235,7 +216,6 @@ function jumps({ frames, boxes }: Figure, i: number): Array<Finding> {
     const top = Math.max(3, Math.round(fig[3] * 0.3));
     const split = fig[1] + top;
     const head = shift(frames[f], frames[next], (_, y) => y < split);
-    // The rows just under the top hold their shape better than legs, which change pose each step.
     const rest = shift(frames[f], frames[next], (_, y) => y >= split && y < split + top);
     if (!head || !rest) { continue; }
     const dx = head[0] - rest[0], dy = head[1] - rest[1];
@@ -250,11 +230,6 @@ function jumps({ frames, boxes }: Figure, i: number): Array<Finding> {
 
 const moveText = ([dx, dy]: [number, number]) => (dx === 0 && dy === 0 ? "not at all" : [dx === 0 ? "" : `${Math.abs(dx)} ${dx < 0 ? "left" : "right"}`, dy === 0 ? "" : `${Math.abs(dy)} ${dy < 0 ? "up" : "down"}`].filter(Boolean).join(" and "));
 
-/**
- * The move, up to REACH pixels each way, that lays the pixels of `from` that `keep` takes onto
- * `to` with the fewest misses; the shortest move among equals. Null when no move lays at least
- * half of them, as when a head turns.
- */
 function shift(from: Img, to: Img, keep: (x: number, y: number) => boolean): [number, number] | null {
   const pixels: Array<[number, number, Color]> = [];
   for (let y = 0; y < from.h; y++) {

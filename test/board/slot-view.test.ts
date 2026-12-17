@@ -12,9 +12,7 @@ const fill = (name: string, node: string, asset = name): BoardAction => ({ type:
 const office = (...actions: Array<BoardAction>): BoardDoc =>
   actions.reduce(reduce, board([art("office", { title: "Office v2" })], [art("lamp", { title: "A lamp" })]));
 const notPainting = () => false;
-/** Each slot's name and fill. */
 const fills = (doc: BoardDoc, painting: (id: string) => boolean) => doc.slots.map((slot) => [slot.name, slotFill(doc, slot, painting)]);
-/** The question before node lamp's assets of the names go into the slots of those names. */
 const ask = (doc: BoardDoc, names: Array<string>) => replaceQuestion(doc, names.map((name) => ({ name: toSlotName(name), node: id("lamp"), asset: name })));
 
 test("a typed slot name is trimmed, and refused in words when it is no file name or another slot has it in any case", () => {

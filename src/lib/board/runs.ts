@@ -1,8 +1,3 @@
-// Claude at work on the board: one chat per node a prompt made. Each of the prompt's nodes starts as
-// a copy of the art node it was sent from, a new piece when that is a component, or empty with the
-// style it was sent from; Claude's tools act on its studio, and the turn is written into the node
-// after every step, so the document always holds the conversation so far. How the run ends is
-// written into the node too.
 import { Chat } from "@ai-sdk/react";
 import { lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
@@ -21,45 +16,32 @@ import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
 
-/** `since` is when Claude started, in epoch milliseconds. */
 export type RunState = { status: "working"; since: number } | { status: "failed"; error: string };
 
-/**
- * What the user sends: text and reference images, either of which may be empty but not both, and
- * the other nodes of the board it brings in. It goes to `model`, Claude when it is not given, which
- * thinks at `effort`, or at its own default when it is not given. `variations` is how many nodes the
- * prompt makes, each its own run on the same model; one when it is not given. `page` is where a new
- * piece goes, the asker's page when it is not given; the nodes made from a node go on its page.
- */
 export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations; page?: PageId };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
   state: RunState;
-  /** Where this node's turn starts in `chat.messages`. The messages before it are the thread it builds on; the chat only appends, so the rest is the turn. */
   turnStart: number;
 };
 
 interface Entry {
   run: Run;
-  /** Turns false when the run is stopped or its node is removed: tool calls still queued can then no longer touch the node. */
   live: boolean;
   lease: StudioLease;
   error?: string;
 }
 
-/** The route answers configuration problems with `{ error }` JSON; everything else is plain text. */
 export function chatErrorText(error: Error): string {
   try {
     const body: unknown = JSON.parse(error.message);
     if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") { return body.error; }
   } catch {
-    // Not JSON: the message is already readable.
   }
   return error.message;
 }
 
-/** A node's art file as a prompt carries it, its title cut to fit. None for an empty file: there is nothing in it to read. */
 const artFile = ({ data }: ArtNode): Array<AttachedArt> => (data.source === "" ? [] : [{ title: data.title.slice(0, MAX_ATTACHED_TITLE), source: data.source }]);
 
 export class Runs {
@@ -86,13 +68,6 @@ export class Runs {
 
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
-  /**
-   * Send a prompt from `from`: an art node to build on, a component to make a new piece from, a
-   * style to draw new pieces in, or nothing for a new piece. The art and the style of the nodes it
-   * brings in go with it. Gives the nodes it makes, named by `ids` when the asker gives them, so
-   * asking twice with them is refused, not done twice. A node Claude is still working on cannot be
-   * prompted from: its turn is not written yet.
-   */
   prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1, page: given }: Prompt, asker: Asker, ids: ReadonlyArray<NodeId> = Array.from({ length: variations }, newNodeId)): Committed<Array<NodeId>> {
     if (ids.length !== variations) { throw new Error(`${ids.length} ids were given for ${variations} variations`); }
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
@@ -100,18 +75,15 @@ export class Runs {
     const page = addingTo(doc, promptPage({ doc, page: asker.page }, from, given));
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
-    // A new piece from a component starts from its art, which goes with the prompt, and none of its conversation.
     const component = art?.data.component ? art : undefined;
     const base = component ? undefined : art;
     const history = base ? thread(doc, base.id) : [];
     const unseen = base?.data.unseen ?? false;
     const brought = promptAttachments(doc, from, attached, page);
-    // The attach rules let at most one style into a prompt, counting the one it is sent from.
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
     const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), ids, attached, asker, page);
-    // The style, then the component's art, then the art brought in, then images, then the text: Claude reads a prompt best that way.
     const parts = [
       ...(style ? [{ type: "data-style" as const, data: style }] : []),
       ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
@@ -131,7 +103,6 @@ export class Runs {
     return made;
   }
 
-  /** Claude's run on `id`: a chat from the thread the node builds on, started with the message the user sent. */
   private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">): void {
     const lease = this.studios.acquire(id);
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
@@ -176,12 +147,10 @@ export class Runs {
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
-    // The chat holds the prompt now. Written at once, so a page closed before Claude's first step does not lose it, and reads as cut off.
     this.writeTurn(entry, id, chat.messages);
     this.record(id, { outcome: "running", started });
   }
 
-  /** Stop Claude. The node keeps what the turn did so far. A run that failed stays failed. */
   stop(id: NodeId): void {
     const entry = this.runs.get(id);
     if (!entry) { return; }
@@ -193,7 +162,6 @@ export class Runs {
     void entry.run.chat.stop();
   }
 
-  /** Drop a run that failed. The node keeps its turn. */
   dismiss(id: NodeId): void {
     const entry = this.runs.get(id);
     if (entry?.run.state.status === "failed") { this.end(id, entry); }
@@ -203,7 +171,6 @@ export class Runs {
     this.store.dispatch({ type: "art/patch", id, patch: { turn: messages.slice(entry.run.turnStart) } });
   }
 
-  /** Art, so board undo never takes it back. */
   private record(id: NodeId, lastRun: RunRecord): void {
     this.store.dispatch({ type: "art/patch", id, patch: { lastRun } });
   }
@@ -222,7 +189,6 @@ export class Runs {
     this.publish();
   }
 
-  /** A run whose node was removed has nothing left to work on. */
   private dropOrphans(): void {
     const { doc } = this.store.getSnapshot();
     for (const [id, entry] of this.runs) {

@@ -1,6 +1,3 @@
-// The engine draws every source in the corpus exactly as recorded: same pixels, normals, lamps,
-// painting steps, previews, exports and error messages. A deliberate change to what the engine
-// draws is recorded with `UPDATE_GOLDEN=1 pnpm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +26,6 @@ function entry(d: Digest): string {
   return fields.map(([k, v]) => `\n  ${JSON.stringify(k)}: ${v}`).join(",");
 }
 
-/** One line per asset and per file, so a change to one of them is a one-line diff. */
 function serialize(all: Record<string, Digest>): string {
   return `{${Object.entries(all).map(([name, d]) => `\n ${JSON.stringify(name)}: {${entry(d)}\n }`).join(",")}\n}\n`;
 }

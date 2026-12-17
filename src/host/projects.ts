@@ -1,6 +1,3 @@
-// The projects the host keeps: a folder each under the data folder, and the one open last, which
-// the agent and a new tab open. A project made from a browser's storage keeps its id, and is
-// never made twice. A removed project moves whole into the trash.
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -14,21 +11,11 @@ import type { Adopted } from "../lib/live/wire.ts";
 import { fileBoardStorage, finish, isCode, isStem, readJson, replaceDurable, stage, stem, syncFolder } from "./disk.ts";
 
 export interface ProjectFolders {
-  /** Every project in list order, at least one: when there is none, the first is made. */
   open(): Promise<Array<ProjectEntry>>;
-  /** A new project `id` holding `board`, all or nothing. */
   create(id: ProjectId, board: StoredBoard): Promise<void>;
-  /**
-   * The project a browser kept as `id`, read from its project file, under the same id and its own
-   * title, numbered when a project has it. A project with that id, or one made from it before and
-   * removed since, is not made again.
-   */
   adopt(id: ProjectId, file: string): Promise<Adopted>;
-  /** Moves the project into the trash. A project already gone is left as it is. */
   remove(id: ProjectId): Promise<void>;
-  /** The board of project `id`. Once the project is removed, a write to it is refused and writes nothing. */
   board(id: ProjectId): BoardStorage;
-  /** The project open last, as kept; it may name one that is gone. */
   current(): Promise<ProjectId | null>;
   setCurrent(id: ProjectId): Promise<void>;
 }
@@ -46,7 +33,6 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** The projects under data folder `root`. Changes to the list happen one at a time. */
 export function fileProjects(root: string): ProjectFolders {
   const projects = join(root, "projects");
   const trash = join(root, "trash");
@@ -78,7 +64,6 @@ export function fileProjects(root: string): ProjectFolders {
     const target = folder(id);
     if (await exists(target)) { throw new Error(`project ${id} exists already`); }
     await mkdir(projects, { recursive: true });
-    // Made whole beside its place, then renamed in: a crash leaves a folder `open` deletes.
     const beside = join(projects, `.${id}.${crypto.randomUUID()}.tmp`);
     await mkdir(beside);
     const journal = await stage(beside, writesFor(board));
@@ -111,7 +96,6 @@ export function fileProjects(root: string): ProjectFolders {
       if (!read.ok) { return { kind: "refused", error: read.error }; }
       const title = freeTitle(read.board.title.trim() || DEFAULT_BOARD_TITLE, (await list()).map((p) => p.title));
       await create(id, { ...read.board, title });
-      // After the project: a crash between the two leaves it made, which answers "already" just the same.
       await replaceDurable(adopted, JSON.stringify([...ids, id]), root);
       return { kind: "adopted", title };
     }),

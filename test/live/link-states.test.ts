@@ -1,5 +1,3 @@
-// What a tab shows when it cannot work with the host: why the projects have not loaded yet, and a
-// page that finds the host on a newer wire, which stops sending, and a batch that meets a restarted host.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoard } from "../../src/lib/board/board.ts";

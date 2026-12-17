@@ -1,12 +1,8 @@
-// Reference images as Claude is shown them, made in the browser from a file the user attaches,
-// and the base64 both sides use. The host makes the images fetch_image fetches (server-images.ts).
 import { MAX_REFERENCE_BYTES, MAX_REFERENCE_EDGE, MAX_REFERENCE_SOURCE } from "./config.ts";
 import type { ReferenceImage } from "./tools.ts";
 
-/** An image with a long edge up to this is taken for pixel art, and enlarged with hard edges so Claude can read its pixels. */
 const PIXEL_ART_EDGE = 256;
 const ENLARGED_EDGE = 768;
-/** For an image too large as a PNG: JPEG at these long edges and qualities, until one fits. */
 const JPEG_TRIES = [[1024, 0.85], [768, 0.75], [512, 0.7]] as const;
 
 export function base64(bytes: Uint8Array): string {
@@ -22,7 +18,6 @@ export function fromBase64(text: string): Uint8Array {
 
 export type ReferenceSize = { w: number; h: number; scale: number; smooth: boolean };
 
-/** The size a `w` x `h` image is shown to Claude at, with its long edge within `edge`. Pixel art grows by a whole factor. */
 export function referenceSize(w: number, h: number, edge = MAX_REFERENCE_EDGE): ReferenceSize {
   const long = Math.max(w, h);
   if (long <= PIXEL_ART_EDGE) {

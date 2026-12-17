@@ -1,41 +1,26 @@
-// Zoom and pan of the stage canvas. Like playback, the state names the asset it belongs to, so
-// selecting another asset shows it fitted without a reset effect.
-
 export const ZOOMS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48, 64] as const;
 const MAX_ZOOM = Math.max(...ZOOMS);
 
-/** Room kept clear around a fitted image: the islands and the asset label above it, and air over the controls floating below it. */
 const FIT_SIDE = 48;
 const FIT_TOP = 96;
 const FIT_BOTTOM = 16;
-/** A small image fitted at a large zoom leaves some air instead of touching the margins. */
 const FIT_FILL = 0.8;
 const FIT_AIR_FROM = 8;
 
 export type Vec = { x: number; y: number };
 export type Size = { width: number; height: number };
-/** The stage in CSS pixels, and how many device pixels each of those is. */
 export type StageSize = Size & { dpr: number };
-/** The stage, and how much of its bottom the transport and composer floating over it cover. */
 export type Stage = StageSize & { covered: number };
 
-/** Fitted, the zoom follows the stage's size. Zoomed, the user chose a level and may have panned. */
 export type View =
   | { mode: "fit"; target: string | null }
   | {
     mode: "zoomed";
     target: string | null;
     zoom: number;
-    /** Offset of the image center from the fitted position, in CSS pixels. */
     pan: Vec;
   };
 
-/**
- * Where the image lands. `level` is the zoom the user chose (the "3×" in the toolbar). `zoom` is
- * what is drawn, in CSS pixels per art pixel: the level snapped so every art pixel covers a
- * whole number of device pixels, which differs from the level at a fractional pixel ratio.
- * The canvas, the hover box and hit-testing all read `zoom` and `origin`, so they agree.
- */
 export type Geometry = { level: number; zoom: number; origin: Vec };
 
 export type ViewAction =
@@ -49,7 +34,6 @@ export function resolveView(view: View, target: string | null): View {
   return view.target === target ? view : fitted(target);
 }
 
-/** The height between the room kept at the top and the controls at the bottom. The controls never take more than half of it. */
 function clearHeight(stage: Stage): number {
   const room = stage.height - FIT_TOP - FIT_BOTTOM;
   return Math.max(room - stage.covered, room / 2);
@@ -66,12 +50,10 @@ function fitZoom(stage: Stage, art: Size): number {
   return level;
 }
 
-/** The middle of the room the controls leave: where a fitted image sits. */
 function fitCenter(stage: Stage): Vec {
   return { x: stage.width / 2, y: FIT_TOP + clearHeight(stage) / 2 };
 }
 
-/** What a pan is measured from. It ignores the controls, so a zoomed image stays put when they change height. */
 function panCenter(stage: Stage): Vec {
   return fitCenter({ ...stage, covered: 0 });
 }
@@ -104,7 +86,6 @@ export function nextZoom(zoom: number, direction: 1 | -1): number {
   return next ?? zoom;
 }
 
-/** The art pixel under a point in stage coordinates, or null outside the image. */
 export function cellAt(geo: Geometry, art: Size, point: Vec): Vec | null {
   const x = Math.floor((point.x - geo.origin.x) / geo.zoom);
   const y = Math.floor((point.y - geo.origin.y) / geo.zoom);

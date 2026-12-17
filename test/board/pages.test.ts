@@ -11,7 +11,6 @@ import { art, baseEdge, board, id, style } from "./support.ts";
 const UI = toPageId("ui"), NPCS = toPageId("npcs");
 const after = (doc: BoardDoc, ...actions: Array<BoardAction>) => actions.reduce(reduce, doc);
 
-/** Three pages: the first holds root and kid, UI holds a menu and a style, NPCs holds nothing. A slot is filled from kid. */
 const doc = after(
   board([art("root")], [art("kid"), "root"]),
   { type: "page/add", page: { id: UI, title: "UI" } },

@@ -6,7 +6,6 @@ import { baseOf, canConnect, dependents, lineage, outputSource, placeChildren, p
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { art, baseEdge, board, componentEdge, id, style, styleEdge, styled, usesEdge } from "./support.ts";
 
-// root -> a -> a1, root -> b, and a separate root `solo`.
 const doc = board([art("root", { source: "r" })], [art("a")], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 const wired = board([art("root", { source: "r" })], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -15,7 +14,6 @@ test("lineage runs from the root down to the node along base edges", () => {
   assert.deepEqual(lineage(wired, id("solo")).map((n) => n.id), ["solo"]);
   assert.deepEqual(lineage(wired, id("gone")), []);
   assert.deepEqual([baseOf(wired, id("a1")), baseOf(wired, id("root"))], ["a", null]);
-  // In `doc`, a was added without an edge: it is a root of its own.
   assert.deepEqual(lineage(doc, id("a1")).map((n) => n.id), ["a", "a1"]);
 });
 
@@ -43,7 +41,6 @@ test("canConnect refuses missing nodes and ports, and any edge into a fixed inpu
   assert.equal(refuse(["root", "art"], ["solo", "base"]), "'base' is set when the node is made and cannot be rewired");
 });
 
-/** Style `look`, art `chef` and `desk`, and art `room` with `edges` into it. */
 const room = (...edges: Array<Edge>) => reduce(reduce(styled(), { type: "node/add", node: art("desk") }), { type: "node/add", node: art("room"), edges });
 const intoRoom = (doc: BoardDoc, from: [string, string], port: string) => {
   const result = canConnect(doc, { node: id(from[0]), port: from[1] }, { node: id("room"), port });
@@ -89,7 +86,6 @@ test("a style's next piece goes right of it, below the pieces drawn in it, where
   assert.deepEqual(placeChildren(styled({}, { x: 336, y: 400 }), id("look"), 1), [{ x: 336, y: 760 }]);
 });
 
-/** Art `o` at the origin, with other nodes taking `spots`. */
 const taken = (...spots: Array<{ x: number; y: number }>) => board([art("o")], ...spots.map((at, i): [ArtNode] => [art(`n${i}`, {}, at)]));
 
 test("a copy goes directly below the original, or else right of it, above it, then left of it", () => {
@@ -102,7 +98,6 @@ test("a copy goes directly below the original, or else right of it, above it, th
 test("copies of several nodes keep their layout, and move together to the nearest spot with room for all of them", () => {
   const pair = taken({ x: 336, y: 0 });
   assert.deepEqual(placeCopies(pair, [id("o"), id("n0")]), [{ x: 0, y: 360 }, { x: 336, y: 360 }]);
-  // Below the right one is taken, so the pair goes above rather than split up.
   assert.deepEqual(placeCopies(board([art("o")], [art("n0", {}, { x: 336, y: 0 })], [art("n1", {}, { x: 336, y: 360 })]), [id("o"), id("n0")]), [{ x: 0, y: -360 }, { x: 336, y: -360 }]);
 });
 
@@ -116,7 +111,6 @@ test("new roots that do not fit at that point go to the nearest spot with room f
   const one = board([art("a")]);
   assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 1), [{ x: 0, y: 360 }]);
   assert.deepEqual(placeInSight(one, { x: 120, y: 132 }, 2), [{ x: 336, y: -180 }, { x: 336, y: 180 }]);
-  // A node off the grid still blocks every spot it comes near.
   assert.deepEqual(placeInSight(board([art("a", {}, { x: 100, y: 50 })]), { x: 120, y: 132 }, 1), [{ x: 0, y: -360 }]);
 });
 
@@ -125,10 +119,8 @@ test("nodes laid out as a shape keep their layout, with the middle of the room t
   assert.deepEqual(placeShapeInSight(board([art("a", {}, { x: 712, y: 188 })]), { x: 1000, y: 500 }, [{ x: 0, y: 0 }, { x: 336, y: 360 }]), [{ x: 712, y: 548 }, { x: 1048, y: 908 }]);
 });
 
-/** Where the nodes named go when they are tidied up. */
 const tidy = (doc: BoardDoc, ...names: Array<string>) => Object.fromEntries(tidied(doc, names.map(id)));
 
-/** A board of `nodes`, added in order, each with the edges of `edges` that lead into it. */
 const joined = (nodes: Array<BoardNode>, ...edges: Array<Edge>) =>
   nodes.reduce<BoardDoc>((doc, node) => reduce(doc, { type: "node/add", node, edges: edges.filter((e) => e.to.node === node.id) }), EMPTY_BOARD);
 

@@ -1,5 +1,3 @@
-// Nodes taken off a board to be put on another: what Copy puts on the clipboard and Paste reads
-// back, in this project, another one, or another tab.
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { nodeIdSchema } from "./doc.ts";
@@ -9,20 +7,13 @@ import { boardState, parseBoard, storedNode } from "./storage.ts";
 import type { StoredBoard } from "./storage.ts";
 import { builtOn } from "./thread.ts";
 
-/** The clipboard type a clip goes under. */
 export const CLIP_TYPE = "application/x-laken-nodes";
 
-/**
- * Nodes that stand on their own, off any board: each after the nodes it has an edge from, with
- * every edge among them and no other. A node whose parent was left out holds the conversation it
- * was built on.
- */
 export interface Clip {
   nodes: ReadonlyArray<BoardNode>;
   edges: ReadonlyArray<Edge>;
 }
 
-/** `ids` taken off `doc`. Throws for a node that is not on the board. */
 export function clipOf(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Clip {
   const missing = ids.find((id) => !doc.nodes[id]);
   if (missing !== undefined) { throw new Error(`node ${missing} is not on the board`); }
@@ -39,10 +30,6 @@ export function clipOf(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Clip {
 const MARK = { laken: "nodes", version: 1 } as const;
 const KEPT_MARK = { laken: "kept-nodes", version: 1 } as const;
 
-/**
- * Nodes a tab copied, named in place of being held: the host keeps them under `clip` from the
- * moment of the copy, so they paste whole, conversations included, even once they are deleted.
- */
 export interface KeptClip {
   clip: string;
   ids: ReadonlyArray<NodeId>;
@@ -54,7 +41,6 @@ export function encodeKept(kept: KeptClip): string {
   return JSON.stringify({ ...KEPT_MARK, ...kept });
 }
 
-/** The kept clip `text` names. Null for text that names none. */
 export function decodeKept(text: string): KeptClip | null {
   try {
     const parsed = keptSchema.safeParse(JSON.parse(text));
@@ -64,7 +50,6 @@ export function decodeKept(text: string): KeptClip | null {
   }
 }
 
-/** The clip as clipboard text: the records storage keeps, each preview's PNG in base64. */
 export function encodeClip(clip: Clip): string {
   const nodes = clip.nodes.map((node) => {
     const stored = storedNode(node);
@@ -76,11 +61,9 @@ export function encodeClip(clip: Clip): string {
   return JSON.stringify({ ...MARK, edges: clip.edges, nodes, turns });
 }
 
-/** A node record with its preview's PNG back in bytes. Throws for a PNG that is not base64. */
 const pngInBase64 = z.looseObject({
   data: z.looseObject({ preview: z.looseObject({ png: z.string().transform(fromBase64) }) }),
 });
-// Any other record is left for parseBoard to judge.
 const wire = z.object({
   laken: z.literal(MARK.laken),
   version: z.literal(MARK.version),
@@ -89,10 +72,6 @@ const wire = z.object({
   turns: z.array(z.unknown()),
 });
 
-/**
- * The clip in `text`, trusted as far as a board read back from storage. Null for text that is not
- * a clip, or holds no node that fits.
- */
 export function decodeClip(text: string): Clip | null {
   let board: StoredBoard | null;
   try {

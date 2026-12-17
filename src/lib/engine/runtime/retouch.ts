@@ -1,22 +1,16 @@
-// Pixel edits an outside agent asks for, written into the art file: retouch() calls appended at
-// its end, which run on each asset's finished image, or a pal() entry changed for a recolor that
-// names no assets. The file stays the one source of truth, and every edit stays readable in it.
 import { parse } from "acorn";
 import type { CallExpression, Literal, Property } from "acorn";
 import { didYouMean, messageOf } from "../core/errors.ts";
 import type { Project } from "../core/project.ts";
 import type { RetouchOp } from "./protocol.ts";
 
-/** Longest retouch() call written on one line; longer ones put each op on its own. */
 const ONE_LINE = 100;
 
-/** Where an edit applies: an asset, on every frame or on those named. */
 interface Target { asset: string; frames?: ReadonlyArray<number> }
 
 const at = (target: Target, call: string) => ({ asset: target.asset, frames: target.frames, call });
 const rect = (r: ReadonlyArray<number>) => `[${r.join(", ")}]`;
 
-/** The DSL call of each op, on the asset or assets it changes. */
 function calls(op: RetouchOp): Array<Target & { call: string }> {
   switch (op.op) {
     case "px":
@@ -34,7 +28,6 @@ function calls(op: RetouchOp): Array<Target & { call: string }> {
   }
 }
 
-/** One retouch() call: on one line when it fits, otherwise an op a line. */
 function retouchCall({ asset, frames }: Target, ops: ReadonlyArray<string>): string {
   const head = [JSON.stringify(asset), ...(frames ? [`{ frames: [${frames.join(", ")}] }`] : [])];
   const line = `retouch(${[...head, ...ops].join(", ")})`;
@@ -43,14 +36,12 @@ function retouchCall({ asset, frames }: Target, ops: ReadonlyArray<string>): str
 
 const isCall = (node: object): node is CallExpression => "type" in node && node.type === "CallExpression";
 
-/** Every call in an AST, outermost first. */
 function eachCall(node: unknown, visit: (call: CallExpression) => void): void {
   if (typeof node !== "object" || node === null) { return; }
   if (isCall(node)) { visit(node); }
   for (const value of Object.values(node)) { eachCall(value, visit); }
 }
 
-/** The literal value of a pal() entry that sets `key`, or whose color is `key` when it is "#rrggbb". */
 function setting(p: Property, key: string): Literal | null {
   if (p.value.type !== "Literal" || p.computed) { return null; }
   if (key.startsWith("#")) { return typeof p.value.value === "string" && p.value.value.toLowerCase() === key.toLowerCase() ? p.value : null; }
@@ -60,10 +51,8 @@ function setting(p: Property, key: string): Literal | null {
 
 const parsed = (source: string) => parse(source, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true });
 
-/** The DSL functions a retouch() call names. */
 const CALLED = new Set(["retouch", "px", "move", "copy", "flip", "recolor"]);
 
-/** The DSL functions a retouch() call names that the file declares for itself at its top level, where the call would reach them instead. */
 function shadowed(source: string): Array<string> {
   return parsed(source).body.flatMap((statement) => {
     if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") { return statement.id ? [statement.id.name] : []; }
@@ -72,7 +61,6 @@ function shadowed(source: string): Array<string> {
   }).filter((name) => CALLED.has(name));
 }
 
-/** Where each pal() entry of `source` that sets `key` has its value. */
 function palEntries(source: string, key: string): Array<{ start: number; end: number }> {
   const found: Array<{ start: number; end: number }> = [];
   eachCall(parsed(source), (call) => {
@@ -86,11 +74,6 @@ function palEntries(source: string, key: string): Array<{ start: number; end: nu
   return found;
 }
 
-/**
- * `source` with `ops` written in: pixel edits as retouch() calls appended at its end, a call for
- * each run of ops on the same asset and frames, and a recolor that names no assets as the pal()
- * entries it changes. Or why it cannot be, as a sentence the agent reads.
- */
 export function retouchSource(project: Project, source: string, ops: ReadonlyArray<RetouchOp>): { source: string } | { problem: string } {
   let text = source;
   const runs: Array<Target & { ops: Array<string> }> = [];

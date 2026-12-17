@@ -1,6 +1,3 @@
-// Animated GIF encoder (GIF89a, looping). One global palette for all frames; more than 256
-// colors (lit scenes) are reduced by median cut. Fully transparent pixels become the
-// transparent index. Identical consecutive frames are merged.
 import type { Img } from "../core/image.ts";
 
 export interface GifFrame {
@@ -9,12 +6,10 @@ export interface GifFrame {
   ms: number;
 }
 
-/** Bytes written in order into a buffer that grows. */
 class Bytes {
   buf = new Uint8Array(1 << 16);
   n = 0;
 
-  /** Make room for `more` bytes, so they can be written to `buf` directly. */
   reserve(more: number): void {
     if (this.n + more <= this.buf.length) { return; }
     const grown = new Uint8Array(Math.max(this.buf.length * 2, this.n + more));
@@ -32,15 +27,12 @@ class Bytes {
   }
 }
 
-/** The opaque colors (0xRRGGBB) of some frames, in the order first seen, and how often each occurs. */
 class Colors {
   rgb = new Uint32Array(256);
   count = new Float64Array(256);
   size = 0;
-  /** Hash slots: 1 + the position of a color in `rgb`, 0 when free. */
   private slots = new Int32Array(1024);
 
-  /** Position of `rgb`, added when new. */
   at(rgb: number): number {
     let mask = this.slots.length - 1, i = (Math.imul(rgb, 0x9e_37_79_b1) >>> 12) & mask;
     for (let s = this.slots[i]; s !== 0; s = this.slots[(i = (i + 1) & mask)]) { if (this.rgb[s - 1] === rgb) { return s - 1; } }
@@ -71,7 +63,6 @@ export function encodeGif(frames: Array<GifFrame>): Uint8Array {
   const w = Math.max(...frames.map((f) => f.img.w)), h = Math.max(...frames.map((f) => f.img.h));
   const merged = mergeRepeats(frames);
 
-  // Palette: every opaque color, reduced if needed; index 0 is transparent when any pixel is.
   const seen = new Colors();
   let transparent = false;
   for (const { img } of merged) {
@@ -93,7 +84,6 @@ export function encodeGif(frames: Array<GifFrame>): Uint8Array {
   const base = transparent ? 1 : 0;
   let bits = 1;
   while (1 << bits < colors.length) { bits++; }
-  // The palette index of every color seen: its own entry, or the nearest one.
   const exact = new Map<number, number>();
   pal.forEach((c, i) => exact.set(c, i + base));
   const nearest = seen.size > pal.length ? nearestIn(pal) : undefined;
@@ -160,7 +150,6 @@ function same(a: Img, b: Img): boolean {
   return true;
 }
 
-// The LZW string table: (prefix code << 8 | next index) -> code, in open-addressed slots.
 const TABLE = 1 << 14;
 const tableKey = new Int32Array(TABLE), tableCode = new Int16Array(TABLE);
 
@@ -169,12 +158,10 @@ const tableKey = new Int32Array(TABLE), tableCode = new Int16Array(TABLE);
  * as GIF data sub-blocks of up to 255 bytes.
  */
 function lzw(out: Bytes, index: Uint8Array, minSize: number): void {
-  // Each index gives at most one 12-bit code, and a clear code comes at most every 4096 codes.
   out.reserve(Math.ceil(index.length * 1.6) + 64);
   const buf = out.buf, clear = 1 << minSize, eoi = clear + 1;
   let n = out.n, size = minSize + 1, next = eoi + 1;
   let cur = 0, shift = 0, block = -1, held = 0;
-  /** Append code `c`, moving whole bytes out into sub-blocks. */
   const emit = (c: number) => {
     cur |= c << shift;
     shift += size;
@@ -224,15 +211,12 @@ function lzw(out: Bytes, index: Uint8Array, minSize: number): void {
   out.n = n;
 }
 
-/** A set of the colors seen, by position, and what splitting it would be worth. */
 interface Box {
   at: Int32Array;
-  /** Widest channel range times the root of the pixel count; 0 when it cannot be split. */
   score: number;
   axis: number;
 }
 
-/** Median cut over 0xRRGGBB colors weighted by count. */
 function medianCut(seen: Colors, n: number): Array<number> {
   const { rgb, count } = seen;
   const box = (at: Int32Array): Box => {
@@ -258,7 +242,6 @@ function medianCut(seen: Colors, n: number): Array<number> {
     let pick = -1, score = 0;
     for (let i = 0; i < boxes.length; i++) { if (boxes[i].score > score) { score = boxes[i].score; pick = i; } }
     if (pick < 0) { break; }
-    // Order the box along its widest channel, colors of one value staying in the order they had.
     const { at, axis } = boxes[pick], down = 16 - 8 * axis, sorted = new Int32Array(at.length);
     starts.fill(0);
     for (let i = 0; i < at.length; i++) { starts[((rgb[at[i]] >> down) & 255) + 1]++; }
@@ -283,16 +266,10 @@ function medianCut(seen: Colors, n: number): Array<number> {
   });
 }
 
-/**
- * A search for the palette entry nearest to a color, by 2 dr^2 + 4 dg^2 + 3 db^2; of several
- * equally near, the first in the palette. Entries are tried outward from the color's green, and
- * the search ends once green alone is further off than the best so far.
- */
 function nearestIn(pal: Array<number>): (rgb: number) => number {
   const n = pal.length, order = pal.map((_, i) => i).sort((a, b) => ((pal[a] >> 8) & 255) - ((pal[b] >> 8) & 255) || a - b);
   const reds = Int32Array.from(order, (i) => (pal[i] >> 16) & 255), greens = Int32Array.from(order, (i) => (pal[i] >> 8) & 255);
   const blues = Int32Array.from(order, (i) => pal[i] & 255), entry = Int32Array.from(order);
-  // For each green, the first entry in `order` that is at least as green.
   const from = new Int32Array(257);
   for (let g = 0, k = 0; g <= 256; g++) {
     while (k < n && greens[k] < g) { k++; }

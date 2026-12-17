@@ -17,10 +17,8 @@ const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 const BLINKING = `${SLIME}\nanim("blink", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))`;
 const NO_FOLDER = "Nothing was exported: no export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.";
 
-/** The envelope a client of protocol revision 2026-07-28 puts on every request. */
 const MODERN = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
 
-/** One JSON-RPC request to the host's endpoint, as a 2025 client sends it or, with `modern`, a 2026-07-28 one. Resolves with its result, parsed by `result`. */
 async function rpc<S extends z.ZodType>(host: Host, request: { method: string; params: { name?: string; arguments?: object }; result: S; modern?: boolean }): Promise<z.output<S>> {
   const { method, params, result, modern = false } = request;
   const headers = {
@@ -36,22 +34,18 @@ async function rpc<S extends z.ZodType>(host: Host, request: { method: string; p
   return result.parse(z.object({ result: z.unknown() }).parse(JSON.parse(value ?? "null")).result);
 }
 
-/** One tools/call, as `rpc` sends it. */
 const callTool = (host: Host, name: string, args: object, modern = false) =>
   rpc(host, { method: "tools/call", params: { name, arguments: args }, result: steerResultSchema, modern });
 
-/** A tools/call whose whole result comes back, so a field the agent must not get would show. */
 const callRaw = (host: Host, name: string, args: object) =>
   rpc(host, { method: "tools/call", params: { name, arguments: args }, result: z.record(z.string(), z.unknown()) });
 
 const at = (path: string, headers: Record<string, string>) => new Request(`http://localhost:3001${path}`, { headers });
 
-/** A tool result as the agent reads it: each text block, each image as its type and the start of its data. */
 const read = ({ content, isError = false }: SteerResult) => {
   return { error: isError, content: content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)) };
 };
 
-/** A fresh export folder for one test, as its real path, removed after. */
 function exportFolder(t: { after: (fn: () => void) => void }): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "laken-export-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

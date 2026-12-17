@@ -11,11 +11,6 @@ import { thumbSize } from "./slot-view";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 import { usePreviewRef } from "./use-preview-ref";
 
-/**
- * Every component of the project, in page order with no page headings: the Pages list above names the
- * pages. A click opens its page with it selected, so the next prompt makes a new piece of it; a double
- * click opens it.
- */
 export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   const { store } = getBoard();
   const { doc, view, page: open } = useBoardSnapshot();
@@ -63,14 +58,12 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   );
 }
 
-/** A component's art at 32px, on a checker, outlined in ink. */
 function Thumb({ preview }: { preview: ArtPreview | null }) {
   const ref = usePreviewRef(preview?.png ?? null);
   const size = preview && thumbSize(preview.w, preview.h);
   return (
     <span className="grid size-8 shrink-0 place-items-center overflow-hidden border border-ink bg-checker">
       {preview && size && (
-        // The source is an object URL set by the ref; next/image has nothing to optimize.
         // oxlint-disable-next-line nextjs/no-img-element
         <img ref={ref} alt="" style={size} className="max-w-none [image-rendering:pixelated]" />
       )}

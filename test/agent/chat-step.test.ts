@@ -12,7 +12,6 @@ const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 
-/** A model that draws SLIME with write_art on its first step, then says it is done. */
 function drawingModel() {
   let step = 0;
   return new MockLanguageModelV4({

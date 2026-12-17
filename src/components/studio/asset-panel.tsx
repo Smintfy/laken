@@ -29,7 +29,6 @@ type AssetPanelProps = {
   hover: Vec | null;
 };
 
-/** A panel's heading, with a quiet count or note at its end. */
 export function Heading({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
     <h3 className="flex h-control items-center justify-between">
@@ -54,7 +53,6 @@ export function AssetPanel({
   hover,
 }: AssetPanelProps) {
   const assets = groups.flatMap((g) => g.assets);
-  // When every asset changed (a file was opened or rewritten), the marks say nothing.
   const showChanges = version > 1 && assets.some((a) => !a.changed);
   const layout = useDefaultLayout({ id: "laken:assets" });
 

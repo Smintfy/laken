@@ -20,7 +20,6 @@ const fresh = () => join(root, `data${roots++}`);
 const [cats, dogs, birds] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"].map(toProjectId);
 const titled = (title: string): StoredBoard => ({ ...emptyBoard(title), nodes: [art("a")] });
 
-/** A board as any storage reads it back: its nodes in id order. */
 function asRead(board: StoredBoard): StoredBoard {
   return { ...board, nodes: board.nodes.toSorted((a, b) => (a.id < b.id ? -1 : 1)) };
 }
@@ -67,7 +66,6 @@ test("a project is adopted once: again, or after it was removed, it is not made;
   assert.deepEqual(await folders.adopt(cats, file), { kind: "already" });
   assert.deepEqual(await folders.adopt(birds, file.slice(0, 80)), { kind: "refused", error: "The file is damaged: it is cut short or is not valid JSON." });
   assert.deepEqual(await folders.open(), [{ id: dogs, title: "Garden 2" }]);
-  // Two tabs adopting at once make it once, under the title the removed project left free.
   const both = await Promise.all([folders.adopt(birds, file), folders.adopt(birds, file)]);
   assert.deepEqual(both, [{ kind: "adopted", title: "Garden" }, { kind: "already" }]);
 });

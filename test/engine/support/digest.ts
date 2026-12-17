@@ -1,5 +1,3 @@
-// Everything an art source produces, reduced to short hashes: one per asset and per kind of
-// output, so a changed pixel names the asset and the output it changed in.
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
@@ -22,7 +20,6 @@ export function sha(...parts: Array<Part>): string {
   return h.digest("hex").slice(0, 12);
 }
 
-/** PNG -> packed 0xRRGGBBAA pixels. Reads what a viewer reads, so the encoder is free to change. */
 export function decodePng(png: Uint8Array): { w: number; h: number; data: Uint32Array } {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   let w = 0, h = 0, type = 0, plte: Uint8Array | undefined, trns: Uint8Array | undefined;
@@ -84,17 +81,12 @@ const attempt = (f: () => string): string => {
 const withoutTime = (state: EngineBuild) => JSON.stringify({ ...state, ms: 0 });
 
 export interface Digest {
-  /** "loaded", or the load error. */
   status: string;
   logs: Array<string>;
-  /** Groups and sheets as the build reports them. */
   listing: string;
-  /** Per asset, one entry per kind of output. */
   assets: Record<string, Record<string, string>>;
-  /** Per file of the export archive. */
   files: Record<string, string>;
   exportNotes: string;
-  /** The state of building the same source again. */
   rebuild: string;
 }
 
@@ -129,7 +121,6 @@ export function digest(source: string): Digest {
       d.timeline = JSON.stringify(b.anim);
       const frames = project.frames(a.name);
       d.frames = counted(frames.map((f) => sha(String(f.ms), imgHash(f.img))));
-      // The layers of every frame, at the time each frame starts.
       let t = 0;
       d.frameLayers = counted(frames.flatMap((f) => {
         const layers = project.build(a.name, 0, t).layers.map((l) => sha(l.name, imgHash(l.img)));

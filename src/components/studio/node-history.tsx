@@ -19,9 +19,7 @@ import { ChatMessage } from "./chat-message";
 
 type MessagesProps = {
   messages: ReadonlyArray<StudioUIMessage>;
-  /** Claude has the prompt and has not answered yet. */
   reading: boolean;
-  /** Claude is still at work on the last assistant message. */
   working: boolean;
   className?: string;
 };
@@ -29,7 +27,6 @@ type MessagesProps = {
 function Messages({ messages, reading, working, className }: MessagesProps) {
   const last = messages.findLastIndex((message) => message.role === "assistant");
   return (
-    // Stays at the prompt, also while Claude streams: following the end would scroll the prompt and the steps line away.
     <MessageScrollerProvider defaultScrollPosition="start">
       <MessageScroller data-testid="node-history">
         <MessageScrollerViewport className={className}>
@@ -55,7 +52,6 @@ function Messages({ messages, reading, working, className }: MessagesProps) {
   );
 }
 
-/** The turn that made a node: its prompt and Claude's reply, live while Claude works on it. `className` sizes and pads the history's box. */
 export function NodeHistory({ id, className }: { id: NodeId; className?: string }) {
   const working = useRuns().get(id)?.state.status === "working";
   const node = useBoardSnapshot().doc.nodes[id];

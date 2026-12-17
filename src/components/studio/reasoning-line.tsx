@@ -6,7 +6,6 @@ import { useState } from "react";
 import { Brain } from "@/components/icons";
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 
-/** Claude's thinking summary: one line, open while it streams. */
 export function ReasoningLine({ part }: { part: ReasoningUIPart }) {
   const [open, setOpen] = useState(false);
   const streaming = part.state === "streaming";

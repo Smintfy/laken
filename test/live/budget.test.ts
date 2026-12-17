@@ -1,5 +1,3 @@
-// A browser keeps six connections to Laken for all its tabs. A tab holds one stream while it shows,
-// with the history it shows on that same stream, and none while it is hidden.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
@@ -9,7 +7,6 @@ import type { TurnWatch } from "../../src/lib/live/turn.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { direct, ready, when, world } from "./world.ts";
 
-/** A tab's link that counts the event streams the tab asks for, and those it holds open. */
 function counted(link: Link) {
   let asked = 0;
   let open = 0;

@@ -1,11 +1,8 @@
-// The system prompt: how the studio works, then the DSL docs, which live next to the engine and
-// change with it. An outside agent that draws by hand reads the same docs after a preface of its own.
 import GUIDE from "../engine/docs/guide.md" with { type: "text" };
 import LIGHTING from "../engine/docs/lighting.md" with { type: "text" };
 import REFERENCE from "../engine/docs/reference.md" with { type: "text" };
 import { ART_FILE } from "./config.ts";
 
-/** How an art file runs, for Laken's model and for an outside agent that draws by hand. */
 const RUNNING = `- The file runs in strict mode with no network and no DOM. console.log output shows up in the build report.
 - A build that runs longer than 30 seconds is stopped. Keep loops bounded and canvases reasonable.`;
 
@@ -73,7 +70,6 @@ export function systemPrompt(): string {
   return joined([STUDIO, GUIDE, REFERENCE, LIGHTING]);
 }
 
-/** What an outside agent reads before it draws by hand: a preface for it, then the DSL docs. */
 export function drawGuide(): string {
   return joined([BY_HAND, GUIDE, REFERENCE, LIGHTING]);
 }

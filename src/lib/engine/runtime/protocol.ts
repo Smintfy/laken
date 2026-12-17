@@ -1,5 +1,3 @@
-// What the studio knows about a build. Everything here is plain data that survives
-// postMessage, so the same types describe the worker boundary and the UI's state.
 import type { Box, ColorUse } from "../core/inspect.ts";
 import type { Check, Finding } from "../core/validate.ts";
 import type { AssetKind } from "../core/model.ts";
@@ -20,7 +18,6 @@ export type AssetResult =
       h: number;
       /** Changes whenever any pixel of any frame does. */
       hash: string;
-      /** Painting steps recorded for the replay. */
       steps: number;
       /** Animation frames in one loop; 0 for a still asset. */
       frames: number;
@@ -28,7 +25,6 @@ export type AssetResult =
     }
   | { ok: false; error: ErrInfo };
 
-/** An asset as the engine reports it. It knows nothing of earlier builds. */
 export interface EngineAsset {
   name: string;
   kind: AssetKind;
@@ -40,9 +36,7 @@ export interface EngineAsset {
   result: AssetResult;
 }
 
-/** An asset as the studio shows it: compared with the build before. */
 export interface AssetInfo extends Omit<EngineAsset, "print"> {
-  /** Its image differs from the previous build. */
   changed: boolean;
   /** Its own definition changed, not just something it uses. */
   edited: boolean;
@@ -55,9 +49,7 @@ export interface SheetInfo {
 }
 
 interface BuildBase {
-  /** Wall time of the build in ms. */
   ms: number;
-  /** console output from the art file, oldest first. */
   logs: Array<string>;
 }
 
@@ -65,10 +57,8 @@ type BuildOf<A> =
   | (BuildBase & { status: "failed"; error: ErrInfo })
   | (BuildBase & { status: "loaded"; assets: Array<A>; groups: Array<{ name: string; members: Array<string> }>; sheets: Array<SheetInfo> });
 
-/** One build of an art file, as the engine returns it. A file that does not load has no assets at all. */
 export type EngineBuild = BuildOf<EngineAsset>;
 
-/** One build of the art file, as the studio shows it. */
 export type BuildState = BuildOf<AssetInfo>;
 
 /**
@@ -102,7 +92,6 @@ export interface AssetPayload {
 }
 
 export interface PreviewOptions {
-  /** Number the art pixels along the top and left. */
   rulers?: boolean;
   /** Show only this part of the asset, zoomed in further than a whole asset would be. */
   region?: Rect;
@@ -142,7 +131,6 @@ export type RetouchOp =
   | (OnAsset & { op: "flip"; region: Rect; axis: "x" | "y" })
   | { op: "recolor"; from: string; to: string; assets?: Array<string>; frames?: Array<number>; region?: Rect };
 
-/** One frame of an animated asset, as stats lists it. */
 export interface FrameStats {
   frame: number;
   ms: number;
@@ -153,7 +141,6 @@ export interface FrameStats {
   changedBox: Box;
 }
 
-/** What an asset is made of, counted rather than shown. */
 export interface AssetStats {
   name: string;
   kind: AssetKind;
@@ -173,7 +160,6 @@ export interface AssetStats {
   anim?: { frames: number; loopMs: number; durations: Array<[ms: number, count: number]>; each: Array<FrameStats>; picked?: "asked" | "key frames" };
 }
 
-/** One asset to show, from one art file. */
 export interface ViewPart {
   source: string;
   name: string;
@@ -195,13 +181,11 @@ export interface ViewOptions {
 export interface ViewImage {
   png: Uint8Array;
   scale: number;
-  /** What the image shows, as the agent reads it beside it. */
   caption: string;
 }
 
 export interface ViewResult {
   images: Array<ViewImage>;
-  /** Parts that could not be shown, and why. */
   notes: Array<string>;
 }
 
@@ -246,7 +230,6 @@ export interface CompareResult {
   notes: Array<string>;
 }
 
-/** One asset to validate. */
 export interface ValidatePart {
   source: string;
   name: string;
@@ -258,7 +241,6 @@ export type ValidateAgainst = { colors: Array<string>; what: string } | { source
 export interface ValidateResult {
   /** What the checks found; each finding's parts are places in the call's parts. */
   findings: Array<Finding>;
-  /** Parts that could not be checked, and why. */
   errors: Array<{ part: number; error: string }>;
 }
 
@@ -281,7 +263,6 @@ export interface ExportFile {
   bytes: Uint8Array;
 }
 
-/** The files a game loads, each at its path in the game's folder, and what building them came to. */
 export interface GameFiles {
   files: Array<OutputFile>;
   lines: Array<string>;

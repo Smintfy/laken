@@ -1,6 +1,3 @@
-// Reference images as Claude is shown them, made on the server for a run the server holds: the
-// same sizes and formats reference.ts makes in the browser, through sharp instead of a canvas.
-// Server only.
 import sharp from "sharp";
 import { MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE } from "./config.ts";
 import type { ImageAccess } from "./execute.ts";
@@ -10,15 +7,12 @@ import type { ReferenceSize } from "./reference.ts";
 import type { ReferenceImage } from "./tools.ts";
 import type { Pixels } from "./trace.ts";
 
-/** For an image too large as a PNG: JPEG at these long edges and qualities, until one fits. As reference.ts tries. */
 const JPEG_TRIES = [[1024, 85], [768, 75], [512, 70]] as const;
 
-/** The formats a browser reads too. An SVG is refused, as reference.ts refuses it. */
 const READABLE = new Set(["png", "jpeg", "gif", "webp", "avif"]);
 
 type Decoded = { data: Buffer; w: number; h: number };
 
-/** `bytes` as straight RGBA, turned the way its EXIF says, first frame only. Fails with a sentence that names `name`. */
 async function decode(bytes: Uint8Array, name: string): Promise<Decoded> {
   let format: string | undefined;
   try {
@@ -43,7 +37,6 @@ function encode({ data, w, h }: Decoded, size: ReferenceSize, mediaType: Referen
   return mediaType === "image/jpeg" ? resized.flatten({ background: "#ffffff" }).jpeg({ quality }).toBuffer() : resized.png().toBuffer();
 }
 
-/** `bytes` as Claude is shown it: sized for reading, and small enough to send. As prepareReference in reference.ts. */
 export async function prepareReferenceBytes(bytes: Uint8Array, source: string): Promise<ReferenceImage> {
   const name = source.slice(0, MAX_REFERENCE_SOURCE) || "image";
   const image = await decode(bytes, name);
@@ -60,7 +53,6 @@ export async function prepareReferenceBytes(bytes: Uint8Array, source: string): 
   throw new Error(`${name} has too much detail to send, even shrunk to ${JPEG_TRIES.at(-1)?.[0]} pixels.`);
 }
 
-/** The image at `url`, fetched from the web. Fails with a sentence Claude can act on. */
 async function fetchReference(url: string): Promise<ReferenceImage> {
   let image: Awaited<ReturnType<typeof fetchPublicImage>>;
   try {
@@ -74,11 +66,9 @@ async function fetchReference(url: string): Promise<ReferenceImage> {
   return prepareReferenceBytes(image.bytes, image.url);
 }
 
-/** The pixels of a reference image as Claude was shown it. */
 async function referencePixels(image: ReferenceImage): Promise<Pixels> {
   const { data, info } = await sharp(fromBase64(image.data)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { w: info.width, h: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
 }
 
-/** How a run the server holds gets images. */
 export const serverImages: ImageAccess = { fetch: fetchReference, pixels: referencePixels };

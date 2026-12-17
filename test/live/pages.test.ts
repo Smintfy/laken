@@ -7,7 +7,6 @@ import type { Link } from "../../src/lib/live/client.ts";
 import type { Host } from "../../src/host/host.ts";
 import { converged, direct, ready, when, world } from "./world.ts";
 
-/** Two tabs on one project of a fresh host. */
 async function pair() {
   const made = await world();
   const tabs = ["a", "b"].map((session) => new LiveStore(direct(made.host), session, made.project));
@@ -17,7 +16,6 @@ async function pair() {
     for (const tab of tabs) { await tab.close(); }
     await made.host.close();
   };
-  /** Waits until the host has every op sent so far, each run they started is done, and both tabs show the host's board. */
   const both = async () => {
     for (const tab of tabs) { await tab.settled(); }
     await converged(made.room, made.engine, tabs);
@@ -29,7 +27,6 @@ const titles = (tab: LiveStore) => tab.getSnapshot().doc.pages.map((page) => pag
 const looks = (tab: LiveStore) => [tab.getSnapshot().page, tab.getSnapshot().view];
 const pageOf = (tab: LiveStore, id: NodeId) => tab.getSnapshot().doc.nodes[id]?.page;
 
-/** A link to `host` whose answers to ops wait while held, as on a slow network. */
 function slow(host: Host) {
   let gate: PromiseWithResolvers<void> | null = null;
   const link: Link = async (path, init) => {
@@ -40,7 +37,6 @@ function slow(host: Host) {
   return { link, hold: () => { gate = Promise.withResolvers(); }, release: () => { gate?.resolve(); gate = null; } };
 }
 
-/** One tab on a fresh host, over a link whose answers to ops can be held. */
 async function held() {
   const made = await world();
   const { link, hold, release } = slow(made.host);
@@ -55,7 +51,6 @@ async function held() {
   return { ...made, tab, hold, release, onHost, end };
 }
 
-/** Whether `tab` shows node `id` as a component. */
 function component(tab: LiveStore, id: NodeId): boolean {
   const node = tab.getSnapshot().doc.nodes[id];
   return node.kind === "art" && node.data.component;

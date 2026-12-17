@@ -1,5 +1,3 @@
-// The art sources the engine is held to: every bundled example, the hand-written files in
-// ../corpus that reach the paths the examples leave out, and files that fail to load.
 import { readFileSync, readdirSync } from "node:fs";
 import { EXAMPLES } from "../../../src/lib/engine/examples.ts";
 

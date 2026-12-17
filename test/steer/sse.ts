@@ -1,4 +1,3 @@
-/** The data of each event on a server-sent event stream, in order; comment frames are skipped. Returning early cancels the stream. */
 export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();

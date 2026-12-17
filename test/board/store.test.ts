@@ -15,7 +15,6 @@ import { activeNode } from "../../src/lib/board/view.ts";
 import { thread } from "../../src/lib/board/thread.ts";
 import { art, artData, baseEdge, id, say, style, styleEdge, talk, usesEdge } from "./support.ts";
 
-/** Resolves once the store has read the stored board, or failed to. */
 function loaded(store: Pick<BoardStore, "getSnapshot" | "subscribe">): Promise<void> {
   return new Promise((resolve) => {
     const check = () => {
@@ -30,7 +29,6 @@ function memoryStorage(stored: StoredBoard | null = null) {
   const writes: Array<BoardWrites> = [];
   let onWrite: (() => void) | undefined;
   const storage: BoardStorage = { load: async () => stored, write: async (w) => { writes.push(w); onWrite?.(); } };
-  /** Resolves at the next write. */
   const written = () => new Promise<void>((resolve) => { onWrite = resolve; });
   return { storage, writes, written };
 }
@@ -43,7 +41,6 @@ async function ready(stored: StoredBoard | null = null) {
 }
 
 const preview = { asset: "cat", w: 1, h: 1, png: new Uint8Array([1]) };
-/** A board's one page as a new board has it, never shown yet. */
 const ONE_PAGE = { pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID };
 const saved: StoredBoard = {
   title: "Cats", pages: [FIRST_PAGE], viewports: { [FIRST_PAGE_ID]: { x: 0, y: 0, zoom: 2 } }, page: FIRST_PAGE_ID, slots: [], exportFolder: "",
@@ -224,7 +221,6 @@ test("removing several nodes is one change that takes only those nodes, and the 
   assert.deepEqual([Object.keys(doc.nodes), doc.edges, view, changes], [["kid", blank], [], { mode: "board", selected: ["kid", blank] }, 1]);
 });
 
-// Game Dev styles the floor, and a smaller floor is made from it.
 const flow: StoredBoard = {
   title: "Office", ...ONE_PAGE, slots: [], exportFolder: "",
   nodes: [
@@ -235,7 +231,6 @@ const flow: StoredBoard = {
   edges: [styleEdge("look", "floor"), baseEdge("floor", "small")],
 };
 
-/** The edges into `to`, as `from` and the input they go into. */
 const into = (store: AgentStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
 
 const chain: StoredBoard = {
@@ -438,7 +433,6 @@ test("closing waits for the write under way, and nothing is saved after it, even
   assert.deepEqual(events, ["write Dogs", "written", "closed"]);
 });
 
-/** Where `ids` are on the board now. */
 const at = (store: AgentStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
 
 test("undo puts moved nodes back and redo moves them again; a drag of several nodes is one step, and a seal ends it", async () => {
@@ -476,7 +470,6 @@ test("typing a style's name, down to the name it falls back to on blur, is one s
   assert.equal(node(look), undefined);
 });
 
-// Game Dev styles the hat and the desk; the hat is made from the cat, and the desk uses the hat.
 const office: StoredBoard = {
   title: "Office", ...ONE_PAGE, slots: [], exportFolder: "",
   nodes: [
@@ -594,7 +587,6 @@ test("pasting a clip into another board adds copies with fresh ids, linked only 
   let changes = 0;
   store.subscribe(() => changes++);
   const [two, three] = store.paste(clip);
-  // Centered on the view the two would cover root and kid, so they go down a row.
   assert.deepEqual([two, three].map(node), [
     { id: two, kind: "art", page: "page-1", position: { x: -168, y: 360 }, data: { title: "2", source: "", turn: talk("2"), inherited: talk("1"), component: false, versions: [], lastRun: null, wrote: null, unseen: false, preview: null, built: null } },
     { id: three, kind: "art", page: "page-1", position: { x: 168, y: 360 }, data: { title: "3", source: "", turn: talk("3"), inherited: [], component: false, versions: [], lastRun: null, wrote: null, unseen: false, preview: null, built: null } },
@@ -619,7 +611,6 @@ test("a copy of a component is a component, duplicated or pasted", async () => {
   assert.deepEqual([copy, ...pasted].map((n) => artData(store.getSnapshot().doc, n).component), [true, true, false]);
 });
 
-/** Each slot as its name and what fills it: the asset, its node, and the title and source of a kept copy. */
 const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept && [s.fill.kept.title, s.fill.kept.source]]]);
 
 test("Add all fills several slots in one step, one undo empties them all, and a slot follows its node as its art changes", async () => {
@@ -710,7 +701,6 @@ test("undo answers with what the asker of the step it takes back looked at then,
 });
 
 const NPCS = toPageId("npcs"), UI = toPageId("ui");
-// The cat and its kid on the first page; a guard and a vendor on NPCs; nothing on UI.
 const town: StoredBoard = {
   title: "Town", slots: [], exportFolder: "",
   pages: [FIRST_PAGE, { id: NPCS, title: "NPCs" }, { id: UI, title: "UI" }], viewports: {}, page: FIRST_PAGE_ID,

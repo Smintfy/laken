@@ -1,7 +1,3 @@
-// Fetches a reference image for Claude, on the server. Claude chooses the URL, so this is where
-// every guard lives: only public addresses, checked as they are connected to, on the standard
-// ports, through a few redirects, within a time and a size limit. A web page gives the preview
-// image it names in its og:image tag.
 import { lookup } from "node:dns";
 import http from "node:http";
 import type { IncomingMessage } from "node:http";
@@ -12,9 +8,7 @@ import { MAX_REFERENCE_SOURCE } from "./config.ts";
 
 const TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 4;
-/** A function's response must stay under the host's 4.5 MB limit. */
 const MAX_IMAGE_BYTES = 4_000_000;
-/** The tags that name a preview image are in the head of a page. */
 const MAX_PAGE_BYTES = 1_000_000;
 const HEADERS = { "user-agent": "Laken/1.0 (reference image fetch)", accept: "image/*,text/html;q=0.8", "accept-encoding": "identity" };
 
@@ -39,7 +33,6 @@ const BLOCKED = {
   ]),
 };
 
-/** A fetch that gave no image, said in a sentence Claude can act on. `status` is the route's answer. */
 export class FetchImageError extends Error {
   readonly status: number;
 
@@ -52,14 +45,12 @@ export class FetchImageError extends Error {
 const PRIVATE_ADDRESS = "That address is on a private network. Ask the user to attach the image instead.";
 const NO_PAGE_IMAGE = "The page has no og:image, so there is no image to take from it. Ask the user for a direct image link.";
 
-/** Whether `address`, an IP address, is on the public internet. */
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) { return !BLOCKED[4].check(address, "ipv4"); }
   return family === 6 && !BLOCKED[6].check(address, "ipv6");
 }
 
-/** `raw`, resolved against `base`, as a URL the fetch may go to. Its host name is checked when it is looked up. */
 export function checkUrl(raw: string, base?: URL): URL {
   const url = URL.parse(raw, base);
   if (!url) { throw new FetchImageError(400, base ? "The site pointed to an address that is not a valid URL." : "That is not a valid URL."); }
@@ -73,7 +64,6 @@ export function checkUrl(raw: string, base?: URL): URL {
   return url;
 }
 
-/** Looks a host up as node would, and refuses it when any of its addresses is not public. What is checked here is what is connected to. */
 const publicLookup: LookupFunction = (hostname, options, callback) => {
   lookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) {
@@ -92,7 +82,6 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 
 function get(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
-    // A fresh connection every time, so every address is looked up and checked.
     const request = (url.protocol === "https:" ? https : http).get(url, { headers: HEADERS, lookup: publicLookup, signal, agent: false }, resolve);
     request.on("error", reject);
   });
@@ -100,7 +89,6 @@ function get(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
 
 type Answer = { response: IncomingMessage; url: URL; type: string };
 
-/** The answer at `start`, following redirects. */
 async function follow(start: URL, signal: AbortSignal): Promise<Answer> {
   let url = start;
   for (let redirects = 0; ; redirects++) {
@@ -121,7 +109,6 @@ async function follow(start: URL, signal: AbortSignal): Promise<Answer> {
   }
 }
 
-/** The body, up to `limit` bytes. Past that, a body is cut off, or refused with `tooLarge`. */
 function read(response: IncomingMessage, limit: number, tooLarge?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Array<Buffer> = [];
@@ -144,7 +131,6 @@ function read(response: IncomingMessage, limit: number, tooLarge?: string): Prom
 
 const META_TAG = /<meta\b[^>]*>/gi;
 const ATTRIBUTE = /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-/** Tags that name a page's preview image, best first. */
 const IMAGE_TAGS = ["og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src"];
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
 
@@ -157,7 +143,6 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** The preview image a web page names in its og:image or twitter:image tag, resolved against the page's URL. */
 export function pageImage(html: string, page: URL): URL | null {
   const named = new Map<string, string>();
   for (const [tag] of html.matchAll(META_TAG)) {
@@ -180,9 +165,7 @@ function notAnImage(type: string): string {
   return `That address serves ${type}, not an image.`;
 }
 
-/** A network failure as a sentence; anything else is left as it is. */
 function explain(error: unknown, signal: AbortSignal): Error {
-  // First: a timeout mid-download also surfaces as a connection that closed early.
   if (signal.aborted) { return new FetchImageError(504, `The site took longer than ${TIMEOUT_MS / 1000} seconds to answer.`); }
   if (error instanceof FetchImageError) { return error; }
   const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";

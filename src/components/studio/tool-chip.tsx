@@ -37,7 +37,6 @@ function artOutcome(label: string, output: ArtOutput): Outcome {
   return { label, meta, metaIsError: output.errors > 0, detail: output.report, previews: output.previews };
 }
 
-/** Every state but a finished output: still running, or failed. */
 function pending(icon: PixelIcon, part: Exclude<ToolPart, { state: "output-available" }>, running: Outcome, failed: string): Chip {
   switch (part.state) {
     case "input-streaming":
@@ -114,7 +113,6 @@ export function ToolChip({ part }: { part: ToolPart }) {
   return <ChipLine chip={describe(part)} />;
 }
 
-/** A call to a tool the studio does not have, with the error Claude read for it. */
 export function RefusedCallChip({ call }: { call: RefusedCall }) {
   return <ChipLine chip={{ icon: CircleAlert, status: "error", label: `Could not call ${call.toolName}`, detail: call.errorText }} />;
 }

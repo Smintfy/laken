@@ -8,7 +8,6 @@ import type { Target } from "../../src/lib/steer/save.ts";
 
 const RESTART = "Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.";
 
-/** A fresh folder for one test, as its real path, removed after. */
 function folder(t: { after: (fn: () => void) => void }): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "laken-save-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -17,7 +16,6 @@ function folder(t: { after: (fn: () => void) => void }): string {
 
 const file = (path: string, text: string) => ({ path, bytes: new TextEncoder().encode(text) });
 
-/** Every file under `dir`, as its path from `dir` and its text. */
 function tree(dir: string): Array<[string, string]> {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
@@ -25,7 +23,6 @@ function tree(dir: string): Array<[string, string]> {
     .sort(([a], [b]) => a.localeCompare(b));
 }
 
-/** A dir refused, as exportTarget says it. */
 const refused = (dir: string) => ({ ok: false, problem: `dir ${JSON.stringify(dir)} is not a folder inside the export folder. Give a relative path such as assets/sprites, of names made of letters, digits, _, -, . and spaces, without ..` });
 
 async function target(root: string, dir?: string): Promise<Target> {

@@ -1,5 +1,3 @@
-// A host on a folder of its own, with the engine in this process and a model that draws once per
-// node, and the waits its tests share.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,11 +27,6 @@ let worlds = 0;
 export const AGENT: Asker = { by: { kind: "agent" }, page: FIRST_PAGE_ID, view: BOARD_VIEW, sight: FIRST_SIGHT };
 export const art = (n: number) => `use("pico8")\nsprite("slime", "${"123456789abcdef"[n % 15]}b\\nb8")`;
 
-/**
- * A model that draws once and then says so: each node's first request writes art, and the next
- * ends the turn. `wrote` keeps the art each node was given. A request for a node in `hold` waits
- * until the node is let go.
- */
 export function model() {
   const wrote = new Map<string, string>();
   const asked = new Map<string, number>();
@@ -61,7 +54,6 @@ export function model() {
   return { transport, wrote, asked, hold, release };
 }
 
-/** A host on a fresh folder; `wrap` stands between the host and its folders. */
 export async function world({ exportDir, transport, wrap = (made) => made }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage>; wrap?: (folders: ProjectFolders) => ProjectFolders } = {}) {
   const folders = fileProjects(join(root, `w${worlds++}`));
   const drawer = model();
@@ -76,7 +68,6 @@ export const direct = (host: Host): Link => (path, init) => host.fetch(new Reque
 
 type Subscribe = (listener: () => void) => () => void;
 
-/** Resolves once `done` holds, checked again whenever one of `sources` changes. */
 export function when(done: () => boolean, sources: ReadonlyArray<Subscribe>): Promise<void> {
   if (done()) { return Promise.resolve(); }
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -88,14 +79,12 @@ export function when(done: () => boolean, sources: ReadonlyArray<Subscribe>): Pr
   return promise;
 }
 
-/** Waits until no run works, every build is done, and each tab shows the host's board. */
 export async function converged(room: Awaited<ReturnType<typeof world>>["room"], engine: ReturnType<typeof inProcessClient>, tabs: ReadonlyArray<LiveStore>): Promise<void> {
   await when(() => room.board.runs.getSnapshot().size === 0, [room.board.runs.subscribe]);
   await engine.idle();
   await room.board.store.flush();
   for (const tab of tabs) { await tab.settled(); }
   const host = () => lightDoc(room.board.store.getSnapshot().doc);
-  // Past the wait, the assertion shows how a tab differs.
   await Promise.race([when(() => tabs.every((tab) => isDeepStrictEqual(tab.getSnapshot().doc, host())), [room.board.store.subscribe, ...tabs.map((tab) => tab.subscribe)]), pause(10_000)]);
   for (const [i, tab] of tabs.entries()) { assert.deepEqual(tab.getSnapshot().doc, host(), `tab ${i}`); }
 }

@@ -5,7 +5,6 @@ import type { EffortChoice } from "../../src/lib/agent/models.ts";
 
 const CLAUDE = { efforts: ["low", "medium", "high", "xhigh", "max"], default: "medium" };
 
-/** OpenRouter's `/models` entries for the four models, trimmed, as it served them, and one model that takes no effort. */
 const LISTING = {
   data: [
     {

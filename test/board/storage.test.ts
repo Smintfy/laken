@@ -8,7 +8,6 @@ import { boardState, diffBoards, legacyBoard, parseBoard, storedBoard, writesFor
 import type { BoardState } from "../../src/lib/board/storage.ts";
 import { art, baseEdge, board, componentEdge, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
 
-/** A board's one page as a new board has it, never shown yet. */
 const ONE_PAGE = { pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID };
 const NO_VIEW = { viewports: {}, page: FIRST_PAGE_ID };
 
@@ -183,7 +182,6 @@ test("a style and the edge into the piece drawn in it are written and read back;
   });
 });
 
-/** `records` as IndexedDB keeps them: each tagged with its project. */
 const tagged = <T extends object>(records: Array<T>) => records.map((record) => ({ ...record, project: "game-a" }));
 
 test("records tagged with the project they are kept under read back without the tag", () => {
@@ -264,7 +262,6 @@ test("a loaded board becomes the document the store holds", () => {
   assert.deepEqual([Object.keys(doc.nodes), doc.edges], [["a", "b"], [baseEdge("a", "b")]]);
 });
 
-/** `doc` after each action, as the board's user makes them. */
 const after = (doc: BoardDoc, ...actions: Array<BoardAction>) => actions.reduce(reduce, doc);
 const desk = toSlotName("desk");
 

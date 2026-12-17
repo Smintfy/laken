@@ -1,6 +1,3 @@
-// The host's port. It answers only the Next server that started it: a request must carry the token
-// the server gave the host, and name the host by the address it listens on, which defeats DNS
-// rebinding. It sends no CORS headers, so no page can read it.
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -44,18 +41,14 @@ async function answer(handler: (request: Request) => Promise<Response>, token: B
     outgoing.end();
     return;
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a fetch Response's body is a web ReadableStream Node can read
   Readable.fromWeb(response.body as WebStream<Uint8Array>).on("error", () => outgoing.destroy()).pipe(outgoing);
 }
 
-/** How long a closing server lets a response that still streams go on before it cuts it, such as an MCP listen that never ends. */
 const GRACE_MS = 500;
 
-/** Serves `handler` on a free port of 127.0.0.1 to requests that carry `token`. */
 export function serve(handler: (request: Request) => Promise<Response>, token: string): Promise<{ port: number; close(): Promise<void> }> {
   const secret = Buffer.from(token);
   let port = 0;
-  /** One per response not yet sent in full: one the handler has ended may still have its last bytes to write. */
   const sending = new Set<Promise<void>>();
   const server = createServer((incoming, outgoing) => {
     const sent = new Promise<void>((resolve) => { outgoing.once("close", () => resolve()); });
@@ -66,7 +59,6 @@ export function serve(handler: (request: Request) => Promise<Response>, token: s
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a server listening on TCP has an address with a port
       port = (server.address() as AddressInfo).port;
       resolve({
         port,

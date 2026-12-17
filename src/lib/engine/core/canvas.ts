@@ -9,7 +9,6 @@ import { bump, dirOf, setNormal } from "./normals.ts";
 import { bayer, codePoints, colorList, gridRows, hash, inPoly, polyBounds, regionPred, rng } from "./util.ts";
 import type { Region } from "./util.ts";
 
-/** How a canvas reaches other assets. */
 export interface Resolver {
   /**
    * Built image of an asset; seed != 0 rerolls its random choices; t is the time in ms (animated
@@ -24,7 +23,6 @@ export interface Resolver {
 
 type Pred = (x: number, y: number) => boolean;
 const opaque = (c: Color) => c !== TRANSPARENT;
-/** Color tests one canvas keeps before it starts over. */
 const MAX_TESTS = 64;
 /**
  * Drawing surface over an image. Coordinates are relative to (ox, oy); colors are palette
@@ -46,28 +44,18 @@ export class Canvas {
   /** Building an anim (frame() items allowed). */
   inAnim = false;
   private under?: Img;
-  /**
-   * Bounds, in image pixels, of what was written since `_clean()`. Every write goes through
-   * plot() or put(), which keep them.
-   */
   _x0 = Infinity;
   _y0 = Infinity;
   _x1 = -1;
   _y1 = -1;
-  /**
-   * `on` once art code has read `img` or `below`: it can then change pixels without the canvas
-   * knowing, so the bounds above no longer cover every write. Shared by the canvases of a build.
-   */
   _raw = { on: false };
   /** Called after each top-level (non-nested) op call; used for tracing. */
   onOp?: (name: string, args: Array<unknown>) => void;
   /** Art-file location of the op item currently running (set by the builder). */
   loc?: string;
   private clipPred?: Pred;
-  /** Color tests by key list ("ab"), for the palette they were made under. */
   private tests = new Map<string, (c: Color) => boolean>();
   private testsPal?: Palette;
-  /** Nesting depth of op calls (internal). */
   _depth = 0;
   private rev?: Map<Color, string>;
 
@@ -83,7 +71,6 @@ export class Canvas {
   /** Inside an anim: frame / frames, 0 (first frame) up to just below 1. */
   get phase(): number { return this.frame / this.frames; }
 
-  /** The image being drawn. */
   get img(): Img {
     this._raw.on = true;
     return this.im;
@@ -154,8 +141,6 @@ export class Canvas {
 
   private colorTest(on: string): (c: Color) => boolean {
     if (on === "*") { return opaque; }
-    // Only a string can be told from the next one: an array of keys is a new list on every call.
-    // A canvas that art code gave its own color() resolves keys in a way no kept test knows.
     const kept = typeof on === "string" && this.color === Canvas.prototype.color;
     if (kept && this.testsPal !== this.pal) {
       this.testsPal = this.pal;
@@ -198,8 +183,6 @@ export class Canvas {
     this.clipPred = prev ? (x, y) => prev(x, y) && p(x, y) : p;
     try { fn(); } finally { this.clipPred = prev; }
   }
-
-  // ---------------------------------------------------------------- shapes
 
   px(x: number, y: number, c: string): void {
     this.plot(x, y, this.color(c));
@@ -291,8 +274,6 @@ export class Canvas {
     }
   }
 
-  // ---------------------------------------------------------------- texture
-
   /** Ordered dither: c2 covers `density` of the area, c1 the rest. */
   dither(x: number, y: number, w: number, h: number, c1: string, c2: string, density = 0.5): void {
     const a = this.color(c1), b = this.color(c2);
@@ -367,8 +348,6 @@ export class Canvas {
     this.remap(this.pal.stepMap(1), where, steps, density);
   }
 
-  // ---------------------------------------------------------------- regions
-
   /** Move the pixels of rectangle [x, y, w, h] by (dx, dy): the rectangle is left clear, and its opaque pixels cover what is where they land. */
   move(where: Region, dx: number, dy: number): void {
     const { x, y, w, h, px } = this.cut(where);
@@ -391,7 +370,6 @@ export class Canvas {
     }
   }
 
-  /** The pixels of a rectangle, row by row. */
   private cut(where: Region): { x: number; y: number; w: number; h: number; px: Uint32Array } {
     if (!Array.isArray(where) || where.length !== 4 || !where.every(Number.isInteger) || where[2] < 1 || where[3] < 1) {
       throw new ArtError("the region must be [x, y, w, h] in whole pixels, with w and h at least 1");
@@ -402,7 +380,6 @@ export class Canvas {
     return { x, y, w, h, px };
   }
 
-  /** Draws the opaque pixels of a cut rectangle with its top left at (x, y). */
   private paste(px: Uint32Array, w: number, h: number, x: number, y: number): void {
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) { if (px[j * w + i] !== TRANSPARENT) { this.plot(x + i, y + j, px[j * w + i]); } }
@@ -417,8 +394,6 @@ export class Canvas {
     }
     return m;
   }
-
-  // ---------------------------------------------------------------- assets
 
   /** Pick one candidate of `name` and transform it; random choices seeded by (a, b). */
   asset(name: string, opts: PlaceOpts = {}, a = 0, b = 0): Img {
@@ -436,7 +411,6 @@ export class Canvas {
           t = frameStart(tl, opts.frame);
           track = false;
         } else {
-          // Shifts snap to the anim's step so combined timelines stay on a frame grid.
           let d = opts.delay ?? 0;
           if (opts.rdelay) { d += rng(hash(a, b, (opts.seed ?? 0) + this.seed + 7919))() * tl.loop; }
           t += Math.round(d / tl.step) * tl.step;
@@ -665,9 +639,6 @@ export const OPS = [
 ] as const;
 export type OpName = (typeof OPS)[number];
 
-// Wrap ops so only the outermost call reports to onOp (ring -> ellipse, text -> plot, ...).
-// The annotation checks that every op is a Canvas method. Ops return nothing, so neither does the
-// wrapper; it takes whatever its op takes, so its arguments have no type of their own here.
 const ops: Record<OpName, (this: Canvas, ...args: Array<never>) => void> = Canvas.prototype;
 for (const name of OPS) {
   const op = ops[name];
@@ -690,8 +661,6 @@ export function isOpName(name: string): name is OpName {
   return OP_NAMES.has(name);
 }
 
-/** Runs a drawing op. checkArgs checked `args` against the op's signature when the art file made the op. */
 export function runOp(c: Canvas, name: OpName, args: Array<unknown>): void {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checkArgs checked these arguments against the op's signature when the art file made the op
   ops[name].call(c, ...(args as Array<never>));
 }

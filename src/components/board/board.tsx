@@ -65,7 +65,6 @@ const OUTDATED = {
 export function BoardPage() {
   const projects = useProjects();
   if (projects.status === "loading") { return <BoardLoading problem={projects.problem} />; }
-  // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
   return <ProjectBoard key={projects.current} projects={projects} />;
 }
 
@@ -77,7 +76,6 @@ function ProjectBoard({ projects }: { projects: OpenProjects }) {
   return <LoadedBoard snapshot={snapshot} projects={projects} />;
 }
 
-/** The board is on its way; `problem` says why it is late. */
 function BoardLoading({ problem }: { problem: string | null }) {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3" data-testid="board-loading">
@@ -89,20 +87,15 @@ function BoardLoading({ problem }: { problem: string | null }) {
 
 function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects: OpenProjects }) {
   const { store } = getBoard();
-  // Said once each: what the host refused of this tab's changes, and a restart that may have lost some.
   useEffect(() => {
     const tell = () => { for (const text of store.refusals()) { toast.error(text); } };
     tell();
     return store.subscribe(tell);
   }, [store]);
-  // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Held here too, so a half-written prompt and its images survive opening a node and going back.
   const dock = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
-  // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
-  // Held here, so the sidebar is as it was on the way back from an open node, which has no room for it.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
   const { doc, view, page, storage } = snapshot;
@@ -121,7 +114,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
     setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)) }));
   }
 
-  /** A node cannot be both the one a prompt is sent from and one it brings in: selecting one it brings in lets it go. */
   function letGoOfActive() {
     const active = activeNode(store.getSnapshot().view);
     if (active !== null && draft.attached.includes(active)) { toggleInPrompt(active); }
@@ -199,7 +191,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                     <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
                   </div>
                   {storageAlert && (
-                    // Under the islands, so a narrow window does not cover the project menu.
                     <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
                   )}
                 </main>
@@ -212,10 +203,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   );
 }
 
-/**
- * The tools, then what can be added to the board: blank art, a style, or an example. Docked between
- * the sidebar and the board; with the sidebar hidden it is `floating`, an island at the board's left edge.
- */
 function ToolColumn({ tool, onToolChange, floating = false }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void; floating?: boolean }) {
   const { store } = getBoard();
   return (

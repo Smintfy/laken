@@ -1,4 +1,3 @@
-// The text Claude reads after every change to the art file: what changed, and every error.
 import type { AssetInfo, BuildState } from "../engine/runtime/protocol.ts";
 
 const MAX_CHANGED = 40;

@@ -12,12 +12,6 @@ import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.t
 
 const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...bytes]);
 
-/**
- * A project with one of everything a file must keep: art marked as a component with its
- * conversation, versions, run and preview; a node made from it; a style and a node drawn in it that
- * uses the first; slots filled from the board, kept from a deleted node, and empty; and a second
- * page, open, with a style of its own.
- */
 const game: StoredBoard = {
   title: "Startup Story",
   nodes: [
@@ -68,7 +62,6 @@ test("a file is named for its project and the day, with the Laken extension", ()
   assert.equal(projectFileName("  ", new Date(2026, 0, 31)), "Untitled 2026-01-31.laken.json");
 });
 
-/** `text` with one change made to its JSON. */
 const changed = (text: string, change: (json: any) => void) => {
   const json = JSON.parse(text);
   change(json);
@@ -165,7 +158,6 @@ test("an imported title is the file's, or the first number free after it", () =>
   assert.equal(freeTitle("Café", ["Cafe"]), "Café 2");
 });
 
-/** `board` with every id replaced by its place: nodes n0, n1…, edges e0, e1…, a node only a slot names g0… */
 function byPlace(board: StoredBoard) {
   const names = new Map<string, string>(board.nodes.map((n, i) => [n.id, `n${i}`]));
   const name = (node: string) => {
@@ -180,17 +172,14 @@ function byPlace(board: StoredBoard) {
   };
 }
 
-/** Every node id and edge id `board` names, a slot's included. */
 const idsOf = (board: StoredBoard) => new Set<string>([
   ...board.nodes.map((n) => n.id),
   ...board.edges.map((e) => e.id),
   ...board.slots.flatMap((s) => (s.fill ? [s.fill.node] : [])),
 ]);
 
-/** `board` with its nodes by title: storage gives them back in the order of their ids, as IndexedDB did. */
 const byTitle = (board: StoredBoard): StoredBoard => ({ ...board, nodes: board.nodes.toSorted((a, b) => a.data.title.localeCompare(b.data.title)) });
 
-/** A host whose data folder holds `boards` under their ids, as a browser's projects move there. */
 async function hostWith(boards: Array<[ProjectId, StoredBoard]>) {
   const opened = await world();
   const link = direct(opened.host);

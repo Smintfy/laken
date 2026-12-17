@@ -1,6 +1,3 @@
-// Runs an outside agent's calls on the host's board, through the same methods a tab's edits reach,
-// so a tab open on the project follows the agent as it follows the user. What agent/execute.ts is
-// for Laken's own model.
 import { ART_FILE } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
 import type { EditMiss } from "../agent/execute.ts";
@@ -31,18 +28,14 @@ import { artHeader, fillText, named, plural, readBoard, slotsOutline, styleLine 
 
 type Content = SteerResult["content"];
 
-/** What the tools work on: the host's projects, the open one's board above all, and what each model offers. */
 export interface Desk {
-  /** The open project's board, loaded. */
   board(): Promise<Board>;
   /** The projects in list order, the open one, and the ones a model works in. Null while they are not read yet. */
   projects(): { list: ReadonlyArray<ProjectEntry>; current: ProjectId; working: ReadonlySet<ProjectId> } | null;
   /** Opens project `id`, which is listed. */
   open(id: ProjectId): Promise<void>;
-  /** The efforts each model offers. */
   catalog(): Promise<ModelCatalog>;
 }
-/** What look shows of each art node, defaults filled in. prompt and draw show main assets as images, without the source. */
 interface Want {
   assets?: ReadonlyArray<string>;
   as: "image" | "text" | "stats";
@@ -50,40 +43,33 @@ interface Want {
   source: NonNullable<SteerInput<"look">["source"]>;
 }
 
-/** How prompt and draw show their art: as look does when asked for nothing. */
 const AT_A_GLANCE: Want = { as: "image", view: { layout: "auto", rulers: true, onion: false }, source: false };
 
 const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: lines.join("\n") });
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
 const refuse = (reason: string): SteerResult => ({ content: [text([reason])], isError: true });
 
-/** Refuses a call that names nodes the board does not have. */
 function missing(doc: BoardDoc, ids: ReadonlyArray<NodeId>): SteerResult | null {
   const gone = [...new Set(ids)].filter((id) => doc.nodes[id] === undefined);
   if (gone.length === 0) { return null; }
   return refuse(`${gone.length === 1 ? "Node" : "Nodes"} ${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not on the board. Call read_board for the nodes it has.`);
 }
 
-/** Refuses a call that names a page the board does not have. */
 function missingPage(doc: BoardDoc, page: PageId | undefined): SteerResult | null {
   if (page === undefined || findPage(doc, page)) { return null; }
   return refuse(`Page ${page} is not on the board. Call read_board for the pages it has.`);
 }
 
-/** A page as the agent reads it: its id, then its title. */
 const pageNamed = (doc: BoardDoc, id: PageId) => `page ${id} ${JSON.stringify(findPage(doc, id)?.title ?? "")}`;
 
-/** Where a call's nodes go, on a board of several pages: " on page …", or nothing on a board of one. */
 const onPageText = (doc: BoardDoc, id: PageId) => (doc.pages.length > 1 ? ` on ${pageNamed(doc, id)}` : "");
 
-/** Why the nodes made from `from` cannot go on `page`, as a sentence, or null when they can: they go on from's page. */
 function offPage(doc: BoardDoc, from: NodeId | null, page: PageId | undefined): string | null {
   const parent = from === null ? undefined : doc.nodes[from];
   if (parent === undefined || page === undefined || parent.page === page) { return null; }
   return `${named(parent)} is on ${pageNamed(doc, parent.page)}, and the nodes made from it go there. Leave page out, or give page: ${parent.page}`;
 }
 
-/** Resolves once none of `ids` has a model working on it, or after `seconds`. */
 function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promise<void> {
   const working = () => ids.some((id) => runs.getSnapshot().get(id)?.state.status === "working");
   if (seconds === 0 || !working()) { return Promise.resolve(); }
@@ -98,7 +84,6 @@ function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promi
   });
 }
 
-/** Runs `work` on the node's studio once it has built, with a lease held only for that long. */
 async function withBuild<T>(board: Board, id: NodeId, work: (studio: ArtStudio, build: BuildState | null) => Promise<T>): Promise<T> {
   const lease = board.studios.acquire(id);
   const { studio } = lease;
@@ -118,7 +103,6 @@ async function withBuild<T>(board: Board, id: NodeId, work: (studio: ArtStudio, 
   }
 }
 
-/** Every asset the build made, and every error in it. */
 function buildLines(build: BuildState | null): Array<string> {
   if (build === null) { return []; }
   if (build.status === "failed") { return [`${ART_FILE} did not load: ${build.error.message}`]; }
@@ -127,12 +111,10 @@ function buildLines(build: BuildState | null): Array<string> {
   return [`Assets: ${assets.length > 0 ? assets.join("; ") : "none"}.`, ...errors];
 }
 
-/** One art node for the agent to review: where it stands, the model's answer, its build, and its assets as `want` asks; for a sheet, the parts to put on it. */
 async function artReport(board: Board, node: ArtNode, want: Want, label: string | null): Promise<Shown> {
   const status = artStatus(node.data, board.runs.getSnapshot().get(node.id)?.state);
   if (status.kind === "working") { return { blocks: [text([artHeader(node, status), "Still working. Call look with wait_seconds to wait for it."])], parts: [] }; }
   return withBuild(board, node.id, async (studio, build) => {
-    // A node never built before has just built here, after the node was read.
     const header = artHeader(node, status, build ? buildReport(build, ART_FILE) : node.data.built);
     const source = studio.host.getSource();
     const built = studio.builtSource();
@@ -152,7 +134,6 @@ async function artReport(board: Board, node: ArtNode, want: Want, label: string 
   });
 }
 
-/** The part of `source` look was asked for, with line numbers: all of it, a range of lines, or the statements that define some assets. */
 async function sourceLines(board: Board, id: NodeId, source: string, want: Exclude<Want["source"], false>): Promise<Array<string>> {
   if (want === true) { return [`${ART_FILE}:`, numbered(source, ART_FILE)]; }
   const total = source.split("\n").length;
@@ -168,7 +149,6 @@ async function sourceLines(board: Board, id: NodeId, source: string, want: Exclu
     return [{ name, lines: def.lines, verb: "defining" }, ...(def.retouched ?? []).map((lines) => ({ name, lines, verb: "retouching" }))];
   });
   const unknown = want.assets.filter((name) => !found.some((f) => f.name === name));
-  // Assets one statement defines (a loop over directions) share its lines, shown once.
   const spans = Map.groupBy(found.toSorted((a, b) => a.lines[0] - b.lines[0]), (f) => f.lines.join("-"));
   return [
     ...[...spans.values()].flatMap((of) => span(of[0].lines[0], of[0].lines[1], `, ${of[0].verb} ${[...new Set(of.map((f) => f.name))].join(", ")}`)),
@@ -176,10 +156,8 @@ async function sourceLines(board: Board, id: NodeId, source: string, want: Exclu
   ];
 }
 
-/** What a report shows, and the parts a sheet still has to show. */
 type Shown = { blocks: Content; parts: Array<ViewPart> };
 
-/** The assets `names` of the art file `source`, shown as `want` asks. */
 async function showAssets(client: EngineClientApi, source: string, names: ReadonlyArray<string>, want: Want): Promise<Shown & { notes: Array<string> }> {
   switch (want.as) {
     case "image": {
@@ -195,7 +173,6 @@ async function showAssets(client: EngineClientApi, source: string, names: Readon
 
 const imageBlocks = (image: ViewImage): Content => [text([image.caption]), { type: "image", mimeType: "image/png", data: base64(image.png) }];
 
-/** Each asset as palette keys: every frame, or the frames asked for. */
 async function dumps(client: EngineClientApi, source: string, names: ReadonlyArray<string>, { frames, region }: ViewOptions): Promise<{ blocks: Content; notes: Array<string> }> {
   const engine = { ascii: (name: string, frame?: number, cut?: Rect) => client.ascii(source, name, frame, cut) };
   const asked = names.flatMap((name) => (frames ?? [undefined]).map((frame) => ({ name, frame })));
@@ -206,7 +183,6 @@ async function dumps(client: EngineClientApi, source: string, names: ReadonlyArr
   };
 }
 
-/** Each asset's stats as one JSON line. */
 async function stats(client: EngineClientApi, source: string, names: ReadonlyArray<string>, frames: Array<number> | undefined): Promise<{ blocks: Content; notes: Array<string> }> {
   const counted = await Promise.allSettled(names.map((name) => client.stats(source, name, frames)));
   const lines = counted.flatMap((c) => (c.status === "fulfilled" ? [JSON.stringify(c.value)] : []));
@@ -214,7 +190,6 @@ async function stats(client: EngineClientApi, source: string, names: ReadonlyArr
   return { blocks: lines.length > 0 ? [text(lines)] : [], notes };
 }
 
-/** Each node's report, then for a sheet the one image of every node's assets. */
 async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Promise<Content> {
   const unique = [...new Set(ids)];
   const sheet = want.as === "image" && want.view.layout === "sheet";
@@ -230,13 +205,9 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
   return [...each.flatMap((r) => r.blocks), ...(notes.length > 0 ? [text(notes)] : []), ...images.flatMap(imageBlocks)];
 }
 
-/** `board` once it has loaded: a project opened just now is still reading its board. */
-/** The projects, then the open board as JSON lines: a header, then a line per node the query keeps. */
 async function boardRead(desk: Desk, board: Board, { detail, search, selected, branch, page, since }: SteerInput<"read_board">): Promise<string> {
   const arts = Object.values(board.store.getSnapshot().doc.nodes).filter((n) => n.kind === "art");
-  // A file whose last build loaded nothing is not run again to list its assets: one that hung would hang each read.
   const definitions = new Map(await Promise.all(arts.map(async (n) => [n.id, n.data.built?.assets === 0 ? [] : await definitionsOf(board, n.id, n.data.source)] as const)));
-  // Read after the definitions: the board may have changed while they loaded.
   const query = { detail, search, selected, branch, page, since: since === undefined ? undefined : { cursor: since, prints: recall(board, since) ?? "unknown" as const } };
   const { header, records, prints } = readBoard(board.store.getSnapshot(), board.runs.getSnapshot(), definitions, query);
   const projects = desk.projects();
@@ -248,15 +219,12 @@ async function boardRead(desk: Desk, board: Board, { detail, search, selected, b
 
 const working = (runs: ReadonlyMap<NodeId, Run>, id: NodeId) => runs.get(id)?.state.status === "working";
 
-/** Most new errors a refused draw lists. */
 const MAX_BROKEN = 3;
 
-/** Where draw puts its art: in place on a node no prompt made, or on a new node it makes from `from`. */
 type Canvas =
   | { kind: "in place"; node: ArtNode; title: string | undefined }
   | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId>; page: PageId };
 
-/** Where a draw call puts its art, or why it may not, as a sentence. Its node, from and page are on the board. */
 function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
   const { doc } = snapshot;
   const { node: id, from = null, title, attached = [] } = input;
@@ -279,7 +247,6 @@ function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input
   return { kind: "new", from: parent, title, attached, page };
 }
 
-/** Why one of draw's edits does not apply, as the outside agent reads it: it reads the file with look and writes it with draw. */
 function drawMiss(miss: EditMiss): string {
   switch (miss.kind) {
     case "empty":
@@ -293,7 +260,6 @@ function drawMiss(miss: EditMiss): string {
   }
 }
 
-/** The file draw writes: `source` whole, or `base` with each edit or pixel edit applied in order. Or why there is none, as a sentence. */
 async function drawnSource(board: Board, base: string, { source, edits, ops }: SteerInput<"draw">): Promise<{ source: string } | { problem: string }> {
   if ([source, edits, ops].filter((given) => given !== undefined).length !== 1) { return { problem: `give one of source, the whole ${ART_FILE}; edits to it; or ops on its assets.` }; }
   if (source !== undefined) { return { source }; }
@@ -308,25 +274,17 @@ async function drawnSource(board: Board, base: string, { source, edits, ops }: S
   return { source: next };
 }
 
-/** The node draw writes to: the one it changes in place, or a new one, which the board selects. */
 function drawOn(store: BoardStore, canvas: Canvas): NodeId {
   return canvas.kind === "new" ? store.branch(canvas.from?.id ?? null, canvas.title, 1, canvas.attached, canvas.page)[0] : canvas.node.id;
 }
 
-/** Why a rev given with a write does not match the art it names, as a sentence, or null when it does. */
 function stale(node: ArtNode, rev: Rev): string | null {
   const now = revOf(node.data.source);
   return now === rev ? null : `${named(node)} has changed since rev ${rev}: it is ${now} now. Call look with source to read it again, or history for who changed it.`;
 }
 
-/** A write onto a node that was there before it: the art it should still have, and a new title for it. */
 interface InPlace { expected: string; title?: string }
 
-/**
- * Writes `source` as the outside agent's art on `id` once the node has built, so the build report
- * names what changed from the art it had, then shows its main asset or `assets`. In place, null,
- * and nothing written or renamed, when the node's art changed from what was expected meanwhile.
- */
 async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, inPlace?: InPlace): Promise<Content | null> {
   const content = await withBuild(board, id, async (studio): Promise<Content | null> => {
     if (inPlace !== undefined && studio.host.getSource() !== inPlace.expected) { return null; }
@@ -341,10 +299,8 @@ async function writeArt(board: Board, id: NodeId, source: string, done: string, 
   return content;
 }
 
-/** The assets and sheets of a build that failed, with why. */
 const failing = (build: EngineBuild) => (build.status === "loaded" ? [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [{ name: a.name, message: a.result.error.message }])) : []);
 
-/** The errors `source` has that `base` did not, each at its line: what an edit would break. At most `MAX_BROKEN` of them. */
 async function breaks(board: Board, base: string, source: string): Promise<Array<string>> {
   const [before, after] = await Promise.all([board.client.build(base), board.client.build(source)]);
   if (after.status === "failed") { return [after.error.message]; }
@@ -353,14 +309,8 @@ async function breaks(board: Board, base: string, source: string): Promise<Array
   return now.length > MAX_BROKEN ? [...now.slice(0, MAX_BROKEN), `and ${now.length - MAX_BROKEN} more`] : now;
 }
 
-/** Refuses a write whose node's art changed while it waited for the node to build. */
 const changedMeanwhile = (what: string, node: string) => refuse(`${what}: ${node} changed while its build ran. Call look with source to read it again.`);
 
-/**
- * The outside agent's own drawing: every check first, so a refused call changes nothing, then the
- * node, its build and previews. The art stays unseen: Laken's model has not read it, so a prompt
- * from the node tells the model to read the file first.
- */
 async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
@@ -381,7 +331,6 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
     const broken = await breaks(board, base, next.source);
     if (broken.length > 0) { return refuse(`Nothing was drawn: the ops would break ${ART_FILE}. ${broken.join("; ")}. Check them with dry_run.`); }
   }
-  // The edits were made while the engine worked: the nodes they name may be gone since.
   const gone = missing(store.getSnapshot().doc, [canvas.kind === "in place" ? canvas.node.id : canvas.from?.id].filter((id) => id !== undefined));
   if (gone) { return gone; }
 
@@ -393,17 +342,12 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   return content === null ? changedMeanwhile("Nothing was drawn", named(node)) : { content };
 }
 
-/** How a build the agent has not written yet went: its counts, and each error at its line. */
 function wouldBuild(build: EngineBuild): Array<string> {
   if (build.status === "failed") { return [`${ART_FILE} would not load: ${build.error.message}`]; }
   const errors = failing(build).map((f) => `error: ${f.message}`);
   return [`${ART_FILE} would build: ${plural(build.assets.length, "asset")}, ${plural(errors.length, "error")}.`, ...errors];
 }
 
-/**
- * A draw that writes nothing: the rev and build of the art it would write, and how each asset would
- * differ from the art it starts from, as compare says it. With no art to start from, previews.
- */
 async function dryRun(board: Board, canvas: Canvas, base: string, source: string, assets: ReadonlyArray<string> | undefined): Promise<SteerResult> {
   const where = canvas.kind === "in place" ? `change ${named(canvas.node)} in place` : `draw a new node${canvas.from ? ` from ${named(canvas.from)}` : ""}`;
   const [after, before] = await Promise.all([board.client.build(source), base === "" ? null : board.client.build(base)]);
@@ -420,16 +364,11 @@ async function dryRun(board: Board, canvas: Canvas, base: string, source: string
   return { content: [text([...head, JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
 }
 
-/** A version as history lists it: its rev, who wrote it and when, and its size. */
 function versionLine({ source, by, at: when }: ArtVersion, current: boolean): string {
   const lines = source === "" ? 0 : source.split("\n").length;
   return JSON.stringify({ rev: revOf(source), ...(current && { current }), by, at: when === null ? null : new Date(when).toISOString(), lines, chars: source.length });
 }
 
-/**
- * Lists an art node's versions, newest first, or restores one: in place on a node no prompt made,
- * otherwise on a new node drawn from it, as draw would. The art a restore replaces is kept.
- */
 async function history(board: Board, { node: id, restore, assets }: SteerInput<"history">): Promise<SteerResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
@@ -455,12 +394,10 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
 
 const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
 
-/** One side of compare, built: the node's art as last built, or the earlier version `rev` names. */
 interface Side { node: NodeId; rev: Rev; source: string; names: Array<string> }
 
 const assets = (build: { assets: ReadonlyArray<{ name: string }> }) => build.assets.map((asset) => asset.name);
 
-/** The art one side of compare names, or why it has none, as a sentence. */
 async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promise<Side | string> {
   if (rev === undefined || rev === revOf(node.data.source)) {
     return withBuild(board, node.id, async (studio, build) => {
@@ -476,13 +413,11 @@ async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promis
   return { node: node.id, rev, source: version.source, names: assets(build) };
 }
 
-/** The assets of `side` that `other` has too, or when `both` is false, those it lacks. */
 function shared(side: Pick<Side, "names">, other: Pick<Side, "names">, both: boolean): Array<string> {
   const has = new Set(other.names);
   return side.names.filter((name) => has.has(name) === both);
 }
 
-/** Compares the assets of one or two art nodes as each last built, or as an earlier version: JSON lines, then one image of the pairs that differ. */
 async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<SteerAnswer> {
   if (a.asset === undefined && given.asset !== undefined) { return refuse("Name A's asset too, or leave B's out to compare every asset both nodes have."); }
   const b = { node: given.node ?? a.node, asset: given.asset ?? a.asset, frame: given.frame ?? a.frame, rev: given.rev };
@@ -514,13 +449,8 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   return { content: [text([JSON.stringify(header), ...found.lines, ...notes]), ...(found.image ? imageBlocks(found.image) : [])] };
 }
 
-/** What compare looks at on one side: an asset, or every asset both sides have; a frame, or every frame. */
 interface Looking { asset?: string; frame?: number }
 
-/**
- * How B's assets differ from A's: a JSON line for each pair that differs or could not be compared,
- * the pairs that match, the assets only one side has, and one image of the pairs that differ.
- */
 async function differences(board: Board, inA: Pick<Side, "source" | "names">, inB: Pick<Side, "source" | "names">, a: Looking, b: Looking, region?: Rect) {
   const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : shared(inA, inB, true).map((n) => [n, n]);
   const onlyA = a.asset === undefined ? shared(inA, inB, false) : [];
@@ -543,10 +473,8 @@ async function differences(board: Board, inA: Pick<Side, "source" | "names">, in
   return { compared: names.length, differ, same, onlyA, onlyB, lines, image, unshown: image === null ? 0 : differ - shown };
 }
 
-/** The hex colors a style's text names, each once. */
 const hexColors = (text: string) => [...new Set((text.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) ?? []).map((c) => c.toLowerCase()))];
 
-/** What validate checks colors against: the colors a style names or an art node's palettes, or each file's own when null. */
 async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst | string> {
   if (node.kind === "style") {
     const colors = hexColors(node.data.text);
@@ -556,7 +484,6 @@ async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst
   return source === null ? `${named(node)} has not built, so it has no palette to check against.` : { source, what: `the palettes of ${named(node)}` };
 }
 
-/** Runs validate's checks over the nodes' assets as each last built: a JSON line of what was checked, then a line per finding. */
 async function validateArt(board: Board, { nodes, assets, palette, checks = [...CHECKS] }: SteerInput<"validate">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, palette === undefined ? nodes : [...nodes, palette]);
@@ -606,10 +533,8 @@ async function exportArt(board: Board, input: SteerInput<"export">): Promise<Ste
   });
 }
 
-/** `names` once each, case ignored: names that differ only in case are one slot. */
 const distinct = (names: ReadonlyArray<SlotName>) => names.filter((name, i) => names.findIndex((other) => sameSlotName(other, name)) === i);
 
-/** Empty slots for art still to be made, in one step. */
 async function addSlots(store: BoardStore, names: ReadonlyArray<SlotName>): Promise<SteerResult> {
   const { doc } = store.getSnapshot();
   const asked = distinct(names);
@@ -623,7 +548,6 @@ async function addSlots(store: BoardStore, names: ReadonlyArray<SlotName>): Prom
   ].join(" "));
 }
 
-/** An art node's asset or sheet behind a slot: every check first, so a refused call changes nothing. */
 async function fillSlot(board: Board, input: SteerInput<"fill_slot">): Promise<SteerResult> {
   const { store, runs } = board;
   const { doc } = store.getSnapshot();
@@ -651,7 +575,6 @@ async function fillSlot(board: Board, input: SteerInput<"fill_slot">): Promise<S
   return answer(`${name} ${same ? "already holds" : "holds"} ${fillText(doc, { node: node.id, asset, kept: null })}${held ? `, in place of ${fillText(doc, held)}` : ""}.`);
 }
 
-/** Empties slots, or takes them away, in one step. Refused whole when a name is no slot. */
 async function clearSlots(store: BoardStore, { names, remove = false }: SteerInput<"clear_slots">): Promise<SteerResult> {
   const { doc } = store.getSnapshot();
   const unknown = distinct(names).filter((name) => !findSlot(doc, name));
@@ -662,7 +585,6 @@ async function clearSlots(store: BoardStore, { names, remove = false }: SteerInp
   return answer(`${remove ? "Removed" : "Emptied"} ${plural(slots.length, "slot")}: ${slots.join(", ")}. The nodes behind them stay on the board.`);
 }
 
-/** The slots' game files, for the MCP server to write. */
 async function exportSlots(board: Board, { names }: SteerInput<"export_slots">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   if (doc.slots.length === 0) { return refuse("Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."); }

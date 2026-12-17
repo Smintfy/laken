@@ -21,7 +21,6 @@ async function fetchCatalog(): Promise<ModelCatalog> {
   }
 }
 
-/** The efforts each model offers, read once per page. Only Claude's when they cannot be read. */
 export function modelCatalog(): Promise<ModelCatalog> {
   loading ??= fetchCatalog().then((loaded) => {
     catalog = loaded;
@@ -37,7 +36,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The efforts each model offers, read once per page. Only Claude's until they arrive, and when they cannot be read. */
 export function useModelCatalog(): ModelCatalog {
   return useSyncExternalStore(subscribe, () => catalog, () => STATIC_CATALOG);
 }

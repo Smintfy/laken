@@ -145,7 +145,6 @@ test("fetch_image gets the image through the fetcher it is given, waits its turn
   assert.deepEqual([state.source, state.seen], [SLIME, [SLIME]]);
 });
 
-/** A picture of `rows`: each character a square of `scale` pixels in its color. */
 function picture(rows: Array<string>, colors: Record<string, [number, number, number]>, scale: number): Pixels {
   const w = rows[0].length * scale, h = rows.length * scale, data = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) { data.set([...colors[rows[Math.floor(i / w / scale)][Math.floor((i % w) / scale)]], 255], i * 4); }

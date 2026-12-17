@@ -31,29 +31,22 @@ import { WireEdge } from "./wire-edge";
 const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
 const edgeTypes = { wire: WireEdge };
 
-/** Fitting one small node would otherwise blow it up to fill the screen. */
 const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt"]);
 const NONE: ReadonlyArray<NodeId> = [];
 
-/** The tool decides only what a drag on empty board does; clicks and drags on nodes work the same with both. */
 const DRAG: Record<BoardTool, { selectionOnDrag: boolean; panOnDrag: boolean | Array<number> }> = {
-  // The middle button still pans.
   select: { selectionOnDrag: true, panOnDrag: [1] },
   hand: { selectionOnDrag: false, panOnDrag: true },
 };
 
-/**
- * What the pointer that went down last does to the selection, and whether it dragged a node. React
- * Flow selects a clicked node before it reports the click, so a Cmd- or Ctrl-click that brings a
- * node into the prompt is told apart as it starts, and leaves the selection alone. React Flow's box
- * always starts from nothing, so a Shift-drag on empty board keeps the selection it started from.
- */
+// React Flow selects a clicked node before it reports the click, so a Cmd- or Ctrl-click that brings
+// a node into the prompt is told apart as it starts. React Flow's box always starts from nothing, so
+// a Shift-drag on empty board keeps the selection it started from.
 type Gesture = ({ kind: "select"; kept: ReadonlyArray<NodeId> } | { kind: "attach" }) & { dragged: boolean };
 const PLAIN: Gesture = { kind: "select", kept: NONE, dragged: false };
 
-/** Where a pointer went down: on a node's card, on empty board, or on something else, such as a toolbar. */
 function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
   // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
   if (!(target instanceof Element)) { return "other"; }
@@ -61,14 +54,6 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
   return target.matches(".react-flow__pane") ? "board" : "other";
 }
 
-/**
- * The board of `page`: its nodes and the edges between them, at the view the user left it at, or
- * fitted when there is none. Mount one per page, so each opens at its own view.
- * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
- * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
- * it in or let it go, through `onToggleAttached`. Clicks and boxes ask to select through `onSelect`.
- * V and H ask to switch `tool`, through `onToolChange`.
- */
 type BoardCanvasProps = {
   page: PageId;
   coveredBy?: RefObject<HTMLElement | null>;
@@ -96,7 +81,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const [initialViewport] = useState<Viewport | null>(viewports[page] ?? null);
 
   const gesture = useRef<Gesture>(PLAIN);
-  // Bringing nodes into sight while a box is drawn would pan the board under it.
   const boxing = useRef(false);
 
   const selected = view.mode === "board" ? view.selected : NONE;
@@ -105,7 +89,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
 
-  /** React Flow reports each node a gesture selects, lets go of, moves or deletes; each kind becomes one change to the board. */
   function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
     const started = gesture.current;
     let selection: Set<NodeId> | null = null;
@@ -142,11 +125,8 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const width = useViewportStore((s) => s.width);
   const height = useViewportStore((s) => s.height);
   const measured = width > 0 && height > 0;
-  /** How far down from its top the board is clear of what covers it. */
   const clearHeight = () => Math.max(height / 2, height - (coveredBy?.current?.offsetHeight ?? 0));
-  /** The board point in the middle of what the user can see of the board at `viewport`. */
   const sightAt = ({ x, y, zoom }: Viewport) => ({ x: (width / 2 - x) / zoom, y: (clearHeight() / 2 - y) / zoom });
-  /** Brings all of `ids` on screen, clear of what covers the board and with the toolbar over the selection in sight, moving the view as little as that takes. */
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
     const { doc: { nodes: all }, view: shown } = store.getSnapshot();
     const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
@@ -155,7 +135,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
     if (next) { void flow.setViewport(next, { duration: 300 }); }
   });
   useEffect(() => {
-    // The board has no size until React Flow measures it, which can be after the first render.
     if (view.mode === "board" && measured && !boxing.current) { reveal([...(view.selected.length === 1 ? view.selected : []), ...(view.reveal ?? [])]); }
   }, [view, measured]);
   const syncSight = useEffectEvent(() => store.setSight(sightAt(flow.getViewport())));
@@ -224,13 +203,11 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         boxing.current = false;
         const at = pointedAt(event.target);
         const { view: shown } = store.getSnapshot();
-        // A Cmd- or Ctrl-click in a text field of a card belongs to the field.
         if (at === "node" && (event.metaKey || event.ctrlKey) && !handlesOwnKeys(event.target)) { gesture.current = { kind: "attach", dragged: false }; }
         else if (at === "board" && event.shiftKey && shown.mode === "board") { gesture.current = { kind: "select", kept: shown.selected, dragged: false }; }
         else { gesture.current = PLAIN; }
       }}
       onKeyDownCapture={(event) => {
-        // A key can select a focused node too, and that is never a click. A held modifier repeats.
         if (!MODIFIER_KEYS.has(event.key)) { gesture.current = PLAIN; }
         // React Flow moves the selected nodes with the arrow keys, and no drag ends those moves. A held key is one step.
         if (event.key.startsWith("Arrow") && !event.repeat && !handlesOwnKeys(event.target)) { store.seal(); }
@@ -268,7 +245,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
           store.setViewport(page, next);
           store.setSight(sightAt(next));
         }}
-        // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.
         nodesConnectable={false}
         deleteKeyCode={DELETE_KEYS}
         edgesFocusable={false}
@@ -276,7 +252,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         // A held selection key would start a box even over a node, which takes Shift-clicks from the nodes.
         selectionKeyCode={null}
         panOnScroll
-        // React Flow's default moves the board half as far as the fingers.
         panOnScrollSpeed={1}
         zoomOnDoubleClick={false}
         defaultViewport={initialViewport ?? undefined}
@@ -287,7 +262,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
         <WireScale />
         <SelectionToolbar />
-        {/* Top right, where a narrow window's composer cannot cover it. Placed by style: the library's own margin would win over a class. */}
+        {/* Placed by style: the library's own margin would win over a class. */}
         <Panel position="top-right" className="flex gap-2" style={{ margin: 16 }}>
           <Island>
             <AgentStatus />
@@ -297,14 +272,12 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
           </Island>
         </Panel>
       </ReactFlow>
-      {/* The ground sits below the chrome around it. */}
       <div className="pointer-events-none absolute inset-0 shadow-[inset_2px_2px_0_var(--ground-edge)]" />
       {empty && <BoardEmpty />}
     </div>
   );
 }
 
-/** Tells the wires how far out the board is, so they stay as wide on screen as at 100%. Zoomed in, they grow with the nodes. */
 function WireScale() {
   const { zoom } = useViewport();
   return <style>{`.react-flow__edges { --wire-scale: ${Math.max(1, 1 / zoom)}; }`}</style>;
@@ -312,7 +285,6 @@ function WireScale() {
 
 type ZoomAction = { id: string; label: string; shortcut: string; run: () => void; disabled?: boolean };
 
-/** What the zoom menu and the zoom keys do: in, out, to 100%, to fit everything, and to fit the selection. */
 function useZoomActions(selected: ReadonlyArray<NodeId>): ReadonlyArray<ZoomAction> {
   const flow = useReactFlow();
   return [
@@ -324,13 +296,11 @@ function useZoomActions(selected: ReadonlyArray<NodeId>): ReadonlyArray<ZoomActi
   ];
 }
 
-/** The zoom key an event presses, by the id of its action. Shift with a digit is read from the key's place, since its character differs by layout. */
 function zoomKey(event: KeyboardEvent): string | undefined {
   if (event.shiftKey) { return { Digit0: "100", Digit1: "fit", Digit2: "selection" }[event.code]; }
   return { "+": "in", "=": "in", "-": "out" }[event.key];
 }
 
-/** The zoom now, on a button that opens the ways to change it. */
 function ZoomMenu({ selected }: { selected: ReadonlyArray<NodeId> }) {
   const actions = useZoomActions(selected);
   const { zoom } = useViewport();

@@ -9,7 +9,6 @@ import type { AttachedArt, PreviewOutput, ReferenceImage, StudioDataTypes, Studi
 
 type Part = StudioUIMessage["parts"][number];
 
-/** What the studio itself puts in a message. Anything else did not come from it. */
 const PARTS: Record<string, ReadonlySet<string>> = {
   user: new Set(["text", "data-reference", "data-style", "data-component", "data-art"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
@@ -60,7 +59,6 @@ export function promptModel(messages: ReadonlyArray<StudioUIMessage>): ModelId {
   return model !== undefined && isModelId(model) ? model : DEFAULT_MODEL;
 }
 
-/** The reasoning effort the latest prompt was sent with, which holds for the whole turn as its model does. None when it picked none. */
 export function promptEffort(messages: ReadonlyArray<StudioUIMessage>): Effort | undefined {
   return messages.findLast((m) => m.role === "user")?.metadata?.effort;
 }
@@ -88,13 +86,11 @@ export function withSearchesAsText(messages: Array<StudioUIMessage>): Array<Stud
 
 type ImageKind = "preview" | "reference";
 
-/** Previews and reference images are kept apart, so the previews of one turn cannot push out the references it was asked to work from. */
 const BUDGET: Record<ImageKind, { keep: number; step: number }> = {
   preview: { keep: KEEP_PREVIEWS, step: PREVIEW_DROP_STEP },
   reference: { keep: KEEP_REFERENCES, step: REFERENCE_DROP_STEP },
 };
 
-/** How many of the oldest images to drop from a history that holds `total`. */
 export function imagesToDrop(total: number, { keep, step }: { keep: number; step: number }): number {
   return total < keep + step ? 0 : Math.floor((total - keep) / step) * step;
 }
@@ -103,10 +99,6 @@ function withPreviews<P extends { output: { previews: Array<PreviewOutput> } }>(
   return { ...part, output: { ...part.output, previews } };
 }
 
-/**
- * Offers each image the part holds to `empty`, in order, and returns the part with the ones it
- * answers true for emptied. Images that are already empty are not offered.
- */
 function mapImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
   switch (part.type) {
     case "tool-write_art":
@@ -145,7 +137,6 @@ export function dropOldImages(messages: Array<StudioUIMessage>): Array<StudioUIM
   return messages.map((message) => ({ ...message, parts: message.parts.map((part) => mapImages(part, (kind) => drop[kind]-- > 0)) }));
 }
 
-/** The reference images of a conversation that still hold their data, oldest first: the ones prompts brought, and the ones Claude fetched. */
 export function shownReferences(messages: ReadonlyArray<StudioUIMessage>): Array<ReferenceImage> {
   return messages.flatMap((message) => message.parts).flatMap((part) => {
     const image = part.type === "data-reference" ? part.data : part.type === "tool-fetch_image" && part.state === "output-available" ? part.output : undefined;
@@ -171,7 +162,6 @@ const attachedArtText = ({ title, source }: AttachedArt) =>
   `definitions you need into ${ART_FILE}, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
   `\`\`\`js\n${source}\n\`\`\``;
 
-/** The note on a prompt sent as run `index` of `of`. The runs cannot see each other, so it is what makes them differ. */
 export function variationNote(index: number, of: number): string {
   const reading = index === 1
     ? "give the most direct reading of the request."
@@ -181,13 +171,6 @@ export function variationNote(index: number, of: number): string {
     `starting point, and none can see the others. This is variation ${index} of ${of}: ${reading}]`;
 }
 
-/**
- * Spell out for Claude what the studio put on a user message: the style it was sent with, the art
- * file of the component it makes a new piece from, the art file of each node brought into it, a
- * caption before each reference image, a note when the art changed, and one when the prompt is a
- * variation. The notes are derived from the stored message every time, so the history Claude sees
- * stays identical from request to request.
- */
 export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
   return messages.map((m) => {
     if (m.role !== "user") { return m; }
@@ -211,7 +194,6 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
   });
 }
 
-/** A reference image in a user message, for `convertToModelMessages`. One that was dropped leaves only its caption. */
 export function referenceContent(part: DataUIPart<StudioDataTypes>): FilePart | undefined {
   return part.type === "data-reference" && part.data.data !== "" ? referenceFile(part.data) : undefined;
 }

@@ -1,10 +1,3 @@
-// Times what the studio asks of the engine, on the bundled examples.
-//
-//   pnpm bench                        this checkout
-//   pnpm bench --compare <dir>        this checkout against another one, in alternating processes
-//   pnpm bench --only grotto --runs 9 --work build,export
-//
-// Every number is a median of `--runs` timed calls after `--warmup` untimed ones, in ms.
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,7 +5,6 @@ import type { EXAMPLES } from "../src/lib/engine/examples.ts";
 import type { loadSource } from "../src/lib/engine/runtime/load.ts";
 import type { Session } from "../src/lib/engine/runtime/session.ts";
 
-/** The engine of the checkout being measured, which has this checkout's modules. */
 interface Engine {
   Session: typeof Session;
   loadSource: typeof loadSource;
@@ -31,7 +23,6 @@ const ABOUT: Record<Work, string> = {
   export: "zip of every output file",
 };
 
-/** A change that touches no other asset: the cheapest rebuild there is. */
 const LEAF = '\nsprite("bench_leaf", { w: 2, h: 2 }, rect(0, 0, 2, 2, "#f0f"))\n';
 
 interface Counts {
@@ -45,9 +36,7 @@ interface Counts {
 interface Result {
   name: string;
   counts: Counts;
-  /** Changes when any pixel of any asset does. */
   checksum: string;
-  /** The very first build in this process, before the JIT has seen the engine. */
   first: number;
   ms: Record<Work, Array<number>>;
 }
@@ -73,9 +62,7 @@ const work = (flag("work")?.split(",") ?? [...WORK]).map((w) => {
   return w;
 });
 
-/** A module of the checkout being measured. */
 async function load<T>(path: string): Promise<T> {
-  // oxlint-disable-next-line typescript/no-unsafe-return -- the checkout is picked at run time, so its modules have no static type
   return await import(pathToFileURL(resolve(root, path)).href);
 }
 
@@ -92,7 +79,6 @@ function timed(f: () => void): number {
   return performance.now() - t;
 }
 
-/** `warmup` untimed calls, then `runs` timed ones. */
 function sample(f: (i: number) => void): Array<number> {
   for (let i = 0; i < warmup; i++) { f(i); }
   return Array.from({ length: runs }, (_, i) => timed(() => f(warmup + i)));
@@ -162,11 +148,9 @@ function child(dir: string): Report {
   if (only) { args.push("--only", only.join(",")); }
   const out = spawnSync(process.execPath, args, { encoding: "utf8", maxBuffer: 1 << 28 });
   if (out.status !== 0) { throw new Error(`benchmark of ${dir} failed:\n${out.stderr}`); }
-  // oxlint-disable-next-line typescript/no-unsafe-return -- the child is this script, which prints a Report
   return JSON.parse(out.stdout);
 }
 
-/** Both checkouts in turn, `rounds` times, so drift on the machine lands on both. */
 function compare(other: string, rounds: number): string {
   const sides = [resolve(other), root];
   const reports: Array<Array<Report>> = [[], []];

@@ -4,7 +4,6 @@ import { Session } from "../../src/lib/engine/runtime/session.ts";
 import { EMPTY_BASELINE, trackChanges } from "../../src/lib/studio/changes.ts";
 import type { Baseline } from "../../src/lib/studio/changes.ts";
 
-/** Builds each source in turn, carrying the baseline, and lists [name, changed, edited] per build. */
 function flags(...sources: Array<string>): Array<Array<Array<string | boolean>>> {
   let baseline: Baseline = EMPTY_BASELINE;
   return sources.map((source) => {
@@ -21,7 +20,6 @@ test("the first build changes everything and edits nothing", () => {
 });
 
 test("a rebuild flags what changed and what was edited", () => {
-  // Only a's definition is touched; b changes because it stamps a.
   assert.deepEqual(flags(TWO, TWO, TWO.replace('sprite("a", "8")', 'sprite("a", "9")')), [
     [["a", true, false], ["b", true, false]],
     [["a", false, false], ["b", false, false]],

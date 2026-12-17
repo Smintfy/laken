@@ -17,7 +17,6 @@ type AssetListProps = {
   showChanges: boolean;
 };
 
-/** An asset's size and frames, for its row's tooltip. */
 function detail(asset: AssetInfo): string {
   if (!asset.result.ok) { return "error"; }
   const { w, h, frames } = asset.result;

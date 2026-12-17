@@ -1,8 +1,3 @@
-// Terraria-style lighting: light spreads over a grid of cells from lamps (and the sky). Open cells
-// cost a fixed amount (so `r` is the reach); solid cells keep only a fraction of what enters,
-// so brighter light reaches deeper into blocks while their interiors still go dark. The result
-// multiplies the image's RGB. Pixels with normals (bump / normals) are shaded by the direction each
-// light comes from: facing it brightens, facing away darkens, flat stays as without normals.
 import { ColorSet, TRANSPARENT, pack } from "./color.ts";
 import type { Color } from "./color.ts";
 import { ArtError } from "./errors.ts";
@@ -13,7 +8,6 @@ import type { Palette } from "./palette.ts";
 import { colorList } from "./util.ts";
 
 export interface LightResult {
-  /** The lit image. */
   img: Img;
   /** Light per pixel as an image (for the viewer / debugging), when asked for. */
   map?: Img;
@@ -26,16 +20,11 @@ export interface LightMasks {
   unlit?: Uint8Array;
 }
 
-/** Where the light of one lamp, or of the sky, ends up: its strength in every cell it reaches. */
 interface Field {
   cells: Int32Array;
-  /** Per entry of `cells`, eased: rooms stay bright, edges fall off fast. */
   light: Float64Array;
-  /** The same per cell of the whole grid (0 where it does not reach), once a pass needed it. */
   grid?: Float32Array;
-  /** Kept by a LightFields, so what is added to it counts against its room. */
   kept?: boolean;
-  /** Cells it reaches, inclusive. */
   cx0: number;
   cy0: number;
   cx1: number;
@@ -49,7 +38,6 @@ interface Field {
 export class LightFields {
   private grids: Array<Uint8Array> = [];
   private fields = new Map<string, Field>();
-  /** Bytes it may still hold on to. */
   private room = 64 << 20;
 
   /** Whether `bytes` more may be kept; counts them when they may. */
@@ -81,11 +69,8 @@ export class LightFields {
 }
 const MAX_FIELDS = 4096, MAX_GRIDS = 256;
 
-/** One light kept apart from the others, because a normal-mapped pixel needs its direction. */
 interface Source {
-  /** Light per cell; 0 outside the cells below. */
   f: Float32Array;
-  /** Cells it reaches, inclusive. */
   cx0: number;
   cy0: number;
   cx1: number;
@@ -93,7 +78,6 @@ interface Source {
   r: number;
   g: number;
   b: number;
-  /** A lamp at (x, y, z) in pixels; otherwise (x, y, z) is the direction the light comes from. */
   lamp: boolean;
   x: number;
   y: number;
@@ -110,21 +94,16 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
   const cell = Math.max(1, Math.floor(o.cell ?? 4));
   if (!Number.isFinite(cell)) { throw new ArtError(`lighting: cell must be a number of pixels, got ${String(o.cell)}`); }
   const gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), n = gw * gh;
-  // `block` is the loss per 8px (one Terraria tile), so depth doesn't change with the cell size.
   const keep = (1 - Math.min(0.999, clamp01(o.block ?? 0.4))) ** (cell / 8);
   const diag = (o.shape ?? "round") === "round";
 
   const solidCell = majority(masks.solid, w, h, cell, gw, gh), wallCell = majority(masks.wall, w, h, cell, gw, gh);
 
-  // Light per cell, RGB in 0..(power), combined by max like Terraria.
   const L = new Float32Array(n * 3);
-  // Normal-mapped images keep every source separately: each pixel needs the light's direction.
   const relief = img.norm ? Math.max(0, o.relief ?? 1) : 0;
   const sources: Array<Source> = [];
-  // Fields depend on the grid they spread over and on how it passes light.
   const solidId = kept ? kept.grid(solidCell) : -1, where = `${solidId}|${gw}|${keep}|${diag}|`;
   if (solidId < 0) { kept = undefined; }
-  /** Fold a field into L. */
   const mix = (field: Field, r: number, g: number, b: number, lamp: boolean, x: number, y: number, z: number) => {
     const { cells, light } = field;
     for (let q = 0; q < cells.length; q++) {
@@ -159,7 +138,6 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
 
   const sky = o.sky ?? 0;
   if (sky > 0) {
-    // Cells open to the sky: from the top of each column down to the first solid or wall cell.
     const open: Array<number> = [];
     for (let cx = 0; cx < gw; cx++) {
       for (let cy = 0; cy < gh; cy++) {
@@ -199,8 +177,6 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
     if (c !== null) { emit.add(c); }
   }
 
-  // Where each pixel column and row reads the cell grid: its cell, or (smooth) the two cells it
-  // sits between and how far along.
   const smooth = !!o.smooth;
   const colA = new Int32Array(w), colB = new Int32Array(w), colT = new Float64Array(w), colU = new Float64Array(w);
   for (let x = 0; x < w; x++) {
@@ -243,8 +219,6 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
       const xa = colA[x];
       let lr: number, lg: number, lb: number;
       if (nm && nm[i * 3 + 2] > 0) {
-        // Each source scaled by how much the surface faces it, relative to a flat surface (so
-        // flat normals match unmapped art); ambient is directionless.
         const nx = nm[i * 3] / 127, ny = nm[i * 3 + 1] / 127, nz = nm[i * 3 + 2] / 127;
         lr = ar;
         lg = ag;
@@ -296,7 +270,6 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
   return { img: out, map };
 }
 
-/** Per cell: 1 when at least half of its pixels are set in `mask`. */
 function majority(mask: Uint8Array | undefined, w: number, h: number, cell: number, gw: number, gh: number): Uint8Array {
   const out = new Uint8Array(gw * gh);
   if (!mask) { return out; }
@@ -312,10 +285,7 @@ function majority(mask: Uint8Array | undefined, w: number, h: number, cell: numb
   return out;
 }
 
-// Scratch of spread(), kept between calls. `best` is all zeros whenever spread() is not running,
-// unless a spread was cut short by an error: `spreading` stays set then, and the next one clears it.
 let best = new Float64Array(0), cells = new Int32Array(0), spreading = false;
-/** A grid of more cells than this does not keep its scratch for the next spread. */
 const SCRATCH_KEEP = 1 << 18;
 let heapCell = new Int32Array(256), heapLight = new Float64Array(256), heapSize = 0;
 
@@ -339,7 +309,6 @@ function heapPush(cell: number, v: number): void {
   heapLight[i] = v;
 }
 
-/** Remove the brightest entry; the caller has read it from slot 0. */
 function heapDrop(): void {
   const cell = heapCell[--heapSize], v = heapLight[heapSize];
   let i = 0;
@@ -359,11 +328,6 @@ function heapDrop(): void {
 
 const STEP_X = [1, -1, 0, 0, 1, 1, -1, -1], STEP_Y = [0, 0, 1, -1, 1, -1, 1, -1];
 
-/**
- * Max-intensity spread from `sources` (each at `start`): stepping into an open cell costs `air`,
- * a solid cell keeps only `keep` of the light (so bright light reaches deeper); light below 0.02 stops; diagonals count √2× and can't squeeze between two
- * solid cells. Every step is monotone, so Dijkstra (max-first, binary heap) is exact.
- */
 function spread(gw: number, gh: number, solid: Uint8Array, sources: Array<number>, start: number, air: number, keep: number, diag: boolean): Field {
   const n = gw * gh;
   if (best.length < n) {
@@ -389,7 +353,6 @@ function spread(gw: number, gh: number, solid: Uint8Array, sources: Array<number
       if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) { continue; }
       const j = ny * gw + nx;
       let nv: number;
-      // Solid cells lose a share of the light, but never less than open space would.
       if (d < 4) { nv = solid[j] ? Math.min(v * keep, v - air) : v - air; }
       else {
         if (solid[y * gw + nx] && solid[ny * gw + x]) { continue; }

@@ -1,5 +1,3 @@
-// The host as the Next server runs it: src/host/main.ts in a process of its own, on a folder of its
-// own, reached over HTTP with its token. The model's provider is a server here that never answers.
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -24,11 +22,9 @@ import { art, ready, when } from "../live/world.ts";
 const TOKEN = "a-token-for-the-test";
 const root = await mkdtemp(join(tmpdir(), "laken-process-"));
 after(() => rm(root, { recursive: true, force: true }));
-/** The folder the reload test's host watches, as the dev server's host watches src/. */
 const code = join(root, "code");
 await mkdir(code);
 
-/** The model's provider: it takes each request and never answers. */
 let asks = 0;
 const askListeners = new Set<() => void>();
 const onAsk = (listener: () => void) => {
@@ -51,7 +47,6 @@ interface Started {
   child: ChildProcess;
   told: Promise<HostMessage>;
   exited: Promise<number | null>;
-  /** What the host printed, for a failure to show. */
   output(): string;
 }
 
@@ -63,14 +58,12 @@ after(() => {
 const tabs: Array<LiveStore> = [];
 after(() => Promise.all(tabs.map((tab) => tab.close())));
 
-/** A tab on `project`, closed when the tests end whether or not they passed. */
 function open(port: number, session: string, project: ProjectId): LiveStore {
   const tab = new LiveStore(http(port), session, project);
   tabs.push(tab);
   return tab;
 }
 
-/** Resolves after `ms`, without keeping the tests from ending. */
 const deadline = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref(); });
 
 function start(data: string, env: Record<string, string> = {}): Started {
@@ -107,14 +100,12 @@ async function served(started: Started): Promise<number> {
   return told.type === "ready" ? told.port : 0;
 }
 
-/** The link a tab has to the host, with the token the Next server adds. */
 const http = (port: number): Link => (path, init) => {
   const headers = new Headers(init?.headers);
   headers.set(TOKEN_HEADER, TOKEN);
   return fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers });
 };
 
-/** The status the host answers a request with these headers, Host included. */
 function status(port: number, headers: Record<string, string>): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
     const asking = httpRequest({ host: "127.0.0.1", port, path: "/ask", method: "POST", headers }, (response) => {
@@ -126,7 +117,6 @@ function status(port: number, headers: Record<string, string>): Promise<number |
   });
 }
 
-/** The first project the host lists, and the host's epoch, from the head of its stream. */
 async function firstProject(port: number): Promise<{ project: ProjectId; epoch: string }> {
   const response = await http(port)("/stream", {});
   assert.ok(response.body);
@@ -137,7 +127,6 @@ async function firstProject(port: number): Promise<{ project: ProjectId; epoch: 
   return { project: projects[0].id, epoch };
 }
 
-/** Resolves once `path` exists, watched in `dir`. */
 function written(dir: string, path: string): Promise<void> {
   if (existsSync(path)) { return Promise.resolve(); }
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -149,7 +138,6 @@ function written(dir: string, path: string): Promise<void> {
   return promise;
 }
 
-/** One host for each test, and a second on the first one's folder. */
 let guarded: Started, second: Started, shared: Started, cut: Started, reloaded: Started;
 before(async () => {
   [guarded, shared, cut, reloaded] = [start(join(root, "guarded")), start(join(root, "shared")), start(join(root, "cut")), start(join(root, "reloaded"), { LAKEN_WATCH: code })];

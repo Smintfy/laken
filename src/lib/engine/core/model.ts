@@ -1,10 +1,7 @@
-// The data an art file produces. Definitions are plain data + closures; nothing is drawn
-// until build time, so references between assets are order-independent.
 import type { Palette } from "./palette.ts";
 import type { Canvas } from "./canvas.ts";
 import type { Region } from "./util.ts";
 
-/** A drawing op recorded with where it was written. */
 export interface Op {
   __op: true;
   name: string;
@@ -37,7 +34,6 @@ export interface Layer {
   loc?: string;
 }
 
-/** Body items: grid strings, ops, custom functions, layers. */
 export type Item = string | Op | Layer | ((c: Canvas) => void);
 
 export interface AssetOpts {
@@ -89,7 +85,6 @@ export interface Timeline {
   once?: boolean;
 }
 
-/** An anim's timeline, which always has its frame durations. */
 export interface AnimTimeline extends Timeline {
   durations: Array<number>;
 }
@@ -256,7 +251,6 @@ export function isLayer(v: unknown): v is Layer {
   return typeof v === "object" && v !== null && "__layer" in v && v.__layer === true;
 }
 
-/** A body item: a grid string, an op, a layer, or a function that draws on the canvas. */
 export function isItem(v: unknown): v is Item {
   return typeof v === "string" || typeof v === "function" || isOp(v) || isLayer(v);
 }

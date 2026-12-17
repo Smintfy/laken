@@ -1,17 +1,11 @@
 export const SPEEDS = [0.25, 0.5, 1, 2] as const;
 export type Speed = (typeof SPEEDS)[number];
 
-/**
- * What the stage shows of the selected asset: its animation, playing or held on a frame. Remembers the asset it
- * belongs to: once the selection moves on, it reads as that asset's animation playing from its first frame, with no
- * reset effect.
- */
 export type Playback = {
   target: string | null;
   frame: number;
   paused: boolean;
   speed: Speed;
-  /** The store's `repaint` counter this state has answered. */
   cue: number;
 };
 
@@ -26,14 +20,12 @@ export function createPlayback(cue: number): Playback {
   return { target: null, frame: 0, paused: false, speed: 1, cue };
 }
 
-/** The state as `target` sees it: a state for another asset reads as a fresh one, keeping speed and cue. */
 function own(state: Playback, target: string | null): Playback {
   return state.target === target ? state : { ...state, target, frame: 0, paused: false };
 }
 
 const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0));
 
-/** On screen for `target`, an asset with `frames` animation frames. */
 export function resolvePlayback(state: Playback, target: string | null, frames: number) {
   const { frame, paused } = own(state, target);
   return { frame: clamp(frame, frames - 1), playing: !paused && frames > 1 };

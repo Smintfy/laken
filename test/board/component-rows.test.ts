@@ -8,7 +8,6 @@ import { art, baseEdge, componentEdge, id } from "./support.ts";
 
 const SECOND = toPageId("page-2");
 
-/** Page 1: `knight` low on the board with its version `knight2`, and `slime` above it. Page 2: `tree`. */
 function sample(): BoardDoc {
   let doc = reduce(EMPTY_BOARD, { type: "page/add", page: { id: SECOND, title: "Page 2" } });
   doc = reduce(doc, { type: "node/add", node: art("knight", {}, { x: 0, y: 400 }) });

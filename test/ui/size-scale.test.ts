@@ -5,7 +5,6 @@ import { readFileSync, readdirSync } from "node:fs";
 const SRC = new URL("../../src/", import.meta.url);
 
 const SPACING = String.raw`-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])`;
-/** A class starts after whitespace, a quote or a variant's colon, and ends before whitespace or a quote. */
 const cls = (body: string) => new RegExp(String.raw`(?<=[\s"'\`:])${body}(?=[\s"'\`]|$)`, "g");
 
 const FORBIDDEN = [
@@ -15,7 +14,6 @@ const FORBIDDEN = [
 ];
 
 const PIXEL_HEIGHT = cls(String.raw`(?:min-|max-)?h-\[(\d+)px\]`);
-/** Pixel heights that are lines, not boxes. */
 const LINES = new Set(["h-[1px]", "h-[2px]"]);
 
 test("controls are 24, 32 or 40px tall, and padding, margin and gaps sit on the 4px grid", () => {
@@ -36,7 +34,6 @@ test("controls are 24, 32 or 40px tall, and padding, margin and gaps sit on the 
   assert.deepEqual(hits, []);
 });
 
-/** Controls whose frame is drawn as an inset ring. A border would take a pixel of their padding and move their content off the grid. */
 const RINGED = ["button", "toggle", "input", "input-group", "textarea", "item", "badge"];
 
 test("control frames are inset rings, so they take no space from the content", () => {

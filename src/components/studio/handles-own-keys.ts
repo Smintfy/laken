@@ -1,4 +1,3 @@
-/** The key belongs to whatever has focus: a text field, a menu, a slider or a dialog. */
 export function handlesOwnKeys(target: EventTarget | null): boolean {
   return (
     // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing

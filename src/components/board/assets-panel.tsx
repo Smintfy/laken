@@ -21,7 +21,6 @@ import { SlotNameField, SlotRow } from "./slot-row";
 import { SlotThumb } from "./slot-thumb";
 import { getBoard, link, useBoardSnapshot, useRuns } from "./use-board";
 
-/** Where exports go, read once as the panel opens. Null until the server answers. */
 function useDestination(): ExportDestination | null {
   const [destination, setDestination] = useState<ExportDestination | null>(null);
   useEffect(() => {
@@ -36,10 +35,6 @@ function useDestination(): ExportDestination | null {
   return destination;
 }
 
-/**
- * The project's Assets: one row per slot, the name a game loads and the art behind it, and Export,
- * which writes their files into the folder the user set as LAKEN_EXPORT_DIR. A tab of the sidebar.
- */
 export function AssetsPanel() {
   const board = getBoard();
   const { doc, view } = useBoardSnapshot();
@@ -119,7 +114,6 @@ export function AssetsPanel() {
   );
 }
 
-/** A button that opens the export folder the server writes into, or why there is none, and the project's folder inside it. It warns when there is none. */
 function ExportFolder({ destination, doc }: { destination: ExportDestination | null; doc: ViewDoc }) {
   const problem = destination?.ok === false;
   const label = problem ? "Export folder problem" : "Export folder";
@@ -137,7 +131,6 @@ function ExportFolder({ destination, doc }: { destination: ExportDestination | n
             {destination === null ? (
               <Spinner className="text-muted-foreground" />
             ) : (
-              // Cut at the start: the end of the path names the game's folder.
               <span className="min-w-0 truncate text-left [direction:rtl]" title={destination.root}>
                 <bdi>{destination.root}</bdi>
               </span>
@@ -155,13 +148,10 @@ function ExportFolder({ destination, doc }: { destination: ExportDestination | n
   );
 }
 
-/** `typed` as a folder inside the export folder: spaces around it, a leading ./ and trailing slashes dropped. */
 const folderOf = (typed: string) => typed.trim().replaceAll(/^\.\/+|\/+$/g, "");
 
-/** The project's folder inside the export folder, set on Enter or on leaving the field. A path it cannot be stays in the field, with why. */
 function FolderField({ folder }: { folder: string }) {
   const { store } = getBoard();
-  // Null while the field shows the project's folder.
   const [typed, setTyped] = useState<string | null>(null);
   const next = typed === null ? folder : folderOf(typed);
   const valid = exportFolderSchema.safeParse(next).success;

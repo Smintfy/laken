@@ -1,11 +1,9 @@
-// Random sessions on a board, seeded so a failing one can be run again.
 import { EMPTY_BOARD, toEdgeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId, PageId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { art, baseEdge, id, say, style, talk } from "./support.ts";
 
-/** A small seeded generator, so a failing sequence can be run again. */
 export function random(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -17,7 +15,6 @@ export function random(seed: number): () => number {
   };
 }
 
-/** A random action on `doc`, which may not fit it: reduce throws for those, and they are skipped. */
 function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const pick = <T>(items: ReadonlyArray<T>): T => items[Math.floor(next() * items.length)];
   const ids = Object.values(doc.nodes).map((node) => node.id);
@@ -26,7 +23,6 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const someArt = (): NodeId => (arts.length > 0 ? pick(arts) : id("none"));
   const name = toSlotName(pick(["hero", "Hero", "tiles", "door"]));
   const somePage = (): PageId => pick(doc.pages).id;
-  // The first page stays, so a session always has the page it started on.
   const later = doc.pages.slice(1);
   switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component"])) {
     case "add": return { type: "node/add", node: art(`a${n}`, {}, undefined, somePage()) };
@@ -63,7 +59,6 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   }
 }
 
-/** The documents a random session goes through, with jumps back to earlier ones as undo makes. */
 export function session(seed: number, steps: number): Array<BoardDoc> {
   const next = random(seed);
   const docs: Array<BoardDoc> = [EMPTY_BOARD];

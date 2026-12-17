@@ -1,4 +1,3 @@
-/** Has the browser save `blob` as a file named `fileName`. */
 export function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

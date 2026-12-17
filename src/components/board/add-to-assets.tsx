@@ -36,10 +36,8 @@ import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion } from "./slot
 import type { Fill } from "./slot-view";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
-/** What a slot can name in an art file: building, its file does not build, or the names. */
 export type ExportedNames = { status: "building" } | { status: "failed" } | { status: "built"; names: Array<string> };
 
-/** The assets and sheets of `source` a slot can name, built while the caller is mounted. */
 export function useExportedNames(source: string): ExportedNames {
   const [built, setBuilt] = useState<{ source: string; names: Array<string> | null } | null>(null);
   useEffect(() => {
@@ -57,7 +55,6 @@ export function useExportedNames(source: string): ExportedNames {
 
 const NO_NAMES: Record<ExportedNames["status"], string> = { building: "Building its art", failed: "Its art does not build", built: "Its art has no assets yet" };
 
-/** Why a menu of an art file's names lists none: it is building, it does not build, or it has no assets. */
 export function NamesNote({ names }: { names: ExportedNames }) {
   return (
     <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
@@ -69,10 +66,7 @@ export function NamesNote({ names }: { names: ExportedNames }) {
 
 type Asking = { fills: ReadonlyArray<Fill>; title: string; text: string; open: boolean };
 
-/**
- * Fills slots in one undo step, asking first when that takes the place of other art. `filled` is
- * told what went in. Render `dialog` outside any menu: a menu's content unmounts as it closes.
- */
+// Render `dialog` outside any menu: a menu's content unmounts as it closes.
 export function useFillSlots(filled?: (fills: ReadonlyArray<Fill>) => void): { fill: (fills: ReadonlyArray<Fill>) => void; dialog: ReactNode } {
   const [asking, setAsking] = useState<Asking | null>(null);
 
@@ -81,7 +75,6 @@ export function useFillSlots(filled?: (fills: ReadonlyArray<Fill>) => void): { f
       getBoard().store.fillSlots(fills);
       filled?.(fills);
     } catch (error) {
-      // The board may have changed while the question was open: the node deleted, or a slot of the name added in another case.
       toast.error(`Could not add to Assets: ${messageOf(error)}`);
     }
   }
@@ -126,12 +119,10 @@ export function useFillSlots(filled?: (fills: ReadonlyArray<Fill>) => void): { f
   return { fill, dialog };
 }
 
-/** Says in a toast which slots art went into. */
 function sayAdded(fills: ReadonlyArray<Fill>) {
   toast.success(`Added ${nameList(fills.map((f) => f.name))} to Assets`);
 }
 
-/** The toolbar's Add to Assets: a menu of the node's assets and sheets, each marked with what adding it does. */
 export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
   const { fill, dialog } = useFillSlots(sayAdded);
   return (

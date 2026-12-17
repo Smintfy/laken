@@ -1,6 +1,3 @@
-// A whole project as one file, to keep as a backup or to move to another browser: plain JSON that
-// a person or an agent can read. It holds the records storage keeps, each PNG in base64, so the
-// schemas storage reads with judge them too, more strictly. A file is refused whole or read whole.
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema } from "./doc.ts";
@@ -10,22 +7,17 @@ import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
-/** Raised whenever a file of this version would be misread by a Laken that reads only the ones before. */
 const VERSION = 2;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
 
-/** `node` as JSON holds it: its preview's PNG in base64. */
 export const nodeInJson = (node: StoredNode) => (node.kind === "art" ? { ...node, data: { ...node.data, preview: inBase64(node.data.preview) } } : node);
 
-/** `slot` as JSON holds it: the PNG of the copy it keeps in base64. */
 export const slotInJson = (slot: Slot) => (slot.fill?.kept ? { ...slot, fill: { ...slot.fill, kept: { ...slot.fill.kept, preview: inBase64(slot.fill.kept.preview) } } } : slot);
 
-/** The records as JSON holds them, read as `from` reads. */
 export const jsonRecords = (from: "storage" | "file") => boardRecords(z.base64().transform(fromBase64), from);
 
-/** `board` as a project file. */
 export function encodeProject(board: StoredBoard): string {
   const { nodes, turns, slots } = writesFor(board);
   const { title, exportFolder, pages, page, viewports, edges } = board;
@@ -44,7 +36,6 @@ export function encodeProject(board: StoredBoard): string {
   }, null, 2);
 }
 
-/** The name a project file of `title` downloads under on `day`, so backups sort by day and do not overwrite each other. */
 export function projectFileName(title: string, day: Date): string {
   const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
   return `${title.trim() || DEFAULT_BOARD_TITLE} ${date}${PROJECT_FILE_EXTENSION}`;
@@ -63,22 +54,18 @@ const board = {
   slots: z.array(records.slot),
 };
 const fileSchema = z.discriminatedUnion("version", [
-  // Saved before pages: every node is on the one page, and this is its view.
   z.object({ ...board, version: z.literal(1), viewport: viewportSchema.nullable() }),
   z.object({ ...board, version: z.literal(VERSION), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
 ]);
 
-/** What the file writes first, so a file cut short still shows it was a project. */
 const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;
 
-/** Where in the file `path` points, as `nodes[3].data.source`. */
 function where(path: ReadonlyArray<PropertyKey>): string {
   return path.map((key, i) => (typeof key === "number" ? `[${key}]` : `${i === 0 ? "" : "."}${String(key)}`)).join("") || "its top";
 }
 
 type ProjectFile = z.output<typeof fileSchema>;
 
-/** The first of `records` whose key is not `kept`, or is one an earlier record had: -1 when there is none. */
 function firstLost<T>(records: ReadonlyArray<T>, key: (record: T) => string, kept: ReadonlySet<string>): number {
   const seen = new Set<string>();
   return records.findIndex((record) => {
@@ -91,12 +78,6 @@ function firstLost<T>(records: ReadonlyArray<T>, key: (record: T) => string, kep
 
 const ids = (records: ReadonlyArray<{ id: string }>): ReadonlySet<string> => new Set(records.map((r) => r.id));
 
-/**
- * Where reading the file into `board` lost something, or null when it kept every record. parseBoard
- * drops what does not fit together, as storage needs: a node twice or cut from its lineage, an
- * edge between ports or pages that do not match, a slot named twice or filled from nothing, a page
- * listed twice, and what names a page not listed. In a file, that is damage.
- */
 function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   const art = new Set(board.nodes.flatMap((n) => (n.kind === "art" ? [n.id] : [])));
   const slots = new Map(board.slots.map((slot) => [slot.name, slot]));
@@ -127,11 +108,6 @@ export type ReadProject = { ok: true; board: StoredBoard } | { ok: false; error:
 
 const NOT_A_PROJECT = "This file is not a Laken project.";
 
-/**
- * The project in `text`, trusted as far as a board read back from storage, with the ids the file
- * gives it. Refused, with a sentence for the user, when it is not a project, comes from a newer
- * Laken, or has a record that does not fit.
- */
 export function decodeProject(text: string): ReadProject {
   let json: unknown;
   try {
@@ -147,7 +123,6 @@ export function decodeProject(text: string): ReadProject {
   const { title, exportFolder, edges, nodes, turns, slots } = file.data;
   const shown = file.data.version === 1 ? { viewport: file.data.viewport } : { pages: file.data.pages, page: file.data.page, viewports: file.data.viewports };
   const board = parseBoard({ meta: { title, exportFolder, edges, ...shown }, nodes, turns, slots });
-  // Never null: a meta record always gives a board.
   if (board === null) { return { ok: false, error: NOT_A_PROJECT }; }
   const lost = lostAt(file.data, board);
   return lost === null ? { ok: true, board } : { ok: false, error: `The file is damaged at ${lost}.` };

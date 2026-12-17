@@ -12,7 +12,6 @@ const far = newNodeId();
 const gone = newNodeId();
 const HERE = toPageId("here"), THERE = toPageId("there"), LAST = toPageId("last");
 const pages = [{ id: HERE }, { id: THERE }, { id: LAST }];
-// Three nodes on the first page, one on the second, none on the last.
 const doc: { pages: Array<{ id: PageId }>; nodes: Record<NodeId, { kind: NodeKind; page: PageId }> } = {
   pages,
   nodes: { [art]: { kind: "art", page: HERE }, [other]: { kind: "art", page: HERE }, [style]: { kind: "style", page: HERE }, [far]: { kind: "art", page: THERE } },

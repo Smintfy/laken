@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils";
 
 export type NoticeValue = { tone: "error" | "info"; text: string };
 
-/** Floats over the stage, unless `className` places it otherwise. */
 export function Notice({ notice, onDismiss, className }: { notice: NoticeValue; onDismiss: () => void; className?: string }) {
   const error = notice.tone === "error";
   return (

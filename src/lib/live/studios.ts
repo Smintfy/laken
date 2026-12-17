@@ -1,7 +1,3 @@
-// The tab's studios: each art node it shows, built by the tab's own engine from the source the host
-// keeps, for the stage, thumbnails and downloads. Builds are the same for the same source, so frames
-// never cross the wire. A studio here writes only what the user types, which goes to the host; the
-// host's own studio keeps the versions and the preview.
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import type { NodeId } from "../board/doc.ts";
 import type { StudioLease } from "../board/studios.ts";
@@ -12,7 +8,6 @@ import type { LiveStore } from "./client.ts";
 interface Entry {
   studio: ArtStudio;
   leases: number;
-  /** The source the studio built or the user typed last. */
   source: string | null;
   expiry?: ReturnType<typeof setTimeout>;
 }
@@ -76,7 +71,6 @@ export class TabStudios {
     };
   }
 
-  /** Builds the art another tab, the model or an agent wrote; a repaint unless a user typed it. */
   private follow(): void {
     const { nodes } = this.store.getSnapshot().doc;
     for (const [id, entry] of this.entries) {

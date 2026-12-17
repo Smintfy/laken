@@ -4,7 +4,6 @@ import sharp from "sharp";
 import { prepareReferenceBytes, serverImages } from "../../src/lib/agent/server-images.ts";
 import { fromBase64 } from "../../src/lib/agent/reference.ts";
 
-/** A `w` x `h` PNG whose left half is opaque red and right half clear. */
 function halves(w: number, h: number): Promise<Buffer> {
   const data = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
@@ -13,7 +12,6 @@ function halves(w: number, h: number): Promise<Buffer> {
   return sharp(data, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
 }
 
-/** A `w` x `h` PNG of noise, which no PNG of the reference budget holds. */
 function noise(w: number, h: number): Promise<Buffer> {
   const data = Buffer.alloc(w * h * 3);
   let seed = 7;

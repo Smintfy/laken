@@ -13,9 +13,7 @@ const ART = [
   `scene("room", { w: 4, h: 2, bg: "1" }, stamp("blink", 1, 0))`,
 ].join("\n");
 const art = (...retouches: Array<string>) => [ART, ...retouches].join("\n");
-/** The pixel rows of an asset's text dump, or of one of its frames, without rulers or headers. */
 const rows = (source: string, name: string, frame?: number) => engine.ascii(source, name, frame).split("\n").flatMap((line) => /^ *\d+ (.*)$/.exec(line)?.slice(1) ?? []);
-/** Why the file did not load, or why one of its assets did not build. */
 const failure = (source: string, name: string) => {
   const build = engine.build(source);
   if (build.status === "failed") { return build.error.message; }
@@ -52,7 +50,6 @@ test("a scene that places a retouched scene shows the retouch on the frames it w
     `scene("p", { w: 3, h: 1 }, stamp("s", 0, 0), stamp("b", 2, 0))`,
   ].join("\n");
   assert.deepEqual([0, 1].map((f) => rows(source, "s", f)), [["7."], ["87"]]);
-  // p steps every 25ms: s shows its frame 0 until 125ms, its frame 1 from then on.
   assert.deepEqual([3, 4, 5, 6].map((f) => rows(source, "p", f)[0].slice(0, 2)), ["7.", "7.", "87", "87"]);
 });
 

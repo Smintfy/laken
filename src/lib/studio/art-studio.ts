@@ -1,6 +1,3 @@
-// One art node, live: its latest build, the asset on the canvas, and the repaint cue. The node's
-// source lives in the board document; this is the one writer of its source, `unseen`, preview
-// and build counts. The React layer subscribes to it; Claude's tools act on it through `host`.
 import type { StudioHost } from "../agent/execute.ts";
 import { ART_FILE } from "../agent/config.ts";
 import { buildReport } from "../agent/report.ts";
@@ -13,22 +10,16 @@ import { EMPTY_BASELINE, trackChanges } from "./changes.ts";
 import type { Baseline } from "./changes.ts";
 import { mainAsset, pickSelection } from "./selection.ts";
 
-/** The node's slice of the board document. */
 export interface ArtFile {
-  /** Null once the node is gone. */
   read(): Written | null;
   write(patch: Partial<Pick<ArtData, "source" | "versions" | "wrote" | "unseen" | "preview" | "built">>): void;
 }
 
 export interface ArtStudioSnapshot {
-  /** The latest finished build, or null before the first one. */
   build: BuildState | null;
-  /** A build is scheduled or running. */
   building: boolean;
-  /** Counts finished builds. Changes exactly when `build` does. */
   version: number;
   selected: string | null;
-  /** Bumped each time Claude repaints the selected asset, so the stage shows it afresh from its first frame. */
   repaint: number;
 }
 
@@ -41,7 +32,6 @@ export class ArtStudio {
   private typing?: ReturnType<typeof setTimeout>;
   private latestBuild = 0;
   private baseline: Baseline = EMPTY_BASELINE;
-  /** The source of the build on screen, when it loaded. Engine calls name it, so an answer always matches what is shown. */
   private loadedSource: string | null = null;
   private disposed = false;
   private readonly client: EngineClientApi;
@@ -62,7 +52,6 @@ export class ArtStudio {
 
   getSnapshot = (): ArtStudioSnapshot => this.snapshot;
 
-  /** The user typed: the text is the node's source at once; it builds when they pause. */
   edit(source: string): void {
     const current = this.file.read();
     if (this.disposed || !current || current.source === source) { return; }
@@ -76,10 +65,6 @@ export class ArtStudio {
     if (name !== this.snapshot.selected) { this.patch({ selected: name }); }
   }
 
-  /**
-   * One asset from the build on screen, cached until the next build. `full` adds animation frames
-   * and painting steps; leave it off for thumbnails. Null when the build did not load.
-   */
   asset(name: string, full: boolean): Promise<AssetPayload | null> {
     const source = this.loadedSource;
     if (source === null) { return Promise.resolve(null); }
@@ -100,17 +85,14 @@ export class ArtStudio {
     return this.onLoaded((source) => this.client.exportAll(source));
   }
 
-  /** The files a game loads, of the build on screen. */
   exportFiles(only?: Array<string>): Promise<GameFiles> {
     return this.onLoaded((source) => this.client.exportFiles(source, only));
   }
 
-  /** The source of the build on screen, when it loaded: what engine calls about this node name. */
   builtSource(): string | null {
     return this.loadedSource;
   }
 
-  /** Makes `source`, written by Laken's model or an outside agent, the node's art, keeping the art it replaces, and waits for its build. */
   apply(source: string, by: Exclude<Author, "user">): Promise<BuildState> {
     clearTimeout(this.typing);
     const current = this.file.read();
@@ -119,14 +101,12 @@ export class ArtStudio {
     return this.run(source, true);
   }
 
-  /** Shows `source`, which someone else made the node's art, without writing it: a tab's view of art the host keeps. */
   show(source: string, repaint: boolean): Promise<BuildState> {
     clearTimeout(this.typing);
     this.patch({ building: true });
     return this.run(source, repaint);
   }
 
-  /** What Claude's tools act on. */
   readonly host: StudioHost = {
     file: ART_FILE,
     getSource: () => this.file.read()?.source ?? "",
@@ -140,17 +120,12 @@ export class ArtStudio {
     },
   };
 
-  /** No writes to the node after this. */
   dispose(): void {
     this.disposed = true;
     clearTimeout(this.typing);
     this.listeners.clear();
   }
 
-  /**
-   * Runs an engine call about the build on screen. A file that did not load, or hung, is not sent
-   * to the engine again: every call would rebuild it, and one that hangs would hang each time.
-   */
   private onLoaded<T>(call: (source: string) => Promise<T>): Promise<T> {
     const source = this.loadedSource;
     return source === null ? Promise.reject(new Error(`${ART_FILE} has not built successfully yet`)) : call(source);
@@ -159,7 +134,6 @@ export class ArtStudio {
   private async run(source: string, byClaude: boolean): Promise<BuildState> {
     const id = ++this.latestBuild;
     const built = await this.client.build(source);
-    // A newer build was requested meanwhile: its result is the one to show.
     if (this.disposed || id !== this.latestBuild) { return trackChanges(this.baseline, built).state; }
     const { state, baseline } = trackChanges(this.baseline, built);
     this.baseline = baseline;
@@ -176,11 +150,9 @@ export class ArtStudio {
     return state;
   }
 
-  /** The main asset at 1x, so the board can draw the node without the engine. */
   private async writePreview(id: number, source: string, state: BuildState & { status: "loaded" }): Promise<void> {
     const main = mainAsset(state.assets);
     if (!main) { return this.write({ preview: null }); }
-    // A main asset with an error keeps the last picture of it.
     if (!main.result.ok) { return; }
     const { w, h } = main.result;
     const preview: ArtPreview | null = await this.client.exportAsset(source, main.name, "png", 1).then(

@@ -8,7 +8,6 @@ import { bitmap } from "./draw-stage";
 
 const SIZE = 32;
 
-/** The asset's finished image, scaled by a whole number when it fits, so pixels stay square. */
 export function AssetThumb({ studio, name, version }: { studio: ArtStudio; name: string; version: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 

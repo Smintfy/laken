@@ -1,6 +1,3 @@
-// Glow: pixels of the given keys spill a halo onto the opaque pixels around them (flames, potions,
-// moons, neon). Colour mode screens the source colour on top, which leaves the palette like
-// lighting() does; ramp mode steps neighbours lighter along the ramps instead and stays in it.
 import { ColorSet, TRANSPARENT, pack } from "./color.ts";
 import type { Color } from "./color.ts";
 import { ArtError } from "./errors.ts";
@@ -19,10 +16,7 @@ export function applyGlow(img: Img, keys: string | Array<string>, o: GlowOpts, p
   return out;
 }
 
-// Scratch of glowPixels(), kept between calls and grown to the largest halo area seen. It is
-// only touched once the `where` function of the art file has been called for the last time.
 let weight = new Float32Array(0), rgb = new Float32Array(0);
-/** A halo area larger than this many pixels does not keep its scratch for the next call. */
 const SCRATCH_KEEP = 1 << 20;
 
 /** applyGlow() on the pixels themselves: `data` (w x h) is changed in place. */
@@ -45,7 +39,6 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
   const steps = o.ramp;
   const up = steps ? pal.stepMap(1) : undefined;
 
-  // The glowing pixels, and the box their halos can reach.
   const R = Math.ceil(r), rx = Math.min(R, w - 1), ry = Math.min(R, h - 1);
   let found = new Int32Array(256), count = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0, i = 0; y < h; y++) {
@@ -77,7 +70,6 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
     rgb.fill(0, 0, area * 3);
   }
 
-  // Falloff by offset from a glowing pixel, (1 - d/r)^2: row |dy|, column dx + rx. 0 = out of reach.
   const kw = 2 * rx + 1, falloff = new Float64Array(kw * (ry + 1)), reach = new Int32Array(ry + 1).fill(-1);
   for (let dy = 0; dy <= ry; dy++) {
     for (let dx = -rx; dx <= rx; dx++) {
@@ -90,7 +82,6 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
     }
   }
 
-  // Strongest contribution per pixel (max, like lamps).
   for (let q = 0; q < count; q++) {
     const s = found[q], sx = s % w, sy = (s - sx) / w, c = tint ?? keyed[s];
     const cr = c >>> 24, cg = (c >>> 16) & 255, cb = (c >>> 8) & 255;
@@ -116,14 +107,12 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
       const c = data[i], wt = weight[j];
       if (c === TRANSPARENT || wt === 0 || src.has(keyed[i])) { continue; }
       if (steps && up) {
-        // Whole steps near the source, ordered dither on the fractional step: crisp, in palette.
         const s = wt * steps;
         let n = Math.floor(s) + (bayer(x, y) < s - Math.floor(s) ? 1 : 0), v = c;
         while (n-- > 0) { v = up.get(v) ?? v; }
         data[i] = v;
         continue;
       }
-      // Screen blend: brightens toward the glow color without ever overshooting white.
       const sr = 255 - ((255 - (c >>> 24)) * (255 - Math.min(255, rgb[j * 3] * strength))) / 255;
       const sg = 255 - ((255 - ((c >>> 16) & 255)) * (255 - Math.min(255, rgb[j * 3 + 1] * strength))) / 255;
       const sb = 255 - ((255 - ((c >>> 8) & 255)) * (255 - Math.min(255, rgb[j * 3 + 2] * strength))) / 255;

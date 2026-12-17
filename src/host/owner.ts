@@ -1,5 +1,3 @@
-// One host per data folder: two would each hold boards in memory and save over each other. The
-// owner record names the process that holds the folder; a record whose process is gone is stale.
 import { link, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -19,14 +17,9 @@ function alive(pid: number): boolean {
   }
 }
 
-/**
- * Takes data folder `root` for this process, which serves at `url`. Held, with the owner's url,
- * when a live process has it.
- */
 export async function own(root: string, url: string): Promise<Owned> {
   await mkdir(root, { recursive: true });
   const path = join(root, "owner.json");
-  // Written whole beside the record, then linked to its name: the record never shows half written.
   const beside = join(root, `owner.${process.pid}.tmp`);
   await writeDurable(beside, JSON.stringify({ pid: process.pid, url, root, started: Date.now() }));
   try {

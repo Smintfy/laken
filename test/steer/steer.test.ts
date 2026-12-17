@@ -18,22 +18,18 @@ import { deskOf } from "./desk.ts";
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 const DESK = `sprite("desk", "44\\n44")`;
 
-/** Runs a call as the tab does: parsed off the wire, then steered, on `board` as the one project or on a desk of several. */
 const call = (on: Board | Desk, tool: string, input: object) => steer("projects" in on ? on : deskOf([on]), parseCall({ tool, input }));
 
-/** A result as the agent reads it: each text block, each image as its type and the start of its data. */
 const read = (result: SteerResult) => ({
   error: result.isError ?? false,
   content: result.content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)),
 });
 
-/** A result as `read` gives it, with each build time as 0ms. */
 const readBuilt = (result: SteerResult) => {
   const { error, content } = read(result);
   return { error, content: content.map((c) => c.replace(/ built in \d+ms:/, " built in 0ms:")) };
 };
 
-/** read_board's answer as the agent parses it: the header, with its cursor apart since it is new each read, then one record per node. */
 const board_ = (result: SteerResult) => {
   const block = result.content[0];
   assert.equal(block.type, "text");
@@ -42,19 +38,15 @@ const board_ = (result: SteerResult) => {
   return { header, nodes, cursor: String(cursor) };
 };
 
-/** A draw call refused, as `read` gives it. */
 const nothing = (reason: string) => ({ error: true, content: [`Nothing was drawn: ${reason}`] });
 
-/** Every node on the board, oldest first. */
 const nodeIds = (board: Board) => Object.values(board.store.getSnapshot().doc.nodes).map((n) => n.id);
 
-/** What the board holds: each node's id, title and file or text, and how many links join them. */
 const holdings = (board: Board) => {
   const { nodes, edges } = board.store.getSnapshot().doc;
   return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.data.text]), edges: edges.length };
 };
 
-/** The style the board made last. */
 const lastStyle = (board: Board): NodeId => {
   const style = Object.values(board.store.getSnapshot().doc.nodes).findLast((n) => n.kind === "style");
   if (!style) { throw new Error("no style on the board"); }
@@ -248,7 +240,6 @@ test("look shows the frames asked for, in a grid, with an onion skin or without 
   ]);
 });
 
-/** A compare answer as the agent parses it: its JSON lines, and the rest as `read` gives it. */
 const compared = (result: SteerResult) => {
   const [lines, ...rest] = read(result).content;
   return { lines: lines.split("\n").map((line) => (line.startsWith("{") ? z.looseObject({}).parse(JSON.parse(line)) : line)), rest };
@@ -297,7 +288,6 @@ test("compare refuses the same art twice, B's asset without A's, a style, a node
   assert.match(await refusal({ a: { node: walk }, b: { node: broken } }), /^art \S+ "broken" has no art to compare\. art\.js did not load: /);
 });
 
-/** A validate answer as the agent parses it: the header, then a record per finding or problem. */
 const validated = (result: SteerResult) => {
   const [header, ...rest] = read(result).content[0].split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
   return { header, rest };
@@ -622,18 +612,15 @@ test("draw from a style makes a new piece linked to the style and to the nodes i
   ]);
 });
 
-/** An export's files as the server gets them: each path, and whether its bytes start as a PNG's do. */
 const GREEN = `use("pico8")\nsprite("slime", "3b\\nb3")`;
 const TYPED = `use("pico8")\nsprite("slime", "3b\\nbb")`;
 
-/** A history answer as the agent parses it: the header, then a record per version, each time checked as ISO and left out. */
 const versionsOf = (result: SteerResult) => {
   const [header, ...lines] = read(result).content[0].split("\n").map((line) => z.looseObject({}).parse(JSON.parse(line)));
   return { header, lines: lines.map(({ at, ...line }) => { if (at !== null) { assert.match(String(at), /^\d{4}-\d\d-\d\dT[\d:.]+Z$/); } return { ...line, at: at === null ? null : "iso" }; }) };
 };
 const version = (source: string, by: string | null, current?: true) => ({ rev: revOf(source), ...(current && { current }), by, at: by === null ? null : "iso", lines: source.split("\n").length, chars: source.length });
 
-/** The user types `source` into a node, as the code editor does, and the node builds once they pause. */
 async function type(board: Board, id: NodeId, source: string) {
   const lease = board.studios.acquire(id);
   lease.studio.edit(source);
@@ -830,7 +817,6 @@ test("export refuses a node not on the board, a style, a node still working, and
 
 const OFFICE = `use("pico8")\nsprite("desk", "44\\n44")\nanim("walk", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))\nsheet("all", ["desk", "walk"])`;
 
-/** Each slot on the board as its name and what fills it: the asset, its node, and whether it keeps a copy. */
 const slotsOn = (board: Board) => board.store.getSnapshot().doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept !== null]]);
 
 test("read_slots gives the export folder and each slot: empty, an asset of a node, a deleted node's kept copy, or a node still painting", async () => {

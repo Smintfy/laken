@@ -4,11 +4,6 @@ import { Engine, dispatch } from "../../../src/lib/engine/runtime/engine.ts";
 import type { EngineMethod } from "../../../src/lib/engine/runtime/protocol.ts";
 import { errInfo } from "../../../src/lib/engine/runtime/session.ts";
 
-/**
- * An engine client without a worker: the engine runs in this process. A build of a source in
- * `holds` waits until its promise resolves. `calls` lists every call as [method, source]; `idle`
- * resolves once every call made so far has finished.
- */
 export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
   const engine = new Engine();
   const calls: Array<[EngineMethod, string]> = [];

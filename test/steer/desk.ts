@@ -5,7 +5,6 @@ import { toProjectId } from "../../src/lib/board/projects.ts";
 import type { ProjectId } from "../../src/lib/board/projects.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
 
-/** One project per board, "p0", "p1" and on, the first open; the projects list a board under its title. `opened` says which is open. */
 export function deskOf(boards: ReadonlyArray<Board>, catalog: ModelCatalog = STATIC_CATALOG): Desk & { opened: () => number } {
   const ids = boards.map((_, i) => toProjectId(`p${i}`));
   let open = 0;

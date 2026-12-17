@@ -1,20 +1,13 @@
-// The models a prompt can be sent to, and the reasoning efforts each offers. The browser loads this
-// module, so it names providers but imports none.
 import { z } from "zod";
 import { AGENT, EFFORTS } from "./config.ts";
 import type { Effort } from "./config.ts";
 
-/** In the order the model menu groups them, with the name it gives each. */
 export const PROVIDERS = [
   { id: "anthropic", label: "Anthropic" },
   { id: "openrouter", label: "OpenRouter" },
 ] as const;
 export type Provider = (typeof PROVIDERS)[number]["id"];
 
-/**
- * Claude's key stays "claude" whatever model LAKEN_MODEL names, so moving to a newer Claude never
- * leaves stored prompts naming a model that is gone. The others are keyed by their OpenRouter ids.
- */
 export const MODELS = {
   claude: { label: "Claude Opus 5.5", provider: "anthropic" },
   "deepseek/deepseek-v4.1-flash-1214": { label: "DeepSeek V4.1 Flash", provider: "openrouter" },
@@ -30,7 +23,6 @@ export function isModelId(value: string): value is ModelId {
   return Object.hasOwn(MODELS, value);
 }
 
-/** The models in the order the menu lists them. */
 export const MODEL_IDS: ReadonlyArray<ModelId> = Object.keys(MODELS).filter(isModelId);
 
 /**
@@ -40,7 +32,6 @@ export const MODEL_IDS: ReadonlyArray<ModelId> = Object.keys(MODELS).filter(isMo
 export type EffortChoice = { efforts: readonly [Effort, ...Array<Effort>]; default: Effort } | null;
 export type ModelCatalog = Record<ModelId, EffortChoice>;
 
-/** What is known before OpenRouter's listing loads: Claude's efforts are fixed; the others offer none yet. */
 export const STATIC_CATALOG: ModelCatalog = {
   claude: { efforts: AGENT.efforts, default: AGENT.effort },
   "deepseek/deepseek-v4.1-flash-1214": null,
@@ -49,7 +40,6 @@ export const STATIC_CATALOG: ModelCatalog = {
   "minimax/minimax-m3.1-flash": null,
 };
 
-/** OpenRouter's model listing, only the fields Laken reads. */
 const listing = z.object({
   data: z.array(z.object({
     id: z.string(),
@@ -71,7 +61,6 @@ function choiceFrom(reasoning: Reasoning): EffortChoice {
   return { efforts, default: efforts.find((effort) => effort === reasoning?.default_effort) ?? first };
 }
 
-/** OpenRouter's public listing of its models: no key needed. */
 const LISTING = "https://openrouter.ai/api/v1/models";
 
 /** The efforts each model offers, read from OpenRouter's listing. Throws when it cannot be read. */

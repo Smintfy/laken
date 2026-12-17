@@ -32,27 +32,20 @@ type SlotRowProps = {
   doc: ViewDoc;
   slot: Slot;
   painting: (id: NodeId) => boolean;
-  /** The one art node selected on the board, which Fill from selection takes art from. */
   selected: ArtNode<ArtCard> | null;
-  /** The destination is there and no export runs. */
   canExport: boolean;
   onExport: () => void;
-  /** Fills the slot, asking first when it holds other art. */
   onFill: (fills: ReadonlyArray<Fill>) => void;
 };
 
-/** Row actions take no width at rest and show on hover, on focus in the row, while its menu is open, and where there is no hover. Not hidden outright, so Tab still reaches them. */
 const ACTIONS =
   "flex w-0 shrink-0 overflow-hidden focus-within:overflow-visible group-hover/slot:w-auto group-focus-within/slot:w-auto group-has-[[data-popup-open]]/slot:w-auto [@media(hover:none)]:w-auto";
-/** The mark at the end of a row gives way to the actions. */
 const MARK = "flex shrink-0 items-center text-muted-foreground group-hover/slot:hidden group-focus-within/slot:hidden group-has-[[data-popup-open]]/slot:hidden [@media(hover:none)]:hidden";
 
-/** One slot of the Assets panel on one line: its art, its name, and a mark when its fill is unusual. Export and a menu of the rest show on hover. A click shows its node on the board. */
 export function SlotRow({ doc, slot, painting, selected, canExport, onExport, onFill }: SlotRowProps) {
   const { store } = getBoard();
   const [renaming, setRenaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  // Rename closes the menu into the name field, so the menu sends focus nowhere when it is gone.
   const renameNext = useRef(false);
   const { name, fill } = slot;
   const art = fill && slotArt(doc, fill);
@@ -171,7 +164,6 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
   );
 }
 
-/** The selected node's assets and sheets, any of which can fill the slot. */
 function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>; onFill: (fills: ReadonlyArray<Fill>) => void }) {
   const names = useExportedNames(node.data.source);
   if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }
@@ -189,25 +181,17 @@ function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>;
 type SlotNameFieldProps = {
   ref?: Ref<HTMLInputElement>;
   doc: ViewDoc;
-  /** The slot being renamed. None for a new slot. */
   self?: Slot;
   label: string;
   testid: string;
-  /** Focus the field as it opens. */
   autoFocus?: boolean;
-  /** Enter clears the field for the next name instead of closing it. */
   keepOpen?: boolean;
   onName: (name: SlotName) => void;
   onClose: () => void;
 };
 
-/**
- * A slot name as a field, laid out like the name in a row. Enter, or leaving the field, takes a
- * name it can have; Escape takes none. Either closes it, but for Enter when it stays open.
- */
 export function SlotNameField({ ref, doc, self, label, testid, autoFocus, keepOpen, onName, onClose }: SlotNameFieldProps) {
   const [typed, setTyped] = useState<string>(self?.name ?? "");
-  // Leaving the field after Enter or Escape closed it ends nothing more.
   const closed = useRef(false);
   const check = checkSlotName(doc, typed, self);
 
@@ -223,7 +207,6 @@ export function SlotNameField({ ref, doc, self, label, testid, autoFocus, keepOp
       <InputGroup>
         <InputGroupInput
           ref={ref}
-          // The field opens only when the user asks for it.
           autoFocus={autoFocus}
           value={typed}
           placeholder={self ? undefined : "Slot name"}

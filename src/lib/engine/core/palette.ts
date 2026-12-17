@@ -131,7 +131,6 @@ export class Palette {
   /** Color -> key, preferring named aliases over index keys. */
   reverse(): Map<Color, string> {
     const r = new Map<Color, string>();
-    // `keys` iterates in definition order, as `order` lists them.
     for (const [k, c] of this.keys) {
       const cur = r.get(c);
       if (cur === undefined || (this.aliases.has(k) && !this.aliases.has(cur))) { r.set(c, k); }
@@ -146,7 +145,6 @@ export class Palette {
     return t;
   }
 
-  /** The color of a key the palette holds; withRamps checked every ramp key. */
   private color(k: string): Color {
     const c = this.keys.get(k);
     if (c === undefined) { throw new Error(`palette has no key '${k}'`); }

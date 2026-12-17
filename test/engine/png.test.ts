@@ -1,4 +1,3 @@
-// PNG encoder checks, made against Node's own zlib and CRC.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { crc32, inflateSync } from "node:zlib";
@@ -25,7 +24,6 @@ test("png: indexed with transparency, valid CRCs, pixels survive inflate", () =>
   const c = chunks(encodePng(img));
   assert.deepEqual(c.map((x) => x.type), ["IHDR", "PLTE", "tRNS", "IDAT", "IEND"]);
   assert.deepEqual(c.map((x) => x.crcOk), [true, true, true, true, true]);
-  // Palette order is first use: red, transparent, half-alpha blue. Each row starts with filter 0.
   assert.deepEqual([...inflateSync(c[3].data)], [0, 0, 1, 0, 1, 2]);
   assert.deepEqual([...c[1].data], [255, 0, 0, 0, 0, 0, 0, 0, 255]);
   assert.deepEqual([...c[2].data], [255, 0, 128]);

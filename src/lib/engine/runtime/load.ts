@@ -1,5 +1,3 @@
-// Loads art source into a Project by running it with the DSL in scope. It needs no Node APIs
-// (no node:vm), so the browser worker and the tests share it.
 import { parse } from "acorn";
 import { ArtError, wrap } from "../core/errors.ts";
 import { Project } from "../core/project.ts";
@@ -8,22 +6,15 @@ import type { DslBinding, ProjectOptions } from "../core/project.ts";
 export type ArtConsole = Pick<Console, "log" | "info" | "warn" | "error" | "debug">;
 
 export interface LoadOptions extends ProjectOptions {
-  /** Receives console output from the art file, at load and at build time. */
   console?: ArtConsole;
 }
 
-/**
- * Names an art file sees as undefined. It draws; it has no business on the network or the page.
- * This keeps builds deterministic and stops accidents. It is not a security boundary: the code
- * still runs with the worker's privileges.
- */
 const HIDDEN = [
   "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts", "postMessage", "close",
   "self", "globalThis", "window", "document", "navigator", "location", "indexedDB", "caches",
   "process", "require", "module", "setTimeout", "setInterval", "queueMicrotask",
 ];
 
-/** Load art source from a string. `name` appears in error locations. */
 export function loadSource(src: string, name = "art.js", opts: LoadOptions = {}): Project {
   const p = new Project(opts);
   p.addFile(name);
@@ -36,7 +27,6 @@ export function loadSource(src: string, name = "art.js", opts: LoadOptions = {})
   p.shift = open.length;
   let compiled: (...values: Array<unknown>) => () => void;
   try {
-    // oxlint-disable-next-line no-eval, typescript/no-unsafe-assignment -- the art file is compiled as code; error positions map back through p.shift, which depends on this exact wrapper, and eval returns that wrapper's function
     compiled = (0, eval)(`${open}${src}\n}})\n//# sourceURL=${name}`);
   } catch (error) {
     throw error instanceof SyntaxError ? syntaxError(error, src, name) : wrap(error);
@@ -44,7 +34,6 @@ export function loadSource(src: string, name = "art.js", opts: LoadOptions = {})
   try {
     compiled(...names.map((n) => env[n]))();
   } catch (error) {
-    // Includes a SyntaxError the file throws while running (JSON.parse, new RegExp): it has a stack.
     throw wrap(error, (s) => p.locFromStack(s));
   }
   p.checkRetouches();
@@ -68,7 +57,6 @@ function syntaxError(e: SyntaxError, src: string, name: string): ArtError {
   } catch (error) {
     const at = acornPosition(error);
     if (at) {
-      // Past the end of the file, an unexpected token is one of the wrapper's closing brackets.
       const atEnd = at.pos >= strict.length + src.trimEnd().length;
       const message = atEnd && e.message.startsWith("Unexpected token") ? "Unexpected end of input" : e.message;
       return new ArtError(message, `${name}:${at.line}:${at.column + 1 - (at.line === 1 ? strict.length : 0)}`);

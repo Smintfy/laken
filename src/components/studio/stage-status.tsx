@@ -17,7 +17,6 @@ function ErrorCard({ title, message }: { title: string; message: string }) {
   );
 }
 
-/** Why the stage shows old art or none: the build or the selected asset failed. */
 export function StageError({ build, info }: { build: BuildState | null; info: AssetInfo | null }) {
   if (build?.status === "failed") {
     return <ErrorCard title="art.js did not load. The canvas shows the last good build." message={build.error.message} />;

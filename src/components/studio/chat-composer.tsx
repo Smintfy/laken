@@ -35,25 +35,14 @@ import { cn } from "@/lib/utils";
 import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 
-/**
- * A prompt being written: its text, the reference images attached to it, the other nodes of the
- * board it brings in, the model it goes to, how hard that model thinks about it, and how many nodes
- * it makes. `effort` is the one last picked, which the model may not offer.
- */
 export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations };
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-/** A node the composer shows: its kind, or "component" for art marked as one, its title, and its preview when it is art that has one. */
 type ShownNode = { kind: NodeKind | "component"; title: string; png: Uint8Array | null };
 
-/**
- * What a prompt is aimed at: the node it is sent from, or several selected nodes, which hold it
- * until one or none is selected.
- */
 type Target = ShownNode | { kind: "selection"; count: number };
 
-/** How the composer shows what a prompt is aimed at, and what letting go of it does. */
 const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; placeholder: string; clear: string }> = {
   art: { Icon: CornerDownRight, lead: "From", placeholder: "Describe a change…", clear: "Start a new piece instead" },
   component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
@@ -61,10 +50,8 @@ const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; pl
   selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
-/** What a node brought in is to the prompt, as the edge it makes will be named. A component brought in is art like any other. */
 const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style" };
 
-/** A small picture of a node, 24px unless `className` sizes it: its art fitted on the checker, or for a style, a square in the style colour. */
 function NodeThumb({ node, className }: { node: ShownNode; className?: string }) {
   const previewRef = usePreviewRef(node.png);
   return (
@@ -73,7 +60,6 @@ function NodeThumb({ node, className }: { node: ShownNode; className?: string })
         <span className="size-2 bg-port-style ring-1 ring-ink" />
       ) : (
         node.png && (
-          // The source is an object URL set by the ref; next/image has nothing to optimize.
           // oxlint-disable-next-line nextjs/no-img-element
           <img ref={previewRef} alt="" className="max-h-full max-w-full [image-rendering:pixelated]" />
         )
@@ -85,13 +71,9 @@ function NodeThumb({ node, className }: { node: ShownNode; className?: string })
 type ChatComposerProps = {
   draft: PromptDraft;
   onDraftChange: Dispatch<SetStateAction<PromptDraft>>;
-  /** Null starts a new piece. */
   target: Target | null;
-  /** The nodes of `draft.attached` the prompt brings in; the prompt is sent with these. */
   attached: ReadonlyArray<ShownNode & { id: NodeId }>;
-  /** Given when the target can be let go of, so the next prompt starts a new piece. */
   onClearTarget?: () => void;
-  /** The efforts each model offers. */
   models: ModelCatalog;
   busy: boolean;
   onSend: (prompt: Prompt) => void;
@@ -102,7 +84,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const { text, references, model, variations } = draft;
   const choice = models[model];
   const effort = effortFor(choice, draft.effort);
-  /** The reasoning levels the model offers and the one in use; null for a model with none. They are picked inside the model menu. */
   const reasoning = choice !== null && effort !== undefined ? { efforts: choice.efforts, effort } : null;
   const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
     input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) })) },
@@ -163,7 +144,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             event.target.value = "";
           }}
         />
-        {/* The title bar names what the prompt starts from. A prompt that starts from nothing has none. */}
         {aim && (
           <div className="flex h-control-sm shrink-0 items-center gap-2 border-b border-ink bg-winbar px-2 whitespace-nowrap text-winbar-foreground">
             <aim.Icon className="shrink-0" />
@@ -192,7 +172,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           </div>
         )}
         <div className="flex flex-col gap-2 p-2">
-          {/* The well draws the frame, and the caret shows focus: the group's own ring stays off. */}
           <InputGroup className="has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
             {attached.length > 0 && (
               <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-2 pt-2 pb-0" data-testid="composer-attached">
@@ -224,7 +203,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             {references.length > 0 && (
               <InputGroupAddon align="block-start" className="flex-wrap px-2" data-testid="composer-references">
                 {references.map((reference, index) => (
-                  // The same file may be attached twice, so its place is what tells it apart.
                   <div key={index} className="relative">
                     <ReferenceThumb reference={reference} className="h-14 w-auto max-w-32" />
                     <InputGroupButton
@@ -265,7 +243,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             <Hint
               label={`Attach reference images (up to ${MAX_ATTACHMENTS})`}
               render={
-                // Not disabled when full: a click then says why it attached nothing.
                 <Button
                   variant="ghost"
                   size="icon"

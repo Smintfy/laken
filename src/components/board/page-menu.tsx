@@ -22,7 +22,6 @@ import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
-/** Deletes `page` and says how to bring it back. */
 export function removePage(page: Page) {
   const { store } = getBoard();
   const { doc } = store.getSnapshot();
@@ -31,18 +30,12 @@ export function removePage(page: Page) {
   toast(`Deleted ${page.title}`, { description: `${count > 0 ? `${plural(count, "node")} went with it. ` : ""}Press ⌘Z to bring ${count > 0 ? "them" : "it"} back.` });
 }
 
-/**
- * The open page's title, renamed in place, and beside it the menu of every page, as the project's title and menu are.
- * A page spins in the menu while Claude paints on it. A new page opens with its title ready to type over.
- */
 export function PageMenu() {
   const { store } = getBoard();
   const { doc, page: open } = useBoardSnapshot();
   const runs = useRuns();
   const input = useRef<HTMLInputElement>(null);
-  // Rename and New page close the menu into the title, so the menu sends focus nowhere when it is gone.
   const renaming = useRef(false);
-  // The title when the field took focus, for Escape and for a title left empty.
   const before = useRef("");
   const page = findPage(doc, open);
   if (!page) { return null; }

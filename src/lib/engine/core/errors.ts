@@ -46,12 +46,10 @@ export function wrap(e: unknown, locFromStack?: (stack: string) => string | unde
   return new ArtError(messageOf(e), loc);
 }
 
-/** What was thrown, as text. Errors from the art-file sandbox come from another realm, so they are duck-typed. */
 export function messageOf(e: unknown): string {
   return String(typeof e === "object" && e !== null && "message" in e ? e.message : e);
 }
 
-/** Levenshtein-based suggestion among candidates. */
 export function didYouMean(name: string, candidates: Iterable<string>): string {
   let best = "", bestD = Infinity;
   for (const c of candidates) {

@@ -1,5 +1,3 @@
-// Turns an asset definition into an image: base -> items (ops, grids, functions, layers)
-// -> post-processing (mirror, swap, flip, rot, outline, crop). Optionally traced.
 import { Canvas, isOpName, runOp } from "./canvas.ts";
 import type { Resolver } from "./canvas.ts";
 import { TRANSPARENT } from "./color.ts";
@@ -19,13 +17,11 @@ import { bayer, fmtArgs, gridRows, gridSize, isRegion, isStringArray } from "./u
 export interface BuildCtx extends Resolver {
   /** Art-file location from an error stack, if any frame points into an art file. */
   locFromStack(stack: string): string | undefined;
-  /** Art-file location of the current call site. */
   callerLoc(): string | undefined;
   /** Light fields shared by every lighting() pass of the project. */
   readonly lightFields?: LightFields;
 }
 
-/** A rectangle of pixels, bounds included; empty when x1 < x0. */
 interface Rect {
   x0: number;
   y0: number;
@@ -57,7 +53,6 @@ export function animTimeline(def: AssetDef): AnimTimeline {
   const fps = def.opts.fps ?? 8;
   if (!(fps > 0)) { throw new ArtError(`fps must be > 0, got ${fps}`); }
   const unit = 1000 / fps;
-  // frame() items may sit at the top level or inside layers; frame k of every list plays together.
   let lists: Array<Array<Op>> = [];
   const walk = (items: Array<Item>) => {
     lists.push(items.filter((v): v is Op => isOp(v) && v.name === "frame"));
@@ -68,9 +63,7 @@ export function animTimeline(def: AssetDef): AnimTimeline {
   const n = lists.length ? Math.max(...lists.map((l) => l.length)) : Math.max(1, Math.floor(def.opts.frames ?? 1));
   const durations: Array<number> = [];
   for (let i = 0; i < n; i++) {
-    // The first list that has frame i sets its duration.
     const f = lists.find((l) => l[i])?.[i];
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- art-file options: frame() rejected unknown keys, and the duration check below covers ms and hold
     const fo = (f && isFrameOpts(f.args[0]) ? f.args[0] : {}) as FrameOpts;
     const ms = fo.ms ?? unit * (fo.hold ?? 1);
     if (!(ms > 0)) { throw new ArtError(`frame ${i} duration must be > 0`, f?.loc); }
@@ -80,7 +73,6 @@ export function animTimeline(def: AssetDef): AnimTimeline {
   return { loop, step: durations.reduce(gcd), durations, once: def.opts.loop === false };
 }
 
-/** Index of the frame showing at time t. */
 export function frameAt(tl: AnimTimeline, t: number): number {
   const d = tl.durations;
   let tt = tl.once ? Math.min(Math.max(0, t), tl.loop - 1) : ((t % tl.loop) + tl.loop) % tl.loop;
@@ -101,7 +93,6 @@ function isFrameOpts(v: unknown): boolean {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !isOp(v) && !isLayer(v);
 }
 
-/** A frame() op's items: its arguments after the optional options. frame() checked them when the art file called it. */
 function frameItems(args: Array<unknown>): Array<Item> {
   return (isFrameOpts(args[0]) ? args.slice(1) : args).filter(isItem);
 }
@@ -134,13 +125,9 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
   }
 
   const main = new Canvas(base, pal, ctx, 0, 0, seed);
-  // Current layer being painted, so traced frames show the composite in progress.
   let cur: { c: Canvas; img: Img; opts: LayerOpts; blend?: Blend; span: Rect } | undefined;
-  // The last traced step showed this build's picture, so the next one differs from it only
-  // where the canvases wrote since.
   let follows = false;
   let composite: Uint32Array | undefined;
-  /** A traced step. `all`: pixels changed without going through a canvas. */
   const snap = trace
     ? (label: string, loc?: string, all = false) => {
         const { w, h } = base;
@@ -163,12 +150,10 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
 
   const hook = (c: Canvas) => {
     if (!snap) { return; }
-    // A step past the frame limit only counts, so where it was written is not looked up.
     c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, trace?.dropping ? undefined : c.loc ?? ctx.callerLoc());
   };
 
   const layers: Array<LayerOut> = [];
-  // Pixels of solid / wall layers, for lighting().
   let solid: Uint8Array | undefined, wall: Uint8Array | undefined, unlit: Uint8Array | undefined;
   const timed = (c: Canvas) => {
     c.t = t;
@@ -180,7 +165,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
   };
   timed(main);
   hook(main);
-  // After lighting(), pixels it changed still count as their palette color for glow().
   let preLight: { before: Uint32Array; after: Uint32Array } | undefined;
   const keyed = () => {
     if (!preLight) { return base.data; }
@@ -203,12 +187,11 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     const before = preLight ? keyed() : base.data.slice();
     base.data.set(lit.img.data);
     preLight = { before, after: base.data.slice() };
-    base.lamps = undefined; // consumed: stamping this lit asset elsewhere doesn't light twice
+    base.lamps = undefined;
     snap?.("lighting", loc, true);
   };
   runItems(ctx, def.items, main, def.loc, onPass, (l) => {
     const limg = new Img(base.w, base.h);
-    // Where the layer has pixels: only there can it change the image or a mask.
     let span: Rect = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
     const lc = timed(new Canvas(limg, pal, ctx, l.opts.x ?? 0, l.opts.y ?? 0, seed));
     lc.below = base;
@@ -222,7 +205,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
       cur = undefined;
     }
     grow(span, lc);
-    // Art code that held the image itself may have written anywhere in it.
     if (lc._raw.on) { span = all(limg); }
     if (!l.opts.hidden) {
       const { x0, y0, x1, y1 } = span, w = base.w, over = limg.data;
@@ -231,7 +213,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
         const m = l.opts.solid ? (solid ??= new Uint8Array(base.data.length)) : (wall ??= new Uint8Array(base.data.length));
         for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { m[i] = 1; } } }
       }
-      // Track which visible pixels came from unlit layers (later layers cover them again).
       if (l.opts.unlit || unlit) {
         unlit ??= new Uint8Array(base.data.length);
         const v = l.opts.unlit ? 1 : 0;
@@ -239,7 +220,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
       }
     }
     layers.push({ name: l.name, img: limg });
-    // Blending it in, or leaving a hidden one out, can change any pixel the layer was shown on.
     snap?.(`layer '${l.name}'${l.opts.hidden ? " (hidden)" : ""}`, l.loc, true);
   });
 
@@ -249,7 +229,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
   return { img, layers, trace, anim: tl };
 }
 
-/** Runs the retouch() calls that apply to this frame on the finished image, each one painting step. */
 function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retouching, seed: number, t: number, trace?: Trace): void {
   for (const r of edits) {
     if (r.frames && !r.frames.includes(frame)) { continue; }
@@ -265,10 +244,8 @@ function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retou
   }
 }
 
-/** Whole-image passes (lighting, glow) that run on everything drawn before them. */
 type OnPass = (name: "lighting" | "glow", args: Array<unknown>, loc?: string) => void;
 
-/** Run body items in order on a canvas. Layers go to `onLayer` (not allowed inside layers). */
 function runItems(
   ctx: BuildCtx, items: Array<Item>, c: Canvas, ownerLoc: string | undefined,
   onPass?: OnPass, onLayer?: (l: Layer) => void, inFrame = false,
@@ -319,7 +296,6 @@ function describe(v: unknown): string {
   return v === null ? "null" : `a ${typeof v}`;
 }
 
-/** Size from grid strings, including those inside layers (offset by the layer position). */
 function inferSize(items: Array<Item>): { w: number; h: number } {
   let w = 0, h = 0;
   const walk = (list: Array<Item>, ox: number, oy: number) => {
@@ -371,11 +347,8 @@ function solid(pal: Palette, spec: string): Color {
   return c;
 }
 
-/** How a layer combines with what is below it. */
 interface Blend {
-  /** Fraction of the layer's pixels that apply (ordered dither). */
   density: number;
-  /** shade / light layers: what a color below turns into where the layer is opaque, per step. */
   map?: Map<Color, Color>;
   steps: number;
 }
@@ -403,12 +376,10 @@ export function blend(img: Img, limg: Img, l: LayerOpts, pal: Palette): void {
   blendInto(img, limg, blendOf(l, pal), all(img));
 }
 
-/** The rectangle of a whole image. */
 function all(img: Img): Rect {
   return { x0: 0, y0: 0, x1: img.w - 1, y1: img.h - 1 };
 }
 
-/** blend() for a layer that has no pixels outside a rectangle. */
 function blendInto(img: Img, limg: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: Rect): void {
   if (limg.lamps?.length) { (img.lamps ??= []).push(...limg.lamps); }
   if (!map && density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
@@ -432,7 +403,6 @@ function blendInto(img: Img, limg: Img, { density, map, steps }: Blend, { x0, y0
   }
 }
 
-/** Widen a rectangle by what a canvas wrote since it was last cleaned. */
 function grow(r: Rect, c: Canvas): void {
   if (c._x0 < r.x0) { r.x0 = c._x0; }
   if (c._y0 < r.y0) { r.y0 = c._y0; }
@@ -440,10 +410,6 @@ function grow(r: Rect, c: Canvas): void {
   if (c._y1 > r.y1) { r.y1 = c._y1; }
 }
 
-/**
- * The colors blend() would give, written to `out` for the pixels of a rectangle (inclusive
- * bounds) and leaving `below` as it is: what a layer looks like while it is being painted.
- */
 function compose(out: Uint32Array, below: Uint32Array, over: Uint32Array, w: number, { density, map, steps }: Blend, x0: number, y0: number, x1: number, y1: number): void {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {

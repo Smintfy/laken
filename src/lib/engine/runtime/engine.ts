@@ -1,6 +1,3 @@
-// The engine as the worker runs it: a function of source text with a small cache of built files.
-// Every call builds its source if the cache does not hold it, so an answer is the same whether the
-// cache is warm, evicted, or the worker was just restarted.
 import { parseHex } from "../core/color.ts";
 import { difference, frameOf } from "../core/inspect.ts";
 import { validate } from "../core/validate.ts";
@@ -16,15 +13,11 @@ import { retouchSource } from "./retouch.ts";
 import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, RetouchOp, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
 import { PREVIEW_TARGET_SIDE, Session, ZOOM_MAX_SCALE, clip, errInfo } from "./session.ts";
 
-/** A built file holds its whole traced project, which is large. */
 const CACHED_FILES = 4;
-/** Frames view shows of an anim when none are asked for: a strip or a sheet row holds fewer than a grid. */
 const VIEW_FRAMES = { auto: 8, strip: 8, grid: 16, sheet: 8 } as const;
-/** Rows of the compare image, and frames and colors listed for one pair. */
 const COMPARE_ROWS = 8, COMPARE_FRAMES = 24, COMPARE_COLORS = 32;
 
 export class Engine implements EngineApi {
-  /** Least recently used first. */
   private sessions = new Map<string, Session>();
   private readonly capacity: number;
   private readonly file: string;
@@ -51,7 +44,6 @@ export class Engine implements EngineApi {
   }
 
   definitions(source: string): Array<Definition> {
-    // Loading runs the file's definitions only; nothing draws until an asset is built.
     const project = loadSource(source, this.file, { console: { log() {}, info() {}, warn() {}, error() {}, debug() {} } });
     const span = statementLines(source);
     const assets = project.order.map((name): Definition => {
@@ -93,11 +85,9 @@ export class Engine implements EngineApi {
       const layouts = options.layout === "sheet" ? ["rows" as const] : options.layout === "auto" ? ["strip" as const, "grid" as const] : [options.layout];
       const most = Math.max(...shown.map((s) => s.scale));
       const tiles = shown.flatMap((s) => s.tiles);
-      // Of the layouts allowed, the one that draws the frames largest; the first when they tie.
       const drawn = layouts.map((layout) => renderTiles(tiles, { layout, rulers: options.rulers, minStep: options.region ? 1 : 8, most, maxSide: PREVIEW_TARGET_SIDE }))
         .reduce((best, next) => (next && (!best || next.scale > best.scale) ? next : best), null);
       if (!drawn) {
-        // Frames picked here can be fewer; frames the agent named are what it asked for.
         if (options.frames === undefined && frames > 1) { return draw(group, Math.floor(frames / 2)); }
         notes.push(`${group.map((p) => `'${p.name}'`).join(", ")} ${group.length === 1 ? "is" : "are"} too large to show at once, even at 1x. Ask for fewer frames, or a region.`);
         return null;
@@ -108,7 +98,6 @@ export class Engine implements EngineApi {
     };
     const groups = options.layout === "sheet" ? [parts] : parts.map((p) => [p]);
     const images = groups.flatMap((group) => draw(group, VIEW_FRAMES[options.layout]) ?? []);
-    // A part that cannot be shown is tried again when fewer frames are tried.
     return { images, notes: [...new Set(notes)] };
   }
 
@@ -179,9 +168,7 @@ export class Engine implements EngineApi {
   }
 }
 
-/** For a location in `source` ("art.js:12:3"), the lines of the top-level statement around it. */
 function statementLines(source: string): (loc: string | undefined) => { lines?: [number, number] } {
-  // The file has just loaded, so it parses; a statement's lines are 1-based, as locations are.
   const body = parse(source, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true, locations: true }).body;
   return (loc) => {
     const line = Number(/:(\d+):\d+$/.exec(loc ?? "")?.[1]);
@@ -190,10 +177,8 @@ function statementLines(source: string): (loc: string | undefined) => { lines?: 
   };
 }
 
-/** A side's size, and its frame count when its frames are compared one by one. */
 const sideOf = (p: Pictures) => ({ size: [p.images[0].w, p.images[0].h] as [number, number], ...(p.frames !== undefined && { frames: p.frames }) });
 
-/** Both sides cut to `region` of the canvas they share, and the corner of the cut. Without a region, the sides as they are. */
 function within(pa: Pictures, pb: Pictures, region: Rect | undefined): { pa: Pictures; pb: Pictures; origin: Point } {
   if (!region) { return { pa, pb, origin: [0, 0] }; }
   const w = Math.max(pa.images[0].w, pb.images[0].w), h = Math.max(pa.images[0].h, pb.images[0].h);
@@ -206,7 +191,6 @@ function within(pa: Pictures, pb: Pictures, region: Rect | undefined): { pa: Pic
   return { pa: cut(pa), pb: cut(pb), origin: [x, y] };
 }
 
-/** `d`, counted in a cut that starts at `origin`, as the agent reads it: boxes in the asset's pixels, frames and colors past their limits counted, not listed. */
 function pairDiff(pa: Pictures, pb: Pictures, d: Difference, byFrame: boolean, [ox, oy]: Point): PairDiff {
   const moved = (box: Box): Box => (box && [box[0] + ox, box[1] + oy, box[2], box[3]]);
   const differ = d.each.filter((e) => e.count > 0);
@@ -221,7 +205,6 @@ function pairDiff(pa: Pictures, pb: Pictures, d: Difference, byFrame: boolean, [
   };
 }
 
-/** A row of the compare image: a's frame, b's, and b's with the pixels that differ from a highlighted. A cut starts at `origin`. */
 function compareRow(a: CompareSide, b: CompareSide, pa: Pictures, pb: Pictures, frame: number, origin: Point, cut: boolean, row: number): { tiles: Array<Tile>; scale: number } {
   const ia = frameOf(pa, frame), ib = frameOf(pb, frame);
   const tag = (side: CompareSide, p: Pictures) => {
@@ -236,9 +219,7 @@ function compareRow(a: CompareSide, b: CompareSide, pa: Pictures, pb: Pictures, 
   return { tiles, scale: previewScale(tiles[2].img, 768, cut ? ZOOM_MAX_SCALE : 16) };
 }
 
-/** Runs a call on the engine: what the worker does with each message, and what in-process clients do directly. */
 export function dispatch<M extends EngineMethod>(engine: EngineApi, call: EngineCall<M>): ReturnType<EngineApi[M]> {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate engine[M] to Parameters<EngineApi[M]>; EngineCall<M> keeps the method and its arguments together
   const method = engine[call.method] as (...args: Parameters<EngineApi[M]>) => ReturnType<EngineApi[M]>;
   return method.call(engine, ...call.args);
 }

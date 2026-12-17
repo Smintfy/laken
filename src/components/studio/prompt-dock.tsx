@@ -22,10 +22,6 @@ const shown = (node: BoardNode<ArtCard>) => ({
   png: node.kind === "art" ? (node.data.preview?.png ?? null) : null,
 });
 
-/**
- * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when
- * there is none. Several selected nodes hold it.
- */
 export function PromptDock({ draft, onDraftChange, className }: PromptDockProps) {
   const { runs, store } = getBoard();
   const snapshot = useBoardSnapshot();
@@ -47,7 +43,6 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
         onDraftChange={onDraftChange}
         target={target}
         attached={attached}
-        // On the board the target is only a selection; an open node stays the target.
         onClearTarget={view.mode === "board" ? () => store.select([]) : undefined}
         models={models}
         busy={run?.state.status === "working"}

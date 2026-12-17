@@ -5,10 +5,8 @@ import { EngineCallError } from "../../src/lib/engine/runtime/client.ts";
 
 const A = `use("pico8")\nsprite("a", "8")`;
 
-/** An art file that reaches the server's process object, then throws what `body` collected in `out`. */
 const escape = (body: string) => `const p = (function(){}).constructor("return process")(); const out = []; ${body}; throw new Error(out.join(" | "));`;
 
-/** The message of a build that failed, or what it built. */
 async function outcome(client: ReturnType<typeof createChildEngineClient>, source: string): Promise<string> {
   const build = await client.build(source);
   return build.status === "failed" ? build.error.message : `built ${build.assets.map((a) => a.name).join(",")}`;

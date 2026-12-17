@@ -8,10 +8,8 @@ import { createPlayback, frameDelay, playbackReducer, resolvePlayback } from "./
 import type { Speed } from "./playback";
 import { useAsset } from "./use-asset";
 
-/** The selected asset on the stage: its animation played, paused or stepped. */
 export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue }: ArtStudioSnapshot) {
   const [playback, dispatch] = useReducer(playbackReducer, cue, createPlayback);
-  // Claude repainted the selected asset: show it afresh from its first frame.
   if (playback.cue !== cue) { dispatch({ type: "repaint", target: selected, cue }); }
 
   const payload = useAsset(studio, version, selected, true)?.payload ?? null;
@@ -25,8 +23,6 @@ export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue
 
   const ms = payload?.anim[frame]?.ms ?? 0;
   const { speed } = playback;
-  // One timeout per frame (`frame` restarts it even when the next frame lasts as long), timed from when the last one
-  // fired so the time spent rendering a frame does not slow the loop.
   const fired = useRef<number | null>(null);
   useEffect(() => {
     const late = fired.current === null ? 0 : performance.now() - fired.current;

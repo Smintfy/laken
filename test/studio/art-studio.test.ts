@@ -11,7 +11,6 @@ const STARTER = `use("pico8")\nsprite("slime", "8")\nsprite("cat", "9")`;
 
 type Slice = Pick<ArtData, "source" | "versions" | "wrote" | "unseen" | "preview" | "built">;
 
-/** A studio on a node held in memory, built by an engine in this process. */
 function setup(source = STARTER, holds: Record<string, Promise<void>> = {}) {
   const node: { data: Slice | null } = { data: { source, versions: [], wrote: null, unseen: false, preview: null, built: null } };
   const writes: Array<Partial<Slice>> = [];
@@ -26,12 +25,10 @@ function setup(source = STARTER, holds: Record<string, Promise<void>> = {}) {
   };
   const { client, calls, idle } = inProcessClient(holds);
   const studio = new ArtStudio(client, file);
-  /** Resolves at the next preview write. Ask before the build that writes it finishes. */
   const previewWritten = () => new Promise<void>((resolve) => { onPreview = resolve; });
   return { studio, node, writes, calls, idle, previewWritten };
 }
 
-/** Resolves with the snapshot once no build is scheduled or running. */
 function settled(studio: ArtStudio): Promise<ArtStudioSnapshot> {
   return new Promise((resolve) => {
     const check = () => {
@@ -116,7 +113,6 @@ test("unseen: a typed edit or a write sets it, and only seeing the current sourc
   studio.host.markSeen(STARTER + "\n");
   assert.equal(data(node).unseen, false);
 
-  // Claude writes, and the user types before the build is back: Claude saw only its own text.
   const written = `sprite("a", "8")`;
   const building = studio.host.applySource(written);
   assert.equal(data(node).unseen, true);

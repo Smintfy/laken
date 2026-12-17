@@ -5,7 +5,6 @@ import type { Check } from "../../src/lib/engine/core/validate.ts";
 import { Engine } from "../../src/lib/engine/runtime/engine.ts";
 import type { ValidateAgainst } from "../../src/lib/engine/runtime/protocol.ts";
 
-/** A walker on a ground shadow, its frames given so a fault can be planted in one. */
 const walker = (name: string, frames: string, opts = "w: 10, h: 12") => `anim("${name}", { ${opts} }, grid(1, 11, GROUND), ${frames})`;
 const ART = (...anims: Array<string>) => [
   `pal({ k: "#000000", s: "#ffccaa", b: "#3355aa", z: "#88bb99" })`,

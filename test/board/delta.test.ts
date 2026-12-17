@@ -50,7 +50,6 @@ test("a move sends only the position, and a model's step sends the turn's digest
   assert.equal(lighten(diffDocs(doc, versioned) ?? assert.fail("no delta")), null);
 });
 
-/** What a tab is sent of the change from `before` to `after`. */
 const sent = (before: BoardDoc, after: BoardDoc) => lighten(diffDocs(before, after) ?? assert.fail("no delta"));
 
 test("a tab is sent a page that was added or renamed with all the pages, a node's new page without its art, and a component's mark alone", () => {

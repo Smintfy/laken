@@ -1,6 +1,3 @@
-// The live studios of the board's art nodes, made when someone needs one and disposed when no one
-// does. A node that has never been built is held here until it has been, so a new node gets its
-// preview without anyone asking for it.
 import type { EngineClientApi } from "../engine/runtime/client.ts";
 import { ArtStudio } from "../studio/art-studio.ts";
 import type { ArtFile } from "../studio/art-studio.ts";
@@ -9,7 +6,6 @@ import type { BoardStore } from "./store.ts";
 
 export interface StudioLease {
   studio: ArtStudio;
-  /** Call once. The studio lives on briefly, so leaving a node and coming back does not rebuild it. */
   release(): void;
 }
 
@@ -23,7 +19,6 @@ const LINGER_MS = 5000;
 
 export class Studios {
   private entries = new Map<NodeId, Entry>();
-  /** The leases this registry holds itself, on nodes not built yet. */
   private building = new Map<NodeId, StudioLease>();
   private readonly store: BoardStore;
   private readonly client: EngineClientApi;

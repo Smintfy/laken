@@ -1,6 +1,3 @@
-// The projects a browser kept in IndexedDB before the host kept them: database `laken`, a meta
-// record for each project under its id, and the nodes, their turns and the slots apart from them,
-// each tagged with its project and found by it. Read once, to move them to the host (live/adopt.ts).
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
 import { newProjectId, projectIdSchema, toProjectId } from "./projects.ts";
 import type { ProjectEntry, ProjectId } from "./projects.ts";
@@ -9,7 +6,6 @@ import type { StoredBoard } from "./storage.ts";
 
 const DB = "laken";
 const STORES = ["meta", "nodes", "turns", "slots"];
-/** Where version 1, which kept one board, kept its meta record. */
 const BOARD_KEY = "board";
 
 export interface KeptProjects {
@@ -17,7 +13,6 @@ export interface KeptProjects {
   load(id: ProjectId): Promise<StoredBoard | null>;
 }
 
-/** The projects storage holds, from each meta record and the key it is under. A key that is no project id is skipped. */
 export function storedProjects(records: ReadonlyArray<{ key: unknown; meta: unknown }>): Array<ProjectEntry> {
   return records.flatMap(({ key, meta }) => {
     const id = projectIdSchema.safeParse(key);
@@ -32,7 +27,6 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Tags every record of `store` with `project`, then tells `done` whether there were any. */
 function tagAll(store: IDBObjectStore, project: ProjectId, done?: (found: boolean) => void): void {
   let found = false;
   const request = store.openCursor();
@@ -49,11 +43,6 @@ function tagAll(store: IDBObjectStore, project: ProjectId, done?: (found: boolea
   };
 }
 
-/**
- * Version 1 kept one board. It becomes a project: its meta record moves under the project's id, or
- * an empty board's is written when only its nodes were kept, so the project is listed. Its nodes
- * and turns are tagged with the project. Nothing kept, no project is made.
- */
 function boardToProject(transaction: IDBTransaction): void {
   const project = newProjectId();
   const meta = transaction.objectStore("meta");
@@ -71,7 +60,6 @@ function boardToProject(transaction: IDBTransaction): void {
   });
 }
 
-/** The database at version 4, upgraded from an older one. Refused while a tab of an older Laken holds it at its version. */
 function connect(): Promise<IDBDatabase> {
   const request = indexedDB.open(DB, 4);
   request.onupgradeneeded = ({ oldVersion }) => {
@@ -85,7 +73,6 @@ function connect(): Promise<IDBDatabase> {
       if (request.transaction === null) { throw new Error("the upgrade has no transaction"); }
       boardToProject(request.transaction);
     }
-    // Version 3 keeps the Assets panel's slots, each under its project and name.
     if (oldVersion < 3) { db.createObjectStore("slots", { keyPath: ["project", "name"] }).createIndex("project", "project"); }
     // Version 4 changed no store: its meta records hold pages. A browser that ran that Laken is at
     // version 4, and a database opens at no version below its own.
@@ -99,11 +86,6 @@ function connect(): Promise<IDBDatabase> {
   });
 }
 
-/**
- * The single-file studio's document `text` (legacyBoard) as the one project, or null when it holds
- * no board. Its id is drawn from the text, so every tab that moves it names the same project, and
- * the host makes it once.
- */
 export async function legacyProjects(text: string | null): Promise<KeptProjects | null> {
   const legacy = legacyBoard(text);
   if (legacy === null || text === null) { return null; }
@@ -112,10 +94,6 @@ export async function legacyProjects(text: string | null): Promise<KeptProjects 
   return { list: async () => [{ id, title: legacy.title }], load: async () => legacy };
 }
 
-/**
- * The projects this browser kept. With none in IndexedDB, the single-file studio's document, when
- * one is kept, is the one project.
- */
 export async function keptProjects(): Promise<KeptProjects> {
   const db = await connect();
   const meta = db.transaction(STORES, "readonly").objectStore("meta");

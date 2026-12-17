@@ -1,4 +1,3 @@
-// Built-in 3x5 pixel font. "#" = ink, rows separated by "/". Lowercase draws as uppercase.
 const FONT: Record<string, string> = {
   A: "###/#.#/###/#.#/#.#", B: "##./#.#/##./#.#/##.", C: "###/#../#../#../###",
   D: "##./#.#/#.#/#.#/##.", E: "###/#../##./#../###", F: "###/#../##./#../#..",
@@ -40,7 +39,6 @@ export interface FontOpts {
   gap?: number;
 }
 
-/** Pixel width of a single line. */
 export function lineWidth(line: string, opts: FontOpts = {}): number {
   const sc = opts.scale ?? 1, gap = opts.gap ?? 1;
   let w = 0;
@@ -48,7 +46,6 @@ export function lineWidth(line: string, opts: FontOpts = {}): number {
   return line.length ? w - gap * sc : 0;
 }
 
-/** Pixel width of the longest line. */
 export function textWidth(s: string, opts: FontOpts = {}): number {
   return Math.max(0, ...String(s).split("\n").map((l) => lineWidth(l, opts)));
 }

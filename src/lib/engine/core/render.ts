@@ -1,4 +1,3 @@
-// Derived views of built images: previews for eyes, ASCII for exact checks, sheet packing.
 import { TRANSPARENT, darken, pack } from "./color.ts";
 import type { Color } from "./color.ts";
 import { glyph, lineWidth } from "./font.ts";
@@ -26,8 +25,6 @@ export function preview(img: Img, scale = previewScale(img), pitch = Infinity, [
   const s = scale;
   const o = new Img(img.w * s, img.h * s);
   if (!Number.isInteger(s) || s < 1) { return previewAnyScale(img, s, o, [ox, oy]); }
-  // An art pixel covers s x s screen pixels. With a grid, its top row and its left column are
-  // darker; every other row of the block repeats the one below the top.
   const grid = s >= 6, { w, data } = img, out = o.data, ow = o.w;
   for (let sy = 0; sy < img.h; sy++) {
     const top = sy * s * ow, body = top + ow;
@@ -52,11 +49,9 @@ export function preview(img: Img, scale = previewScale(img), pitch = Infinity, [
 }
 
 const RULER_PAPER = pack(0xff, 0xff, 0xff), RULER_INK = pack(0x30, 0x30, 0x30);
-/** Ruler numbers draw the 3x5 font with this many screen pixels to a dot. */
 const RULER_TEXT_SCALE = 2;
 const RULER_PAD = 2;
 
-/** `text` in the built-in font, its top left at (x, y). */
 function label(img: Img, x: number, y: number, text: string): void {
   const k = RULER_TEXT_SCALE;
   let left = x;
@@ -102,7 +97,6 @@ export function withRulers(shown: Img, scale: number, frameW: number, { frames =
   }
   xs.forEach(({ at, text }, i) => {
     for (let y = 0; y < top; y++) { out.data[y * out.w + at] = RULER_INK; }
-    // A number that would run into the next line is left out; the line still marks the place.
     const end = at + RULER_PAD + width(Number(text));
     if (end < (xs[i + 1]?.at ?? out.w + 1) - 1) { label(out, at + RULER_PAD, RULER_PAD, text); }
   });
@@ -116,7 +110,6 @@ export function withRulers(shown: Img, scale: number, frameW: number, { frames =
 
 const GHOST = pack(0xe0, 0x30, 0x30);
 
-/** `a` moved toward `b` by `k` (0..1), opaque. */
 function mix(a: Color, b: Color, k: number): Color {
   const [ar, ag, ab] = [(a >>> 24) & 255, (a >>> 16) & 255, (a >>> 8) & 255];
   const [br, bg, bb] = [(b >>> 24) & 255, (b >>> 16) & 255, (b >>> 8) & 255];
@@ -153,7 +146,6 @@ export function changes(a: Img, b: Img): Img {
   return out;
 }
 
-/** How far rulers push a preview's pixels right and down: the left ruler's width and the top ruler's height. */
 function rulerMargins(artH: number, oy: number): { left: number; top: number } {
   return { left: lineWidth(String(oy + artH - 1), { scale: RULER_TEXT_SCALE }) + 2 * RULER_PAD, top: 5 * RULER_TEXT_SCALE + 2 * RULER_PAD };
 }
@@ -181,21 +173,18 @@ export interface TileOptions {
 const LABEL_H = 5 * RULER_TEXT_SCALE + 2 * RULER_PAD;
 const TILE_GAP = 6;
 
-/** The lines of tiles `layout` makes: a strip is one, rows follow `row`, a grid has `cols` to a line. */
 function lines(tiles: ReadonlyArray<Tile>, layout: TileOptions["layout"], cols: number): Array<Array<Tile>> {
   if (layout === "rows") { return [...Map.groupBy(tiles, (t) => t.row ?? 0).values()]; }
   const per = layout === "strip" ? tiles.length : cols;
   return Array.from({ length: Math.ceil(tiles.length / per) }, (_, i) => tiles.slice(i * per, (i + 1) * per));
 }
 
-/** Each tile's cell at `scale`: its label's room above, its rulers, its pixels. */
 function cellSize(t: Tile, scale: number, rulers: boolean): [w: number, h: number] {
   const m = rulers ? rulerMargins(t.img.h, t.origin[1]) : { left: 0, top: 0 };
   const labelW = t.label === "" ? 0 : lineWidth(t.label, { scale: RULER_TEXT_SCALE }) + RULER_PAD;
   return [Math.max(m.left + t.img.w * scale, labelW), (t.label === "" ? 0 : LABEL_H) + m.top + t.img.h * scale];
 }
 
-/** The size of `rows` laid out at `scale`. */
 function sheetSize(rows: ReadonlyArray<ReadonlyArray<Tile>>, scale: number, rulers: boolean): [w: number, h: number] {
   let w = 0, h = 0;
   for (const row of rows) {
@@ -213,7 +202,6 @@ function sheetSize(rows: ReadonlyArray<ReadonlyArray<Tile>>, scale: number, rule
  */
 export function renderTiles(tiles: ReadonlyArray<Tile>, { layout, rulers, minStep, most, maxSide }: TileOptions): { img: Img; scale: number } | null {
   const columns = layout === "grid" ? Array.from({ length: tiles.length }, (_, i) => i + 1) : [tiles.length];
-  // The largest scale wins, and at one scale the squarest image.
   let best: { rows: Array<Array<Tile>>; scale: number; side: number } | null = null;
   for (const cols of columns) {
     const rows = lines(tiles, layout, cols);
@@ -245,7 +233,6 @@ export function renderTiles(tiles: ReadonlyArray<Tile>, { layout, rulers, minSte
   return { img: out, scale };
 }
 
-/** preview() for a scale that is not a whole number, pixel by pixel. */
 function previewAnyScale(img: Img, s: number, o: Img, [ox, oy]: Point): Img {
   for (let y = 0; y < o.h; y++) {
     const sy = Math.floor(y / s);

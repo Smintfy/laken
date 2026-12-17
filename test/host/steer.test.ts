@@ -16,7 +16,6 @@ import { converged, direct, ready, when, world } from "../live/world.ts";
 const exports = await mkdtemp(join(tmpdir(), "laken-export-"));
 after(() => rm(exports, { recursive: true, force: true }));
 
-/** One tools/call to the host's MCP endpoint, as an outside agent sends it. */
 async function call(host: Host, name: string, args: object): Promise<{ error: boolean; content: Array<string> }> {
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
   const response = await host.fetch(new Request("http://laken.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body }));

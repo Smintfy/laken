@@ -1,5 +1,3 @@
-// A host that closes, as it does when the code changes: no op it acked is lost, and a reload waits
-// for every answer in flight. A stream ends when its request ends, even before it opens, and when the host closes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoard } from "../../src/lib/board/board.ts";
@@ -12,7 +10,6 @@ import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { AGENT, model, world } from "./world.ts";
 
-/** A POST whose body arrives only when `send` is called, as a slow request's does. */
 function slowPost(path: string) {
   const body = Promise.withResolvers<string>();
   // Node needs `duplex` for a streamed body; TypeScript's DOM types lack it, so the init is not a literal.
@@ -31,7 +28,6 @@ function slowPost(path: string) {
   return { request, send: (value: unknown) => body.resolve(JSON.stringify(value)) };
 }
 
-/** Whether `promise` has settled once pending callbacks have run. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
   let done = false;
   void promise.then(() => { done = true; });
@@ -39,7 +35,6 @@ async function settled(promise: Promise<unknown>): Promise<boolean> {
   return done;
 }
 
-/** Reads a stream until `word` has come; `end` then settles once the stream ends. */
 async function joined(answer: Response, word: string): Promise<{ end: Promise<string> }> {
   const reader = answer.body?.getReader();
   assert.ok(reader, "a stream");

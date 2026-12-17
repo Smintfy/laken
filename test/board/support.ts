@@ -15,7 +15,6 @@ export function style(name: string, data: Partial<StyleData> = {}, position = { 
   return { id: id(name), kind: "style", page, position, data: { title: name, text: "", ...data } };
 }
 
-/** The data of art node `nid` on `doc`. Throws for a node of another kind. */
 export function artData(doc: BoardDoc, nid: NodeId): ArtData {
   const node = doc.nodes[nid];
   if (node.kind !== "art") { throw new Error(`node ${nid} is a ${node.kind} node`); }
@@ -38,7 +37,6 @@ export function usesEdge(from: string, to: string): Edge {
   return { id: toEdgeId(`${from}=>${to}`), from: { node: id(from), port: "art" }, to: { node: id(to), port: "uses" } };
 }
 
-/** A board from `[node, parent?]` pairs, in order. */
 export function board(...entries: Array<[ArtNode, string?]>): BoardDoc {
   return entries.reduce<BoardDoc>(
     (doc, [node, parent]) => reduce(doc, { type: "node/add", node, edges: parent ? [baseEdge(parent, node.id)] : [] }),
@@ -46,7 +44,6 @@ export function board(...entries: Array<[ArtNode, string?]>): BoardDoc {
   );
 }
 
-/** Style `look` and the piece `chef` drawn in it. */
 export function styled(look: Partial<StyleData> = {}, chef = { x: 304, y: 0 }): BoardDoc {
   const doc = reduce(EMPTY_BOARD, { type: "node/add", node: style("look", look) });
   return reduce(doc, { type: "node/add", node: art("chef", {}, chef), edges: [styleEdge("look", "chef")] });
@@ -54,10 +51,8 @@ export function styled(look: Partial<StyleData> = {}, chef = { x: 304, y: 0 }): 
 
 export const say = (role: "user" | "assistant", text: string, n = text): StudioUIMessage => ({ id: n, role, parts: [{ type: "text", text }] });
 
-/** A turn for each of `names`, in order: the user asks for it, and Claude draws it. */
 export const talk = (...names: Array<string>): Array<StudioUIMessage> => names.flatMap((n) => [say("user", `draw ${n}`), say("assistant", `drew ${n}`)]);
 
-/** A board storage that keeps its records in memory, applying each write as a store keyed by id would. */
 export function keptStorage(): BoardStorage {
   let meta: unknown;
   const nodes = new Map<string, unknown>();

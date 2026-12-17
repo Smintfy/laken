@@ -13,9 +13,7 @@ export interface Frame {
   changes?: Uint32Array;
 }
 
-/** Changes of the step being compared, shared by every trace: [index, color, ...]. */
 let found = new Uint32Array(1024);
-/** A buffer this large was grown for one huge step; it is not kept for the next. */
 const FOUND_KEEP = 1 << 20;
 
 /** Records the composite image after every painting step of one asset build. */
@@ -24,14 +22,9 @@ export class Trace {
   /** Steps that happened after `max` was reached (folded into the last frame). */
   dropped = 0;
   private max: number;
-  /** The picture of the last frame. */
   private shown?: Uint32Array;
   private w = 0;
   private h = 0;
-  /**
-   * Past the limit, the picture of the last step: in a buffer of its own, or still in the buffer
-   * the build draws into (then it is whatever that buffer holds when the build ends).
-   */
   private late?: Uint32Array;
   private lateLive?: Uint32Array;
   private lateW = 0;
@@ -64,7 +57,6 @@ export class Trace {
       this.lateLive = data;
       this.late = undefined;
     } else {
-      // The step before this one: a dropped one, or the last frame.
       const dropped = this.lateLive ?? this.late, before = dropped ?? this.shown;
       const sameSize = dropped ? w === this.lateW && h === this.lateH : w === this.w && h === this.h;
       const whole = x0 <= 0 && y0 <= 0 && x1 >= w - 1 && y1 >= h - 1;

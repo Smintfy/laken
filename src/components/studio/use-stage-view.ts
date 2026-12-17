@@ -6,7 +6,6 @@ import type { Pic } from "@/lib/studio/pixels";
 import { geometry, resolveView, viewReducer } from "./viewport";
 import type { StageSize, Vec } from "./viewport";
 
-/** Where the art sits on the stage, clear of the `covered` pixels at its bottom: zoom and pan, kept per asset, and the geometry they give. */
 export function useStageView(selected: string | null, pic: Pic | null, covered: number) {
   const [size, setStage] = useState<StageSize | null>(null);
   const stage = useMemo(() => (size ? { ...size, covered } : null), [size, covered]);

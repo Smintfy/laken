@@ -11,25 +11,15 @@ const KIND_SWATCH: Record<NodeKind, string> = { art: "bg-port-art", style: "bg-p
 
 type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
   kind: NodeKind;
-  /** Text, or the field that renames the node. */
   title: ReactNode;
   selected: boolean;
-  /** The next prompt brings this node in. */
   attached: boolean;
-  /** The slots of the Assets panel the node is behind. */
   slots?: ReadonlyArray<string>;
   component?: boolean;
   footer: ReactNode;
-  /** Hangs under the card's lower left corner, outside it. */
   tag?: ReactNode;
 };
 
-/**
- * A node on the board, drawn as a small window: a title bar with a square in the node's type colour
- * and its title, over `children` and `footer`. A component has its icon in place of the square and
- * its bar in the component colour, selected or not. A selected node lights its bar and gets a ring;
- * one the prompt brings in, a dashed outline and a flag; one behind slots, a tag naming them.
- */
 export function NodeFrame({ kind, title, selected, attached, slots = [], component = false, footer, tag, children, className, ...rest }: NodeFrameProps) {
   return (
     <div

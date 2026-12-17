@@ -1,4 +1,3 @@
-// One art file, built once: the build result and answers about it.
 import { zipSync } from "fflate";
 import type { BuildOut } from "../core/build.ts";
 import { ArtError, wrap } from "../core/errors.ts";
@@ -21,21 +20,16 @@ import type { AssetPayload, AssetResult, AssetStats, EngineAsset, EngineBuild, E
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
-/** Animation frames sent to the viewer for one asset. */
 const MAX_ANIM_FRAMES = 240;
 /** A preview is for a vision model: past these sizes the API downscales or rejects the image. */
 export const PREVIEW_TARGET_SIDE = 1568;
 const PREVIEW_MAX_SIDE = 2000;
 const PREVIEW_MAX_FRAMES = 8;
-/** A preview of a region is a zoom, so it may go past previewScale's usual most to show single pixels large. */
 export const ZOOM_MAX_SCALE = 32;
-/** Colors stats lists before it only counts the rest. */
 const MAX_STATS_COLORS = 48;
-/** An anim this long or shorter has each of its frames listed by stats; a longer one its key frames. */
 const MAX_STATS_FRAMES = 64;
 const KEY_FRAMES = 16;
 
-/** The whole pixels of a w x h image that `region` covers. Throws when it covers none. */
 export function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
   const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
   const x1 = Math.min(iw, x0 + Math.max(0, Math.floor(w))), y1 = Math.min(ih, y0 + Math.max(0, Math.floor(h)));
@@ -43,21 +37,15 @@ export function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
   return [x0, y0, x1 - x0, y1 - y0];
 }
 
-/**
- * Cut an ascii dump down to a region, keeping the real x/y of every pixel. A dump is one or two
- * ruler lines behind a 4-space margin, then a row per y behind its number.
- */
 function cropAscii(text: string, img: Img, region: Rect): string {
   const [x0, y0, w, h] = clip(region, img.w, img.h), x1 = x0 + w, y1 = y0 + h;
   const lines = text.split("\n");
   const rulers = lines.length - img.h;
   const cut = (line: string, margin: number) => line.slice(0, margin) + line.slice(margin + x0, margin + x1);
-  // A row's margin is its number padded to 3 and a space, so rows from 1000 on have a wider one.
   const rows = lines.slice(rulers + y0, rulers + y1).map((line, i) => cut(line, String(y0 + i).padStart(3).length + 1));
   return [`region x ${x0}..${x1 - 1}, y ${y0}..${y1 - 1}`, ...lines.slice(0, rulers).map((line) => cut(line, 4)), ...rows].join("\n");
 }
 
-/** Throws unless `frame` is one of the `n` frames of `name`, or 0 of a still asset. */
 function frameCheck(name: string, n: number, frame: number): void {
   if (frame < Math.max(1, n)) { return; }
   throw new ArtError(n > 0 ? `'${name}' has frames 0 to ${n - 1}, not ${frame}` : `'${name}' is not animated, so it has no frame ${frame}`);
@@ -68,11 +56,9 @@ export function errInfo(e: unknown): ErrInfo {
   return { message: err.message, loc: err.loc };
 }
 
-/** Hash of an asset's own definition (items, options, palette), ignoring locations. */
 function fingerprint(def: AssetDef): string {
   const text = JSON.stringify([def.opts, def.items, def.pal.table(), def.pal.ramps], (k: string, v: unknown) =>
     k === "loc" ? undefined : typeof v === "function" ? String(v) : v);
-  // Two FNV-1a lanes: a collision would hide an edit, and the text itself is too big to post for every asset.
   let a = 0x81_1c_9d_c5, b = 0x01_00_01_93 ^ text.length;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
@@ -138,7 +124,6 @@ export class Session {
   private assetResult(project: Project, name: string): AssetResult {
     try {
       const b = project.build(name);
-      // Animated assets: every frame counts, so an edit to frame 3 still shows as a change.
       const frames = b.anim ? project.frames(name) : [];
       const hash = frames.length ? frames.map((f) => f.img.hash() + f.ms).join("|") : b.img.hash();
       return { ok: true, w: b.img.w, h: b.img.h, hash, steps: b.trace?.frames.length ?? 0, frames: frames.length, loopMs: b.anim?.loop ?? 0 };
@@ -147,7 +132,6 @@ export class Session {
     }
   }
 
-  /** The built project, or a ArtError explaining why there is none. */
   private loaded(): Project {
     if (!this.project) { throw new ArtError(`${this.file} has not built successfully yet`); }
     return this.project;
@@ -174,7 +158,6 @@ export class Session {
     const def = project.assets.get(name);
     const pal = def?.pal ?? project.pal;
     const dump = (img: Img) => (region ? cropAscii(ascii(img, pal), img, region) : ascii(img, pal));
-    // A scene or sprite that places an anim animates too, so every asset is asked for its frames.
     const frames = def ? project.frames(name) : [];
     if (!frames.length) {
       if (frame && def) { throw new ArtError(`'${name}' is not animated, so it has no frame ${frame}`); }
@@ -199,7 +182,6 @@ export class Session {
     if (frame !== undefined && frame >= Math.max(1, loop.length)) {
       throw new ArtError(loop.length > 0 ? `'${name}' has frames 0 to ${loop.length - 1}, not ${frame}` : `'${name}' is not animated, so it has no frame ${frame}`);
     }
-    // An anim shows as a strip of frames, evenly sampled so the strip still fits at 1x.
     const room = Math.floor((PREVIEW_TARGET_SIDE + 1) / (cw + 1));
     const count = frame === undefined && loop.length > 0 ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
     const picked = frame === undefined
@@ -209,9 +191,7 @@ export class Session {
     const shown = count > 1 ? packSheet(frames.map((img) => ({ name: "", img })), count, 1).sheet : frames[0];
     const most = cut ? previewScale(frames[0], 768, ZOOM_MAX_SCALE) : previewScale(b.img);
     const scale = Math.max(1, Math.min(most, Math.floor(PREVIEW_TARGET_SIDE / Math.max(shown.w, shown.h))));
-    // Rulers count x from each frame's left edge, so the grid's darker columns do too.
     const grid = preview(shown, scale, rulers ? cw + 1 : Infinity, [cx, cy]);
-    // A zoom numbers every pixel the numbers have room for; a whole asset only every 8th, where the grid's darker lines fall.
     const img = rulers ? withRulers(grid, scale, cw, { frames: count, origin: [cx, cy], minStep: cut ? 1 : 8 }) : grid;
     return {
       name, w, h, scale, frames: count, totalFrames: Math.max(1, loop.length), png: encodePng(img),
@@ -219,7 +199,6 @@ export class Session {
     };
   }
 
-  /** Every frame of an animated asset with its duration; empty for a still one. Throws for an asset the file lacks. */
   private loop(name: string): { b: BuildOut; def: AssetDef; frames: Array<{ img: Img; ms: number }> } {
     const project = this.loaded();
     const def = project.assetDef(name);
@@ -256,7 +235,6 @@ export class Session {
     return stats;
   }
 
-  /** What a comparison looks at in `name`: the frame asked for, else every frame of an animated asset, else its one image. */
   pictures(name: string, frame?: number): Pictures {
     const { b, def, frames } = this.loop(name);
     if (frame !== undefined) {
@@ -266,21 +244,15 @@ export class Session {
     return frames.length > 0 ? { images: frames.map((f) => f.img), pal: def.pal, frames: frames.length } : { images: [b.img], pal: def.pal };
   }
 
-  /** `name` as validate checks it: every frame, and its kind. */
   part(name: string): Part {
     return { name, kind: this.loaded().assetDef(name).kind, pictures: this.pictures(name) };
   }
 
-  /** Every color the file's palettes name: the file's own and each asset's. */
   paletteColors(): Set<Color> {
     const project = this.loaded();
     return new Set([project.pal, ...[...project.assets.values()].map((def) => def.pal)].flatMap((pal) => [...pal.reverse().keys()]));
   }
 
-  /**
-   * The tiles that show `name` for view: its one image, or the frames asked for, else every frame
-   * up to `most` and the key frames past that. A caption says what they are.
-   */
   tiles(name: string, label: string, { frames: asked, region, onion: ghosts }: Pick<ViewOptions, "frames" | "region" | "onion">, most: number, row: number): { tiles: Array<Tile>; caption: string; scale: number } {
     const { b, frames } = this.loop(name);
     const { w, h } = b.img;
@@ -317,7 +289,6 @@ export class Session {
 
   exportAll(): { file: ExportFile; lines: Array<string>; errors: Array<ErrInfo> } {
     const out = buildOutputs(this.loaded(), { preview: false });
-    // PNG and GIF are already compressed, so the archive only stores them.
     const zip = zipSync(Object.fromEntries(out.files.map((f) => [f.path, f.bytes])), { level: 0 });
     const stem = this.file.replace(/\.js$/, "");
     return { file: { filename: `${stem}.zip`, mime: "application/zip", bytes: zip }, lines: out.lines, errors: out.errors.map(errInfo) };

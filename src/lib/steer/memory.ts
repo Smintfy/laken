@@ -1,19 +1,13 @@
-// What steering keeps between calls, per board and in the host's memory only: the cursors read_board
-// gave out, and what each art node's file defines. A restart forgets both: a cursor from before it is
-// unknown, and each file is loaded again.
 import type { AgentBoard as Board } from "../board/agent-board.ts";
 import type { NodeId } from "../board/doc.ts";
 import type { Definition } from "../engine/runtime/protocol.ts";
 
-/** The cursors one board keeps; the oldest goes past this many. */
 const MAX_CURSORS = 16;
 
-/** Each node's print at one read: a node whose print differs later has changed. */
 export type Prints = ReadonlyMap<NodeId, string>;
 
 interface BoardMemory {
   cursors: Map<string, Prints>;
-  /** The definitions of each node's art, with the source they were read from. */
   definitions: Map<NodeId, { source: string; definitions: Promise<ReadonlyArray<Definition>> }>;
 }
 
@@ -28,7 +22,6 @@ function memoryOf(board: Board): BoardMemory {
   return memory;
 }
 
-/** Keeps `prints` under a new cursor and returns it. */
 export function remember(board: Board, prints: Prints): string {
   const { cursors } = memoryOf(board);
   const cursor = crypto.randomUUID().slice(0, 8);

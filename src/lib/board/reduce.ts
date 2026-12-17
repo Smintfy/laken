@@ -1,6 +1,3 @@
-// Every change to the board document goes through here. Async work (a build, a step of Claude's)
-// may finish after its node was removed, so moving or patching a missing node does nothing.
-// Anything that would corrupt the document throws.
 import { KINDS, exportFolderSchema } from "./doc.ts";
 import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken } from "./graph.ts";
@@ -10,39 +7,25 @@ import { builtOn } from "./thread.ts";
 
 export type BoardAction =
   | { type: "board/rename"; title: string }
-  /** The only way to wire a fixed input: together with the node it belongs to. Every edge leads into the node. */
   | { type: "node/add"; node: BoardNode; edges?: ReadonlyArray<Edge> }
   | { type: "node/move"; id: NodeId; position: Position }
-  /** Art only. Undo leaves art as it is, but takes back what a node was built on together with its edges, and whether it is a component. */
   | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, keyof ArtStructure>> }
   | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
-  /** Takes the node and every edge that touches it, and nothing else. Each node made from it keeps the conversation it was built on. */
   | { type: "node/remove"; id: NodeId }
-  /**
-   * Puts the nodes on `page`, each at its position, then cuts every edge between two pages: a node
-   * whose parent stays behind keeps the conversation it was built on. Throws when `page` is not on the board.
-   */
   | { type: "node/page"; page: PageId; nodes: ReadonlyArray<{ id: NodeId; position: Position }> }
-  /** Goes after the last page. Throws when a page has its id. */
   | { type: "page/add"; page: Page }
   | { type: "page/rename"; id: PageId; title: string }
-  /** Takes the page and every node on it, each as node/remove takes one. Throws for the only page. */
   | { type: "page/remove"; id: PageId }
   | { type: "edge/add"; edge: Edge }
   | { type: "edge/remove"; id: EdgeId }
-  /** An empty slot. Throws when a slot of the name in another case is there: on a case-blind disk both would write one file. */
   | { type: "slot/add"; name: SlotName }
-  /** Makes the slot when it is missing, and takes the place of any other art in it. Throws unless `node` is an art node on the board. */
   | { type: "slot/fill"; name: SlotName; node: NodeId; asset: string }
   | { type: "slot/clear"; name: SlotName }
   | { type: "slot/remove"; name: SlotName }
-  /** Throws when `to` names another slot, ignoring case. */
   | { type: "slot/rename"; name: SlotName; to: SlotName }
-  /** Throws unless `folder` is "" or a relative path of file names. */
   | { type: "export/folder"; folder: string };
 
-/** A change to the Assets panel's slots. */
 export type SlotAction = Extract<BoardAction, { type: `slot/${string}` }>;
 
 function checkNewEdge(doc: BoardDoc, edge: Edge): void {
@@ -57,7 +40,6 @@ function checkNewEdge(doc: BoardDoc, edge: Edge): void {
   if (from.page !== to.page) { throw new Error(`edge ${edge.id} joins page ${from.page} to page ${to.page}`); }
 }
 
-/** `doc` without the edges `cut` picks. An art node whose lineage goes with them keeps the conversation it was built on, as `doc` gives it. */
 function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
   const gone = new Set(doc.edges.filter(cut));
   if (gone.size === 0) { return doc; }
@@ -69,7 +51,6 @@ function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
   return { ...doc, nodes, edges: doc.edges.filter((e) => !gone.has(e)) };
 }
 
-/** `doc` without the edges between two pages. An art node whose parent is on another page keeps the conversation it was built on. */
 export function cutAcrossPages(doc: BoardDoc): BoardDoc {
   return cutEdges(doc, (e) => doc.nodes[e.from.node].page !== doc.nodes[e.to.node].page);
 }
@@ -78,13 +59,11 @@ function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
   return { ...doc, nodes: { ...doc.nodes, [node.id]: node } };
 }
 
-/** Throws unless `name` is free for a slot of its own, or names `slot` itself. */
 function checkSlotName(doc: BoardDoc, name: SlotName, slot?: Slot): void {
   const other = findSlot(doc, name);
   if (other && other !== slot) { throw new Error(`slot ${other.name} is already in Assets, and ${name} would write the same files`); }
 }
 
-/** `data` with `patch` applied, or null when the patch changes nothing. */
 function patched<D extends object>(data: D, patch: Partial<NoInfer<D>>): D | null {
   const before = new Map(Object.entries(data));
   return Object.entries(patch).every(([key, value]) => before.get(key) === value) ? null : { ...data, ...patch };

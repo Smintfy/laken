@@ -29,21 +29,12 @@ import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
 const OFFSET = 10;
 
-/** Puts `text` on the clipboard and says in a toast how that went. `what` names it: "Prompt". */
 function copy(text: string, what: string): void {
   navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`), () => toast.error(`Could not copy the ${what.toLowerCase()}`));
 }
 
-/** The room the toolbar takes over the selection, in pixels at any zoom: its buttons, which are h-control, the island's padding, and the gap under them. */
 export const TOOLBAR_ROOM = 32 + 2 * 4 + OFFSET;
 
-/**
- * What can be done with the selected nodes, over all of them. Only one art node opens, goes into the
- * Assets panel and is marked as a component, and only several are tidied up. The rest waits in the
- * menu: copy the nodes to paste in any project, copy the prompt of one art node, copy a short note
- * that names the selection for an outside agent, move the nodes to another page, and delete. Delete
- * does not ask: undo brings the nodes back. It has to be rendered inside React Flow.
- */
 export function SelectionToolbar() {
   const { store } = getBoard();
   const { doc, view, page } = useBoardSnapshot();
@@ -57,9 +48,7 @@ export function SelectionToolbar() {
   const marking = art?.data.component ? "Remove component" : "Make component";
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
 
-  /** Moves the selection to page `to`, or a new page, which stays closed: a toast offers to go there. */
   function moveTo(to: PageId | null) {
-    // The host makes the move, and names a new page as nextPageTitle does.
     const title = to === null ? nextPageTitle(doc.pages) : (findPage(doc, to)?.title ?? "");
     store.moveToPage(selected, to);
     toast.success(`Moved ${plural(selected.length, "node")} to ${title}`, { action: { label: "Go to page", onClick: () => store.show(selected) } });

@@ -1,13 +1,7 @@
-// PNG encoder. It uses fflate and Uint8Array rather than node:zlib and Buffer, so it also runs
-// in the browser.
 import { zlibSync } from "fflate";
 import { TRANSPARENT } from "../core/color.ts";
 import type { Img } from "../core/image.ts";
 
-/**
- * On the engine's own images, level 9 takes nearly twice as long as 6 and makes files 0.4%
- * smaller (previews: 2.6%).
- */
 const ZLIB_LEVEL = 6;
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -39,10 +33,8 @@ function concat(parts: Array<Uint8Array>): Uint8Array {
   return out;
 }
 
-/** PNG bytes: indexed (with tRNS) when the image has <= 256 colors, RGBA otherwise. */
 export function encodePng(img: Img): Uint8Array {
   const { w, h, data } = img;
-  // A pixel like the one before it needs no lookup: upscaled images are mostly such runs.
   const index = new Map<number, number>();
   for (let i = 0, last = -1; i < data.length && index.size <= 256; i++) {
     const c = data[i];

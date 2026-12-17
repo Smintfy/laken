@@ -9,7 +9,6 @@ const asyncCall = <A extends Array<unknown>, R>(fn: (...args: A) => R) => async 
   try { return fn(...args); } catch (error) { throw new EngineCallError(errInfo(error)); }
 };
 
-/** A studio without a UI: an in-process engine, the source, and the source it last built. */
 export function testHost(initial = "") {
   const engine = new Engine();
   const state = { source: initial, built: initial, seen: [] as Array<string>, builds: 0 };
@@ -34,7 +33,6 @@ export function testHost(initial = "") {
   return { host, state };
 }
 
-/** For tests whose calls use no reference image: fetching or reading one would fail. */
 export const noReferences: References = {
   fetch: (url) => Promise.reject(new Error(`this test fetches nothing, not ${url}`)),
   shown: () => [],

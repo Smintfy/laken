@@ -9,7 +9,6 @@ const GROUPS: Array<{ title: string; test: (asset: AssetInfo) => boolean }> = [
   { title: "Parts", test: (a) => a.part },
 ];
 
-/** The asset list as the panel shows it, filtered by name. Arrow keys walk the same order. */
 export function groupAssets(assets: Array<AssetInfo>, filter: string): Array<AssetGroup> {
   const query = filter.trim().toLowerCase();
   const shown = query ? assets.filter((a) => a.name.toLowerCase().includes(query)) : assets;

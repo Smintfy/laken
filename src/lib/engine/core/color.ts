@@ -1,4 +1,3 @@
-// Colors are packed 0xRRGGBBAA unsigned integers. 0 is fully transparent.
 export type Color = number;
 
 export const TRANSPARENT: Color = 0;
@@ -37,10 +36,6 @@ export function darken(c: Color, k: number): Color {
   return pack(r * (1 - k), g * (1 - k), b * (1 - k));
 }
 
-/**
- * A few colors to test many pixels against. A pixel like the one before it reuses that answer.
- * Most others are none of the colors, and one table read says so; only the rest go on to the Set.
- */
 export class ColorSet {
   private readonly colors = new Set<Color>();
   private readonly maybe = new Uint8Array(256);

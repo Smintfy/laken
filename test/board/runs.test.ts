@@ -11,7 +11,6 @@ import { CAT, say, setup, until, writeArt } from "./chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 
-/** Art node `id` as a reload reads it back from `doc` saved whole. */
 function reloaded(doc: BoardDoc, id: NodeId): ArtNode {
   const writes = diffBoards({ doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID }, { doc, viewports: {}, page: FIRST_PAGE_ID });
   const node = parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: writes?.slots ?? [] })?.nodes.find((n) => n.id === id);
@@ -19,7 +18,6 @@ function reloaded(doc: BoardDoc, id: NodeId): ArtNode {
   return node;
 }
 
-/** Each message as its role and part types, with the text of its text parts. */
 const outline = (messages: ReadonlyArray<StudioUIMessage>) =>
   messages.map((m) => [m.role, m.parts.map((p) => (p.type === "text" ? `text:${p.text}` : p.type === "tool-write_art" ? `${p.type}:${p.state}` : p.type))]);
 
@@ -40,7 +38,6 @@ test("a whole turn: the prompt makes a node, Claude's tool paints it, the chat g
   const [tool] = requests[1][1].parts.filter((p) => p.type === "tool-write_art");
   assert.match(tool.state === "output-available" ? tool.output.report : "", /^art\.js built in \d+ms: 1 assets, 0 errors\.\nchanged \(1\):\n {2}sprite slime 2x2$/);
 
-  // The next prompt from that node carries its whole thread, and makes a child of it.
   const [next] = runs.prompt(id, { text: "make it blue" });
   await until(() => runs.getSnapshot().size === 0);
   assert.deepEqual(outline(requests[2]), [...turn, ["user", ["text:make it blue"]]]);

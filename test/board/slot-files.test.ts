@@ -22,7 +22,6 @@ const fill = (name: string, node: string, asset = name): BoardAction => ({ type:
 const office = (...actions: Array<BoardAction>): BoardDoc =>
   actions.reduce(reduce, board([art("office", { source: OFFICE })], [art("lamp", { title: "a lamp", source: LAMP })], [art("broken", { source: `sprite("x", ` })]));
 
-/** What an export of the slots comes to: each file's path, the lines, and each slot skipped with why. */
 async function exported(doc: BoardDoc, names?: Array<string>, painting: (id: string) => boolean = () => false): Promise<Omit<SlotFiles, "files"> & { files: Array<string> }> {
   const { client } = inProcessClient();
   const { files, lines, skipped } = await slotFiles(client, doc, painting, names);

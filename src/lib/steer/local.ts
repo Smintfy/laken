@@ -1,12 +1,9 @@
-// The steering endpoints answer only this machine talking to itself: a prompt spends the user's
-// API key, and remove deletes nodes. On any other host they refuse. Server only.
 import { hostHeaderValidationResponse, localhostAllowedHostnames } from "@modelcontextprotocol/server";
 
 const LOOPBACK = localhostAllowedHostnames();
 
 const forbidden = (message: string) => Response.json({ jsonrpc: "2.0", error: { code: -32_000, message }, id: null }, { status: 403 });
 
-/** This server as the browser names it in an Origin: scheme, the request's Host, port. */
 const serverOrigin = (request: Request) => `${new URL(request.url).protocol}//${request.headers.get("host")}`;
 
 /**

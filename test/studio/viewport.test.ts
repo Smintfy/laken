@@ -19,7 +19,6 @@ test("at any pixel ratio the image is drawn on whole device pixels", () => {
 });
 
 test("the pixel under the pointer is the pixel drawn there, out to the far edge", () => {
-  // At 1.5x a level of 3 is drawn as 5 device pixels per art pixel: 3.33 CSS px, not 3.
   const geo = geometry(at(3), stageAt(1.5), art);
   assert.deepEqual([geo.level, geo.zoom], [3, 5 / 1.5]);
   for (const [x, y] of [[0, 0], [160, 90], [319, 179]]) {

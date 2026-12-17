@@ -24,11 +24,9 @@ const SIDEBAR_TABS = { components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
 const TAB_IDS: ReadonlyArray<SidebarTab> = ["components", "assets"];
 
-/** The Pages panel shut to its heading, and at its smallest open: the heading over one row. */
 const PAGES_SHUT = 48;
 const PAGES_MIN = 84;
 
-/** A folder tab over the strip's ink line. The tabs share the strip's width equally. The open one covers the line, so it runs into the page below. */
 const FOLDER_TAB = cn(
   "h-control flex-1 border border-b-0 border-ink bg-muted px-3 text-muted-foreground shadow-[inset_1px_1px_0_var(--card)] frame-none",
   "hover:frame-none hover:bg-accent hover:text-foreground",
@@ -41,15 +39,12 @@ type SidebarProps = {
   tab: SidebarTab;
   onTabChange: (tab: SidebarTab) => void;
   onClose: () => void;
-  /** Opens the page of a node and selects it there. */
   onShow: (id: NodeId) => void;
 };
 
-/** The project's title and menu, its pages, and its Components and Assets, docked on the left of the board. */
 export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: SidebarProps) {
   const layout = useDefaultLayout({ id: "laken:sidebar" });
   const pages = usePanelRef();
-  // The Pages panel shuts to its heading, by its chevron or by dragging the handle up past one row.
   const [pagesShown, setPagesShown] = useState(true);
   return (
     <aside className="flex size-full flex-col bg-popover slab text-popover-foreground" data-testid="sidebar">
@@ -103,7 +98,6 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: 
   );
 }
 
-/** How many nodes of this project Claude is painting, while there are any. */
 export function PaintingCount() {
   const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
   if (count === 0) { return null; }

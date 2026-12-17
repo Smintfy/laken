@@ -58,7 +58,6 @@ test("a list of nodes the composer would never build is refused with the reason"
 });
 
 const NPCS = toPageId("npcs");
-/** The office on the first page, and a guard and a look of their own on page NPCs. */
 const paged = [art("guard", {}, { x: 0, y: 0 }, NPCS), style("npc look", {}, { x: 0, y: 300 }, NPCS)].reduce(
   (next, node) => reduce(next, { type: "node/add", node }),
   reduce(doc, { type: "page/add", page: { id: NPCS, title: "NPCs" } }),

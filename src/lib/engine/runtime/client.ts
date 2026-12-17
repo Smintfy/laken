@@ -1,9 +1,6 @@
-// Main-thread side of the engine worker: a promise per call, and a watchdog that kills the
-// worker when an art file runs away.
 import { messageOf } from "../core/errors.ts";
 import type { EngineApi, EngineBuild, EngineCall, EngineMethod, EngineReply, ErrInfo } from "./protocol.ts";
 
-/** The part of Worker the client uses, so tests can stand one in. */
 export interface WorkerLike {
   postMessage(call: EngineCall): void;
   terminate(): void;
@@ -11,7 +8,6 @@ export interface WorkerLike {
   onerror: ((event: ErrorEvent) => void) | null;
 }
 
-/** A call the engine answered with an error (unknown asset, a file that does not load, ...). */
 export class EngineCallError extends Error {
   readonly loc?: string;
   constructor(info: ErrInfo) {
@@ -31,9 +27,7 @@ export type EngineClientApi = { [M in EngineMethod]: (...args: Parameters<Engine
 
 export class EngineClient implements EngineClientApi {
   private worker?: WorkerLike;
-  /** Calls the worker has not answered, oldest first. It runs them in this order, one at a time. */
   private pending = new Map<number, Pending>();
-  /** Times the call the worker is running now: the oldest one pending. */
   private watchdog?: ReturnType<typeof setTimeout>;
   private nextId = 1;
   private readonly spawn: () => WorkerLike;
@@ -44,7 +38,6 @@ export class EngineClient implements EngineClientApi {
     this.timeoutMs = timeoutMs;
   }
 
-  /** Never rejects: a build that hangs or crashes the worker is a failed build. */
   build(source: string): Promise<EngineBuild> {
     return this.call("build", [source]).catch((error: unknown) => ({ status: "failed", ms: 0, logs: [], error: error instanceof EngineCallError ? { message: error.message, loc: error.loc } : { message: messageOf(error) } }));
   }
@@ -101,15 +94,10 @@ export class EngineClient implements EngineClientApi {
     clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.arm();
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the reply answers the call with the same id, so its value has the type that call's promise resolves to
     if (reply.ok) { entry.resolve(reply.value as never); }
     else { entry.reject(new EngineCallError(reply.error)); }
   }
 
-  /**
-   * The running call took too long. Only that call fails: the ones queued behind it never
-   * started, so they run on a fresh worker. Each names its source, so the fresh worker can answer.
-   */
   private timedOut(): void {
     const [stuck, ...waiting] = [...this.pending.values()];
     this.kill();

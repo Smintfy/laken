@@ -5,7 +5,6 @@ import Image from "next/image";
 import type { ReferenceImage } from "@/lib/agent/tools";
 import { cn } from "@/lib/utils";
 
-/** A reference image, sized by `className`. An enlarged one is pixel art, so it stays crisp. */
 export function ReferenceThumb({ reference, className }: { reference: ReferenceImage; className?: string }) {
   return (
     <Image

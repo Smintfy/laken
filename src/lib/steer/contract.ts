@@ -1,5 +1,3 @@
-// What an outside agent can do on the board: each tool's input, and what a call answers. The MCP
-// server registers these tools, and steer.ts runs each call against the host's board.
 import { z } from "zod";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
@@ -9,27 +7,17 @@ import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
 import { CHECKS } from "../engine/core/validate.ts";
 
-/** Longest wait one call may ask for, under the five minutes after which HTTP clients commonly give up on a response. */
 const MAX_WAIT_SECONDS = 240;
-/** Longest title draw gives a node. */
 const MAX_DRAW_TITLE = 200;
-/** Most replacements one draw call makes. */
 const MAX_EDITS = 50;
-/** Most slots one call names. */
 const MAX_SLOTS = 50;
-/** Most assets one look call shows of each node. */
 const MAX_LOOK_ASSETS = 16;
-/** Most frames one look call names. */
 const MAX_LOOK_FRAMES = 32;
-/** Most assets one validate call names. */
 const MAX_VALIDATE_ASSETS = 64;
-/** Most pixel edits one draw call makes, and most pixels one px edit sets. */
 const MAX_OPS = 50;
 const MAX_PIXELS = 256;
-/** Longest title add_page gives a page. */
 const MAX_PAGE_TITLE = 100;
 
-/** How much read_board says of each node. */
 export const DETAILS = ["compact", "normal", "full"] as const;
 export type Detail = (typeof DETAILS)[number];
 
@@ -53,7 +41,6 @@ const onAsset = {
   asset: z.string().min(1).describe("The asset to change."),
   frames: z.array(frame).min(1).max(MAX_LOOK_FRAMES).optional().describe("Only these frames of an animated asset, as look numbers them. Every frame when left out."),
 };
-/** One pixel edit, in look's pixel coordinates: Laken writes it into the art file as a retouch() call. */
 const pixelEdit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("px"), ...onAsset, pixels: z.array(z.tuple([int, int, color])).min(1).max(MAX_PIXELS).describe("Each pixel to set, as [x, y, color].") }),
   z.object({ op: z.literal("move"), ...onAsset, region: area, by: point.describe("[dx, dy]. The region is left clear, and its opaque pixels cover what is where they land.") }),
@@ -72,7 +59,6 @@ const pixelEdit = z.discriminatedUnion("op", [
 ]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
-/** The tools steer.ts runs. The MCP server registers each one, and answers draw_guide itself. */
 export const STEER_TOOLS = {
   read_board: {
     description:
@@ -390,7 +376,6 @@ const callShape = z.object({ tool: z.enum(STEER_TOOL_NAMES), input: z.unknown() 
 /** A call read off the wire, parsed by its own tool's schema. Throws when it is not one. */
 export function parseCall(raw: unknown): SteerCall {
   const { tool, input } = callShape.parse(raw);
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot relate STEER_TOOLS[tool] to SteerInput of that tool; the input was just parsed by that very schema
   return { tool, input: STEER_TOOLS[tool].input.parse(input) } as SteerCall;
 }
 
@@ -404,8 +389,6 @@ export const steerResultSchema = z.object({
 });
 export type SteerResult = z.infer<typeof steerResultSchema>;
 
-/** A game file an export built: its path inside the export folder, and its bytes. */
 export type ExportedFile = { path: string; bytes: Uint8Array };
 
-/** What a call comes to: what the agent reads, and for an export the files to write. The MCP server writes them and never passes them on. */
 export type SteerAnswer = SteerResult & { files?: ReadonlyArray<ExportedFile> };

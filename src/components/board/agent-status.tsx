@@ -25,11 +25,9 @@ function ago(then: number, now: number): string {
   return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
-/** "Connect MCP" opens the steps to add Laken to an agent until one has called Laken since its server started; then "MCP connected" opens a menu with when it last called. Goes in an island at the board's top right. */
 export function AgentStatus() {
   const projects = useProjects();
   const [connecting, setConnecting] = useState(false);
-  // When the menu opened: the time since the last call reads from then, so rendering stays pure.
   const [now, setNow] = useState(0);
   if (projects.status !== "open") { return null; }
   const { agent } = projects;
@@ -74,7 +72,6 @@ export function AgentStatus() {
 function Seen({ agent, now, projects, current }: { agent: AgentStatus; now: number; projects: ReadonlyArray<ProjectEntry>; current: ProjectId }) {
   const running = agent.agents.flatMap((a) => a.working);
   const last = Math.max(...agent.agents.map((a) => a.seen));
-  // Named only when it is not the project this tab shows.
   const elsewhere = agent.project === current ? undefined : projects.find((p) => p.id === agent.project)?.title;
   return (
     <>

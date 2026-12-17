@@ -1,5 +1,3 @@
-// One step of the model's loop: a conversation in, the model's answer as a UI message stream out.
-// The tools run where the chat runs, which then calls again with their results. Server only.
 import { anthropic } from "@ai-sdk/anthropic";
 import type { AnthropicLanguageModelOptions } from "@ai-sdk/anthropic";
 import { openrouter } from "@openrouter/ai-sdk-provider";
@@ -29,9 +27,7 @@ const openRouterSearch = tool({
   inputSchema: z.object({}),
 });
 
-/** The conversation as the model reads it, cached up to its newest message so each step of a long loop rereads the rest cheaply. */
 async function history(messages: Array<StudioUIMessage>): Promise<Array<ModelMessage>> {
-  // A stored turn can end in a tool call with no output: the user stopped it, or the output limit cut it off.
   const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(dropOldImages(messages)), { tools: studioTools, ignoreIncompleteToolCalls: true, convertDataPart: referenceContent });
   const last = model.at(-1);
   if (last) { last.providerOptions = { ...last.providerOptions, ...cached }; }
@@ -40,7 +36,6 @@ async function history(messages: Array<StudioUIMessage>): Promise<Array<ModelMes
 
 type Call = { model: LanguageModel; messages: Array<ModelMessage>; tools: ToolSet; providerOptions?: ModelMessage["providerOptions"] };
 
-/** Each provider's key, and what it makes of a request: its model, the history as it can read it, its tools and options. */
 const PROVIDERS: Record<Provider, { key: string; missing: string; call: (model: ModelId, messages: Array<StudioUIMessage>) => Promise<Call> }> = {
   anthropic: {
     key: "ANTHROPIC_API_KEY",
@@ -79,25 +74,16 @@ const PROVIDERS: Record<Provider, { key: string; missing: string; call: (model: 
   },
 };
 
-/**
- * How long a step waits on the model: from its response to its first output, then between two
- * outputs. Thinking counts as output, and high effort can think a long while between summaries, so
- * these are generous. They turn a stream that hangs into a failure the chat shows; they do not limit
- * how long a step that keeps answering may take. A response that never starts is not theirs: fetch
- * gives up on it after 5 minutes, and with the AI SDK's two retries the step fails after 15.
- */
 const TIME_LIMIT = { firstChunkMs: 180_000, chunkMs: 120_000 } as const;
 
 const minutes = (ms: number) => `${ms / 60_000} minutes`;
 
-/** What the chat shows when the time limit ends a step, by whether the model had sent anything. */
 function stalled(heard: boolean): string {
   return heard
     ? `The model went quiet for ${minutes(TIME_LIMIT.chunkMs)} in the middle of its answer, so Laken stopped waiting. Send the prompt again.`
     : `The model sent nothing for ${minutes(TIME_LIMIT.firstChunkMs)}, so Laken stopped waiting. Send the prompt again.`;
 }
 
-/** What the AI SDK's time limit counts as output from the model. Thinking counts; pings and empty deltas do not. */
 function isOutput(chunk: TextStreamPart<ToolSet>): boolean {
   switch (chunk.type) {
     case "text-delta":
@@ -114,10 +100,6 @@ function isOutput(chunk: TextStreamPart<ToolSet>): boolean {
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
-/**
- * A line in the server log when a step starts, at its first output, and when it ends, under the
- * start of its node's id. A stream that never ends shows as a start with no end.
- */
 function stepLog(node: string, model: ModelId, effort: string | undefined) {
   const start = performance.now();
   let first: number | null = null;
@@ -128,7 +110,6 @@ function stepLog(node: string, model: ModelId, effort: string | undefined) {
   const say = (text: string) => console.info(`[chat] ${node.slice(0, 8)} ${text}`);
   say(`start ${model}${effort === undefined ? "" : ` at ${effort}`}`);
   return {
-    /** Whether the model has sent any output yet. */
     get heard() {
       return first !== null;
     },
@@ -143,7 +124,6 @@ function stepLog(node: string, model: ModelId, effort: string | undefined) {
       }
       last = at;
     },
-    /** Only the first end counts: a caller that goes away after the stream ended is not news. */
     end(how: string) {
       if (ended) { return; }
       ended = true;
@@ -158,7 +138,6 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A step that never reached the model: a conversation that does not parse, or a provider with no key. */
 export class ChatStepError extends Error {
   readonly status: 400 | 503;
   constructor(status: 400 | 503, message: string) {
@@ -201,7 +180,6 @@ export async function chatStep(raw: unknown, { node, signal, languageModel }: St
     ...(languageModel !== undefined && { model: languageModel }),
     instructions,
     maxOutputTokens: AGENT.maxOutputTokens,
-    // Stopping the chat ends the step, but not the model's stream under it without this.
     abortSignal: signal,
     timeout: TIME_LIMIT,
     onChunk: ({ chunk }) => log.chunk(chunk),
@@ -239,7 +217,6 @@ export async function chatStep(raw: unknown, { node, signal, languageModel }: St
   });
 }
 
-/** A chat transport that runs each step in this process, for a chat the server holds. */
 export function inProcessTransport(languageModel?: LanguageModel): ChatTransport<StudioUIMessage> {
   return {
     sendMessages: ({ chatId, messages, abortSignal }) => chatStep(dropOldImages(messages), { node: chatId, signal: abortSignal ?? new AbortController().signal, languageModel }),

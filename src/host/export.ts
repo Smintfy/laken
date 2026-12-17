@@ -1,6 +1,3 @@
-// The Assets panel's export, done by the host: it builds the slots' game files with its own engine
-// and writes them into the folder the user set as LAKEN_EXPORT_DIR, through the same checks as an
-// outside agent's export.
 import type { Board } from "../lib/board/board.ts";
 import type { SlotName } from "../lib/board/doc.ts";
 import { slotFiles } from "../lib/board/slot-files.ts";
@@ -8,13 +5,11 @@ import { sameSlotName } from "../lib/board/slots.ts";
 import type { Destination, SlotsExported } from "../lib/live/wire.ts";
 import { exportTarget, saveFiles } from "../lib/steer/save.ts";
 
-/** Where the panel's exports go: the export folder as it is on disk, or why there is none. */
 export async function destination(exportDir: string | undefined): Promise<Destination> {
   const target = await exportTarget(exportDir, undefined);
   return target.ok ? { ok: true, root: target.target.root } : target;
 }
 
-/** Writes the files of the slots `names`, or of every slot, of `board`. A slot whose node is painting is skipped. */
 export async function exportSlots(board: Board, names: ReadonlyArray<SlotName> | null, exportDir: string | undefined): Promise<SlotsExported> {
   const target = await exportTarget(exportDir, undefined);
   if (!target.ok) { return target; }

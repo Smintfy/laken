@@ -5,7 +5,6 @@ import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 import { normalImage } from "../../src/lib/engine/core/normals.ts";
 
 const load = (body: string) => loadSource(PAL + body, "t.js");
-/** Normal x/y of a pixel as signs (-1, 0, 1); null when it has none. */
 const dir = (p: ReturnType<typeof load>, name: string, x: number, y: number) => {
   const img = p.image(name), i = y * img.w + x, n = img.norm;
   if (!n || n[i * 3 + 2] === 0) { return null; }
