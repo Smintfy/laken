@@ -40,7 +40,7 @@ export function TopBar({
   onToggleRightPanel,
 }: TopBarProps) {
   return (
-    <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-2">
+    <header className="box-content grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-ink bg-card px-2 slab">
       <Hint
         label={leftPanelOpen ? "Hide palette" : "Show palette"}
         side="bottom"

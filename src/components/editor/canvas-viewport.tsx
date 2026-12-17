@@ -203,7 +203,7 @@ export function CanvasViewport({
     <div
       ref={viewportRef}
       data-testid="canvas-viewport"
-      className="absolute inset-0 touch-none overflow-hidden bg-muted select-none"
+      className="absolute inset-0 touch-none overflow-hidden bg-dot-grid shadow-[inset_2px_2px_0_var(--ground-edge)] select-none"
       style={{
         cursor: cursorFor(tool, panMode, altHeld),
       }}
@@ -218,7 +218,7 @@ export function CanvasViewport({
       {view !== null && origin !== null && (
         <>
           <div
-            className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-center gap-1 pb-2 whitespace-nowrap text-muted-foreground"
+            className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-center gap-1 pb-2 whitespace-nowrap text-ground-muted"
             style={{ transform: `translate(${origin.x}px, ${origin.y}px)` }}
           >
             <Hash />
@@ -228,7 +228,7 @@ export function CanvasViewport({
             </span>
           </div>
           <div
-            className="absolute top-0 left-0 outline outline-border"
+            className="absolute top-0 left-0 shadow-[4px_4px_0_1px_var(--hard-shadow)] outline outline-ink"
             style={{
               width: SIZE * view.zoom,
               height: SIZE * view.zoom,
@@ -241,7 +241,7 @@ export function CanvasViewport({
             {grid && view.zoom >= GRID_MIN_ZOOM && <PixelGrid zoom={view.zoom} />}
             {hover !== null && panMode === "none" && tool !== "zoom" && (
               <div
-                className="pointer-events-none absolute top-0 left-0 outline outline-foreground"
+                className="pointer-events-none absolute top-0 left-0 outline outline-ground-foreground"
                 style={{
                   width: view.zoom,
                   height: view.zoom,

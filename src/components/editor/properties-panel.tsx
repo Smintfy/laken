@@ -79,7 +79,7 @@ export function PropertiesPanel({
   onColorChange,
 }: PropertiesPanelProps) {
   return (
-    <aside className="flex w-64 shrink-0 flex-col gap-6 overflow-y-auto border-l p-4">
+    <aside className="flex w-64 shrink-0 flex-col gap-6 overflow-y-auto border-l border-ink bg-card p-4 slab">
 
       <Section title="Canvas">
         <Row label="Size">
@@ -147,7 +147,7 @@ export function PropertiesPanel({
         <Row label="Hex">
           <HexField color={color} onCommit={onColorChange} />
           <label
-            className="relative size-control shrink-0 cursor-pointer rounded-lg border has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="relative size-control shrink-0 cursor-pointer border border-ink has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
             style={{ backgroundColor: color }}
           >
             <input
