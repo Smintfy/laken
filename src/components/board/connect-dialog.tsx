@@ -101,7 +101,7 @@ export function ConnectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <li className="flex gap-3">
-      <span className="flex size-6 shrink-0 items-center justify-center bg-muted tabular-nums" aria-hidden>{n}</span>
+      <span className="flex size-6 shrink-0 items-center justify-center bevel bg-secondary tabular-nums" aria-hidden>{n}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <span className="leading-6">{title}</span>
         {children}
@@ -119,7 +119,7 @@ function Snippet({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="flex items-start gap-2 bg-muted py-1 pr-1 pl-3">
+    <div className="flex items-start gap-2 well bg-well py-1 pr-1 pl-3">
       <code className="min-w-0 flex-1 py-1 font-mono whitespace-pre-wrap wrap-break-word">{text}</code>
       <Hint label={copied ? "Copied" : "Copy"} side="top" render={<Button variant="ghost" size="icon" aria-label="Copy" data-testid="connect-copy" className="text-muted-foreground" onClick={() => void copyText(text).then(setCopied)} />}>
         {copied ? <Check /> : <Copy />}
@@ -134,7 +134,7 @@ function Heard({ name }: { name: string }) {
   const heard = projects.status === "open" && (projects.agent?.agents.some((a) => a.name === name) ?? false);
   return (
     <span className={cn("flex items-center gap-2", heard ? "text-foreground" : "text-muted-foreground")} data-testid="connect-heard" data-heard={heard}>
-      <span className={heard ? "size-1.5 bg-foreground" : "size-1.5 border border-muted-foreground motion-safe:animate-blink"} aria-hidden />
+      <span className={heard ? "size-2 bg-foreground" : "size-2 border border-muted-foreground motion-safe:animate-blink"} aria-hidden />
       {heard ? `${name} is connected.` : `Waiting for ${name}…`}
     </span>
   );

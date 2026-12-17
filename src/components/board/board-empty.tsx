@@ -16,10 +16,10 @@ export function BoardEmpty() {
     <div className="pointer-events-none absolute inset-0 flex" data-testid="board-empty">
       <Empty>
         <EmptyHeader>
-          <EmptyMedia variant="icon">
+          <EmptyMedia variant="icon" className="bevel bg-secondary text-secondary-foreground">
             <Paintbrush />
           </EmptyMedia>
-          <EmptyTitle>What should we draw?</EmptyTitle>
+          <EmptyTitle className="text-ground-foreground">What should we draw?</EmptyTitle>
         </EmptyHeader>
         <EmptyContent className="pointer-events-auto items-stretch">
           {SUGGESTIONS.map((prompt) => (
