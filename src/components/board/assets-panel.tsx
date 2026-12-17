@@ -97,7 +97,7 @@ export function AssetsPanel({ onClose }: { onClose: () => void }) {
         <Button className="w-full" data-testid="assets-export-all" disabled={!canExport || filled === 0} onClick={() => dispatchExport({ type: "export", names: null })}>
           {exporting ? <Spinner data-icon="inline-start" /> : <Upload data-icon="inline-start" />}
           Export all
-          <span className="font-mono text-xs opacity-70 tabular-nums">{filled}</span>
+          <span className="text-xs opacity-70 tabular-nums">{filled}</span>
         </Button>
         {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} className="w-full shadow-none" />}
       </div>
@@ -115,7 +115,7 @@ function Destination({ destination, doc }: { destination: ExportDestination | nu
         {destination === null && <Spinner className="size-3 self-center text-muted-foreground" />}
         {destination?.ok === true && (
           // Cut at the start: the end of the path names the game's folder.
-          <span className="min-w-0 truncate text-left font-mono text-[11px] [direction:rtl]" title={destination.root}>
+          <span className="min-w-0 truncate text-left text-[11px] [direction:rtl]" title={destination.root}>
             <bdi>{destination.root}</bdi>
           </span>
         )}
@@ -163,7 +163,7 @@ function FolderField({ folder }: { folder: string }) {
           data-testid="assets-folder"
           spellCheck={false}
           autoComplete="off"
-          className="font-mono text-xs placeholder:font-sans md:text-xs"
+          className="text-xs md:text-xs"
           onChange={(event) => setTyped(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
@@ -200,7 +200,7 @@ function NewSlot({ doc }: { doc: ViewDoc }) {
           data-testid="slot-new"
           spellCheck={false}
           autoComplete="off"
-          className="font-mono text-xs placeholder:font-sans md:text-xs"
+          className="text-xs md:text-xs"
           onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") { add(); }

@@ -4,15 +4,13 @@ import { useTheme } from "next-themes";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import type { PaintStep } from "@/lib/engine/runtime/protocol";
-import type { Pic } from "@/lib/studio/replay";
+import type { Pic } from "@/lib/studio/pixels";
 import { drawStage, STAGE_INK } from "./draw-stage";
 import { cellAt } from "./viewport";
 import type { Geometry, StageSize, Vec } from "./viewport";
 
 type CanvasStageProps = {
   pic: Pic | null;
-  change: PaintStep | null;
   grid: boolean;
   geo: Geometry | null;
   stage: StageSize | null;
@@ -33,7 +31,6 @@ function localPoint(element: Element, event: { clientX: number; clientY: number 
 
 export function CanvasStage({
   pic,
-  change,
   grid,
   geo,
   stage,
@@ -86,8 +83,8 @@ export function CanvasStage({
     const height = Math.round(stage.height * stage.dpr);
     if (canvas.width !== width) { canvas.width = width; }
     if (canvas.height !== height) { canvas.height = height; }
-    drawStage(canvas, { pic, geo, dpr: stage.dpr, grid, change, ink });
-  }, [pic, geo, stage, grid, change, ink]);
+    drawStage(canvas, { pic, geo, dpr: stage.dpr, grid, ink });
+  }, [pic, geo, stage, grid, ink]);
 
   const zoomFromWheel = useEffectEvent((direction: 1 | -1, anchor: Vec) => onZoom(direction, anchor));
   useEffect(() => {
@@ -151,7 +148,7 @@ export function CanvasStage({
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
           <span className="max-w-60 truncate font-medium text-foreground">{label.name}</span>
-          <span className="font-mono text-[11px] text-faint tabular-nums">
+          <span className="text-[11px] text-faint tabular-nums">
             {[`${pic.w} × ${pic.h}`, label.kind, label.frames > 1 ? `${label.frames} frames` : ""].filter(Boolean).join(" · ")}
           </span>
         </div>

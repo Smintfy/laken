@@ -50,7 +50,7 @@ function HexField({ color, onCommit }: { color: string; onCommit: (color: string
       spellCheck={false}
       autoComplete="off"
       maxLength={7}
-      className="w-24 font-mono"
+      className="w-24"
       onKeyDown={(event) => {
         if (event.key === "Enter") { event.currentTarget.blur(); }
         if (event.key === "Escape") {
@@ -137,7 +137,7 @@ export function PropertiesPanel({
           {cursor === null ? (
             <span className="text-muted-foreground">–</span>
           ) : (
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {cursor[0]}, {cursor[1]}
             </span>
           )}

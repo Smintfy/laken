@@ -163,7 +163,7 @@ function AddItems({ node, onAdd }: { node: ArtNode<ArtCard>; onAdd: (fills: Read
           const one = fillOf(choice, node.id);
           return (
             <DropdownMenuItem key={choice.asset} data-testid="add-asset-item" data-asset={choice.asset} disabled={one === null} onClick={() => one && onAdd([one])}>
-              <span className="min-w-0 truncate font-mono text-xs">{choice.asset}</span>
+              <span className="min-w-0 truncate text-xs">{choice.asset}</span>
               <DropdownMenuShortcut className="tracking-normal">{ADD_LABEL[choice.does]}</DropdownMenuShortcut>
             </DropdownMenuItem>
           );

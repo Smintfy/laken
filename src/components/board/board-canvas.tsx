@@ -299,7 +299,7 @@ function ZoomIsland() {
       <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
         <Minus className="size-3.5" />
       </Hint>
-      <span className="w-11 text-center font-mono text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
+      <span className="w-11 text-center text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
         {Math.round(zoom * 100)}%
       </span>
       <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>

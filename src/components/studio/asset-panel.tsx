@@ -5,12 +5,11 @@ import type { ReactNode } from "react";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import type { AssetPayload } from "@/lib/engine/runtime/protocol";
-import type { Pic } from "@/lib/studio/replay";
+import type { Pic } from "@/lib/studio/pixels";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import type { AssetGroup } from "./asset-groups";
 import { AssetList } from "./asset-list";
 import { PaletteInspector } from "./palette-inspector";
-import { StepList } from "./step-list";
 import type { Vec } from "./viewport";
 
 type AssetPanelProps = {
@@ -24,8 +23,6 @@ type AssetPanelProps = {
   onFilterChange: (filter: string) => void;
   onNavigate: (direction: 1 | -1) => void;
   payload: AssetPayload | null;
-  step: number | null;
-  onInspect: (step: number | null) => void;
   pic: Pic | null;
   hover: Vec | null;
 };
@@ -35,7 +32,7 @@ export function Heading({ title, aside }: { title: string; aside?: ReactNode }) 
   return (
     <h3 className="flex items-baseline justify-between text-xs font-semibold">
       {title}
-      {aside !== undefined && <span className="font-mono text-[11px] font-normal text-faint tabular-nums">{aside}</span>}
+      {aside !== undefined && <span className="text-[11px] font-normal text-faint tabular-nums">{aside}</span>}
     </h3>
   );
 }
@@ -51,12 +48,9 @@ export function AssetPanel({
   onFilterChange,
   onNavigate,
   payload,
-  step,
-  onInspect,
   pic,
   hover,
 }: AssetPanelProps) {
-  const steps = payload?.steps ?? [];
   const assets = groups.flatMap((g) => g.assets);
   // When every asset changed (a file was opened or rewritten), the marks say nothing.
   const showChanges = version > 1 && assets.some((a) => !a.changed);
@@ -97,15 +91,6 @@ export function AssetPanel({
           </p>
         )}
       </div>
-
-      <section className="flex min-h-24 flex-[2] flex-col gap-2.5 border-t px-3.5 py-3">
-        <Heading title="Steps" aside={steps.length > 0 ? steps.length : undefined} />
-        {steps.length > 0 ? (
-          <StepList steps={steps} current={step} onInspect={onInspect} />
-        ) : (
-          <p className="text-xs text-muted-foreground">Select an asset to see how it was painted.</p>
-        )}
-      </section>
 
       <section className="flex flex-col gap-2.5 border-t px-3.5 py-3">
         <Heading title="Palette" aside={payload ? Object.keys(payload.palette).length : undefined} />

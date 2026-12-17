@@ -33,7 +33,7 @@ import type { LiveSnapshot } from "@/lib/live/client";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
-import { PageTabs } from "./page-tabs";
+import { PageMenu } from "./page-menu";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
@@ -136,7 +136,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                 <ProjectMenu title={doc.title} projects={projects} />
                 <PaintingCount />
                 <IslandSeparator />
-                <PageTabs />
+                <PageMenu />
                 <IslandSeparator />
                 <AssetsToggle open={assetsOpen} onOpenChange={setAssetsOpen} />
               </Island>
@@ -162,7 +162,7 @@ function PaintingCount() {
   const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
   if (count === 0) { return null; }
   return (
-    <span className="ml-1 flex h-5 shrink-0 items-center gap-1.5 border-l px-2 font-mono text-[11px] text-muted-foreground" data-testid="painting-count">
+    <span className="ml-1 flex h-5 shrink-0 items-center gap-1.5 border-l px-2 text-[11px] text-muted-foreground tabular-nums" data-testid="painting-count">
       <PaintingDots />
       {count} painting
     </span>

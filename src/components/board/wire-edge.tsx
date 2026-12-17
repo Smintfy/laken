@@ -21,7 +21,7 @@ export function WireEdge({ sourceX, sourceY, sourcePosition, targetX, targetY, t
       {data.label !== null && (
         <EdgeLabelRenderer>
           <div
-            className="absolute top-0 left-0 flex items-center gap-1.5 border bg-background px-1.5 py-[3px] font-mono text-[10px] leading-none text-muted-foreground"
+            className="absolute top-0 left-0 flex items-center gap-1.5 border bg-background px-1.5 py-[3px] text-[10px] leading-none text-muted-foreground"
             style={{ transform: `translate(-50%, -50%) translate(${targetX + LABEL_OFFSET.x}px, ${targetY + LABEL_OFFSET.y}px)` }}
           >
             <span className={cn("size-1.5", SWATCH[data.tint])} />

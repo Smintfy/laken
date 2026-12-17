@@ -76,7 +76,7 @@ export function Transport({
   return (
     <Island data-testid="transport" className={cn("pointer-events-auto flex-col items-stretch gap-0 p-0", animated && "w-full max-w-160")}>
       {animated && (
-        <div className="flex h-8 min-w-0 items-center gap-3 border-b px-3 font-mono text-[11px] text-muted-foreground">
+        <div className="flex h-8 min-w-0 items-center gap-3 border-b px-3 text-[11px] text-muted-foreground">
           <span className="shrink-0 tabular-nums" data-testid="frame-counter">
             <span className="font-medium text-foreground">{frame}</span> / {frames - 1}
           </span>
@@ -154,7 +154,7 @@ export function Transport({
         <IconButton label="Zoom out" shortcut="−" disabled={!canZoomOut} onClick={() => onZoom(-1)}>
           <Minus />
         </IconButton>
-        <span className="w-7 text-center font-mono text-[11px] text-muted-foreground tabular-nums" data-testid="zoom">
+        <span className="w-7 text-center text-[11px] text-muted-foreground tabular-nums" data-testid="zoom">
           {zoom === null ? "–" : `${zoom}×`}
         </span>
         <IconButton label="Zoom in" shortcut="+" disabled={!canZoomIn} onClick={() => onZoom(1)}>
