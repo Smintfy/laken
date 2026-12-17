@@ -518,7 +518,12 @@ export class LiveStore {
     const due = this.follows.filter((follow) => follow.rev <= this.rev);
     this.follows = this.follows.filter((follow) => follow.rev > this.rev);
     const doc = this.overlaid();
-    for (const { intent } of due) { this.look = lookAfter(this.look, intent, doc); }
+    for (const { intent } of due) {
+      const next = lookAfter(this.look, intent, doc);
+      // What this tab made or copied is on the page it had open when it asked. On another page by now, it stays there.
+      if ((intent.kind === "made" || intent.kind === "shown") && next.page !== this.look.page) { continue; }
+      this.look = next;
+    }
   }
 
   /** Moves this tab's page and view as `intent` asks, on the board it shows now. */
