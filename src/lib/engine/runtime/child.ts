@@ -21,6 +21,8 @@ const lock = (target: object, name: string, value: () => never) => Object.define
 function closeSignals(): boolean {
   lock(process, "kill", off("process.kill"));
   lock(process, "_kill", off("process._kill"));
+  // Sends SIGUSR1 to any pid, which ends a process with no handler for it.
+  lock(process, "_debugProcess", off("process._debugProcess"));
   lock(process.getBuiltinModule("node:os"), "setPriority", off("os.setPriority"));
   process.getBuiltinModule("node:module").syncBuiltinESMExports();
   try {
