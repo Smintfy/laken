@@ -126,7 +126,7 @@ If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds 
 
 Keep Laken on the loopback address (`127.0.0.1`). Both `pnpm dev` and `pnpm start` listen there, on port 3217. The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
 
-On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken, it moves to the next free one, as Next does. When you named the port with `-p` or `PORT`, it stops instead.
+On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken on either address, it stops and says so, whether the port is 3217 or one you named with `-p` or `PORT`.
 
 Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections.
 
