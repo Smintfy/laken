@@ -18,7 +18,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
-import type { ArtNode, BoardDoc, NodeId, Slot } from "@/lib/board/doc";
+import type { ArtCard, ViewDoc } from "@/lib/board/delta";
+import type { ArtNode, NodeId, Slot } from "@/lib/board/doc";
 import { slotArt } from "@/lib/board/slots";
 import { NamesNote, useExportedNames } from "./add-to-assets";
 import { SlotThumb } from "./slot-thumb";
@@ -27,11 +28,11 @@ import type { Fill } from "./slot-view";
 import { getBoard } from "./use-board";
 
 type SlotRowProps = {
-  doc: BoardDoc;
+  doc: ViewDoc;
   slot: Slot;
   painting: (id: NodeId) => boolean;
   /** The one art node selected on the board, which Fill from selection takes art from. */
-  selected: ArtNode | null;
+  selected: ArtNode<ArtCard> | null;
   /** The destination is there and no export runs. */
   canExport: boolean;
   onExport: () => void;
@@ -135,7 +136,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
 }
 
 /** The selected node's assets and sheets, any of which can fill the slot. */
-function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode; onFill: (fills: ReadonlyArray<Fill>) => void }) {
+function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>; onFill: (fills: ReadonlyArray<Fill>) => void }) {
   const names = useExportedNames(node.data.source);
   if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }
   return names.names.map((asset) => {
@@ -150,7 +151,7 @@ function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode; onFill: 
 }
 
 /** The slot's name as a field. Enter or leaving it renames the slot; Escape, or leaving it with a name it cannot have, keeps the name. */
-function RenameField({ doc, slot, field, onDone }: { doc: BoardDoc; slot: Slot; field: RefObject<HTMLInputElement | null>; onDone: () => void }) {
+function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; field: RefObject<HTMLInputElement | null>; onDone: () => void }) {
   const { store } = getBoard();
   const [typed, setTyped] = useState<string>(slot.name);
   // Leaving the field after Enter or Escape ends nothing more.

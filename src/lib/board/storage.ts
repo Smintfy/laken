@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
+import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { cutAcrossPages, reduce } from "./reduce.ts";
@@ -86,28 +87,28 @@ function listedViews(pages: ReadonlyArray<Page>, viewports: Readonly<Record<Page
   return Object.fromEntries(pages.flatMap(({ id }) => (viewports[id] ? [[id, viewports[id]]] : [])));
 }
 
-/** What to write to go from `saved` to `next`, comparing by identity. Null when nothing changed. */
+/** What to write to go from `saved` to `next`: the records diffDocs finds changed, whole. Null when nothing changed. */
 export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | null {
+  const delta = diffDocs(saved.doc, next.doc);
+  const looked = saved.viewports !== next.viewports || saved.page !== next.page;
+  if (delta === null && !looked) { return null; }
   const { title, edges, pages, exportFolder } = next.doc;
   const { viewports, page } = next;
-  const meta = saved.doc.title !== title || saved.doc.edges !== edges || saved.doc.pages !== pages || saved.viewports !== viewports || saved.page !== page || saved.doc.exportFolder !== exportFolder
+  const meta = looked || delta?.title !== undefined || delta?.exportFolder !== undefined || delta?.edges !== undefined || delta?.pages !== undefined
     ? { title, edges, pages, viewports: listedViews(pages, viewports), page, exportFolder }
     : undefined;
-  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [], slots: [], unslot: [] };
-  for (const node of Object.values(next.doc.nodes)) {
-    const before = saved.doc.nodes[node.id];
-    if (before === node) { continue; }
+  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [...(delta?.removed ?? [])], slots: [...(delta?.slots ?? [])], unslot: [...(delta?.unslot ?? [])] };
+  const said = (node: BoardNode) => node.kind === "art" && writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
+  for (const node of delta?.added ?? []) {
     writes.nodes.push(storedNode(node));
-    if (node.kind === "art" && (before?.kind !== "art" || before.data.turn !== node.data.turn || before.data.inherited !== node.data.inherited || before.data.versions !== node.data.versions)) {
-      writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
-    }
+    said(node);
   }
-  for (const { id } of Object.values(saved.doc.nodes)) { if (!next.doc.nodes[id]) { writes.remove.push(id); } }
-  const before = new Map(saved.doc.slots.map((slot) => [slot.name, slot]));
-  for (const slot of next.doc.slots) { if (before.get(slot.name) !== slot) { writes.slots.push(slot); } }
-  const kept = new Set(next.doc.slots.map((slot) => slot.name));
-  for (const { name } of saved.doc.slots) { if (!kept.has(name)) { writes.unslot.push(name); } }
-  return meta || writes.nodes.length || writes.remove.length || writes.slots.length || writes.unslot.length ? writes : null;
+  for (const patch of delta?.patched ?? []) {
+    const node = next.doc.nodes[patch.id];
+    writes.nodes.push(storedNode(node));
+    if (patch.kind === "art" && patch.data && ("turn" in patch.data || "inherited" in patch.data || "versions" in patch.data)) { said(node); }
+  }
+  return writes;
 }
 
 /** Everything to write to store `board` from nothing. */
@@ -248,14 +249,16 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
     }),
   };
 }
-const { node: nodeSchema, turn: turnSchema, slot: slotSchema } = boardRecords(z.instanceof(Uint8Array), "storage");
+/** The records as a store that keeps bytes reads them. */
+export type BoardRecords = ReturnType<typeof boardRecords>;
+const STORED = boardRecords(z.instanceof(Uint8Array), "storage");
 
 /**
  * The slots from their records, for a board whose nodes are settled: each name once ignoring case,
  * the first kept, in slot-name order. A fill whose node is on the board reads it, so it keeps no
  * copy; a fill whose node is gone without a copy has nothing to give, so its slot is empty again.
  */
-function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot> {
+function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: BoardRecords["slot"]): Array<Slot> {
   const settled = (fill: SlotFill): SlotFill | null => {
     const node = doc.nodes[fill.node];
     if (node === undefined) { return fill.kept && fill; }
@@ -272,20 +275,21 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc): Array<Slot>
 }
 
 /**
- * The board from what the four stores held, or null when they hold no board. Records that do
- * not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
+ * The board from what the four stores held, read by `records`, or null when they hold nothing
+ * a board keeps (a turn is kept only with its node).
+ * Records that do not fit are dropped. An edge whose node is missing is dropped, and so is a node whose lineage it
  * was, with everything made from that node: a version without its history would show a wrong
  * conversation. A node whose parent was deleted keeps that history itself, and has no such edge.
  * A node on a page not listed goes on the first page. An edge between two pages is cut, as moving a
  * node to another page cuts it: a node whose parent is on another page keeps the conversation.
  */
-export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }): StoredBoard | null {
-  if (raw.meta === undefined && raw.nodes.length === 0) { return null; }
+export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }, records: BoardRecords = STORED): StoredBoard | null {
+  if (raw.meta === undefined && raw.nodes.length === 0 && raw.slots.length === 0) { return null; }
   const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? NO_META;
   const { pages, viewports, page } = metaPages(meta);
   const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
-    const parsed = turnSchema.safeParse(record);
+    const parsed = records.turn.safeParse(record);
     if (!parsed.success) { continue; }
     const { id, turn, inherited, versions } = parsed.data;
     // oxlint-disable-next-line quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- checking parts against today's tool schemas would drop a node's history whenever a tool changes; the chat route validates every message before Claude sees it
@@ -294,7 +298,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
 
   let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title, pages };
   for (const record of raw.nodes) {
-    const parsed = nodeSchema.safeParse(record);
+    const parsed = records.node.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
     const stored = findPage(doc, parsed.data.page) ? parsed.data : { ...parsed.data, page: pages[0].id };
     const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [], versions: [] }) } } : stored;
@@ -317,7 +321,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
   }
   // The slots first, so a slot whose node goes with its lineage keeps a copy of its art.
-  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc) });
+  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc, records.slot) });
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, pages, viewports, page };

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { BoardStorage } from "../../src/lib/board/storage.ts";
+import { AgentStore } from "../../src/lib/board/agent-board.ts";
 import { BoardStore } from "../../src/lib/board/store.ts";
 import { Studios } from "../../src/lib/board/studios.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -15,7 +16,7 @@ async function setup(lingerMs = 20) {
   const { client, calls } = inProcessClient();
   const studios = new Studios(store, client, lingerMs);
   await until(() => store.getSnapshot().ready);
-  return { store, studios, calls };
+  return { store: new AgentStore(store), studios, calls };
 }
 
 test("a node that has never been built is built without anyone asking", async () => {

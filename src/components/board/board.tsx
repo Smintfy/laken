@@ -1,7 +1,8 @@
 "use client";
 
-import { Library, Lock, Package, Palette, RefreshCw, SquarePlus, TriangleAlert } from "lucide-react";
+import { Library, Package, Palette, SquarePlus, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
@@ -18,8 +19,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { modelCatalog } from "@/components/studio/use-models";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -27,10 +26,10 @@ import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
 import { toggleAttached } from "@/lib/board/attach";
 import type { NodeId } from "@/lib/board/doc";
-import type { OpenProjects } from "@/lib/board/projects";
-import { activeNode, promptPage } from "@/lib/board/store";
-import type { BoardSnapshot } from "@/lib/board/store";
-import { connectSteering } from "@/lib/steer/tab";
+import { promptPage } from "@/lib/board/pages";
+import type { LiveProjectsSnapshot } from "@/lib/live/projects";
+import { activeNode } from "@/lib/board/view";
+import type { LiveSnapshot } from "@/lib/live/client";
 import { EXAMPLES } from "@/lib/engine/examples";
 import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
@@ -39,9 +38,11 @@ import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, getProjects, showInAddress, useBoardSnapshot, useProjects, useRuns } from "./use-board";
+import { getBoard, showInAddress, useBoardSnapshot, useProjects, useRuns } from "./use-board";
 
-const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: string; text: string }> = {
+type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
+
+const STORAGE_PROBLEM: Record<Exclude<LiveSnapshot["storage"], "ok">, { title: string; text: string }> = {
   unreadable: {
     title: "The saved board could not be read",
     text: "Nothing you do will be saved during this session, so the saved board is not overwritten.",
@@ -52,82 +53,44 @@ const STORAGE_PROBLEM: Record<Exclude<BoardSnapshot["storage"], "ok">, { title: 
   },
 };
 
+const OUTDATED = {
+  title: "Laken was updated",
+  text: "Reload this page to keep working. Changes made since the update are not sent.",
+};
+
 export function BoardPage() {
   const projects = useProjects();
-  const open = projects.status === "open";
-  // Here and not per project: an outside agent steers whichever project is open, and opens others.
-  useEffect(() => (open ? connectSteering({ projects: getProjects(), catalog: modelCatalog }) : undefined), [open]);
-  switch (projects.status) {
-    case "loading":
-      return <BoardLoading />;
-    case "blocked":
-      return <ProjectsBlocked />;
-    case "outdated":
-      return <ProjectsOutdated />;
-    case "open":
-      // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
-      return <ProjectBoard key={projects.current} projects={projects} />;
-  }
+  if (projects.status === "loading") { return <BoardLoading problem={projects.problem} />; }
+  // Mounted afresh for each project: the prompt being written, the open node and the tool start over.
+  return <ProjectBoard key={projects.current} projects={projects} />;
 }
 
 function ProjectBoard({ projects }: { projects: OpenProjects }) {
-  const { current, storage } = projects;
-  useEffect(() => {
-    // A project kept in the page only has no address worth keeping, so the one asked for stays.
-    if (storage === "ok") { showInAddress(current); }
-  }, [current, storage]);
+  const { current } = projects;
+  useEffect(() => showInAddress(current), [current]);
   const snapshot = useBoardSnapshot();
-  if (!snapshot.ready) { return <BoardLoading />; }
+  if (!snapshot.ready) { return <BoardLoading problem={snapshot.outdated ? `${OUTDATED.title}. ${OUTDATED.text}` : null} />; }
   return <LoadedBoard snapshot={snapshot} projects={projects} />;
 }
 
-function BoardLoading() {
+/** The board is on its way; `problem` says why it is late. */
+function BoardLoading({ problem }: { problem: string | null }) {
   return (
-    <div className="flex h-dvh items-center justify-center" data-testid="board-loading">
+    <div className="flex h-dvh flex-col items-center justify-center gap-3" data-testid="board-loading">
       <Spinner />
+      {problem !== null && <p className="max-w-sm text-center text-sm text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
     </div>
   );
 }
 
-function ProjectsBlocked() {
-  return (
-    <div className="flex h-dvh" data-testid="projects-blocked">
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Lock />
-          </EmptyMedia>
-          <EmptyTitle>Close Laken&apos;s other tabs</EmptyTitle>
-          <EmptyDescription>Laken was updated. A tab that still runs the older version keeps your projects locked. Reload or close it, and this page goes on by itself.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </div>
-  );
-}
-
-function ProjectsOutdated() {
-  return (
-    <div className="flex h-dvh" data-testid="projects-outdated">
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <RefreshCw />
-          </EmptyMedia>
-          <EmptyTitle>Laken was updated in another tab</EmptyTitle>
-          <EmptyDescription>Reload this tab to keep working. Your saved work is kept.</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button data-testid="projects-reload" onClick={() => window.location.reload()}>
-            Reload
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </div>
-  );
-}
-
-function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects: OpenProjects }) {
+function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects: OpenProjects }) {
   const { store } = getBoard();
+  // Said once each: what the host refused of this tab's changes, and a restart that may have lost some.
+  useEffect(() => {
+    const tell = () => { for (const text of store.refusals()) { toast.error(text); } };
+    tell();
+    return store.subscribe(tell);
+  }, [store]);
   // Held here, so it outlasts the open node: a prompt of one from it opens the node the prompt makes.
   const [historyOpen, setHistoryOpen] = useState(false);
   // Held here too, so a half-written prompt and its images survive opening a node and going back.
@@ -138,7 +101,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: BoardSnapshot; projects
   // Held here, so the panel is open again on the way back from an open node, which has no room for it.
   const [assetsOpen, setAssetsOpen] = useState(false);
   const { doc, view, page, storage } = snapshot;
-  const problem = storage === "ok" ? null : STORAGE_PROBLEM[storage];
+  const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
     <Alert variant="destructive" data-testid="storage-alert" className="pointer-events-auto w-auto max-w-lg border-0 shadow-island">
       <TriangleAlert />

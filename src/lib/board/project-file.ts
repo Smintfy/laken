@@ -4,9 +4,9 @@
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema } from "./doc.ts";
-import type { ArtPreview } from "./doc.ts";
+import type { ArtPreview, Slot } from "./doc.ts";
 import { boardRecords, edgeSchema, pageSchema, parseBoard, viewportSchema, writesFor } from "./storage.ts";
-import type { StoredBoard } from "./storage.ts";
+import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
@@ -15,6 +15,15 @@ const VERSION = 2;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
+
+/** `node` as JSON holds it: its preview's PNG in base64. */
+export const nodeInJson = (node: StoredNode) => (node.kind === "art" ? { ...node, data: { ...node.data, preview: inBase64(node.data.preview) } } : node);
+
+/** `slot` as JSON holds it: the PNG of the copy it keeps in base64. */
+export const slotInJson = (slot: Slot) => (slot.fill?.kept ? { ...slot, fill: { ...slot.fill, kept: { ...slot.fill.kept, preview: inBase64(slot.fill.kept.preview) } } } : slot);
+
+/** The records as JSON holds them, read as `from` reads. */
+export const jsonRecords = (from: "storage" | "file") => boardRecords(z.base64().transform(fromBase64), from);
 
 /** `board` as a project file. */
 export function encodeProject(board: StoredBoard): string {
@@ -29,9 +38,9 @@ export function encodeProject(board: StoredBoard): string {
     page,
     viewports,
     edges,
-    nodes: nodes.map((node) => (node.kind === "art" ? { ...node, data: { ...node.data, preview: inBase64(node.data.preview) } } : node)),
+    nodes: nodes.map(nodeInJson),
     turns,
-    slots: slots.map((slot) => (slot.fill?.kept ? { ...slot, fill: { ...slot.fill, kept: { ...slot.fill.kept, preview: inBase64(slot.fill.kept.preview) } } } : slot)),
+    slots: slots.map(slotInJson),
   }, null, 2);
 }
 
@@ -41,7 +50,7 @@ export function projectFileName(title: string, day: Date): string {
   return `${title.trim() || DEFAULT_BOARD_TITLE} ${date}${PROJECT_FILE_EXTENSION}`;
 }
 
-const records = boardRecords(z.base64().transform(fromBase64), "file");
+const records = jsonRecords("file");
 
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number().int().positive() });
 const board = {

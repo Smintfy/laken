@@ -1,18 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
-import { FIRST_PAGE, FIRST_PAGE_ID, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE, FIRST_PAGE_ID, toNodeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import { lineage } from "../../src/lib/board/graph.ts";
 import { decodeProject, encodeProject } from "../../src/lib/board/project-file.ts";
 import { storedBoard } from "../../src/lib/board/storage.ts";
 import type { BoardStorage, BoardWrites, StoredBoard } from "../../src/lib/board/storage.ts";
-import { BoardStore, activeNode } from "../../src/lib/board/store.ts";
+import { AgentStore } from "../../src/lib/board/agent-board.ts";
+import { BoardStore } from "../../src/lib/board/store.ts";
+import type { Asker } from "../../src/lib/board/store.ts";
+import type { BoardView } from "../../src/lib/board/view.ts";
+import { activeNode } from "../../src/lib/board/view.ts";
 import { thread } from "../../src/lib/board/thread.ts";
 import { art, artData, baseEdge, id, say, style, styleEdge, talk, usesEdge } from "./support.ts";
 
 /** Resolves once the store has read the stored board, or failed to. */
-function loaded(store: BoardStore): Promise<void> {
+function loaded(store: Pick<BoardStore, "getSnapshot" | "subscribe">): Promise<void> {
   return new Promise((resolve) => {
     const check = () => {
       if (store.getSnapshot().ready) { stop(); resolve(); }
@@ -33,7 +37,7 @@ function memoryStorage(stored: StoredBoard | null = null) {
 
 async function ready(stored: StoredBoard | null = null) {
   const { storage, writes, written } = memoryStorage(stored);
-  const store = new BoardStore(storage);
+  const store = new AgentStore(new BoardStore(storage));
   await loaded(store);
   return { store, writes, written, node: (nid: NodeId) => store.getSnapshot().doc.nodes[nid] };
 }
@@ -51,7 +55,7 @@ const saved: StoredBoard = {
 };
 
 test("loads the stored board; until then nothing can change it", async () => {
-  const store = new BoardStore(memoryStorage(saved).storage);
+  const store = new AgentStore(new BoardStore(memoryStorage(saved).storage));
   assert.equal(store.getSnapshot().ready, false);
   assert.throws(() => store.dispatch({ type: "board/rename", title: "x" }), /the board is still loading/);
   await loaded(store);
@@ -232,7 +236,7 @@ const flow: StoredBoard = {
 };
 
 /** The edges into `to`, as `from` and the input they go into. */
-const into = (store: BoardStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
+const into = (store: AgentStore, to: NodeId) => store.getSnapshot().doc.edges.filter((e) => e.to.node === to).map((e) => [e.from, e.to.port]);
 
 const chain: StoredBoard = {
   title: "Chain", ...ONE_PAGE, slots: [], exportFolder: "",
@@ -374,7 +378,7 @@ test("a run of changes is saved once, after a short pause", async () => {
 test("a board that could not be read is never saved over", async (t) => {
   const logged = t.mock.method(console, "error");
   const writes: Array<BoardWrites> = [];
-  const store = new BoardStore({ load: () => Promise.reject(new Error("blocked")), write: async (w) => { writes.push(w); } });
+  const store = new AgentStore(new BoardStore({ load: () => Promise.reject(new Error("blocked")), write: async (w) => { writes.push(w); } }));
   await loaded(store);
   assert.equal(store.getSnapshot().storage, "unreadable");
   assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0])), ["[board] the saved board could not be read; changes will not be saved"]);
@@ -435,7 +439,7 @@ test("closing waits for the write under way, and nothing is saved after it, even
 });
 
 /** Where `ids` are on the board now. */
-const at = (store: BoardStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
+const at = (store: AgentStore, ...ids: Array<NodeId>) => ids.map((nid) => store.getSnapshot().doc.nodes[nid].position);
 
 test("undo puts moved nodes back and redo moves them again; a drag of several nodes is one step, and a seal ends it", async () => {
   const { store } = await ready(saved);
@@ -666,6 +670,45 @@ test("typing the export folder is one step, and a sealed field starts the next",
   assert.equal(store.getSnapshot().doc.exportFolder, "");
 });
 
+const tab = (session: string, view: BoardView = { mode: "board", selected: [] }, page = FIRST_PAGE_ID): Asker => ({ by: { kind: "tab", session }, page, view, sight: { x: 0, y: 0 } });
+const agent: Asker = { by: { kind: "agent" }, page: FIRST_PAGE_ID, view: { mode: "board", selected: [] }, sight: { x: 0, y: 0 } };
+
+async function shared(stored: StoredBoard | null = saved) {
+  const store = new BoardStore(memoryStorage(stored).storage);
+  await loaded(store);
+  return store;
+}
+
+test("a drag joins only moves by the same asker: an agent's move in the middle of a tab's drag is a step of its own", async () => {
+  const store = await shared();
+  const where = () => store.getSnapshot().doc.nodes[id("root")].position;
+  store.dispatch({ type: "node/move", id: id("root"), position: { x: 10, y: 0 } }, tab("a"));
+  store.dispatch({ type: "node/move", id: id("root"), position: { x: 20, y: 0 } }, agent);
+  store.dispatch({ type: "node/move", id: id("root"), position: { x: 30, y: 0 } }, tab("a"));
+  store.undo(tab("a"));
+  assert.deepEqual(where(), { x: 20, y: 0 });
+  store.undo(tab("a"));
+  assert.deepEqual(where(), { x: 10, y: 0 });
+});
+
+test("ids the asker gives name what a change makes, and asking again with them is refused, not done twice", async () => {
+  const store = await shared(null);
+  const [made, copy] = [toNodeId("11111111-1111-4111-8111-111111111111"), toNodeId("22222222-2222-4222-8222-222222222222")];
+  assert.deepEqual(store.addArt({ title: "cat", source: "" }, tab("a"), made), { value: made, intent: { kind: "made", ids: [made], from: null, nodeKind: "art" } });
+  assert.throws(() => store.addArt({ title: "cat", source: "" }, tab("a"), made), /already on the board/);
+  assert.deepEqual(store.duplicate([made, made], tab("a"), [copy]), { value: [copy], intent: { kind: "shown", ids: [copy] } });
+  assert.throws(() => store.duplicate([made], tab("a"), [copy]), /already on the board/);
+  assert.throws(() => store.duplicate([made], tab("a"), [copy, made]), /2 ids were given for 1 copies/);
+  assert.deepEqual(Object.keys(store.getSnapshot().doc.nodes), [made, copy]);
+});
+
+test("undo answers with what the asker of the step it takes back looked at then, whoever undoes it", async () => {
+  const store = await shared();
+  store.remove([id("kid")], tab("a", { mode: "focus", node: id("kid") }));
+  assert.deepEqual(store.undo(tab("b")), { kind: "restored", then: { mode: "focus", node: id("kid") }, page: "page-1" });
+  assert.equal(store.undo(tab("b")), null);
+});
+
 const NPCS = toPageId("npcs"), UI = toPageId("ui");
 // The cat and its kid on the first page; a guard and a vendor on NPCs; nothing on UI.
 const town: StoredBoard = {
@@ -679,7 +722,7 @@ const town: StoredBoard = {
   ],
   edges: [baseEdge("cat", "kid")],
 };
-const pageIds = (store: BoardStore) => store.getSnapshot().doc.pages.map((p) => p.id);
+const pageIds = (store: Pick<BoardStore, "getSnapshot">) => store.getSnapshot().doc.pages.map((p) => p.id);
 
 test("only nodes of the open page are selected; switching pages opens one with nothing selected, and is saved", async () => {
   const { store, writes } = await ready(town);

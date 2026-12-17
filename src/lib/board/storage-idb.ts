@@ -1,46 +1,35 @@
-// The projects in IndexedDB: database `laken`, a meta record for each project under its id, and
-// the nodes, their turns and the slots apart from them, each tagged with its project and found by it. Which
-// project was open last is in localStorage. The tabs tell each other of a change to the list over a
-// BroadcastChannel. Every decision about what to write or trust is in storage.ts and projects.ts;
-// this file only moves records.
+// The projects a browser kept in IndexedDB before the host kept them: database `laken`, a meta
+// record for each project under its id, and the nodes, their turns and the slots apart from them,
+// each tagged with its project and found by it. Read once, to move them to the host (live/adopt.ts).
 import { DEFAULT_BOARD_TITLE } from "./doc.ts";
-import { ProjectGoneError, newProjectId, storedProjects } from "./projects.ts";
-import type { ProjectId, ProjectsEvents, ProjectsStorage } from "./projects.ts";
+import { newProjectId, projectIdSchema, toProjectId } from "./projects.ts";
+import type { ProjectEntry, ProjectId } from "./projects.ts";
 import { LEGACY_KEY, emptyBoard, legacyBoard, metaTitle, parseBoard, writesFor } from "./storage.ts";
-import type { BoardWrites } from "./storage.ts";
+import type { StoredBoard } from "./storage.ts";
 
 const DB = "laken";
 const STORES = ["meta", "nodes", "turns", "slots"];
 /** Where version 1, which kept one board, kept its meta record. */
 const BOARD_KEY = "board";
-const LAST_OPEN_KEY = "laken:project";
-const CHANNEL = "laken:projects";
+
+export interface KeptProjects {
+  list(): Promise<ReadonlyArray<ProjectEntry>>;
+  load(id: ProjectId): Promise<StoredBoard | null>;
+}
+
+/** The projects storage holds, from each meta record and the key it is under. A key that is no project id is skipped. */
+export function storedProjects(records: ReadonlyArray<{ key: unknown; meta: unknown }>): Array<ProjectEntry> {
+  return records.flatMap(({ key, meta }) => {
+    const id = projectIdSchema.safeParse(key);
+    return id.success ? [{ id: id.data, title: metaTitle(meta) }] : [];
+  });
+}
 
 function result<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-}
-
-function committed(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = transaction.onabort = () => reject(transaction.error ?? new Error("the save was aborted"));
-  });
-}
-
-/** Queues `writes` to the board of `project` in `transaction`. */
-function put(transaction: IDBTransaction, project: ProjectId, { meta, nodes, turns, remove, slots, unslot }: BoardWrites): void {
-  if (meta) { transaction.objectStore("meta").put(meta, project); }
-  for (const node of nodes) { transaction.objectStore("nodes").put({ ...node, project }); }
-  for (const turn of turns) { transaction.objectStore("turns").put({ ...turn, project }); }
-  for (const id of remove) {
-    transaction.objectStore("nodes").delete(id);
-    transaction.objectStore("turns").delete(id);
-  }
-  for (const slot of slots) { transaction.objectStore("slots").put({ ...slot, project }); }
-  for (const name of unslot) { transaction.objectStore("slots").delete([project, name]); }
 }
 
 /** Tags every record of `store` with `project`, then tells `done` whether there were any. */
@@ -77,12 +66,13 @@ function boardToProject(transaction: IDBTransaction): void {
   board.onsuccess = () => tagAll(nodes, project, (hasNodes) => {
     const kept: unknown = board.result;
     if (kept !== undefined) { meta.put(kept, project); }
-    else if (hasNodes) { put(transaction, project, writesFor(emptyBoard(DEFAULT_BOARD_TITLE))); }
+    else if (hasNodes) { meta.put(writesFor(emptyBoard(DEFAULT_BOARD_TITLE)).meta, project); }
     meta.delete(BOARD_KEY);
   });
 }
 
-function connect(events: ProjectsEvents): Promise<IDBDatabase> {
+/** The database at version 4, upgraded from an older one. Refused while a tab of an older Laken holds it at its version. */
+function connect(): Promise<IDBDatabase> {
   const request = indexedDB.open(DB, 4);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
@@ -97,91 +87,53 @@ function connect(events: ProjectsEvents): Promise<IDBDatabase> {
     }
     // Version 3 keeps the Assets panel's slots, each under its project and name.
     if (oldVersion < 3) { db.createObjectStore("slots", { keyPath: ["project", "name"] }).createIndex("project", "project"); }
-    // Version 4 changes no store. Its meta records hold pages, which a tab still on version 3 would
-    // save over without them: the upgrade has that tab save what it has, close, and ask for a reload.
+    // Version 4 changed no store: its meta records hold pages. A browser that ran that Laken is at
+    // version 4, and a database opens at no version below its own.
   };
-  // A tab on an older version keeps the database open at it. The upgrade goes on once that tab reloads or closes.
-  request.onblocked = () => events.blocked();
-  return result(request).then((db) => {
-    // Another tab upgrades the database, and waits until this one lets go. A connection still runs transactions until it is closed, so what is unsaved is saved first.
-    db.onversionchange = () => void events.outdated().finally(() => db.close());
+  const blocked = new Promise<never>((_, reject) => {
+    request.onblocked = () => reject(new Error("a tab of an older Laken holds this browser's projects"));
+  });
+  return Promise.race([result(request), blocked]).then((db) => {
+    db.onversionchange = () => db.close();
     return db;
   });
 }
 
-export function idbProjects(): ProjectsStorage {
-  // Connected by the first open, so its events hear of a blocked upgrade from the start.
-  let connection: Promise<IDBDatabase> | undefined;
-  const db = () => connection ?? Promise.reject(new Error("the projects are not open yet"));
-  const channel = new BroadcastChannel(CHANNEL);
-  // Heard by every other tab, never by this one.
-  const changed = () => channel.postMessage(null);
+/**
+ * The single-file studio's document `text` (legacyBoard) as the one project, or null when it holds
+ * no board. Its id is drawn from the text, so every tab that moves it names the same project, and
+ * the host makes it once.
+ */
+export async function legacyProjects(text: string | null): Promise<KeptProjects | null> {
+  const legacy = legacyBoard(text);
+  if (legacy === null || text === null) { return null; }
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const id = toProjectId(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
+  return { list: async () => [{ id, title: legacy.title }], load: async () => legacy };
+}
+
+/**
+ * The projects this browser kept. With none in IndexedDB, the single-file studio's document, when
+ * one is kept, is the one project.
+ */
+export async function keptProjects(): Promise<KeptProjects> {
+  const db = await connect();
+  const meta = db.transaction(STORES, "readonly").objectStore("meta");
+  const [keys, records] = await Promise.all([result(meta.getAllKeys()), result<Array<unknown>>(meta.getAll())]);
+  const listed = storedProjects(keys.map((key, i) => ({ key, meta: records[i] })));
+  const legacy = listed.length === 0 ? await legacyProjects(localStorage.getItem(LEGACY_KEY)) : null;
+  if (legacy !== null) { return legacy; }
   return {
-    async open(events) {
-      connection ??= connect(events);
-      // One transaction to read and write, so two tabs opening an empty database make one first project.
-      const tx = (await connection).transaction(STORES, "readwrite");
-      const meta = tx.objectStore("meta");
-      const [keys, records] = await Promise.all([result(meta.getAllKeys()), result<Array<unknown>>(meta.getAll())]);
-      const projects = storedProjects(keys.map((key, i) => ({ key, meta: records[i] })));
-      const made = projects.length === 0;
-      if (made) {
-        const board = legacyBoard(localStorage.getItem(LEGACY_KEY)) ?? emptyBoard(DEFAULT_BOARD_TITLE);
-        const id = newProjectId();
-        // Written at once: a later save writes only what changed, and an imported node would never be written.
-        put(tx, id, writesFor(board));
-        projects.push({ id, title: board.title });
-      }
-      await committed(tx);
-      if (made) { changed(); }
-      return projects;
+    list: async () => listed,
+    async load(id) {
+      const tx = db.transaction(STORES, "readonly");
+      const [kept, nodes, turns, slots] = await Promise.all([
+        result<unknown>(tx.objectStore("meta").get(id)),
+        result<Array<unknown>>(tx.objectStore("nodes").index("project").getAll(id)),
+        result<Array<unknown>>(tx.objectStore("turns").index("project").getAll(id)),
+        result<Array<unknown>>(tx.objectStore("slots").index("project").getAll(id)),
+      ]);
+      return parseBoard({ meta: kept, nodes, turns, slots });
     },
-    async create(id, board) {
-      const tx = (await db()).transaction(STORES, "readwrite");
-      put(tx, id, writesFor(board));
-      await committed(tx);
-      changed();
-    },
-    async remove(id) {
-      const tx = (await db()).transaction(STORES, "readwrite");
-      tx.objectStore("meta").delete(id);
-      const tagged = ["nodes", "turns", "slots"].map((name) => tx.objectStore(name));
-      const keys = await Promise.all(tagged.map((store) => result(store.index("project").getAllKeys(id))));
-      for (const [i, store] of tagged.entries()) {
-        for (const key of keys[i]) { store.delete(key); }
-      }
-      await committed(tx);
-      changed();
-    },
-    board: (id) => ({
-      async load() {
-        const tx = (await db()).transaction(STORES, "readonly");
-        const [meta, nodes, turns, slots] = await Promise.all([
-          result<unknown>(tx.objectStore("meta").get(id)),
-          result<Array<unknown>>(tx.objectStore("nodes").index("project").getAll(id)),
-          result<Array<unknown>>(tx.objectStore("turns").index("project").getAll(id)),
-          result<Array<unknown>>(tx.objectStore("slots").index("project").getAll(id)),
-        ]);
-        return parseBoard({ meta, nodes, turns, slots });
-      },
-      async write(writes) {
-        const tx = (await db()).transaction(STORES, "readwrite");
-        // Every project has a meta record from the start. Read in the transaction that writes, so a removal cannot land in between.
-        const stored = await result<unknown>(tx.objectStore("meta").get(id));
-        if (stored === undefined) {
-          tx.abort();
-          throw new ProjectGoneError(id);
-        }
-        put(tx, id, writes);
-        await committed(tx);
-        if (writes.meta && writes.meta.title !== metaTitle(stored)) { changed(); }
-      },
-    }),
-    watch(listener) {
-      channel.addEventListener("message", listener);
-      return () => channel.removeEventListener("message", listener);
-    },
-    lastOpen: () => localStorage.getItem(LAST_OPEN_KEY),
-    setLastOpen: (id) => localStorage.setItem(LAST_OPEN_KEY, id),
   };
 }

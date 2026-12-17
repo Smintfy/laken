@@ -1,7 +1,7 @@
 // How the Assets panel and the Add to Assets menu show slots: the words for what fills them and
 // for what adding art does, and the size of a slot's thumbnail. Pure, so it can be tested.
 import { slotNameSchema } from "../../lib/board/doc.ts";
-import type { BoardDoc, NodeId, Slot, SlotName } from "../../lib/board/doc.ts";
+import type { ArtFields, BoardDoc, NodeId, Slot, SlotName } from "../../lib/board/doc.ts";
 import { findSlot, slotArt } from "../../lib/board/slots.ts";
 
 /** One slot filled from a node's asset, as Add to Assets and Fill from selection make them. */
@@ -11,7 +11,7 @@ export type Fill = { name: SlotName; node: NodeId; asset: string };
 export type NameCheck = { ok: true; name: SlotName } | { ok: false; why: string | null };
 
 /** Checks `typed` as the name of a new slot, or as the new name of `self`. Spaces around it are dropped. */
-export function checkSlotName(doc: BoardDoc, typed: string, self?: Slot): NameCheck {
+export function checkSlotName<A extends ArtFields>(doc: BoardDoc<A>, typed: string, self?: Slot): NameCheck {
   const name = typed.trim();
   if (name === "") { return { ok: false, why: null }; }
   const parsed = slotNameSchema.safeParse(name);
@@ -22,7 +22,7 @@ export function checkSlotName(doc: BoardDoc, typed: string, self?: Slot): NameCh
 }
 
 /** The line under a slot's name: what fills it, and whether its node is being painted. */
-export function slotLine(doc: BoardDoc, slot: Slot, painting: (id: NodeId) => boolean): string {
+export function slotLine<A extends ArtFields>(doc: BoardDoc<A>, slot: Slot, painting: (id: NodeId) => boolean): string {
   const { fill } = slot;
   if (fill === null) { return "Empty"; }
   const art = slotArt(doc, fill);
@@ -42,7 +42,7 @@ export type AddChoice = { asset: string; does: "rename" } | { asset: string; slo
 export const ADD_LABEL: Record<AddChoice["does"], string> = { new: "New", fills: "Fills empty", added: "Added", replaces: "Replaces", rename: "Rename to add" };
 
 /** What adding each of `assets` of node `node` to Assets does, in the same order. */
-export function addChoices(doc: BoardDoc, node: NodeId, assets: ReadonlyArray<string>): Array<AddChoice> {
+export function addChoices<A extends ArtFields>(doc: BoardDoc<A>, node: NodeId, assets: ReadonlyArray<string>): Array<AddChoice> {
   return assets.map((asset): AddChoice => {
     const slot = findSlot(doc, asset);
     if (slot === undefined) {
@@ -71,7 +71,7 @@ export function nameList(names: ReadonlyArray<string>): string {
  * The question to ask before `fills` go in: one sentence for each slot that holds other art, and
  * where that art stays. Null when none does, which needs no asking.
  */
-export function replaceQuestion(doc: BoardDoc, fills: ReadonlyArray<Fill>): { title: string; text: string } | null {
+export function replaceQuestion<A extends ArtFields>(doc: BoardDoc<A>, fills: ReadonlyArray<Fill>): { title: string; text: string } | null {
   const replaced: Array<string> = [];
   const lines: Array<string> = [];
   for (const { name, node, asset } of fills) {

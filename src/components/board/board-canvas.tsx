@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, PageId, Viewport } from "@/lib/board/doc";
 import { onPage } from "@/lib/board/pages";
-import { activeNode } from "@/lib/board/store";
+import { activeNode } from "@/lib/board/view";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";

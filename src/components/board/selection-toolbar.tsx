@@ -18,9 +18,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { PageId } from "@/lib/board/doc";
-import { findPage } from "@/lib/board/pages";
-import { activeNode } from "@/lib/board/store";
-import { nodeContext, plural, promptText } from "@/lib/steer/outline";
+import { findPage, nextPageTitle } from "@/lib/board/pages";
+import { activeNode } from "@/lib/board/view";
+import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@/lib/utils";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
@@ -52,15 +52,16 @@ export function SelectionToolbar() {
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
   const art = node?.kind === "art" ? node : null;
-  const prompt = art ? promptText(art) : null;
+  const prompt = art?.data.digest.prompt ?? null;
   const marking = art?.data.component ? "Remove component" : "Make component";
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
 
   /** Moves the selection to page `to`, or a new page, which stays closed: a toast offers to go there. */
   function moveTo(to: PageId | null) {
-    const moved = store.moveToPage(selected, to);
-    const title = findPage(store.getSnapshot().doc, moved.page)?.title ?? "";
-    toast.success(`Moved ${plural(moved.moved.length, "node")} to ${title}`, { action: { label: "Go to page", onClick: () => store.show(moved.moved) } });
+    // The host makes the move, and names a new page as nextPageTitle does.
+    const title = to === null ? nextPageTitle(doc.pages) : (findPage(doc, to)?.title ?? "");
+    store.moveToPage(selected, to);
+    toast.success(`Moved ${plural(selected.length, "node")} to ${title}`, { action: { label: "Go to page", onClick: () => store.show(selected) } });
   }
 
   return (
@@ -106,7 +107,7 @@ export function SelectionToolbar() {
             <Ellipsis />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-44">
-            <DropdownMenuItem data-testid="node-copy" onClick={() => copyNodes(doc, selected)}>
+            <DropdownMenuItem data-testid="node-copy" onClick={() => copyNodes(store, selected)}>
               <Files />
               Copy
               <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>

@@ -27,6 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import type { ArtCard } from "@/lib/board/delta";
 import type { ArtNode } from "@/lib/board/doc";
 import { exportedNames } from "@/lib/board/slot-files";
 import { messageOf } from "@/lib/engine/core/errors";
@@ -130,7 +131,7 @@ function sayAdded(fills: ReadonlyArray<Fill>) {
 }
 
 /** The toolbar's Add to Assets: a menu of the node's assets and sheets, each marked with what adding it does. */
-export function AddToAssets({ node }: { node: ArtNode }) {
+export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
   const { fill, dialog } = useFillSlots(sayAdded);
   return (
     <>
@@ -148,7 +149,7 @@ export function AddToAssets({ node }: { node: ArtNode }) {
   );
 }
 
-function AddItems({ node, onAdd }: { node: ArtNode; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
+function AddItems({ node, onAdd }: { node: ArtNode<ArtCard>; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
   const { doc } = useBoardSnapshot();
   const names = useExportedNames(node.data.source);
   if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }

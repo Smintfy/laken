@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
-import type { Board } from "../../src/lib/board/board.ts";
+import type { AgentBoard as Board } from "../../src/lib/board/agent-board.ts";
 import { FIRST_PAGE_ID, toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
-import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
+import type { SteerAnswer, SteerResult } from "../../src/lib/steer/contract.ts";
 import { nodeContext } from "../../src/lib/steer/outline.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
@@ -98,7 +98,7 @@ test("read_board lists the projects, and open_project opens another one for the 
   assert.deepEqual(board.header.projects, [{ id: "p0", title: "Untitled", open: true }, { id: "p1", title: "Untitled" }]);
   assert.deepEqual(read(await call(desk, "open_project", { id: "p9" })), { error: true, content: ["Project p9 is not one of the user's projects. Call read_board for the projects there are."] });
   const opened = board_(await call(desk, "open_project", { id: "p1" }));
-  assert.deepEqual([desk.open(), opened.header, opened.nodes], [1, {
+  assert.deepEqual([desk.opened(), opened.header, opened.nodes], [1, {
     projects: [{ id: "p0", title: "Untitled" }, { id: "p1", title: "Untitled", open: true }],
     board: "Untitled", pages: [{ id: "page-1", title: "Page 1", nodes: 0, open: true }], slots: 0, storage: "ok", view: { selected: [] }, nodes: 0, shown: 0,
   }, []]);
@@ -795,7 +795,7 @@ test("read_board does not run a file whose last build loaded nothing, so a file 
   assert.deepEqual(ran, []);
 });
 
-const exported = (result: TabResult) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.data, "base64").subarray(1, 4).toString() === "PNG"]);
+const exported = (result: SteerAnswer) => (result.files ?? []).map((f) => [f.path, Buffer.from(f.bytes).subarray(1, 4).toString() === "PNG"]);
 
 test("export builds an art node's files for a game, flat and named after their assets, with a line for each output built", async () => {
   const board = await setup();

@@ -121,6 +121,9 @@ export interface ArtData {
   wrote: { by: Author; at: number } | null;
 }
 
+/** What every holder of an art node has: the art, without the conversation and versions a tab does not hold. */
+export type ArtFields = Omit<ArtData, "turn" | "inherited" | "versions">;
+
 /**
  * The fields of art data that are the board's structure, not its art: board undo takes them back
  * together with the edges, and an art patch never writes them.
@@ -145,13 +148,13 @@ interface NodeOf<K extends string, D> {
 }
 
 /** One version of a piece of art. A prompt makes a new one from its `base`. */
-export type ArtNode = NodeOf<"art", ArtData>;
+export type ArtNode<A = ArtData> = NodeOf<"art", A>;
 
 /** A look to draw in. A prompt sent from it makes a new piece that follows it. */
 export type StyleNode = NodeOf<"style", StyleData>;
 
-/** Grows by one member per node kind. */
-export type BoardNode = ArtNode | StyleNode;
+/** Grows by one member per node kind. `A` is what an art node holds: all of ArtData, or less where a reader needs less. */
+export type BoardNode<A = ArtData> = ArtNode<A> | StyleNode;
 
 export type NodeKind = BoardNode["kind"];
 
@@ -216,11 +219,11 @@ export interface Slot {
   fill: SlotFill | null;
 }
 
-export interface BoardDoc {
+export interface BoardDoc<A = ArtData> {
   title: string;
   /** In tab order, at least one, each id once. Every node is on one of them, and every edge joins two nodes of one page. */
   pages: ReadonlyArray<Page>;
-  nodes: Readonly<Record<NodeId, BoardNode>>;
+  nodes: Readonly<Record<NodeId, BoardNode<A>>>;
   edges: ReadonlyArray<Edge>;
   /** The Assets panel, in slot-name order (numeric, case and accents ignored, then by code unit), each name once ignoring case. */
   slots: ReadonlyArray<Slot>;

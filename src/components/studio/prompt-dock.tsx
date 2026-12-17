@@ -4,8 +4,10 @@ import type { Dispatch, SetStateAction } from "react";
 
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
 import { promptAttachments } from "@/lib/board/attach";
+import type { ArtCard } from "@/lib/board/delta";
 import type { BoardNode } from "@/lib/board/doc";
-import { activeNode, promptPage } from "@/lib/board/store";
+import { promptPage } from "@/lib/board/pages";
+import { activeNode } from "@/lib/board/view";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
 import type { PromptDraft } from "./chat-composer";
@@ -14,7 +16,7 @@ import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
-const shown = (node: BoardNode) => ({
+const shown = (node: BoardNode<ArtCard>) => ({
   title: node.data.title,
   kind: node.kind === "art" && node.data.component ? ("component" as const) : node.kind,
   png: node.kind === "art" ? (node.data.preview?.png ?? null) : null,
