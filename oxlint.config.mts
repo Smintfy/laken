@@ -9,7 +9,7 @@ const landminesRules = Object.fromEntries(
 export default defineConfig({
   extends: [cloudflare, { jsPlugins: landmines.jsPlugins, rules: landminesRules }],
   env: cloudflare.env,
-  ignorePatterns: [...cloudflare.ignorePatterns, ".next/**", "out/**", "build/**", "next-env.d.ts"],
+  ignorePatterns: [...cloudflare.ignorePatterns, ".next/**", "out/**", "build/**", "next-env.d.ts", ".claude/**"],
   plugins: [...(cloudflare.plugins ?? []), "nextjs"],
   rules: {
     "import/no-anonymous-default-export": "error",
