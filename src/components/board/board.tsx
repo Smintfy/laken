@@ -190,7 +190,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                 )}
               </main>
             </div>
-            <StatusBar tool={tool} selected={view.mode === "board" ? view.selected.length : 0} zoomSlot={setZoomSlot} />
+            <StatusBar tool={tool} zoomSlot={setZoomSlot} />
           </div>
         )}
       </div>
