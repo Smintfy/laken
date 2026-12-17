@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
-import { resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
 const HOST = "127.0.0.1";
@@ -42,13 +42,23 @@ async function devArgs(args: Array<string>): Promise<Array<string> | string> {
   return asked === null ? ["-p", String(PORT), ...args] : args;
 }
 
+// In a git worktree, `.git` is a file; in a clone, a folder.
+function checkout(from: string): { root: string; worktree: boolean } | null {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const git = statSync(join(dir, ".git"), { throwIfNoEntry: false });
+    if (git) { return { root: dir, worktree: git.isFile() }; }
+    if (dirname(dir) === dir) { return null; }
+  }
+}
+
 const chosen = await devArgs(process.argv.slice(2));
 if (typeof chosen === "string") {
   process.stderr.write(` ⨯ ${chosen}\n`);
   process.exit(1);
 }
-if (!process.env.LAKEN_DATA_DIR && statSync(".git", { throwIfNoEntry: false })?.isFile()) {
-  process.env.LAKEN_DATA_DIR = resolve(".laken-data");
+const found = process.env.LAKEN_DATA_DIR ? null : checkout(process.cwd());
+if (found?.worktree) {
+  process.env.LAKEN_DATA_DIR = join(found.root, ".laken-data");
   process.stderr.write(` ⚠ A git worktree: projects are kept in ${process.env.LAKEN_DATA_DIR}, not ~/.laken.\n`);
 }
 // A later -H in the arguments wins, as `pnpm dev -H 0.0.0.0` relies on.
