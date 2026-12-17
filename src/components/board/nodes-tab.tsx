@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { Hint } from "@/components/editor/hint";
-import { Check, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash } from "@/components/icons";
+import { Check, ChevronDown, ChevronRight, File, Pencil, Plus, Trash } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
@@ -111,7 +111,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
     >
       {renaming ? (
         <div className={ROW}>
-          <FileText className="text-muted-foreground" />
+          <File className="text-muted-foreground" />
           <PageTitleInput ref={input} page={page} onDone={() => onRenamingChange(false)} />
         </div>
       ) : (
@@ -128,7 +128,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
             />
           }
         >
-          <FileText />
+          <File />
           <span className="min-w-0 flex-1 truncate text-left">{page.title}</span>
           {working && <Spinner aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
           {active && <Check />}
