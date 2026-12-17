@@ -269,3 +269,22 @@ test("art and a prompt asked on a page another tab removes on the way are refuse
   await b.close();
   await host.close();
 });
+
+test("with no tab open, the next tab opens the page an outside agent went to last", async () => {
+  const { host, project } = await world();
+  const agent = await host.desk.board();
+  const cat = agent.store.addArt({ title: "cat", source: "" });
+  const ui = agent.store.addPage("UI");
+  const opened = async () => {
+    const tab = new LiveStore(direct(host), crypto.randomUUID(), project);
+    await ready(tab);
+    const { page } = tab.getSnapshot();
+    await tab.settled();
+    await tab.close();
+    return page;
+  };
+  assert.equal(await opened(), ui);
+  agent.store.show([cat]);
+  assert.equal(await opened(), FIRST_PAGE_ID);
+  await host.close();
+});

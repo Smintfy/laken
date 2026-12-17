@@ -82,7 +82,7 @@ export class AgentStore {
     const intent = made && "kind" in made ? made : made?.intent;
     const { doc } = this.store.getSnapshot();
     if (intent && doc !== before) {
-      this.look = lookAfter(this.look, intent, doc);
+      this.lookAt(lookAfter(this.look, intent, doc));
       this.tell?.(intent);
     }
     this.publish();
@@ -121,7 +121,7 @@ export class AgentStore {
    */
   show(ids: ReadonlyArray<NodeId>): Array<NodeId> {
     const intent: Intent = { kind: "shown", ids };
-    this.look = lookAfter(this.look, intent, this.store.getSnapshot().doc);
+    this.lookAt(lookAfter(this.look, intent, this.store.getSnapshot().doc));
     this.tell?.(intent);
     this.publish();
     return this.look.view.mode === "board" ? [...this.look.view.selected] : [];
@@ -132,7 +132,7 @@ export class AgentStore {
     const intent: Intent = { kind: "opened", node: id };
     const next = lookAfter(this.look, intent, this.store.getSnapshot().doc);
     if (next !== this.look) {
-      this.look = next;
+      this.lookAt(next);
       this.publish();
     }
     this.tell?.(intent);
@@ -148,8 +148,7 @@ export class AgentStore {
   switchPage(id: PageId): void {
     if (!findPage(this.store.getSnapshot().doc, id)) { throw new Error(`page ${id} is not on the board`); }
     if (id === this.look.page) { return; }
-    this.look = { page: id, view: BOARD_VIEW };
-    this.store.keepPage(id);
+    this.lookAt({ page: id, view: BOARD_VIEW });
     this.publish();
   }
 
@@ -244,6 +243,13 @@ export class AgentStore {
     if (sameView(view, this.look.view)) { return; }
     this.look = { ...this.look, view };
     this.publish();
+  }
+
+  /** Looks at `look`. A page it opens is kept for the next viewer, as a tab's is, also when no tab is open. */
+  private lookAt(look: Look): void {
+    const opened = look.page !== this.look.page;
+    this.look = look;
+    if (opened) { this.store.keepPage(look.page); }
   }
 
   private publish(): void {
