@@ -70,8 +70,8 @@ export interface BoardState {
 export function storedNode(node: BoardNode): StoredNode {
   switch (node.kind) {
     case "art": {
-      const { title, source, unseen, preview, built, lastRun, wrote } = node.data;
-      return { ...node, data: { title, source, unseen, preview, built, lastRun, wrote } };
+      const { title, source, component, unseen, preview, built, lastRun, wrote } = node.data;
+      return { ...node, data: { title, source, component, unseen, preview, built, lastRun, wrote } };
     }
     case "style":
       return node;
@@ -223,6 +223,8 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
         data: z.object({
           title: z.string(),
           source: z.string(),
+          // Saved before components: it is not one.
+          component: later(z.boolean(), false),
           unseen: z.boolean(),
           preview,
           built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
@@ -344,7 +346,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
     ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
       id: newNodeId(), kind: "art", page: FIRST_PAGE_ID, position: { x: 0, y: 0 },
-      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null },
+      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], component: false, unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null },
     }],
   };
 }

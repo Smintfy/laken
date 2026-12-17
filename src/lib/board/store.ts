@@ -5,7 +5,7 @@ import type { Variations } from "../agent/config.ts";
 import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, NODE_SIZE, newEdgeId, newNodeId, newPageId } from "./doc.ts";
+import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, NODE_SIZE, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
 import type { ArtData, BoardDoc, BoardNode, NodeId, NodeKind, PageId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
@@ -90,7 +90,7 @@ type Moment = { doc: BoardDoc; view: BoardView; page: PageId };
 /**
  * How an action enters the history. Art is written by Claude, by builds and in the code editor,
  * which has an undo of its own; the board's undo takes back structure only, so art is never a step.
- * What a node was built on is structure: only removing and adding nodes write it.
+ * What a node was built on is structure: only removing and adding nodes write it. So is being a component.
  */
 function entryOf(action: BoardAction): Entry {
   switch (action.type) {
@@ -116,6 +116,7 @@ function entryOf(action: BoardAction): Entry {
     case "slot/clear":
     case "slot/remove":
     case "slot/rename":
+    case "art/component":
     case "node/add":
     case "node/remove":
     case "edge/add":
@@ -128,13 +129,15 @@ function entryOf(action: BoardAction): Entry {
  * `doc` with the art its nodes have on `live`. A node not on `live` keeps the art it had when it
  * went, as nothing can write to it while it is gone. What a node was built on stays as `doc` has
  * it, to match the edges `doc` has: a node linked to its parent again must not hold its parent's
- * conversation too.
+ * conversation too. Whether it is a component stays as `doc` has it too.
  */
 function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   const nodes: Record<NodeId, BoardNode> = {};
   for (const node of Object.values(doc.nodes)) {
     const now = live.nodes[node.id];
-    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: { ...now.data, inherited: node.data.inherited } } : node;
+    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data
+      ? { ...node, data: { ...now.data, ...artStructure(node.data) } }
+      : node;
   }
   return { ...doc, nodes };
 }
@@ -163,12 +166,16 @@ function broughtIn(node: BoardNode): Link {
 
 /** What a prompt's node starts with when it is made from `parent`: its art, and the link from `parent`, if any. */
 function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
-  const empty: ArtData = { title, source: "", turn: [], inherited: [], unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
+  const empty: ArtData = { title, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
-      const { source, preview, built, unseen } = parent.data;
-      return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
+      const { source, preview, built, unseen, component } = parent.data;
+      const from = { node: parent.id, port: "art" };
+      // A new piece from a component starts no conversation from it: its art goes to Claude with the prompt, so none of it is unseen.
+      return component
+        ? { data: { ...empty, source, preview, built }, link: { from, input: "component" } }
+        : { data: { ...empty, source, preview, built, unseen }, link: { from, input: "base" } };
     }
     case "style":
       return { data: empty, link: broughtIn(parent) };
@@ -333,7 +340,7 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }): NodeId {
     const { doc, page, sight, view } = this.snapshot;
     const id = newNodeId();
-    const data: ArtData = { ...seed, turn: [], inherited: [], unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
+    const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), sight, 1)[0], data } }], "step", activating(view, id, "art"));
     return id;
   }
@@ -349,7 +356,8 @@ export class BoardStore {
 
   /**
    * The nodes a prompt makes, one per run: children of art `from` that start as a copy of its art
-   * with no turn of their own, empty pieces wired from style `from`, or empty roots. Each is also
+   * with no turn of their own, new pieces of component `from` that start as a copy of its art with
+   * none of its conversation, empty pieces wired from style `from`, or empty roots. Each is also
    * wired from the nodes of `attached` the prompt brings in. They go on the page of `from`, or for a
    * new piece on `page`, else the open page; that page opens, so the board follows a prompt sent
    * from elsewhere. One node becomes the active one. Of several, none does: the view goes to the
@@ -400,6 +408,11 @@ export class BoardStore {
     const { doc, sight, page } = this.snapshot;
     const here = { ...clip, nodes: clip.nodes.map((node) => ({ ...node, page })) };
     return this.addCopies(here, placeShapeInSight(onPage(doc, page), sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id), page);
+  }
+
+  /** Marks art node `id` as a component, or takes the mark away, as one step. */
+  setComponent(id: NodeId, component: boolean): void {
+    this.dispatch({ type: "art/component", id, component });
   }
 
   /** Removes the nodes, and only them, in one change. A node made from one of them keeps the conversation it was built on. */

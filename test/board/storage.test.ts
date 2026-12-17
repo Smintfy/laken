@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, legacyBoard, parseBoard, storedBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardState } from "../../src/lib/board/storage.ts";
-import { art, baseEdge, board, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
+import { art, baseEdge, board, componentEdge, id, say, style, styleEdge, styled, usesEdge } from "./support.ts";
 
 /** A board's one page as a new board has it, never shown yet. */
 const ONE_PAGE = { pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID };
@@ -23,7 +23,7 @@ test("a moved node writes that node without its turn, and no turn", () => {
   const next = { ...saved, doc: reduce(saved.doc, { type: "node/move", id: id("a"), position: { x: 9, y: 9 } }) };
   assert.deepEqual(diffBoards(saved, next), {
     meta: undefined,
-    nodes: [{ id: "a", kind: "art", page: "page-1", position: { x: 9, y: 9 }, data: { title: "a", source: "", unseen: false, preview: null, built: null, lastRun: null, wrote: null } }],
+    nodes: [{ id: "a", kind: "art", page: "page-1", position: { x: 9, y: 9 }, data: { title: "a", source: "", component: false, unseen: false, preview: null, built: null, lastRun: null, wrote: null } }],
     turns: [],
     remove: [],
     slots: [],
@@ -46,7 +46,7 @@ test("a removal deletes the node and writes the edges that are left; the node ma
   const writes = diffBoards(saved, next);
   assert.deepEqual(writes, {
     meta: { title: "Untitled", edges: [], ...ONE_PAGE, exportFolder: "" },
-    nodes: [{ id: "b", kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "b", source: "", unseen: false, preview: null, built: null, lastRun: null, wrote: null } }],
+    nodes: [{ id: "b", kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "b", source: "", component: false, unseen: false, preview: null, built: null, lastRun: null, wrote: null } }],
     turns: [{ id: "b", turn: [], inherited: [say("user", "hi")], versions: [] }],
     remove: ["a"],
     slots: [],
@@ -85,7 +85,7 @@ test("a loaded board joins each node with its turn, and trusts nothing that does
     page: "page-1",
     slots: [],
     exportFolder: "",
-    nodes: [{ ...a, page: "page-1", data: { ...a.data, lastRun: null, turn: [say("user", "draw a cat")], inherited: [], versions: [] } }, { ...b, page: "page-1", data: { ...b.data, lastRun: null, turn: [], inherited: [], versions: [] } }],
+    nodes: [{ ...a, page: "page-1", data: { ...a.data, component: false, lastRun: null, turn: [say("user", "draw a cat")], inherited: [], versions: [] } }, { ...b, page: "page-1", data: { ...b.data, component: false, lastRun: null, turn: [], inherited: [], versions: [] } }],
   });
 });
 
@@ -96,7 +96,7 @@ test("the art a node had and who wrote its art are written when they change and 
   const next = { ...saved, doc: reduce(saved.doc, { type: "art/patch", id: id("b"), patch: { source: "new", versions, wrote: { by: "agent", at: 9 } } }) };
   const writes = diffBoards(saved, next);
   assert.deepEqual([writes?.nodes.map((n) => n.data), writes?.turns.map((t) => t.versions)], [
-    [{ title: "b", source: "new", unseen: false, preview: null, built: null, lastRun: null, wrote: { by: "agent", at: 9 } }],
+    [{ title: "b", source: "new", component: false, unseen: false, preview: null, built: null, lastRun: null, wrote: { by: "agent", at: 9 } }],
     [versions],
   ]);
   assert.deepEqual(kept(writes?.nodes ?? [], writes?.turns ?? []), [[versions, { by: "agent", at: 9 }]]);
@@ -131,6 +131,14 @@ test("a node saved before Laken kept a run's outcome reads back with none; a rec
   assert.deepEqual(board?.nodes.map((n) => [n.id, n.kind === "art" && n.data.lastRun]), [["old", null], ["odd", null], ["cut", { outcome: "running", started: 5 }]]);
 });
 
+test("marking a component writes only that node, without its turn, and reads back; a node saved before components, or with a mark that does not fit, is none", () => {
+  const writes = diffBoards(saved, { ...saved, doc: reduce(saved.doc, { type: "art/component", id: id("b"), component: true }) });
+  assert.deepEqual([writes?.meta, writes?.nodes.map((n) => [n.id, n.kind === "art" && n.data.component]), writes?.turns], [undefined, [["b", true]], []]);
+  assert.deepEqual(parseBoard({ meta: undefined, nodes: writes?.nodes ?? [], turns: [], slots: [] })?.nodes.map((n) => n.kind === "art" && n.data.component), [true]);
+  const board = parseBoard({ meta: undefined, nodes: [stored("old"), stored("odd", { component: "yes" })], turns: [], slots: [] });
+  assert.deepEqual(board?.nodes.map((n) => [n.id, n.kind === "art" && n.data.component]), [["old", false], ["odd", false]]);
+});
+
 test("a node whose lineage points at a missing node is dropped, with everything made from it", () => {
   const board = parseBoard({
     meta: { title: "t", edges: [baseEdge("gone", "b"), baseEdge("b", "c"), baseEdge("a", "d")], viewport: null },
@@ -158,7 +166,7 @@ test("a style and the edge into the piece drawn in it are written and read back;
     meta: { title: "Untitled", edges: [styleEdge("look", "chef")], ...ONE_PAGE, exportFolder: "" },
     nodes: [
       { id: "look", kind: "style", page: "page-1", position: { x: 0, y: 0 }, data: look },
-      { id: "chef", kind: "art", page: "page-1", position: { x: 304, y: 0 }, data: { title: "chef", source: "", unseen: false, preview: null, built: null, lastRun: null, wrote: null } },
+      { id: "chef", kind: "art", page: "page-1", position: { x: 304, y: 0 }, data: { title: "chef", source: "", component: false, unseen: false, preview: null, built: null, lastRun: null, wrote: null } },
     ],
     turns: [{ id: "chef", turn: [], inherited: [], versions: [] }],
     remove: [],
@@ -202,6 +210,15 @@ test("art brought in from two nodes is written and read back; a second edge into
   assert.deepEqual([read?.nodes.map((n) => n.id), read?.edges], [["desk", "lamp", "room", "lit"], edges]);
 });
 
+test("a new piece's edge from its component is written and read back; with the component gone, the piece stays without it", () => {
+  const doc = reduce(board([art("hero", { component: true })]), { type: "node/add", node: art("knight"), edges: [componentEdge("hero", "knight")] });
+  const writes = diffBoards({ doc: EMPTY_BOARD, ...NO_VIEW }, { doc, ...NO_VIEW });
+  const read = parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] });
+  assert.deepEqual([read?.nodes, read?.edges], [[art("hero", { component: true }), art("knight")], [componentEdge("hero", "knight")]]);
+  const alone = parseBoard({ meta: writes?.meta, nodes: writes?.nodes.filter((n) => n.id !== id("hero")) ?? [], turns: writes?.turns ?? [], slots: [] });
+  assert.deepEqual([alone?.nodes, alone?.edges], [[art("knight")], []]);
+});
+
 test("a board saved before nodes could be brought into a prompt reads back unchanged", () => {
   const meta = { title: "Old", edges: [baseEdge("a", "b"), styleEdge("look", "b")], viewport: { x: 0, y: 0, zoom: 1 } };
   const look = { id: "look", kind: "style", position: { x: 0, y: 300 }, data: { title: "Kairosoft", text: "16x16" } };
@@ -229,11 +246,11 @@ test("the old studio's file becomes one unseen node; an empty or unreadable one 
   const [node] = board.nodes;
   assert.deepEqual({ ...board, nodes: [{ ...node, id: "" }] }, {
     title: "Untitled", edges: [], ...ONE_PAGE, slots: [], exportFolder: "",
-    nodes: [{ id: "", kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, turn: [], inherited: [], unseen: true, preview: null, built: null, versions: [], lastRun: null, wrote: null } }],
+    nodes: [{ id: "", kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, turn: [], inherited: [], component: false, unseen: true, preview: null, built: null, versions: [], lastRun: null, wrote: null } }],
   });
   assert.deepEqual(writesFor(board), {
     meta: { title: "Untitled", edges: [], ...ONE_PAGE, exportFolder: "" },
-    nodes: [{ id: node.id, kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, unseen: true, preview: null, built: null, lastRun: null, wrote: null } }],
+    nodes: [{ id: node.id, kind: "art", page: "page-1", position: { x: 0, y: 0 }, data: { title: "Slime", source: `sprite("a", "8")`, component: false, unseen: true, preview: null, built: null, lastRun: null, wrote: null } }],
     turns: [{ id: node.id, turn: [], inherited: [], versions: [] }],
     remove: [],
     slots: [],

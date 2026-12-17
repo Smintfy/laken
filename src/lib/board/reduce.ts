@@ -2,7 +2,7 @@
 // may finish after its node was removed, so moving or patching a missing node does nothing.
 // Anything that would corrupt the document throws.
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
@@ -13,8 +13,9 @@ export type BoardAction =
   /** The only way to wire a fixed input: together with the node it belongs to. Every edge leads into the node. */
   | { type: "node/add"; node: BoardNode; edges?: ReadonlyArray<Edge> }
   | { type: "node/move"; id: NodeId; position: Position }
-  /** Art only. Undo leaves art as it is, but takes back what a node was built on together with its edges. */
-  | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, "inherited">> }
+  /** Art only. Undo leaves art as it is, but takes back what a node was built on together with its edges, and whether it is a component. */
+  | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, keyof ArtStructure>> }
+  | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   /** Takes the node and every edge that touches it, and nothing else. Each node made from it keeps the conversation it was built on. */
   | { type: "node/remove"; id: NodeId }
@@ -120,6 +121,12 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       if (node?.kind !== "art") { return doc; }
       const data = patched(node.data, action.patch);
       return data ? withNode(doc, { ...node, data }) : doc;
+    }
+
+    case "art/component": {
+      const node = doc.nodes[action.id];
+      if (node?.kind !== "art" || node.data.component === action.component) { return doc; }
+      return withNode(doc, { ...node, data: { ...node.data, component: action.component } });
     }
 
     case "style/patch": {

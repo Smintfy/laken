@@ -361,6 +361,36 @@ test("another node's art reaches the model as a note and its file, after the sty
   }]);
 });
 
+const HERO = { title: "hero", source: `sprite("hero", "8")` };
+
+test("a component's art parses in user messages only, and only with a file in it", async () => {
+  const parsed = await parseStudioMessages(userWith([{ type: "data-component", data: HERO }, { type: "text", text: "a knight" }]));
+  assert.deepEqual(parsed[0].parts, [{ type: "data-component", data: HERO }, { type: "text", text: "a knight" }]);
+
+  await assert.rejects(
+    parseStudioMessages([...userWith([{ type: "text", text: "hi" }]), { id: "2", role: "assistant", parts: [{ type: "data-component", data: HERO }] }]),
+    /assistant messages may not contain a 'data-component' part/,
+  );
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-component", data: { ...HERO, source: "" } }])), /Type validation failed/);
+});
+
+test("a component's art reaches the model as a note and its file, after the style and ahead of the art brought in and the text", async () => {
+  const messages: Array<StudioUIMessage> = [{
+    id: "1", role: "user",
+    parts: [{ type: "data-style", data: KAIROSOFT }, { type: "data-component", data: HERO }, { type: "data-art", data: DESK }, { type: "text", text: "a knight at a desk" }],
+  }];
+  const [{ content }] = await convertToModelMessages<StudioUIMessage>(withStudioNotes(messages), { convertDataPart: referenceContent });
+  assert.deepEqual(Array.isArray(content) && content.map((part) => (part.type === "text" ? part.text : part.type)), [
+    `[Style "Kairosoft" from the user's board. Follow it in this piece and keep it in every later version, unless the user asks otherwise:\n16x16, black outline, three tones per color]`,
+    `[Component "hero" from the user's board. art.js starts as a copy of its art file, below. Make a new piece from it as the prompt asks: keep what pieces ` +
+      "made from this component share, such as body, proportions, palette and animation names, change only what the prompt asks for, and name the " +
+      "assets for the new piece.]\n```js\nsprite(\"hero\", \"8\")\n```",
+    `[Art file "a desk" from another node on the user's board, brought into this prompt. None of it is in art.js yet: copy the definitions you need into art.js, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
+      "```js\nsprite(\"desk\", `\n  44\n  44\n`)\n```",
+    "a knight at a desk",
+  ]);
+});
+
 test("a request recorded from the running studio parses and converts, image included", async () => {
   // The body of the second request of a real conversation: Claude's reply as the AI SDK stores
   // it (provider records, signed reasoning, a tool call with its output), sent back for step two.

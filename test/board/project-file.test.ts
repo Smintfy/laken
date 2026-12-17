@@ -16,15 +16,17 @@ import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.t
 const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...bytes]);
 
 /**
- * A project with one of everything a file must keep: art with its conversation, versions, run and
- * preview; a node made from it; a style and a node drawn in it that uses the first; slots filled
- * from the board, kept from a deleted node, and empty; and a second page, open, with a style of its own.
+ * A project with one of everything a file must keep: art marked as a component with its
+ * conversation, versions, run and preview; a node made from it; a style and a node drawn in it that
+ * uses the first; slots filled from the board, kept from a deleted node, and empty; and a second
+ * page, open, with a style of its own.
  */
 const game: StoredBoard = {
   title: "Startup Story",
   nodes: [
     art("desk", {
       source: "desk v2",
+      component: true,
       turn: talk("desk"),
       preview: { asset: "desk", w: 2, h: 1, png: png(1, 2) },
       built: { assets: 1, errors: 0 },
@@ -151,6 +153,13 @@ test("a file saved before pages reads back with every node on one page, open at 
     [[{ id: "page-1", title: "Page 1" }], "page-1", { "page-1": { x: 10, y: -20, zoom: 1.5 } }, [["desk", "page-1"], ["red desk", "page-1"], ["look", "page-1"], ["chair", "page-1"]], 3],
   );
   assert.deepEqual(decodeProject(changed(v1, (json) => { json.viewport = "wide"; })), { ok: false, error: "The file is damaged at viewport." });
+});
+
+test("a file saved before components reads every art node as none; a mark that is not true or false is damage", () => {
+  const text = encodeProject(game);
+  const old = decodeProject(changed(text, (json) => { for (const node of json.nodes) { delete node.data.component; } }));
+  assert.deepEqual(old.ok && old.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.component : n.kind]), [["desk", false], ["red desk", false], ["look", "style"], ["chair", false], ["menus", "style"]]);
+  assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.component = "yes"; })), { ok: false, error: "The file is damaged at nodes[0].data.component." });
 });
 
 test("an imported title is the file's, or the first number free after it", () => {

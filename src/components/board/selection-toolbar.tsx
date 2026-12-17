@@ -1,7 +1,7 @@
 "use client";
 
 import { NodeToolbar, Position } from "@xyflow/react";
-import { BrushCleaning, ClipboardCopy, Copy, Ellipsis, Files, Maximize2, MessageSquareText, MoveRight, Plus, Trash2 } from "lucide-react";
+import { BrushCleaning, ClipboardCopy, Component, Copy, Ellipsis, Files, Maximize2, MessageSquareText, MoveRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Island } from "@/components/island";
@@ -21,6 +21,7 @@ import type { PageId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/store";
 import { nodeContext, plural, promptText } from "@/lib/steer/outline";
+import { cn } from "@/lib/utils";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
@@ -36,11 +37,11 @@ function copy(text: string, what: string): void {
 export const TOOLBAR_ROOM = 28 + 2 * 4 + OFFSET;
 
 /**
- * What can be done with the selected nodes, over all of them. Only one art node opens and goes into
- * the Assets panel, and only several are tidied up. The rest waits in the menu: copy the nodes to
- * paste in any project, copy the prompt of one art node, copy a short note that names the selection
- * for an outside agent, move the nodes to another page, and delete. Delete does not ask: undo brings
- * the nodes back. It has to be rendered inside React Flow.
+ * What can be done with the selected nodes, over all of them. Only one art node opens, goes into the
+ * Assets panel and is marked as a component, and only several are tidied up. The rest waits in the
+ * menu: copy the nodes to paste in any project, copy the prompt of one art node, copy a short note
+ * that names the selection for an outside agent, move the nodes to another page, and delete. Delete
+ * does not ask: undo brings the nodes back. It has to be rendered inside React Flow.
  */
 export function SelectionToolbar() {
   const { store } = getBoard();
@@ -52,6 +53,7 @@ export function SelectionToolbar() {
   const node = active === null ? undefined : doc.nodes[active];
   const art = node?.kind === "art" ? node : null;
   const prompt = art ? promptText(art) : null;
+  const marking = art?.data.component ? "Remove component" : "Make component";
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
 
   /** Moves the selection to page `to`, or a new page, which stays closed: a toast offers to go there. */
@@ -77,6 +79,20 @@ export function SelectionToolbar() {
           </Button>
         )}
         {art !== null && <AddToAssets node={art} />}
+        {art !== null && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label={marking}
+            title={marking}
+            aria-pressed={art.data.component}
+            data-testid="node-component"
+            onClick={() => store.setComponent(art.id, !art.data.component)}
+          >
+            <Component className={cn(art.data.component && "text-port-component")} />
+          </Button>
+        )}
         <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-duplicate" onClick={() => store.duplicate(selected)}>
           <Copy data-icon="inline-start" />
           Duplicate

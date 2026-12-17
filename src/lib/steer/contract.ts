@@ -81,9 +81,11 @@ export const STEER_TOOLS = {
       "(each its own canvas, in tab order, with how many nodes it holds, which one the user has open and which ones Laken's model " +
       "is painting on), how many slots its Assets panel has, whether it is saved, what the user has selected or open, how many " +
       "nodes there are and were shown, and a cursor. Then one line per node, each after the node it was made from (parent): its " +
-      "id, kind, page (once the board has several), title, status, links (parent, style, uses), the slots it fills, the assets " +
-      "it exports and its build errors. Links join nodes of one page only. Call this first: the other tools take these ids, and " +
-      "work on the open project.",
+      "id, kind, page (once the board has several), title, component: true for a component, status, links (parent; instanceOf, " +
+      "the component it is a new piece of; style; uses), the slots it fills, the assets it exports and its build errors. Links " +
+      "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
+      "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
+      "these ids, and work on the open project.",
     input: z.object({
       detail: z.enum(DETAILS).default("compact").describe(
         "compact, the default: titles and style text clipped. normal: whole titles and style text. full: also the prompt, the " +
@@ -113,7 +115,10 @@ export const STEER_TOOLS = {
       "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
       "of from, or for a new piece on the page named or the one the user has open, and that page opens.",
     input: z.object({
-      from: node.nullable().describe("An art node to build on (its art and conversation carry over), a style node to draw a new piece in, or null for a new piece."),
+      from: node.nullable().describe(
+        "An art node to build on (its art and conversation carry over), a component to make a new piece from (its art carries over, " +
+        "its conversation does not), a style node to draw a new piece in, or null for a new piece.",
+      ),
       text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
       attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, and at most one style.`),
       page: page.optional().describe("The page the new nodes go on. With from, it must be from's page. The page the user has open when left out."),
@@ -269,7 +274,10 @@ export const STEER_TOOLS = {
       "the page named or the one the user has open, and that page opens.",
     input: z.object({
       node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
-      from: node.nullable().optional().describe("For a new node: an art node to start from (its art is copied first), a style to draw a new piece in, or null for a new piece. Null when left out."),
+      from: node.nullable().optional().describe(
+        "For a new node: an art node to start from (its art is copied first; from a component, the node is a new piece of it), a " +
+        "style to draw a new piece in, or null for a new piece. Null when left out.",
+      ),
       title: z.string().trim().min(1).max(MAX_DRAW_TITLE).optional().describe("What the node shows. A new node needs one. With node, it renames that node."),
       source: z.string().optional().describe(`The complete new ${ART_FILE}.`),
       edits: z.array(z.object({
@@ -301,7 +309,7 @@ export const STEER_TOOLS = {
       `The versions of an art node's ${ART_FILE}, newest first, as JSON lines: its art now, then the last ${MAX_VERSIONS} it had, ` +
       "each with its rev, who wrote it (model, agent or user) and when, and its size. Every write by Laken's model or an outside " +
       "agent keeps the art it replaces, and so does each typing session of the user. Compare a rev with the art now, or restore " +
-      "it: in place on a node no prompt made, otherwise on a new node drawn from the node.",
+      "it: in place on a node no prompt made, otherwise on a new node drawn from the node, which from a component is a new piece of it.",
     input: z.object({
       node,
       restore: rev.optional().describe("Make this version the node's art again. The art it replaces is kept as a version."),

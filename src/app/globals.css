@@ -43,6 +43,7 @@
   --color-faint: var(--faint);
   --color-port-art: var(--port-art);
   --color-port-style: var(--port-style);
+  --color-port-component: var(--port-component);
   --color-dot: var(--dot);
   --shadow-island: var(--island-shadow);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -130,6 +131,8 @@
   /* What flows along an edge, one colour per port type: the ports, the wires and the square by a node's title. */
   --port-art: #3366e6;
   --port-style: #b97c00;
+  /* A component: its card, the icon by its title, and the port and wire of each new piece made from it. */
+  --port-component: #8b3dff;
   --dot: rgb(0 0 0 / 12%);
   /* Behind art, where it is transparent. */
   --checker-a: #f3f3f3;
@@ -174,6 +177,7 @@
   --faint: #5e5e5e;
   --port-art: #5b8cff;
   --port-style: #f4c04e;
+  --port-component: #a879ff;
   --dot: rgb(255 255 255 / 8.5%);
   --checker-a: #1a1a1a;
   --checker-b: #151515;

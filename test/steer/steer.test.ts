@@ -8,6 +8,7 @@ import { baseOf } from "../../src/lib/board/graph.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
 import type { SteerResult, TabResult } from "../../src/lib/steer/contract.ts";
+import { nodeContext } from "../../src/lib/steer/outline.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
 import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
@@ -444,6 +445,23 @@ test("read_board gives the board as JSON lines: what the user sees, then each no
   board.runs.stop(kid);
   const [stopped] = board_(await call(board, "read_board", { branch: kid, detail: "full" })).nodes;
   assert.deepEqual([stopped.status, stopped.model], ["stopped", "Claude Opus 5.5"]);
+});
+
+test("read_board marks a component, and a new piece a prompt makes from it names the component as instanceOf, not as its parent", async () => {
+  const board = await setup(say("A knight."));
+  const hero = board.store.addArt({ title: "hero", source: SLIME });
+  board.store.setComponent(hero, true);
+  await until(() => board.node(hero)?.data.built !== null);
+  await call(board, "prompt", { from: hero, text: "a knight", wait_seconds: 5 });
+  const knight = nodeIds(board)[1];
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [
+    { id: hero, kind: "art", title: "hero", component: true, status: "unprompted", parent: null, assets: ["slime"], errors: 0 },
+    { id: knight, kind: "art", title: "a knight", status: "done", parent: null, instanceOf: hero, assets: ["slime"], errors: 0 },
+  ]);
+  assert.equal(
+    nodeContext(board.store.getSnapshot().doc, { id: "p0", title: "Untitled" }, [hero, knight]),
+    `Laken project "Untitled" p0:\nart ${hero} "hero" at (0, 0), a component.\nart ${knight} "a knight" at (336, 0).`,
+  );
 });
 
 const LONG = `Replace the grids with these rows. ${"....HHHH....\n".repeat(40)}`;

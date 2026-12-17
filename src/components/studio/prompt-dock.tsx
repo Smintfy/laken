@@ -14,7 +14,11 @@ import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
-const shown = (node: BoardNode) => ({ title: node.data.title, kind: node.kind, png: node.kind === "art" ? (node.data.preview?.png ?? null) : null });
+const shown = (node: BoardNode) => ({
+  title: node.data.title,
+  kind: node.kind === "art" && node.data.component ? ("component" as const) : node.kind,
+  png: node.kind === "art" ? (node.data.preview?.png ?? null) : null,
+});
 
 /**
  * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when

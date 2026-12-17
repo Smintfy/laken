@@ -6,6 +6,7 @@ import { EMPTY_BOARD, FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import { artStatus } from "../../src/lib/board/status.ts";
 import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
+import { thread } from "../../src/lib/board/thread.ts";
 import { CAT, say, setup, until, writeArt } from "./chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
@@ -171,6 +172,30 @@ test("a style brought in goes first and is wired; an empty piece brought in send
     [rug, { node: made, port: "uses" }],
     [look, { node: made, port: "style" }],
   ]);
+});
+
+test("a prompt from a component makes new pieces whose first message carries its art and none of its conversation; unmarked, it builds on it again", async () => {
+  const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A hero."), say("A knight."), say("A squire."), say("A cape."));
+  const [hero] = runs.prompt(null, { text: "draw a hero" });
+  await until(() => runs.getSnapshot().size === 0);
+  store.dispatch({ type: "art/patch", id: hero, patch: { unseen: true } });
+  store.setComponent(hero, true);
+
+  const pieces = runs.prompt(hero, { text: "a knight", attached: [store.addArt({ title: "a desk", source: DESK })], variations: 2 });
+  await until(() => runs.getSnapshot().size === 0);
+  const sent = [{ type: "data-component", data: { title: "draw a hero", source: SLIME } }, { type: "data-art", data: { title: "a desk", source: DESK } }, { type: "text", text: "a knight" }];
+  assert.deepEqual(requests.slice(2).map((r) => r.map((m) => [m.role, m.parts, m.metadata])), [1, 2].map((index) => [["user", sent, { variation: { index, of: 2 } }]]));
+  const { doc } = store.getSnapshot();
+  assert.deepEqual(pieces.map((p) => [node(p).data.source, node(p).data.unseen, doc.edges.filter((e) => e.to.node === p && e.to.port !== "uses").map((e) => [e.from, e.to.port]), outline(thread(doc, p))]), [
+    [SLIME, false, [[{ node: hero, port: "art" }, "component"]], [["user", ["data-component", "data-art", "text:a knight"]], ["assistant", ["step-start", "text:A knight."]]]],
+    [SLIME, false, [[{ node: hero, port: "art" }, "component"]], [["user", ["data-component", "data-art", "text:a knight"]], ["assistant", ["step-start", "text:A squire."]]]],
+  ]);
+
+  store.setComponent(hero, false);
+  const [caped] = runs.prompt(hero, { text: "give him a cape" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual([outline(requests[4]), requests[4].at(-1)?.metadata], [[...outline(node(hero).data.turn), ["user", ["text:give him a cape"]]], { artChanged: true }]);
+  assert.deepEqual(store.getSnapshot().doc.edges.filter((e) => e.to.node === caped).map((e) => [e.from, e.to.port]), [[{ node: hero, port: "art" }, "base"]]);
 });
 
 test("a request that fails leaves a failed run, and the node keeps the prompt", async () => {

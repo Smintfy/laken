@@ -55,6 +55,8 @@ export interface InputSpec extends PortSpec {
   fixed?: boolean;
   /** Takes any number of edges. */
   multiple?: boolean;
+  /** Links a piece to the component it was made from. Its port and wires are in the component colour. */
+  template?: boolean;
 }
 
 export interface KindSpec {
@@ -103,6 +105,8 @@ export interface ArtData {
    * from: its parent was deleted, or it was copied without it. Empty while it has a parent.
    */
   inherited: ReadonlyArray<StudioUIMessage>;
+  /** A component: a prompt from it makes a new piece that starts from its art, not its next version. */
+  component: boolean;
   /** The source has content Claude has not seen: written by hand, or edited since Claude last read or wrote it. */
   unseen: boolean;
   /** From the last build that loaded, so the board can draw the node without building it. */
@@ -116,6 +120,14 @@ export interface ArtData {
   /** Who wrote `source` and when; null before anyone did, or before this was kept. */
   wrote: { by: Author; at: number } | null;
 }
+
+/**
+ * The fields of art data that are the board's structure, not its art: board undo takes them back
+ * together with the edges, and an art patch never writes them.
+ */
+export type ArtStructure = Pick<ArtData, "inherited" | "component">;
+
+export const artStructure = ({ inherited, component }: ArtData): ArtStructure => ({ inherited, component });
 
 export interface StyleData {
   /** Names the style on its node and in the composer. */
@@ -145,8 +157,14 @@ export type NodeKind = BoardNode["kind"];
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
-    // `uses` is the art of other nodes brought into the prompt that made the node. Not a lineage: deleting one keeps the node.
-    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }, { id: "uses", type: "art", multiple: true }],
+    // `component` is the component the node is a new piece of, and `uses` the art of other nodes brought into the prompt that
+    // made it. Neither is a lineage: deleting one keeps the node.
+    inputs: [
+      { id: "base", type: "art", fixed: true },
+      { id: "component", type: "art", template: true },
+      { id: "style", type: "style" },
+      { id: "uses", type: "art", multiple: true },
+    ],
     outputs: [{ id: "art", type: "art" }],
   },
   style: {

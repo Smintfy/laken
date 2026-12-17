@@ -1,7 +1,8 @@
 // Claude at work on the board: one chat per node a prompt made. Each of the prompt's nodes starts as
-// a copy of the art node it was sent from, or empty with the style it was sent from; Claude's tools
-// act on its studio, and the turn is written into the node after every step, so the document always
-// holds the conversation so far. How the run ends is written into the node too.
+// a copy of the art node it was sent from, a new piece when that is a component, or empty with the
+// style it was sent from; Claude's tools act on its studio, and the turn is written into the node
+// after every step, so the document always holds the conversation so far. How the run ends is
+// written into the node too.
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import type { ChatTransport } from "ai";
@@ -11,9 +12,9 @@ import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { dropOldImages, shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
-import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
+import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
-import type { NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
+import type { ArtNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { promptPage } from "./store.ts";
 import type { BoardStore } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
@@ -68,6 +69,9 @@ export function studioTransport(): ChatTransport<StudioUIMessage> {
   });
 }
 
+/** A node's art file as a prompt carries it, its title cut to fit. None for an empty file: there is nothing in it to read. */
+const artFile = ({ data }: ArtNode): Array<AttachedArt> => (data.source === "" ? [] : [{ title: data.title.slice(0, MAX_ATTACHED_TITLE), source: data.source }]);
+
 export class Runs {
   private runs = new Map<NodeId, Entry>();
   private snapshot: ReadonlyMap<NodeId, Run> = new Map();
@@ -93,9 +97,10 @@ export class Runs {
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
   /**
-   * Send a prompt from `from`: an art node to build on, a style to draw new pieces in, or nothing
-   * for a new piece. The art and the style of the nodes it brings in go with it. Returns the nodes
-   * it makes. A node Claude is still working on cannot be prompted from: its turn is not written yet.
+   * Send a prompt from `from`: an art node to build on, a component to make a new piece from, a
+   * style to draw new pieces in, or nothing for a new piece. The art and the style of the nodes it
+   * brings in go with it. Returns the nodes it makes. A node Claude is still working on cannot be
+   * prompted from: its turn is not written yet.
    */
   prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1, page: given }: Prompt): Array<NodeId> {
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
@@ -103,17 +108,21 @@ export class Runs {
     const page = promptPage(this.store.getSnapshot(), from, given);
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
-    const history = art ? thread(doc, art.id) : [];
-    const unseen = art?.data.unseen ?? false;
+    // A new piece from a component starts from its art, which goes with the prompt, and none of its conversation.
+    const component = art?.data.component ? art : undefined;
+    const base = component ? undefined : art;
+    const history = base ? thread(doc, base.id) : [];
+    const unseen = base?.data.unseen ?? false;
     const brought = promptAttachments(doc, from, attached, page);
     // The attach rules let at most one style into a prompt, counting the one it is sent from.
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
-    const files = brought.flatMap((node) => (node.kind === "art" && node.data.source !== "" ? [{ title: node.data.title.slice(0, MAX_ATTACHED_TITLE), source: node.data.source }] : []));
+    const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
     const ids = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), variations, attached, page);
-    // The style, then the art brought in, then images, then the text: Claude reads a prompt best that way.
+    // The style, then the component's art, then the art brought in, then images, then the text: Claude reads a prompt best that way.
     const parts = [
       ...(style ? [{ type: "data-style" as const, data: style }] : []),
+      ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
       ...files.map((data) => ({ type: "data-art" as const, data })),
       ...references.map((data) => ({ type: "data-reference" as const, data })),
       ...(text ? [{ type: "text" as const, text }] : []),
