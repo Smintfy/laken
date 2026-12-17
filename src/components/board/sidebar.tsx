@@ -1,8 +1,7 @@
 "use client";
 
-import { PanelLeft } from "lucide-react";
-
 import { Hint } from "@/components/editor/hint";
+import { PanelLeft } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";

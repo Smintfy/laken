@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, File, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { Hint } from "@/components/editor/hint";
+import { Check, ChevronDown, ChevronRight, FileText, Pencil, Plus, Trash } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
@@ -57,7 +57,7 @@ function PageList() {
           className="flex h-7 flex-1 items-center gap-1 px-1 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onClick={() => setShown(!shown)}
         >
-          <ChevronDown className={cn("size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none", !shown && "-rotate-90")} />
+          <ChevronDown className={cn("text-muted-foreground transition-transform motion-reduce:transition-none", !shown && "-rotate-90")} />
           Pages
         </button>
         <Hint
@@ -111,7 +111,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
     >
       {renaming ? (
         <div className={ROW}>
-          <File className="size-3.5 shrink-0 text-muted-foreground" />
+          <FileText className="text-muted-foreground" />
           <PageTitleInput ref={input} page={page} onDone={() => onRenamingChange(false)} />
         </div>
       ) : (
@@ -128,10 +128,10 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
             />
           }
         >
-          <File className="size-3.5 shrink-0" />
+          <FileText />
           <span className="min-w-0 flex-1 truncate text-left">{page.title}</span>
-          {working && <Spinner className="size-3" aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
-          {active && <Check className="size-3.5 shrink-0" />}
+          {working && <Spinner aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
+          {active && <Check />}
         </ContextMenuTrigger>
       )}
       <ContextMenuContent className="w-40">
@@ -141,7 +141,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem variant="destructive" data-testid="page-delete" disabled={only} onClick={() => removePage(page)}>
-          <Trash2 />
+          <Trash />
           Delete page
         </ContextMenuItem>
       </ContextMenuContent>
@@ -296,7 +296,7 @@ function NodeRow({ node, row, open, selected, alone, painting, onToggle, onPick,
           className="grid size-5 shrink-0 place-items-center text-muted-foreground hover:text-foreground"
           onClick={onToggle}
         >
-          <ChevronRight className={cn("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+          <ChevronRight className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
         </button>
       ) : (
         <span className="size-5 shrink-0" />
@@ -308,7 +308,7 @@ function NodeRow({ node, row, open, selected, alone, painting, onToggle, onPick,
         onClick={(event) => onPick(event.shiftKey)}
         onDoubleClick={onOpen}
       >
-        <span className="grid size-3 shrink-0 place-items-center">
+        <span className="grid size-4 shrink-0 place-items-center">
           <KindMark kind={node.kind} component={component} />
         </span>
         <span className="min-w-0 flex-1 truncate">{node.data.title}</span>

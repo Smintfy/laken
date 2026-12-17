@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronDown, Grid3x3, Minus, Pause, Play, Plus, Scan, StepBack, StepForward } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ChevronDown, FitView, Grid, Minus, Pause, Play, Plus, StepBack, StepForward } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
 import { Button } from "@/components/ui/button";
@@ -147,7 +147,7 @@ export function Transport({
           shortcut="G"
           render={<Toggle size="sm" aria-label="Pixel grid" className="w-7 px-0 text-muted-foreground aria-pressed:text-foreground" pressed={grid} onPressedChange={onGridToggle} />}
         >
-          <Grid3x3 />
+          <Grid />
         </Hint>
         <IslandSeparator />
 
@@ -161,7 +161,7 @@ export function Transport({
           <Plus />
         </IconButton>
         <IconButton label="Fit to view" shortcut="F" onClick={onFit}>
-          <Scan />
+          <FitView />
         </IconButton>
       </div>
     </Island>

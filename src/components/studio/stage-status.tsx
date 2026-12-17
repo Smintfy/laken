@@ -1,7 +1,6 @@
 "use client";
 
-import { CircleAlert } from "lucide-react";
-
+import { CircleAlert } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import type { AssetInfo, BuildState } from "@/lib/engine/runtime/protocol";

@@ -1,8 +1,8 @@
 "use client";
 
-import { Component } from "lucide-react";
 import { useMemo } from "react";
 
+import { Component } from "@/components/icons";
 import type { ArtPreview, NodeId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
@@ -26,7 +26,7 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   if (groups.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 px-6 py-8 text-center" data-testid="components-empty">
-        <Component className="size-5 text-port-component" />
+        <Component className="text-port-component" />
         <p className="text-xs text-balance text-muted-foreground">No components yet. Select an art node and choose Make component, then prompt from it to make new pieces.</p>
       </div>
     );

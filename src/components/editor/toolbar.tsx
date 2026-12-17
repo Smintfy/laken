@@ -1,7 +1,6 @@
 "use client";
 
-import { Redo2, Undo2 } from "lucide-react";
-
+import { Redo, Undo } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -66,7 +65,7 @@ export function Toolbar({ tool, onToolChange, canUndo, canRedo, onUndo, onRedo }
           <Button variant="ghost" size="icon-lg" aria-label="Undo" disabled={!canUndo} onClick={onUndo} />
         }
       >
-        <Undo2 />
+        <Undo />
       </Hint>
       <Hint
         label="Redo"
@@ -75,7 +74,7 @@ export function Toolbar({ tool, onToolChange, canUndo, canRedo, onUndo, onRedo }
           <Button variant="ghost" size="icon-lg" aria-label="Redo" disabled={!canRedo} onClick={onRedo} />
         }
       >
-        <Redo2 />
+        <Redo />
       </Hint>
     </div>
   );

@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Square, SquareDashedMousePointer, X } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useMachineReducer } from "glimse/reducer";
 import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
+
+import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Marquee, Stop, X } from "@/components/icons";
+import type { PixelIcon } from "@/components/icons";
 import { usePreviewRef } from "@/components/board/use-preview-ref";
 import { Hint } from "@/components/editor/hint";
 import { IslandSeparator } from "@/components/island";
@@ -51,11 +52,11 @@ type ShownNode = { kind: NodeKind | "component"; title: string; png: Uint8Array 
 type Target = ShownNode | { kind: "selection"; count: number };
 
 /** How the composer shows what a prompt is aimed at, and what letting go of it does. */
-const TARGETS: Record<Target["kind"], { Icon: LucideIcon; lead: string | null; placeholder: string; clear: string }> = {
+const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; placeholder: string; clear: string }> = {
   art: { Icon: CornerDownRight, lead: "From", placeholder: "Describe a change…", clear: "Start a new piece instead" },
   component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
-  selection: { Icon: SquareDashedMousePointer, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
+  selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
 /** What a node brought in is to the prompt, as the edge it makes will be named. A component brought in is art like any other. */
@@ -166,7 +167,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           {aim && (
             <InputGroupAddon align="block-start" className="gap-2 pt-[9px] pb-0 text-xs font-normal">
               <InputGroupText className="min-w-0 gap-2 text-xs">
-                <aim.Icon className="size-3.5" />
+                <aim.Icon />
                 {aim.lead !== null && <span className="text-faint">{aim.lead}</span>}
                 {aim.node && <NodeThumb node={aim.node} />}
                 <span className="truncate font-medium text-foreground" title={aim.title} data-testid="composer-target">
@@ -364,7 +365,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             <IslandSeparator />
             {busy ? (
               <InputGroupButton variant="default" size="icon-sm" aria-label="Stop" data-testid="stop" onClick={onStop}>
-                <Square />
+                <Stop />
               </InputGroupButton>
             ) : (
               <InputGroupButton

@@ -1,9 +1,9 @@
 "use client";
 
-import { Crosshair, Ellipsis, Eraser, PackagePlus, Pencil, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { Crosshair, Ellipsis, Eraser, PackagePlus, Pencil, Trash, Upload } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Button } from "@/components/ui/button";
 import {
@@ -126,7 +126,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
           )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" data-testid="slot-remove" onClick={() => store.dispatch({ type: "slot/remove", name })}>
-            <Trash2 />
+            <Trash />
             Remove slot
           </DropdownMenuItem>
         </DropdownMenuContent>

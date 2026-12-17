@@ -1,7 +1,6 @@
 "use client";
 
-import { Component, ListTree, Palette, Shapes } from "lucide-react";
-
+import { Component, ListTree, Palette, Shapes } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";

@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReasoningUIPart } from "ai";
-import { Brain } from "lucide-react";
 import { useState } from "react";
 
+import { Brain } from "@/components/icons";
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 
 /** Claude's thinking summary: one line, open while it streams. */

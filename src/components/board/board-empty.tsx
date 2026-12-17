@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowUpRight, Paintbrush } from "lucide-react";
-
+import { ArrowUpRight, Paintbrush } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getBoard } from "./use-board";

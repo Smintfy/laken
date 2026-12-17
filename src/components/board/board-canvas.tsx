@@ -2,10 +2,10 @@
 
 import { Background, BackgroundVariant, Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
-import { Minus, Plus, Scan } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
+import { FitView, Minus, Plus } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
@@ -292,17 +292,17 @@ function ZoomIsland() {
   return (
     <Island>
       <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
-        <Minus className="size-3.5" />
+        <Minus />
       </Hint>
       <span className="w-11 text-center text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
         {Math.round(zoom * 100)}%
       </span>
       <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
-        <Plus className="size-3.5" />
+        <Plus />
       </Hint>
       <IslandSeparator />
       <Hint label="Fit to view" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
-        <Scan className="size-3.5" />
+        <FitView />
       </Hint>
     </Island>
   );

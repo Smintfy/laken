@@ -1,7 +1,7 @@
-import { Eraser, Pencil, ZoomIn } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Eraser, Pencil, ZoomIn } from "@/components/icons";
+import type { PixelIcon } from "@/components/icons";
 
-type ToolSpec = { label: string; shortcut: string; icon: LucideIcon };
+type ToolSpec = { label: string; shortcut: string; icon: PixelIcon };
 
 export const TOOLS = {
   pencil: { label: "Pencil", shortcut: "B", icon: Pencil },

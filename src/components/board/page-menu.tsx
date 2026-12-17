@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { toast } from "sonner";
 
+import { ChevronDown, Pencil, Plus, Trash } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -121,7 +121,7 @@ export function PageMenu() {
               Rename
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" data-testid="page-delete" disabled={doc.pages.length === 1} onClick={() => removePage(page)}>
-              <Trash2 />
+              <Trash />
               Delete page
             </DropdownMenuItem>
           </DropdownMenuGroup>
