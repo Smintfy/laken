@@ -28,7 +28,6 @@ const env: Record<string, string | undefined> = {
   ...Object.fromEntries(Object.entries(inherited).filter(([name]) => !name.startsWith("LAKEN_"))),
   // Every download goes to this run's own caches, which go away with it.
   npm_config_cache: join(root, "npm-cache"),
-  npm_config_store_dir: join(root, "pnpm-store"),
   npm_config_update_notifier: "false",
 };
 
@@ -112,9 +111,7 @@ function install(): { bin: Array<string>; pkg: string } {
   if (via === "npm") {
     run("npm", ["install", tarball, "--no-audit", "--no-fund"]);
   } else if (via === "pnpm") {
-    // pnpm runs no install script unless allowed. sharp needs none: its binary is a dependency of its own.
-    writeFileSync(join(game, "pnpm-workspace.yaml"), "allowBuilds:\n  sharp: false\n");
-    run("pnpm", ["add", tarball]);
+    run("pnpm", ["add", tarball, "--store-dir", join(root, "pnpm-store")]);
   } else {
     run("npx", ["--yes", `file:${tarball}`, "--version"]);
     const npx = join(root, "npm-cache/_npx");
@@ -199,6 +196,16 @@ async function smoke(): Promise<void> {
   mkdirSync(game);
   const { bin, pkg } = install();
   ok(`installed with ${via} into ${pkg}`);
+  // The host loads sharp from where it sits, and sharp loads the binary this machine installed for it.
+  const probe = [
+    'const { createRequire } = await import("node:module");',
+    `const sharp = createRequire(${JSON.stringify(join(pkg, "dist/host.js"))})("sharp");`,
+    'const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#ff004d" } }).png().toBuffer();',
+    'console.log(png.subarray(1, 4).toString(), sharp.versions.sharp);',
+  ].join(" ");
+  const sharp = run(process.execPath, ["--input-type=module", "-e", probe]);
+  expect(sharp.startsWith("PNG "), `sharp did not encode a PNG beside the host: ${sharp}`);
+  ok(`the host's sharp ${sharp.trim().slice(4)} encodes a PNG on this machine`);
   const port = await freePort();
   const [command, ...args] = bin;
   const made = run(command, [...args, "init", "-p", String(port)]);
