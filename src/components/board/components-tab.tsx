@@ -31,9 +31,9 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" data-testid="components-tab">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2" data-testid="components-tab">
       {groups.map(({ page, components }) => (
-        <section key={page} aria-label={findPage(doc, page)?.title}>
+        <section key={page} aria-label={findPage(doc, page)?.title} className="flex flex-col gap-1">
           {doc.pages.length > 1 && <h4 className="flex h-control items-center px-2 text-muted-foreground"><span className="truncate">{findPage(doc, page)?.title}</span></h4>}
           {components.map(({ id, pieces }) => {
             const node = doc.nodes[id];

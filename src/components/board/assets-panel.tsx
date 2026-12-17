@@ -59,7 +59,7 @@ export function AssetsPanel() {
   const canExport = destination?.ok === true && !exporting;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="assets-panel">
+    <div className="flex min-h-0 flex-1 flex-col pt-2" data-testid="assets-panel">
       <div className="flex h-control shrink-0 items-center px-2">
         <h3 className="flex flex-1 items-center gap-2 px-2">
           Slots
@@ -70,7 +70,7 @@ export function AssetsPanel() {
         </Hint>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-2">
         {adding && (
           <div className="flex items-start gap-2 px-2 py-1">
             <SlotThumb art={null} asset={null} />

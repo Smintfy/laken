@@ -34,7 +34,7 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
   return (
     <div ref={listRef} data-testid="asset-list" className="flex flex-col">
       {groups.map((group) => (
-        <section key={group.title} className="flex flex-col">
+        <section key={group.title} className="flex flex-col gap-1">
           <h4 className="flex h-control items-center justify-between px-2 text-muted-foreground">
             {group.title}
             <span className="text-faint tabular-nums">{group.assets.length}</span>
