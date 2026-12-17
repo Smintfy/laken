@@ -18,6 +18,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
@@ -99,6 +102,8 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const { text, references, model, variations } = draft;
   const choice = models[model];
   const effort = effortFor(choice, draft.effort);
+  /** The reasoning levels the model offers and the one in use; null for a model with none. They are picked inside the model menu. */
+  const reasoning = choice !== null && effort !== undefined ? { efforts: choice.efforts, effort } : null;
   const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
     input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) })) },
   });
@@ -279,13 +284,14 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </Hint>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button variant="outline" className="ml-auto" aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
+                render={<Button variant="outline" className="ml-auto" aria-label={reasoning === null ? `Model: ${MODELS[model].label}` : `Model: ${MODELS[model].label}, reasoning: ${EFFORT_LABELS[reasoning.effort]}`} data-testid="model" />}
               >
                 <Bot />
                 {MODELS[model].label}
+                {reasoning !== null && <span className="text-muted-foreground">{EFFORT_LABELS[reasoning.effort]}</span>}
                 <ChevronDown />
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="top" align="end" className="w-52">
+              <DropdownMenuContent side="top" align="end" className="w-60">
                 <DropdownMenuRadioGroup
                   value={model}
                   onValueChange={(value) => {
@@ -307,37 +313,35 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                     </Fragment>
                   ))}
                 </DropdownMenuRadioGroup>
+                {reasoning !== null && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger aria-label={`Reasoning: ${EFFORT_LABELS[reasoning.effort]}`} data-testid="effort">
+                        <Brain />
+                        Reasoning
+                        <span className="flex-1 text-right text-muted-foreground">{EFFORT_LABELS[reasoning.effort]}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="w-40">
+                        <DropdownMenuRadioGroup
+                          value={reasoning.effort}
+                          onValueChange={(value) => {
+                            const level = reasoning.efforts.find((e) => e === value);
+                            if (level) { onDraftChange((d) => ({ ...d, effort: level })); }
+                          }}
+                        >
+                          {reasoning.efforts.map((level) => (
+                            <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
+                              {EFFORT_LABELS[level]}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
-            {choice !== null && effort !== undefined && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<Button variant="outline" aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
-                >
-                  <Brain />
-                  {EFFORT_LABELS[effort]}
-                  <ChevronDown />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="end">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>Reasoning</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={effort}
-                      onValueChange={(value) => {
-                        const level = choice.efforts.find((e) => e === value);
-                        if (level) { onDraftChange((d) => ({ ...d, effort: level })); }
-                      }}
-                    >
-                      {choice.efforts.map((level) => (
-                        <DropdownMenuRadioItem key={level} value={level} closeOnClick data-testid={`effort-${level}`}>
-                          {EFFORT_LABELS[level]}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button variant="outline" aria-label={`Variations: ${variations}`} data-testid="variations" />}
