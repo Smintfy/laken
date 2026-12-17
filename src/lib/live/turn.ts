@@ -2,10 +2,6 @@
 // changed, so a look image in a tool output crosses the wire once, not on every token after it.
 import type { StudioUIMessage } from "../agent/tools.ts";
 import type { NodeId } from "../board/doc.ts";
-import type { ProjectId } from "../board/projects.ts";
-import type { Link } from "./client.ts";
-import { RETRY_MS, events, wait } from "./sse.ts";
-import { fromWire } from "./wire.ts";
 import type { TurnEvent } from "./wire.ts";
 
 /** The messages before `keep` stay, and so do the first `part` parts of message `keep`; `tail` is the rest. */
@@ -49,14 +45,17 @@ export interface TurnSnapshot {
   reading: boolean;
 }
 
-/** A node's turn as the host streams it, for the panel that shows the node's history. */
+/** A node's turn as it comes on the tab's stream, for the panel that shows the node's history. */
 export class TurnWatch {
+  readonly node: NodeId;
   private snapshot: TurnSnapshot = { messages: [], reading: false };
   private readonly listeners = new Set<() => void>();
-  private readonly abort = new AbortController();
+  private readonly closed: (watch: TurnWatch) => void;
 
-  constructor(link: Link, project: ProjectId, node: NodeId) {
-    void this.listen(link, `/turn?${new URLSearchParams({ project, node })}`);
+  /** `closed` hears when the panel is done with it. */
+  constructor(node: NodeId, closed: (watch: TurnWatch) => void) {
+    this.node = node;
+    this.closed = closed;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -66,32 +65,14 @@ export class TurnWatch {
 
   getSnapshot = (): TurnSnapshot => this.snapshot;
 
-  close(): void {
-    this.abort.abort();
-    this.listeners.clear();
+  /** @internal The next change of the turn. A stream starts with the turn whole, which replaces what was shown. */
+  take(event: TurnEvent): void {
+    this.snapshot = { messages: applyTurn(this.snapshot.messages, event), reading: event.reading };
+    for (const listener of this.listeners) { listener(); }
   }
 
-  private async listen(link: Link, path: string): Promise<void> {
-    for (let failures = 0; !this.abort.signal.aborted; failures++) {
-      try {
-        const response = await link(path, { signal: this.abort.signal });
-        // The project is gone, and stays gone.
-        if (response.status === 404) { return; }
-        if (!response.ok || response.body === null) { throw new Error(`the turn answered ${response.status}`); }
-        // Each stream starts with the turn whole.
-        let messages: Array<StudioUIMessage> = [];
-        for await (const text of events(response.body)) {
-          failures = 0;
-          const event = fromWire<TurnEvent>(text);
-          messages = applyTurn(messages, event);
-          this.snapshot = { messages, reading: event.reading };
-          for (const listener of this.listeners) { listener(); }
-        }
-      } catch {
-        // Lost: asked again below.
-      }
-      if (this.abort.signal.aborted) { return; }
-      await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
-    }
+  close(): void {
+    this.listeners.clear();
+    this.closed(this);
   }
 }

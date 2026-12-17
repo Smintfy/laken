@@ -15,10 +15,11 @@ import type { StoreSnapshot } from "../board/store.ts";
 import { BOARD_VIEW, FIRST_SIGHT, sameView, surviving, viewAfter } from "../board/view.ts";
 import type { BoardView, Intent } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
+import { TurnWatch } from "./turn.ts";
 import { WIRE, fieldKey, fromWire } from "./wire.ts";
 import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
 
-/** How the tab reaches the host: `path` is "/stream", "/ops", "/ask" or "/turn", with its query. */
+/** How the tab reaches the host: `path` is "/stream", "/ops" or "/ask", with its query. */
 export type Link = (path: string, init?: RequestInit) => Promise<Response>;
 
 const refusalSchema = z.object({ error: z.string() });
@@ -111,14 +112,24 @@ export class LiveStore {
   private listeners = new Set<() => void>();
   private settledWaiters: Array<() => void> = [];
   private closed = false;
-  private stream: AbortController | null = null;
+  /** The stream open now, and the turn it was opened for. */
+  private stream: { abort: AbortController; turn: TurnWatch | null } | null = null;
+  /** A hidden tab holds no stream, so the browser's few connections to Laken stay free for the tabs that show. */
+  private visible: boolean;
+  /** Wakes the stream that waits for the tab to show. */
+  private resume: (() => void) | null = null;
+  /** The turn of the node whose history the tab shows, which comes on the tab's stream. */
+  private turn: TurnWatch | null = null;
+  /** The tab wants another stream than the one open: the next one opens at once. */
+  private reopen = false;
 
   /** `heard` hears each change to the list of projects, and each project an outside agent opens. */
-  constructor(link: Link, session: string, project: ProjectId, heard: (event: ListEvent) => void = () => undefined) {
+  constructor(link: Link, session: string, project: ProjectId, { heard = () => undefined, visible = true }: { heard?: (event: ListEvent) => void; visible?: boolean } = {}) {
     this.link = link;
     this.session = session;
     this.project = project;
     this.heard = heard;
+    this.visible = visible;
     this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false, outdated: false, runs: {} };
     void this.listen();
   }
@@ -189,6 +200,25 @@ export class LiveStore {
   setViewport(viewport: Viewport): void {
     this.viewport = viewport;
     this.publish();
+  }
+
+  /** Whether the tab shows. Hidden, it lets go of its stream; shown again, it catches up from where it was. */
+  setVisible(visible: boolean): void {
+    if (visible === this.visible) { return; }
+    this.visible = visible;
+    this.restream();
+  }
+
+  /** Node `node`'s turn, on this tab's stream until the watch is closed. A tab shows one node's history: a new watch ends the last one. */
+  watchTurn(node: NodeId): TurnWatch {
+    const watch = new TurnWatch(node, (done) => {
+      if (this.turn !== done) { return; }
+      this.turn = null;
+      this.restream();
+    });
+    this.turn = watch;
+    this.restream();
+    return watch;
   }
 
   setSight(at: Position): void {
@@ -262,7 +292,8 @@ export class LiveStore {
 
   close(): Promise<void> {
     this.closed = true;
-    this.stream?.abort();
+    this.stream?.abort.abort();
+    this.resume?.();
     this.wake();
     return Promise.resolve();
   }
@@ -288,33 +319,60 @@ export class LiveStore {
 
   private async listen(): Promise<void> {
     let failures = 0;
-    while (!this.closed) {
+    while (!this.closed && !this.ended()) {
+      if (!this.visible) {
+        await new Promise<void>((resolve) => { this.resume = resolve; });
+        this.resume = null;
+        continue;
+      }
       const abort = new AbortController();
-      this.stream = abort;
+      const { turn } = this;
+      this.stream = { abort, turn };
       const params = new URLSearchParams({ session: this.session, project: this.project });
       if (this.epoch !== null && this.host !== null && !this.resync) {
         params.set("epoch", this.epoch);
         params.set("since", String(this.rev));
       }
+      if (turn !== null) { params.set("turn", turn.node); }
       this.resync = false;
       try {
         const response = await this.link(`/stream?${params}`, { signal: abort.signal });
         if (!response.ok || response.body === null) { throw new Error(`the stream answered ${response.status}`); }
         for await (const text of events(response.body)) {
           failures = 0;
-          this.receive(fromWire<LiveEvent>(text));
+          const event = fromWire<LiveEvent>(text);
+          // The turn of the node this stream was opened for, even when the tab shows another by now.
+          if (event.type === "turn") { turn?.take(event); continue; }
+          this.receive(event);
           if (this.resync || this.ended()) { break; }
         }
       } catch {
-        // Lost: asked again below.
+        // Lost, or let go: asked again below.
       }
       abort.abort();
+      this.stream = null;
+      if (this.reopen) {
+        this.reopen = false;
+        continue;
+      }
       if (this.closed || this.ended()) { return; }
       await wait(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
     }
   }
 
-  private receive(event: LiveEvent): void {
+  /** Lets go of the open stream when the tab wants another: none while hidden, else one for the turn it shows. */
+  private restream(): void {
+    // After the caller's other changes: closing one history and watching the next costs one stream.
+    queueMicrotask(() => {
+      if (this.visible) { this.resume?.(); }
+      const open = this.stream;
+      if (open === null || (this.visible && open.turn === this.turn)) { return; }
+      this.reopen = true;
+      open.abort.abort();
+    });
+  }
+
+  private receive(event: Exclude<LiveEvent, { type: "turn" }>): void {
     switch (event.type) {
       case "hello": {
         if (event.wire !== WIRE) {

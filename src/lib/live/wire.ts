@@ -1,7 +1,8 @@
 // What a tab and the host say to each other about a project. A tab sends ops in order, numbered per
 // tab: field writes, which are last-writer-wins and shown at once, and commands, which the host
 // alone carries out. The host sends one stream of events per tab: the board whole, then each
-// change to it, as every tab of the project gets them.
+// change to it, as every tab of the project gets them, and the turn of the node whose history the
+// tab shows.
 import { z } from "zod";
 import { EFFORTS, VARIATIONS } from "../agent/config.ts";
 import { base64, fromBase64 } from "../agent/reference.ts";
@@ -19,7 +20,7 @@ import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
 /** Raised whenever a tab of this version would misread the host, or the host the tab. */
-export const WIRE = 1;
+export const WIRE = 2;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -156,11 +157,12 @@ export type LiveEvent =
   | { type: "follow"; intent: Intent }
   /** An outside agent opened project `project`. */
   | { type: "open"; project: ProjectId }
-  | { type: "gone" };
+  | { type: "gone" }
+  | TurnEvent;
 
 export type BoardEvent = Extract<LiveEvent, { type: "snapshot" | "delta" }>;
 
-/** On a node's own turn stream: the next change of its turn, and whether the model is reading the prompt. */
+/** On a stream opened for a node's turn: the next change of that turn, the first one whole, and whether the model is reading the prompt. */
 export type TurnEvent = { type: "turn"; reading: boolean } & TurnPatch;
 
 /** JSON for the wire: bytes travel as base64. */

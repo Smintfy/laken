@@ -252,6 +252,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   async function stream(url: URL, signal: AbortSignal): Promise<Response> {
     const project = projectIdSchema.nullable().catch(null).parse(url.searchParams.get("project"));
     const since = url.searchParams.get("epoch") === epoch ? z.coerce.number().int().nullable().catch(null).parse(url.searchParams.get("since")) : null;
+    const turn = nodeIdSchema.nullable().catch(null).parse(url.searchParams.get("turn"));
     const opened = project === null ? null : await present(project);
     if (closing) { return closed(); }
     return events(signal, async (send) => {
@@ -260,23 +261,15 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       send(toWire({ type: "projects", projects: projects(), working: working() } satisfies LiveEvent));
       if (project !== null && opened === null) { send(toWire({ type: "gone" } satisfies LiveEvent)); }
       const leave = opened?.join(since, send);
+      // The turn of the node whose history the tab shows, after the board it belongs to.
+      const unwatch = turn === null ? undefined : opened?.watch(turn, send);
       streams.add(send);
       return () => {
         leave?.();
+        unwatch?.();
         streams.delete(send);
       };
     });
-  }
-
-  /** The stream of one node's turn, for the tab that shows its history. */
-  async function turn(url: URL, signal: AbortSignal): Promise<Response> {
-    const project = projectIdSchema.safeParse(url.searchParams.get("project"));
-    const node = nodeIdSchema.safeParse(url.searchParams.get("node"));
-    if (!project.success || !node.success) { return refuse("a turn needs a project and a node"); }
-    const opened = await present(project.data);
-    if (closing) { return closed(); }
-    if (opened === null) { return refuse(`project ${project.data} is gone`, 404); }
-    return events(signal, (send) => opened.watch(node.data, send));
   }
 
   async function ops(request: Request): Promise<Response> {
@@ -309,7 +302,6 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     try {
       await started;
       if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, AbortSignal.any([request.signal, shut.signal])); }
-      if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, AbortSignal.any([request.signal, shut.signal])); }
       if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
       if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
       if (url.pathname === "/mcp") { return await mcp.fetch(request); }
@@ -401,7 +393,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     async fetch(request: Request): Promise<Response> {
       if (closing) { return closed(); }
       const url = new URL(request.url);
-      if (request.method === "GET" && (url.pathname === "/stream" || url.pathname === "/turn")) { return await answer(request, url); }
+      if (request.method === "GET" && url.pathname === "/stream") { return await answer(request, url); }
       const end = begin();
       const peek = url.pathname === "/mcp" ? request.clone() : null;
       const response = await answer(request, url);

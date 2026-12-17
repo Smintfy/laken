@@ -12,8 +12,7 @@ import { adoptBrowserProjects } from "@/lib/live/adopt";
 import type { LiveSnapshot, Link } from "@/lib/live/client";
 import { LiveProjects } from "@/lib/live/projects";
 import type { LiveBoard, LiveProjectsSnapshot } from "@/lib/live/projects";
-import { TurnWatch } from "@/lib/live/turn";
-import type { TurnSnapshot } from "@/lib/live/turn";
+import type { TurnSnapshot, TurnWatch } from "@/lib/live/turn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
 /** Where this browser last looked at each project. */
@@ -35,6 +34,14 @@ export const link: Link = (path, init) => fetch(`/api/live${path}`, init);
 
 let projects: LiveProjects | undefined;
 
+/** How long a tab stays hidden before it lets go of its stream: a glance at another tab keeps it. */
+const HIDDEN_MS = 3000;
+
+declare global {
+  /** How to close the projects an earlier run of this module made, which Fast Refresh replaced. */
+  var lakenCloseProjects: (() => void) | undefined;
+}
+
 /** The query parameter that names the open project, so a reload or a bookmark opens it. */
 const PROJECT_PARAM = "project";
 
@@ -49,7 +56,24 @@ async function adoptOnce(): Promise<string | null> {
 export function getProjects(): LiveProjects {
   if (projects === undefined) {
     const wanted = new URLSearchParams(window.location.search).get(PROJECT_PARAM);
-    projects = new LiveProjects(link, { client: createEngineClient(), wanted, before: adoptOnce, follows: () => document.visibilityState === "visible", viewports });
+    const made = new LiveProjects(link, { client: createEngineClient(), wanted, before: adoptOnce, follows: () => document.visibilityState === "visible", viewports });
+    // A browser has six connections to Laken for all its tabs: a tab in the background gives its stream back.
+    if (document.visibilityState !== "visible") { made.setVisible(false); }
+    let hiding: ReturnType<typeof setTimeout> | undefined;
+    const seen = () => {
+      clearTimeout(hiding);
+      if (document.visibilityState === "visible") { made.setVisible(true); }
+      else { hiding = setTimeout(() => made.setVisible(false), HIDDEN_MS); }
+    };
+    document.addEventListener("visibilitychange", seen);
+    // Fast Refresh runs this module again, and the projects it made before would keep their stream open.
+    globalThis.lakenCloseProjects?.();
+    globalThis.lakenCloseProjects = () => {
+      clearTimeout(hiding);
+      document.removeEventListener("visibilitychange", seen);
+      made.close();
+    };
+    projects = made;
   }
   return projects;
 }
@@ -92,8 +116,8 @@ const nothing = () => () => undefined;
 export function useTurn(id: NodeId): TurnSnapshot {
   const [watch, setWatch] = useState<{ id: NodeId; turn: TurnWatch } | null>(null);
   useEffect(() => {
-    const turn = new TurnWatch(link, getBoard().store.project, id);
-    // The stream is the external system here: it can only be opened in an effect, and render needs it.
+    const turn = getBoard().store.watchTurn(id);
+    // The watch is the external system here: it can only be opened in an effect, and render needs it.
     // oxlint-disable-next-line react/set-state-in-effect
     setWatch({ id, turn });
     return () => turn.close();

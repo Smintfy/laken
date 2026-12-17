@@ -93,14 +93,14 @@ test("a reload waits for an ask and an MCP tool call in flight, and for the tool
   await host.close();
 });
 
-test("a stream whose request ends before the stream opens ends too, for the project's events and for a node's turn", async () => {
+test("a stream whose request ends before the stream opens ends too, with or without a node's turn", async () => {
   const { host, project } = await world();
-  for (const path of [`/stream?project=${project}`, `/turn?project=${project}&node=${newNodeId()}`]) {
+  for (const path of [`/stream?project=${project}`, `/stream?project=${project}&turn=${newNodeId()}`]) {
     const gone = new AbortController();
     const answered = host.fetch(new Request(`http://laken.test${path}`, { signal: gone.signal }));
     gone.abort();
     const read = (await answered).text().then(() => "ended");
-    assert.equal(await Promise.race([read, pause(1000).then(() => "still open")]), "ended", path.split("?")[0]);
+    assert.equal(await Promise.race([read, pause(1000).then(() => "still open")]), "ended", path);
   }
   await host.close();
 });
@@ -108,7 +108,7 @@ test("a stream whose request ends before the stream opens ends too, for the proj
 test("a host that closes ends the streams still open, so each tab reconnects to the next host", async () => {
   const { host, project } = await world();
   const events = await joined(await host.fetch(new Request(`http://laken.test/stream?project=${project}`)), `"projects"`);
-  const turn = await joined(await host.fetch(new Request(`http://laken.test/turn?project=${project}&node=${newNodeId()}`)), `"turn"`);
+  const turn = await joined(await host.fetch(new Request(`http://laken.test/stream?project=${project}&turn=${newNodeId()}`)), `"turn"`);
   await host.close();
   const ends = [events.end, turn.end].map((end) => Promise.race([end, pause(1000).then(() => "still open")]));
   assert.deepEqual(await Promise.all(ends), ["ended", "ended"]);

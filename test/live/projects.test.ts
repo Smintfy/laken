@@ -11,7 +11,6 @@ import { lastPrompt } from "../../src/lib/board/status.ts";
 import { LiveRuns, LiveStore, ask } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
-import { TurnWatch } from "../../src/lib/live/turn.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
@@ -215,21 +214,5 @@ test("two quick switches tell the host in order, so the agent ends where the tab
   await Promise.all(asks);
   assert.equal(host.desk.projects()?.current, project);
   tab.close();
-  await host.close();
-});
-
-test("a node's turn on a project that is gone is asked for once", async () => {
-  const { host } = await world();
-  const link = direct(host);
-  const { id: garden } = await ask(link, { kind: "create" });
-  await ask(link, { kind: "remove", project: garden });
-  let asked = 0;
-  const watch = new TurnWatch(async (path, init) => {
-    asked++;
-    return link(path, init);
-  }, garden, newNodeId());
-  await pause(400);
-  watch.close();
-  assert.equal(asked, 1);
   await host.close();
 });

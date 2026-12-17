@@ -60,6 +60,7 @@ export class LiveProjects {
   /** The host has heard which project this tab opened last. */
   private told: Promise<void> = Promise.resolve();
   private closed = false;
+  private visible = true;
 
   constructor(link: Link, options: LiveProjectsOptions) {
     this.link = link;
@@ -120,6 +121,12 @@ export class LiveProjects {
     await this.current().store.settled();
   }
 
+  /** Whether the tab shows. A hidden tab holds no stream to the host, and catches up once it shows again. */
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.shown?.board.store.setVisible(visible);
+  }
+
   close(): void {
     this.closed = true;
     void this.shown?.board.store.close();
@@ -157,7 +164,7 @@ export class LiveProjects {
       void was.board.store.flush().then(() => was.board.store.close());
     }
     // A session per store: the host counts each session's ops from one.
-    const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, (event) => this.heard(store, event));
+    const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, { heard: (event) => this.heard(store, event), visible: this.visible });
     const board: LiveBoard = { store, runs: new LiveRuns(store), studios: new TabStudios(store, this.options.client), client: this.options.client };
     const { viewports } = this.options;
     let viewport = viewports?.load(id) ?? null;

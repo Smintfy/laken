@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
-import { TurnWatch, applyTurn, shapeOf, turnPatch } from "../../src/lib/live/turn.ts";
+import { applyTurn, shapeOf, turnPatch } from "../../src/lib/live/turn.ts";
 import type { TurnPatch } from "../../src/lib/live/turn.ts";
 import { fromWire, toWire } from "../../src/lib/live/wire.ts";
 import { random } from "../board/sessions.ts";
@@ -60,7 +60,7 @@ test("a tab that shows a node's history sees the prompt while the model works, t
   const [made] = new LiveRuns(tab).prompt(null, { text: "a slime" });
   drawer.hold(made);
   await tab.settled();
-  const watch = new TurnWatch(direct(host), project, made);
+  const watch = tab.watchTurn(made);
   const texts = () => watch.getSnapshot().messages.flatMap((message) => message.parts.flatMap((part) => (part.type === "text" ? [`${message.role}: ${part.text}`] : [])));
   await when(() => texts().includes("user: a slime"), [watch.subscribe]);
   drawer.release(made);
@@ -69,12 +69,13 @@ test("a tab that shows a node's history sees the prompt while the model works, t
   assert.ok(stored.kind === "art");
   await when(() => JSON.stringify(watch.getSnapshot().messages) === JSON.stringify(stored.data.turn), [watch.subscribe]);
 
-  const later = new TurnWatch(direct(host), project, made);
+  const other = new LiveStore(direct(host), "b", project);
+  const later = other.watchTurn(made);
   await when(() => later.getSnapshot().messages.length > 0, [later.subscribe]);
   assert.deepEqual(later.getSnapshot().messages, fromWire(toWire(stored.data.turn)), "the turn as the wire carries it");
   watch.close();
   later.close();
-  await tab.close();
+  await Promise.all([tab.close(), other.close()]);
   await host.close();
 });
 
@@ -96,7 +97,7 @@ test("while the model writes, the tab sees its words before the step ends", asyn
   await ready(tab);
   const [made] = new LiveRuns(tab).prompt(null, { text: "a word" });
   await tab.settled();
-  const watch = new TurnWatch(direct(host), project, made);
+  const watch = tab.watchTurn(made);
   const said = () => watch.getSnapshot().messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
   await when(() => said() === "Dre", [watch.subscribe]);
   gate.resolve();
