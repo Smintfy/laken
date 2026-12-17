@@ -302,3 +302,17 @@ test("where a tab leaves the view of a page is where a browser that has not seen
   await fresh.close();
   await end();
 });
+
+test("with no tab open, an outside agent that removes the page it has open lands where the next tab opens", async () => {
+  const { host, project } = await world();
+  const agent = await host.desk.board();
+  const two = agent.store.addPage("Two");
+  const three = agent.store.addPage("Three");
+  agent.store.removePage(three);
+  const tab = new LiveStore(direct(host), "next", project);
+  await ready(tab);
+  assert.deepEqual([agent.store.getSnapshot().page, tab.getSnapshot().page], [two, two]);
+  await tab.close();
+  await host.close();
+});
+

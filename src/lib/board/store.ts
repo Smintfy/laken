@@ -17,7 +17,7 @@ import type { BoardAction, SlotAction } from "./reduce.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
-import { BOARD_VIEW, FIRST_SIGHT } from "./view.ts";
+import { BOARD_VIEW, FIRST_SIGHT, pageLeft } from "./view.ts";
 import type { BoardView, Intent } from "./view.ts";
 
 /** Who changes a board: a tab, an outside agent, or the server itself (a model's run, a build). */
@@ -424,8 +424,8 @@ export class BoardStore {
     const doc = actions.reduce((next, action) => reduce(next, action), before.doc);
     if (doc === before.doc) { return; }
     this.history.record(this.moment(asker), entry);
-    // The page kept for the next viewer is one the board has.
-    this.set({ doc, page: findPage(doc, before.page) ? before.page : doc.pages[0].id });
+    // The page kept for the next viewer is one the board has: the one its viewers go to when it went.
+    this.set({ doc, page: pageLeft(before.page, doc, before.doc.pages) });
     this.scheduleSave();
   }
 
@@ -437,7 +437,7 @@ export class BoardStore {
     if (moment === null) { return null; }
     const live = this.snapshot.doc;
     const doc = settleSlots(withLiveArt(moment.doc, live), live);
-    this.set({ doc, page: findPage(doc, this.snapshot.page) ? this.snapshot.page : doc.pages[0].id });
+    this.set({ doc, page: pageLeft(this.snapshot.page, doc, live.pages) });
     this.scheduleSave();
     return { kind: "restored", then: moment.view, page: pageToShow(live, doc, openPage(asker, live), moment.page) };
   }

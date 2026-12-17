@@ -61,7 +61,7 @@ const hasPage = (doc: Shown, id: PageId) => doc.pages.some((page) => page.id ===
  * still there that was right of it among `before`, the pages when it was last seen, or the nearest
  * left of it when none is; the first when `before` does not have it.
  */
-function pageLeft(page: PageId, doc: Shown, before: ReadonlyArray<{ id: PageId }>): PageId {
+export function pageLeft(page: PageId, doc: Shown, before: ReadonlyArray<{ id: PageId }>): PageId {
   if (hasPage(doc, page)) { return page; }
   const at = before.findIndex((p) => p.id === page);
   const near = at < 0 ? [] : [...before.slice(at + 1), ...before.slice(0, at).toReversed()];
