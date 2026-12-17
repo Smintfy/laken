@@ -210,6 +210,7 @@ function NodeTree({ onSelect }: { onSelect: (ids: ReadonlyArray<NodeId>) => void
     if ([...collapsed].some((id) => above.has(id))) { setCollapsed(new Set([...collapsed].filter((id) => !above.has(id)))); }
   }
   const rows = useMemo(() => treeRows(doc, page, collapsed), [doc, page, collapsed]);
+  const picked = new Set(selected);
 
   function toggle(id: NodeId) {
     const next = new Set(collapsed);
@@ -240,7 +241,7 @@ function NodeTree({ onSelect }: { onSelect: (ids: ReadonlyArray<NodeId>) => void
             node={node}
             row={row}
             open={!collapsed.has(row.id)}
-            selected={selected.includes(row.id)}
+            selected={picked.has(row.id)}
             alone={selected.length === 1 && selected[0] === row.id}
             painting={runs.get(row.id)?.state.status === "working"}
             onToggle={() => toggle(row.id)}

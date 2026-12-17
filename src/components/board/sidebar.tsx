@@ -15,7 +15,7 @@ import { useRuns } from "./use-board";
 
 type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
-export const SIDEBAR_TABS = { nodes: "Nodes", components: "Components", assets: "Assets" } as const;
+const SIDEBAR_TABS = { nodes: "Nodes", components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
 const TAB_IDS: ReadonlyArray<SidebarTab> = ["nodes", "components", "assets"];
 

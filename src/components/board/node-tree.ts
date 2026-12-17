@@ -40,9 +40,9 @@ export function treeRows<A extends ArtFields>(doc: BoardDoc<A>, page: PageId, co
 /** The nodes `id` was made from, nearest first, as far up as the page goes. */
 export function basesOf<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Array<NodeId> {
   const page = doc.nodes[id]?.page;
-  const bases: Array<NodeId> = [];
-  for (let at = baseOf(doc, id); at !== null && doc.nodes[at]?.page === page && !bases.includes(at); at = baseOf(doc, at)) { bases.push(at); }
-  return bases;
+  const bases = new Set<NodeId>();
+  for (let at = baseOf(doc, id); at !== null && doc.nodes[at]?.page === page && !bases.has(at); at = baseOf(doc, at)) { bases.add(at); }
+  return [...bases];
 }
 
 /** A component and how many pieces were made from it. */
