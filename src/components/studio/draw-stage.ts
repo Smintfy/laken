@@ -21,7 +21,7 @@ export type StageInk = {
 };
 
 export const STAGE_INK = {
-  light: { checkerA: "#f0f0f0", checkerB: "#dedede", ink: "#1c1c1c", hardShadow: "rgb(0 0 0 / 45%)" },
+  light: { checkerA: "#b9b9b9", checkerB: "#a8a8a8", ink: "#141414", hardShadow: "rgb(0 0 0 / 50%)" },
   dark: { checkerA: "#292929", checkerB: "#232323", ink: "#0c0c0c", hardShadow: "rgb(0 0 0 / 60%)" },
 } satisfies Record<"light" | "dark", StageInk>;
 

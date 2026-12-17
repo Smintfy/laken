@@ -165,82 +165,82 @@
 :root {
   color-scheme: light;
   /* The ground: the board and the stage, behind all chrome. */
-  --background: #6f6f6f;
+  --background: #4c4c4c;
   /* Text on chrome. Text set straight on the ground takes --ground-foreground. */
-  --foreground: #1c1c1c;
-  --ground-foreground: #f4f4f4;
-  --ground-muted: #c4c4c4;
+  --foreground: #141414;
+  --ground-foreground: #efefef;
+  --ground-muted: #a8a8a8;
   /* The shaded top and left edge of the ground, which sits below the chrome around it. */
-  --ground-edge: #595959;
-  --card: #d6d6d6;
-  --card-foreground: #1c1c1c;
-  --popover: #d6d6d6;
-  --popover-foreground: #1c1c1c;
+  --ground-edge: #3a3a3a;
+  --card: #9c9c9c;
+  --card-foreground: #141414;
+  --popover: #9c9c9c;
+  --popover-foreground: #141414;
   /* The one accent: what is selected, and the button that sends or exports. */
-  --primary: #3d63e0;
+  --primary: #2f55d4;
   --primary-foreground: #ffffff;
-  --primary-hi: #86a2ff;
-  --primary-lo: #2641ab;
-  --secondary: #d6d6d6;
-  --secondary-foreground: #1c1c1c;
-  --muted: #c5c5c5;
-  --muted-foreground: #5a5a5a;
-  --accent: #c7c7c7;
-  --accent-foreground: #1c1c1c;
-  --destructive: #c8372d;
-  --border: #a3a3a3;
-  --input: #1c1c1c;
-  --ring: #3d63e0;
+  --primary-hi: #7694f5;
+  --primary-lo: #1f3a9c;
+  --secondary: #9c9c9c;
+  --secondary-foreground: #141414;
+  --muted: #8b8b8b;
+  --muted-foreground: #333333;
+  --accent: #8c8c8c;
+  --accent-foreground: #141414;
+  --destructive: #b32a21;
+  --border: #727272;
+  --input: #141414;
+  --ring: #2f55d4;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0;
-  --sidebar: #d6d6d6;
-  --sidebar-foreground: #1c1c1c;
-  --sidebar-primary: #3d63e0;
+  --sidebar: #9c9c9c;
+  --sidebar-foreground: #141414;
+  --sidebar-primary: #2f55d4;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #c7c7c7;
-  --sidebar-accent-foreground: #1c1c1c;
-  --sidebar-border: #a3a3a3;
-  --sidebar-ring: #3d63e0;
+  --sidebar-accent: #8c8c8c;
+  --sidebar-accent-foreground: #141414;
+  --sidebar-border: #727272;
+  --sidebar-ring: #2f55d4;
   /* Quieter than muted-foreground: sizes, counts and other meta beside a label. */
-  --faint: #868686;
+  --faint: #525252;
   /* The outline of every frame, and the line between two docked panels. */
-  --ink: #1c1c1c;
+  --ink: #141414;
   /* The lit and the shaded edge of a raised face. */
-  --bevel-hi: #f6f6f6;
-  --bevel-lo: #a3a3a3;
-  --raised-hover: #e3e3e3;
+  --bevel-hi: #c2c2c2;
+  --bevel-lo: #727272;
+  --raised-hover: #a9a9a9;
   /* Sunk into the chrome: fields, and a pressed toggle. */
-  --well: #f4f4f4;
-  --well-edge: #cbcbcb;
+  --well: #c9c9c9;
+  --well-edge: #a5a5a5;
   /* The title bar of a node, and of a window such as the prompt. */
-  --bar: #bebebe;
-  --winbar: #3c3c3c;
-  --winbar-foreground: #f4f4f4;
+  --bar: #858585;
+  --winbar: #2a2a2a;
+  --winbar-foreground: #efefef;
   /* Around a selected node, on the ground. */
   --select-ring: #ffffff;
   /* The title bar of a component. White text reads on it in both themes, which it does not on port-component. */
   --component-bar: #7c46e8;
-  --tip: #fff3ae;
-  --tip-foreground: #1c1c1c;
+  --tip: #2a2a2a;
+  --tip-foreground: #efefef;
   /* Under floating chrome: offset, never blurred. */
-  --hard-shadow: rgb(0 0 0 / 45%);
+  --hard-shadow: rgb(0 0 0 / 50%);
   /* What flows along an edge, one colour per port type: the ports and the square by a node's title. */
-  --port-art: #3366e6;
-  --port-style: #c98500;
+  --port-art: #2450d0;
+  --port-style: #f2b530;
   /* A component: its title bar, and the port of each new piece made from it. */
-  --port-component: #8b3dff;
-  /* The same three on the ground, where a wire runs: tints that read on mid grey. */
-  --wire-art: #b9cdff;
+  --port-component: #7a2df0;
+  /* The same three on the ground, where a wire runs: tints that read on the grey ground. */
+  --wire-art: #a9c1ff;
   --wire-style: #ffd166;
-  --wire-component: #dcbcff;
-  --dot: #848484;
+  --wire-component: #d6b3ff;
+  --dot: #5e5e5e;
   /* Behind art, where it is transparent. */
-  --checker-a: #f0f0f0;
-  --checker-b: #dedede;
+  --checker-a: #b9b9b9;
+  --checker-b: #a8a8a8;
   /* A floating slab: lit like a docked one, outlined in ink outside its box, over a hard shadow. */
   --island-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 0 0 1px var(--ink), 5px 5px 0 0 var(--hard-shadow);
 }
@@ -295,8 +295,8 @@
   --winbar-foreground: #f4f4f4;
   --select-ring: #8ba6ff;
   --component-bar: #7c46e8;
-  --tip: #f6e58d;
-  --tip-foreground: #1a1a1a;
+  --tip: #e6e6e6;
+  --tip-foreground: #111111;
   --hard-shadow: rgb(0 0 0 / 60%);
   --port-art: #6f95ff;
   --port-style: #f4c04e;
@@ -327,8 +327,8 @@
 
 /* A port: a square in its type's colour, which port-handles.tsx sets, ringed by the board. */
 .react-flow__handle {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   min-width: 0;
   min-height: 0;
   border: 0;
