@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:net";
 import { createChildEngineClient } from "../src/runtime/child-client.ts";
 import { EngineCallError } from "../src/runtime/client.ts";
 
@@ -20,7 +21,7 @@ test("the child builds art and answers engine calls", async (t) => {
   await assert.rejects(client.ascii(A, "b"), (e: unknown) => e instanceof EngineCallError && e.message === "unknown asset 'b' (did you mean 'a'?)");
 });
 
-test("an art file cannot write files, start processes, open the network or read the server's secrets", async (t) => {
+test("an art file cannot write files, start processes or read the server's secrets", async (t) => {
   process.env.LAKEN_CHILD_TEST_SECRET = "s3cret";
   t.after(() => { delete process.env.LAKEN_CHILD_TEST_SECRET; });
   const client = createChildEngineClient();
@@ -29,10 +30,23 @@ test("an art file cannot write files, start processes, open the network or read 
     try { p.getBuiltinModule("node:fs").writeFileSync("/tmp/laken-child-test", "x"); out.push("wrote") } catch (e) { out.push("write " + e.code) }
     try { p.getBuiltinModule("node:fs").readFileSync("/etc/hosts"); out.push("read") } catch (e) { out.push("read " + e.code) }
     try { p.getBuiltinModule("node:child_process").execSync("true"); out.push("ran") } catch (e) { out.push("exec " + e.code) }
-    out.push("net " + (p.permission.has("net") ? "allowed" : "denied"))
     out.push("secret " + String(p.env.LAKEN_CHILD_TEST_SECRET))
   `));
-  assert.match(message, /write ERR_ACCESS_DENIED \| read ERR_ACCESS_DENIED \| exec ERR_ACCESS_DENIED \| net denied \| secret undefined$/);
+  assert.match(message, /write ERR_ACCESS_DENIED \| read ERR_ACCESS_DENIED \| exec ERR_ACCESS_DENIED \| secret undefined$/);
+});
+
+test("an art file cannot open a socket, even to a server on this machine", async (t) => {
+  const server = createServer((socket) => socket.end());
+  await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(typeof address === "object" && address !== null);
+  const client = createChildEngineClient();
+  t.after(() => client.dispose());
+  // A socket fails after the build returns, so the next call reads what became of it.
+  const global = `(function(){}).constructor("return this")()`;
+  assert.equal(await outcome(client, `const g = ${global}; g.socket = "pending"; (function(){}).constructor("return process")().getBuiltinModule("node:net").connect(${address.port}, "127.0.0.1").on("connect", () => { g.socket = "connected" }).on("error", (e) => { g.socket = e.code });\n${A}`), "built a");
+  assert.equal(await outcome(client, `throw new Error(${global}.socket)`), "art.js:1:7: ERR_ACCESS_DENIED");
 });
 
 test("an art file cannot signal or reprioritize another process, by any of Node's ways, nor undo the lock", async (t) => {

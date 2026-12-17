@@ -28,7 +28,12 @@ function closeSignals(): boolean {
 }
 
 const has = (scope: "fs.write" | "net" | "child" | "worker") => process.permission?.has(scope) ?? true;
-sendCapturedBeforeArt({ ready: true, locked: closeSignals() && !has("fs.write") && !has("net") && !has("child") && !has("worker") });
+/**
+ * A Node without the net permission answers has("net") with false, as for any scope it does not
+ * know, and still opens sockets. Such a Node also has no --allow-net flag.
+ */
+const guardsNet = process.allowedNodeEnvironmentFlags.has("--allow-net");
+sendCapturedBeforeArt({ ready: true, locked: closeSignals() && guardsNet && !has("fs.write") && !has("net") && !has("child") && !has("worker") });
 
 function surviveStrayArtErrors(): void {
   process.on("uncaughtException", () => {});

@@ -98,7 +98,7 @@ function spawnChild(heapMb: number): WorkerLike {
     if (state === "ended") { return; }
     if (state === "starting") {
       if (!isReady(data)) { crash("the engine did not start"); return; }
-      if (!data.locked) { crash("the engine could not be locked down, so art files were not run (Laken needs Node 25 or later)"); return; }
+      if (!data.locked) { crash("the engine could not be locked down, so art files were not run (Laken needs Node 26 or later)"); return; }
       state = "ready";
       for (const call of early.splice(0)) { send(call); }
       return;
