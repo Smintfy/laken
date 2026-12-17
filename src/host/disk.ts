@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { jsonRecords, nodeInJson, slotInJson } from "../lib/board/project-file.ts";
 import { parseBoard, viewportSchema } from "../lib/board/storage.ts";
-import type { BoardStorage, BoardWrites, StoredBoard } from "../lib/board/storage.ts";
+import type { BoardMeta, BoardStorage, BoardWrites, StoredBoard } from "../lib/board/storage.ts";
 import { compareSlotNames } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
@@ -222,12 +222,8 @@ export class NewerFolderError extends Error {
 
 /** The board kept in folder `dir`. The caller writes one save at a time, as BoardStore does. */
 export function fileBoardStorage(dir: string): BoardStorage {
-  async function write(writes: BoardWrites): Promise<void> {
-    const journal = await stage(dir, writes);
-    if (journal === null) { return; }
-    await commit(dir, journal);
-    await finish(dir, journal);
-  }
+  /** The meta of a folder an earlier version wrote, until a save says it is of this version. */
+  let older: BoardMeta | null = null;
   return {
     async load(): Promise<StoredBoard | null> {
       await recover(dir);
@@ -237,13 +233,16 @@ export function fileBoardStorage(dir: string): BoardStorage {
       const [nodes, turns, slots, view] = await Promise.all([readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema)]);
       const meta = project && { ...project, ...view };
       const board = parseBoard({ meta, nodes, turns, slots: slots ?? [] }, RECORDS);
-      // A save may write what only this version reads into any file, so a Laken that reads only the earlier ones must refuse the folder first.
-      if (board !== null && mark.success && mark.data.version < VERSION) {
-        const { title, edges, pages, viewports, page, exportFolder } = board;
-        await write({ meta: { title, edges, pages, viewports, page, exportFolder }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
-      }
+      older = board !== null && mark.success && mark.data.version < VERSION ? { title: board.title, edges: board.edges, pages: board.pages, viewports: board.viewports, page: board.page, exportFolder: board.exportFolder } : null;
       return board;
     },
-    write,
+    async write(writes: BoardWrites): Promise<void> {
+      // A save may write into any file what only this version reads: the first one into an older folder says so in the same journal.
+      const journal = await stage(dir, older !== null && writes.meta === undefined ? { ...writes, meta: older } : writes);
+      if (journal === null) { return; }
+      await commit(dir, journal);
+      await finish(dir, journal);
+      older = null;
+    },
   };
 }

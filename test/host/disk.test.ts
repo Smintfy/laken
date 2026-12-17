@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -160,7 +160,7 @@ test("a folder saved before pages loads with every node on the first page, at th
   assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 2);
 });
 
-test("a folder saved before pages says it is of this version once opened, before a save writes into it what that version cannot read", async () => {
+test("a folder saved before pages says it is of this version from the first save that writes into it what that version cannot read", async () => {
   const dir = await folder();
   await mkdir(join(dir, "nodes"));
   const { page: _page, data: { component: _component, ...data }, ...cat } = art("cat");
@@ -171,6 +171,19 @@ test("a folder saved before pages says it is of this version once opened, before
   await storage.write(diffBoards(state, { ...state, doc: reduce(state.doc, { type: "art/component", id: id("cat"), component: true }) }) ?? assert.fail("nothing to write"));
   const { version, pages } = JSON.parse(await readFile(join(dir, "project.json"), "utf8"));
   assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [2, [FIRST_PAGE], true]);
+});
+
+test("a folder saved before pages that cannot be written still opens", async (t) => {
+  const dir = await folder();
+  await mkdir(join(dir, "nodes"));
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 1, title: "Cats", exportFolder: "", edges: [] }));
+  await chmod(join(dir, "nodes"), 0o555);
+  await chmod(dir, 0o555);
+  t.after(async () => {
+    await chmod(dir, 0o755);
+    await chmod(join(dir, "nodes"), 0o755);
+  });
+  assert.equal((await fileBoardStorage(dir).load())?.title, "Cats");
 });
 
 test("a node file that is not JSON, or names another node, is left out; the rest loads", async () => {
