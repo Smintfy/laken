@@ -1,6 +1,6 @@
 import { fork } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { delimiter, join } from "node:path";
+import { hostEntry } from "./host-entry.ts";
 import { CLOSING_HEADER, TOKEN_HEADER, hostMessageSchema } from "./protocol.ts";
 
 type Reached = { kind: "up"; port: number; token: string } | { kind: "held"; url: string };
@@ -28,15 +28,15 @@ const link = (holder[LINK] ??= { current: null });
 
 function start(origin: string): Started {
   const token = randomBytes(32).toString("base64url");
-  const root = process.cwd();
+  const entry = hostEntry();
   // Without turbopackIgnore, Turbopack resolves the entry as a module to bundle, and next build fails.
-  const child = fork(/* turbopackIgnore: true */ join(root, "src/host/main.ts"), [], {
-    execArgv: ["--experimental-import-text", "--disable-warning=ExperimentalWarning", "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"],
+  const child = fork(/* turbopackIgnore: true */ entry.file, [], {
+    execArgv: entry.execArgv,
     env: {
       ...process.env,
       LAKEN_HOST_TOKEN: token,
       LAKEN_URL: origin,
-      ...(process.env.NODE_ENV === "development" && { LAKEN_WATCH: [join(root, "src/lib"), join(root, "src/host"), join(root, "node_modules/@laken/engine/src")].join(delimiter) }),
+      ...(entry.watch !== undefined && { LAKEN_WATCH: entry.watch }),
     },
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   });

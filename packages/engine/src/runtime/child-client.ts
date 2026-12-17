@@ -1,7 +1,6 @@
 import { fork } from "node:child_process";
-import { realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { messageOf } from "../core/errors.ts";
+import { childEntry } from "./child-entry.ts";
 import { EngineClient } from "./client.ts";
 import type { WorkerLike } from "./client.ts";
 import type { EngineReply } from "./protocol.ts";
@@ -21,29 +20,17 @@ const CHILD_LIFETIME_STDERR_BYTES = 16 * 1024;
 
 const envWithoutServerSecrets = () => ({ NODE_ENV: process.env.NODE_ENV });
 
-const SOURCE = dirname(import.meta.dirname);
-const PACKAGE = dirname(SOURCE);
-
-// The packages the engine imports. pnpm links each from the engine's node_modules into the
-// workspace's store: the child resolves it through the link and loads it from the store.
-const IMPORTED = ["acorn", "fflate"];
-
-function packageFolders(name: string): Array<string> {
-  const linked = join(PACKAGE, "node_modules", name);
-  return [...new Set([linked, realpathSync(linked)])];
-}
-
 const isReady = (data: unknown): data is { ready: true; locked: boolean } =>
   typeof data === "object" && data !== null && "ready" in data && data.ready === true && "locked" in data && typeof data.locked === "boolean";
 
 function spawnChild(heapMb: number): WorkerLike {
-  const child = fork(join(SOURCE, "runtime/child.ts"), [], {
+  const { file, reads } = childEntry();
+  const child = fork(file, [], {
     serialization: "advanced",
     env: envWithoutServerSecrets(),
     execArgv: [
       "--permission",
-      `--allow-fs-read=${SOURCE}`,
-      ...IMPORTED.flatMap((name) => packageFolders(name)).map((folder) => `--allow-fs-read=${folder}`),
+      ...reads.map((path) => `--allow-fs-read=${path}`),
       `--max-old-space-size=${heapMb}`,
       "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
       "--disable-warning=ExperimentalWarning",
