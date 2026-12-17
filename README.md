@@ -16,13 +16,13 @@ bun dev
 
 Open [http://localhost:3217](http://localhost:3217) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `apps/editor/src/app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
 ## Where your projects live
 
-Laken keeps each project in its own folder under `~/.laken`, as plain JSON files. To keep them somewhere else, set `LAKEN_DATA_DIR` to an absolute path. In a git worktree, `pnpm dev` uses `.laken-data` in the worktree instead, so a worktree never changes your real projects.
+Laken keeps each project in its own folder under `~/.laken`, as plain JSON files. To keep them somewhere else, set `LAKEN_DATA_DIR` to an absolute path. In a git worktree, `pnpm dev` uses `.laken-data` at the root of the worktree instead, so a worktree never changes your real projects.
 
 The first time a browser opens Laken, Laken moves the projects that the browser kept into this folder. Use **Export project** and **Import project** in the project menu to move a project between machines.
 
@@ -76,7 +76,7 @@ The agent can pass `model` to `prompt` to choose a drawing model from Laken's co
 
 `export` writes an art node's files into a folder that you choose. Then the game can load them directly. You set the folder. The agent can only choose a subfolder inside it.
 
-1. In `.env.local`, set `LAKEN_EXPORT_DIR` to the absolute path of your game's folder, for example `LAKEN_EXPORT_DIR=/Users/you/games/my-game`. The folder must already exist.
+1. In `apps/editor/.env.local`, set `LAKEN_EXPORT_DIR` to the absolute path of your game's folder, for example `LAKEN_EXPORT_DIR=/Users/you/games/my-game`. The folder must already exist.
 2. Restart Laken.
 3. Ask the agent to export a node. To write into a subfolder, the agent passes `dir`, for example `"dir": "assets/sprites"`. Laken makes the subfolder if it does not exist. To export only some assets or sheets, the agent passes their names in `assets`.
 
@@ -117,7 +117,7 @@ If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds 
 
 ### Connection tips
 
-- **A call fails with "Laken's host stopped. Try again."** In development, Laken restarts its host when you change code under `src/lib` or `src/host`. A prompt that was running then reads as interrupted. Retry the call.
+- **A call fails with "Laken's host stopped. Try again."** In development, Laken restarts its host when you change code under `apps/editor/src/lib` or `apps/editor/src/host`. A prompt that was running then reads as interrupted. Retry the call.
 - **A drawing takes longer than the client allows.** If your client supports a tool timeout, allow 320 seconds. Otherwise, pass a shorter `wait_seconds` to `prompt` and check progress with `look`. If a call times out, check `read_board` before retrying. The original drawing may still be running.
 
 ### Local access and networking
