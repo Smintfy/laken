@@ -4,7 +4,7 @@ import { useMachineReducer } from "glimse/reducer";
 import { Fragment, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import { ArrowUp, Bot, Brain, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Marquee, Stop, X } from "@/components/icons";
+import { ArrowUp, Bot, ChevronDown, CircleAlert, CornerDownRight, ImagePlus, Layers, Marquee, Stop, X } from "@/components/icons";
 import type { PixelIcon } from "@/components/icons";
 import { usePreviewRef } from "@/components/board/use-preview-ref";
 import { Hint } from "@/components/editor/hint";
@@ -318,7 +318,6 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                     <DropdownMenuSeparator />
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger aria-label={`Reasoning: ${EFFORT_LABELS[reasoning.effort]}`} data-testid="effort">
-                        <Brain />
                         Reasoning
                         <span className="flex-1 text-right text-muted-foreground">{EFFORT_LABELS[reasoning.effort]}</span>
                       </DropdownMenuSubTrigger>
