@@ -14,7 +14,7 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3217](http://localhost:3217) with your browser to see the result.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
@@ -32,9 +32,9 @@ Laken's server exposes your projects through the Model Context Protocol (MCP). T
 
 ### Connect and verify
 
-1. Run `pnpm dev -p 3001`. If Laken is already running, use its current port in the URL.
-2. Optional: to watch the agent work, open [Laken](http://localhost:3001) in your browser. A tab open on the project shows each change as it happens.
-3. If your client hasn't already loaded one of the [included configurations](#included-client-configurations), add a server named `laken` in its MCP settings. Choose **Streamable HTTP** and enter `http://localhost:3001/api/mcp`.
+1. Run `pnpm dev`. Laken always starts on port 3217, the port the included configurations use. If another server holds 3217, `pnpm dev` stops and says so.
+2. Optional: to watch the agent work, open [Laken](http://localhost:3217) in your browser. A tab open on the project shows each change as it happens.
+3. If your client hasn't already loaded one of the [included configurations](#included-client-configurations), add a server named `laken` in its MCP settings. Choose **Streamable HTTP** and enter `http://localhost:3217/api/mcp`.
 4. Ask the agent to call `read_board` and tell you which project is open and which nodes are selected. This checks the connection without changing the board or spending drawing credits.
 
 For clients that use an `mcpServers` JSON object and call the transport `http`, merge this entry into the client's configuration.
@@ -44,7 +44,7 @@ For clients that use an `mcpServers` JSON object and call the transport `http`, 
   "mcpServers": {
     "laken": {
       "type": "http",
-      "url": "http://localhost:3001/api/mcp"
+      "url": "http://localhost:3217/api/mcp"
     }
   }
 }
@@ -53,7 +53,7 @@ For clients that use an `mcpServers` JSON object and call the transport `http`, 
 ### Included client configurations
 
 - **Codex** loads [`.codex/config.toml`](.codex/config.toml) in a trusted project. Start a new session after enabling it. For a different port, edit the URL in that file.
-- **Claude Code** reads [`.mcp.json`](.mcp.json) in this folder. For a different port, set `LAKEN_URL`, for example `LAKEN_URL=http://localhost:3000 claude`. From another folder, use `claude mcp add --transport http laken http://localhost:3001/api/mcp`.
+- **Claude Code** reads [`.mcp.json`](.mcp.json) in this folder. For a different port, set `LAKEN_URL`, for example `LAKEN_URL=http://localhost:4000 claude`. From another folder, use `claude mcp add --transport http laken http://localhost:3217/api/mcp`.
 
 ### What the agent can do
 

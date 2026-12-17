@@ -7,11 +7,11 @@ import type { AssetInfo, BuildState } from "@/lib/engine/runtime/protocol";
 
 function ErrorCard({ title, message }: { title: string; message: string }) {
   return (
-    <Alert variant="destructive" data-testid="stage-error" className="pointer-events-auto max-w-[min(640px,100%)]">
+    <Alert variant="destructive" data-testid="stage-error" className="pointer-events-auto max-w-[min(640px,100%)] border-0 shadow-island">
       <CircleAlert />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
-        <pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">{message}</pre>
+        <pre className="max-h-40 overflow-auto font-mono whitespace-pre-wrap">{message}</pre>
       </AlertDescription>
     </Alert>
   );
@@ -32,13 +32,13 @@ export function StageStatus({ build, building }: { build: BuildState | null; bui
   return (
     <>
       {building && (
-        <div data-testid="building" className="pointer-events-none absolute top-17 right-4">
+        <div data-testid="building" className="pointer-events-none absolute top-4 right-4 text-ground-foreground">
           <Spinner />
         </div>
       )}
       {build === null && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="flex items-center gap-2 text-ground-muted">
             <Spinner />
             Starting the engine
           </span>

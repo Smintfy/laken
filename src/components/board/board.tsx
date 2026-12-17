@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
 
 import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@/components/icons";
@@ -19,6 +20,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -32,6 +34,7 @@ import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { activeNode } from "@/lib/board/view";
 import type { LiveSnapshot } from "@/lib/live/client";
 import { EXAMPLES } from "@/lib/engine/examples";
+import { cn } from "@/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
@@ -79,7 +82,7 @@ function BoardLoading({ problem }: { problem: string | null }) {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3" data-testid="board-loading">
       <Spinner />
-      {problem !== null && <p className="max-w-sm text-center text-sm text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
+      {problem !== null && <p className="max-w-sm text-center text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
     </div>
   );
 }
@@ -134,6 +137,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
     letGoOfActive();
   }
 
+  const boardLayout = useDefaultLayout({ id: "laken:board", panelIds: sidebarOpen ? ["sidebar", "board"] : ["board"] });
+
   return (
     <TooltipProvider delay={400}>
       <div className="relative flex h-dvh overflow-hidden">
@@ -147,60 +152,86 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
             alert={storageAlert}
           />
         ) : (
-          <>
-            {sidebarOpen && (
-              <Sidebar
-                title={doc.title}
-                projects={projects}
-                tab={sidebarTab}
-                onTabChange={setSidebarTab}
-                onClose={() => setSidebarOpen(false)}
-                onShow={show}
-              />
-            )}
-            <ToolColumn tool={tool} onToolChange={setTool} />
-            <main className="relative min-w-0 flex-1">
-              <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
-              {!sidebarOpen && (
-                <Island className="absolute top-4 left-4">
-                  <Hint
-                    label="Show sidebar"
-                    side="bottom"
-                    render={<Button variant="ghost" size="icon-sm" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
-                  >
-                    <PanelLeft />
-                  </Hint>
-                  <IslandSeparator />
-                  <ProjectMenu title={doc.title} projects={projects} />
-                  <PaintingCount />
-                  <IslandSeparator />
-                  <PageMenu />
-                </Island>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...boardLayout}>
+              {sidebarOpen && (
+                <>
+                  <ResizablePanel id="sidebar" defaultSize={300} minSize={240} maxSize={480} groupResizeBehavior="preserve-pixel-size">
+                    <Sidebar
+                      title={doc.title}
+                      projects={projects}
+                      tab={sidebarTab}
+                      onTabChange={setSidebarTab}
+                      onClose={() => setSidebarOpen(false)}
+                      onShow={show}
+                    />
+                  </ResizablePanel>
+                  <ResizableHandle className="bg-ink" />
+                </>
               )}
-              <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-                <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-              </div>
-              {storageAlert && (
-                // Under the islands, so a narrow window does not cover the project menu.
-                <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
-              )}
-            </main>
-          </>
+              <ResizablePanel id="board" minSize={480} className="flex">
+                {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
+                <main className="relative min-w-0 flex-1">
+                  <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
+                  {!sidebarOpen && (
+                    <Island className="absolute top-4 left-4">
+                      <Hint
+                        label="Show sidebar"
+                        side="bottom"
+                        render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                      >
+                        <PanelLeft />
+                      </Hint>
+                      <IslandSeparator />
+                      <ProjectMenu title={doc.title} projects={projects} />
+                      <PaintingCount />
+                      <IslandSeparator />
+                      <PageMenu />
+                    </Island>
+                  )}
+                  {!sidebarOpen && (
+                    // Centred by layout, which lands on whole pixels where a transform would not.
+                    <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
+                      <ToolColumn tool={tool} onToolChange={setTool} floating />
+                    </div>
+                  )}
+                  <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                    <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
+                  </div>
+                  {storageAlert && (
+                    // Under the islands, so a narrow window does not cover the project menu.
+                    <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+                  )}
+                </main>
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </div>
         )}
       </div>
     </TooltipProvider>
   );
 }
 
-/** The tools, then what can be added to the board: blank art, a style, or an example. Docked between the sidebar and the board. */
-function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
+/**
+ * The tools, then what can be added to the board: blank art, a style, or an example. Docked between
+ * the sidebar and the board; with the sidebar hidden it is `floating`, an island at the board's left edge.
+ */
+function ToolColumn({ tool, onToolChange, floating = false }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void; floating?: boolean }) {
   const { store } = getBoard();
   return (
-    <nav aria-label="Toolbar" data-testid="tool-column" className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r bg-popover py-1.5 text-popover-foreground">
+    <nav
+      aria-label="Toolbar"
+      data-testid="tool-column"
+      className={cn(
+        "flex shrink-0 flex-col items-center gap-1 bg-popover text-popover-foreground",
+        floating ? "pointer-events-auto p-1 shadow-island" : "box-content w-12 border-r border-ink slab py-1",
+      )}
+    >
       <ToggleGroup
         aria-label="Tools"
         orientation="vertical"
-        spacing={0.5}
+        size="lg"
+        spacing={1}
         value={[tool]}
         onValueChange={(value) => {
           const next = BOARD_TOOL_IDS.find((id) => id === value[0]);
@@ -215,25 +246,25 @@ function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (to
               label={label}
               shortcut={shortcut}
               side="right"
-              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="w-8 px-0 text-muted-foreground aria-pressed:text-foreground" />}
+              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="px-0 text-muted-foreground aria-pressed:text-foreground" />}
             >
               <Icon />
             </Hint>
           );
         })}
       </ToggleGroup>
-      <Separator className="my-1 data-horizontal:w-5" />
-      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
+      <Separator className="my-1 data-horizontal:w-6" />
+      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
         <SquarePlus />
       </Hint>
-      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
+      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
         <Palette />
       </Hint>
       <DropdownMenu>
         <Hint
           label="Examples"
           side="right"
-          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon" aria-label="Examples" className="text-muted-foreground" />} />}
+          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon-lg" aria-label="Examples" className="text-muted-foreground" />} />}
         >
           <Library />
         </Hint>

@@ -20,6 +20,7 @@ import { steerMcpHandler } from "../lib/steer/mcp.ts";
 import type { Desk } from "../lib/steer/steer.ts";
 import { CLOSING_HEADER } from "../lib/host/protocol.ts";
 import type { ProjectFolders } from "./projects.ts";
+import { AgentCalls } from "./agent-calls.ts";
 import { destination, exportSlots } from "./export.ts";
 import { KeptClips, Room, loaded } from "./room.ts";
 import type { Send } from "./room.ts";
@@ -170,6 +171,16 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     for (const send of streams) { send(text); }
   }
 
+  const agent = new AgentCalls(toldAgent);
+  function agentEvent(): LiveEvent {
+    const status = agent.status();
+    return { type: "agent", agent: status === null ? null : { ...status, project: opened() } };
+  }
+  function toldAgent(): void {
+    // A stream joins only once the projects are read, and the event names one of them.
+    if (streams.size > 0) { tellAll(agentEvent()); }
+  }
+
   /** The open project: the one kept when it is listed, else the first. */
   function opened(): ProjectId {
     const list = projects();
@@ -205,6 +216,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       current = id;
       await folders.setCurrent(id);
       tellAll({ type: "open", project: id });
+      toldAgent();
     },
     catalog,
   };
@@ -265,6 +277,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       await started;
       send(toWire({ type: "projects", projects: projects(), working: working() } satisfies LiveEvent));
       if (project !== null && opened === null) { send(toWire({ type: "gone" } satisfies LiveEvent)); }
+      send(toWire(agentEvent()));
       const leave = opened?.join(since, send);
       // The turn of the node whose history the tab shows, after the board it belongs to.
       const unwatch = turn === null ? undefined : opened?.watch(turn, send);
@@ -403,10 +416,20 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       if (closing) { return closed(); }
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/stream") { return await answer(request, url); }
-      const end = begin();
-      const peek = url.pathname === "/mcp" ? request.clone() : null;
+      const begun = begin();
+      if (url.pathname !== "/mcp") {
+        const response = await answer(request, url);
+        begun();
+        return response;
+      }
+      const sent: unknown = await request.clone().json().catch(() => null);
+      const called = agent.heard(sent, request.headers.get("user-agent"));
+      const end = () => {
+        begun();
+        called();
+      };
       const response = await answer(request, url);
-      if (peek === null || response.body === null || LISTEN.safeParse(await peek.json().catch(() => null)).success) {
+      if (response.body === null || LISTEN.safeParse(sent).success) {
         end();
         return response;
       }

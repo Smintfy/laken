@@ -4,7 +4,8 @@ import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
 import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Trash } from "@/components/icons";
-import { Island } from "@/components/island";
+import { Hint } from "@/components/editor/hint";
+import { Island, IslandSeparator } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,8 +34,8 @@ function copy(text: string, what: string): void {
   navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`), () => toast.error(`Could not copy the ${what.toLowerCase()}`));
 }
 
-/** The room the toolbar takes over the selection, in pixels at any zoom: its `sm` buttons, which are h-7, the island's padding, and the gap under them. */
-export const TOOLBAR_ROOM = 28 + 2 * 4 + OFFSET;
+/** The room the toolbar takes over the selection, in pixels at any zoom: its buttons, which are h-control, the island's padding, and the gap under them. */
+export const TOOLBAR_ROOM = 32 + 2 * 4 + OFFSET;
 
 /**
  * What can be done with the selected nodes, over all of them. Only one art node opens, goes into the
@@ -68,41 +69,44 @@ export function SelectionToolbar() {
     <NodeToolbar nodeId={[...selected]} isVisible position={Position.Top} offset={OFFSET}>
       <Island>
         {selected.length > 1 && (
-          <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-tidy" onClick={() => store.tidy(selected)}>
-            <Broom data-icon="inline-start" />
-            Tidy up
-          </Button>
+          <Hint label="Tidy up" side="top" render={<Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Tidy up" data-testid="node-tidy" onClick={() => store.tidy(selected)} />}>
+            <Broom />
+          </Hint>
         )}
         {art !== null && (
-          <Button variant="ghost" size="sm" data-testid="node-open" onClick={() => store.focus(art.id)}>
-            <Expand data-icon="inline-start" />
-            Open
-          </Button>
+          <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(art.id)} />}>
+            <Expand />
+          </Hint>
         )}
-        {art !== null && <AddToAssets node={art} />}
+        <Hint label="Duplicate" side="top" render={<Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Duplicate" data-testid="node-duplicate" onClick={() => store.duplicate(selected)} />}>
+          <Copy />
+        </Hint>
         {art !== null && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label={marking}
-            title={marking}
-            aria-pressed={art.data.component}
-            data-testid="node-component"
-            onClick={() => store.setComponent(art.id, !art.data.component)}
+          <Hint
+            label={marking}
+            side="top"
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground"
+                aria-label={marking}
+                aria-pressed={art.data.component}
+                data-testid="node-component"
+                onClick={() => store.setComponent(art.id, !art.data.component)}
+              />
+            }
           >
             <Component className={cn(art.data.component && "text-port-component")} />
-          </Button>
+          </Hint>
         )}
-        <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-duplicate" onClick={() => store.duplicate(selected)}>
-          <Copy data-icon="inline-start" />
-          Duplicate
-        </Button>
+        {art !== null && <AddToAssets node={art} />}
+        <IslandSeparator />
         <DropdownMenu>
           <DropdownMenuTrigger
             data-testid="node-more"
             aria-label="More"
-            render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" />}
+            render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}
           >
             <Ellipsis />
           </DropdownMenuTrigger>

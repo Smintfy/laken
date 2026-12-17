@@ -7,6 +7,7 @@ import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import { LiveRuns, LiveStore, ask } from "./client.ts";
 import type { KeptLook, Link, ListEvent } from "./client.ts";
 import { RETRY_MS, wait } from "./sse.ts";
+import type { AgentStatus } from "./wire.ts";
 import { TabStudios } from "./studios.ts";
 
 export interface LiveBoard {
@@ -26,6 +27,8 @@ export type LiveProjectsSnapshot =
     current: ProjectId;
     /** The projects where a model is at work. */
     working: ReadonlySet<ProjectId>;
+    /** The outside agent that steers Laken over MCP, null until one has called. */
+    agent: AgentStatus | null;
   };
 
 export interface LiveProjectsOptions {
@@ -45,7 +48,17 @@ function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
   if (a.status !== "open" || b.status !== "open") { return false; }
   return a.current === b.current
     && a.projects.length === b.projects.length && a.projects.every((p, i) => p.id === b.projects[i].id && p.title === b.projects[i].title)
-    && a.working.size === b.working.size && [...a.working].every((id) => b.working.has(id));
+    && a.working.size === b.working.size && [...a.working].every((id) => b.working.has(id))
+    && sameAgent(a.agent, b.agent);
+}
+
+function sameAgent(a: AgentStatus | null, b: AgentStatus | null): boolean {
+  if (a === null || b === null) { return a === b; }
+  return a.project === b.project && a.agents.length === b.agents.length && a.agents.every((one, i) => {
+    const other = b.agents[i];
+    return one.name === other.name && one.seen === other.seen
+      && one.working.length === other.working.length && one.working.every((tool, j) => tool === other.working[j]);
+  });
 }
 
 export class LiveProjects {
@@ -56,6 +69,7 @@ export class LiveProjects {
   private shown: { board: LiveBoard; id: ProjectId; stop: () => void } | null = null;
   private list: ReadonlyArray<ProjectEntry> = [];
   private working: ReadonlyArray<ProjectId> = [];
+  private agent: AgentStatus | null = null;
   /** The host has heard which project this tab opened last. */
   private told: Promise<void> = Promise.resolve();
   private closed = false;
@@ -189,6 +203,9 @@ export class LiveProjects {
       this.list = event.projects;
       this.working = event.working;
       this.publish();
+    } else if (event.type === "agent") {
+      this.agent = event.agent;
+      this.publish();
     } else if (event.project !== store.project && this.list.some((p) => p.id === event.project) && (this.options.follows?.() ?? true)) {
       this.enter(event.project);
     }
@@ -203,7 +220,7 @@ export class LiveProjects {
 
   private publish(): void {
     if (this.shown === null) { return; }
-    this.show({ status: "open", projects: this.list, current: this.shown.id, working: new Set(this.working) });
+    this.show({ status: "open", projects: this.list, current: this.shown.id, working: new Set(this.working), agent: this.agent });
   }
 
   private show(next: LiveProjectsSnapshot): void {

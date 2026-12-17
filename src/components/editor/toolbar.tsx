@@ -27,7 +27,7 @@ export function Toolbar({ tool, onToolChange, canUndo, canRedo, onUndo, onRedo }
   const shortcuts = historyShortcuts();
 
   return (
-    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border bg-background p-1">
+    <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 bg-card p-1 text-card-foreground shadow-island">
       <ToggleGroup
         aria-label="Tools"
         spacing={1}

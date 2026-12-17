@@ -1,8 +1,8 @@
 // `pnpm dev`: next dev on 127.0.0.1, the one address the steering endpoints are safe on (see README).
 // Next looks for a free port on that address alone, so it starts beside a server another project runs
 // on every address at the same port, and localhost, which browsers try over ::1 first, then opens
-// that project. This looks on both loopback addresses first. It moves off a taken port as Next does,
-// or stops when the port was named with -p or PORT.
+// that project. This looks on both loopback addresses first, and stops when the port is taken. The
+// port is fixed at 3217, the one the agent configurations name, unless -p or PORT names another.
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
@@ -10,9 +10,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const HOST = "127.0.0.1";
-const DEFAULT_PORT = 3000;
-/** How many ports past the default to try, as Next does. */
-const RETRIES = 10;
+/** The port .mcp.json, .codex/config.toml and the README name. */
+const PORT = 3217;
 
 /** Whether a server on this machine takes connections at `address`:`port`. */
 function answers(address: string, port: number): Promise<boolean> {
@@ -34,7 +33,7 @@ async function holder(port: number): Promise<string | null> {
   return v4 ? `127.0.0.1:${port}` : v6 ? `[::1]:${port}` : null;
 }
 
-/** The port asked for with --port or PORT, which Next never moves off; null for the default. */
+/** The port asked for with --port or PORT; null for the fixed one. */
 function askedPort(args: Array<string>): string | null {
   const { values } = parseArgs({ args, options: { port: { type: "string", short: "p", multiple: true } }, strict: false, allowPositionals: true });
   const flag = Array.isArray(values.port) ? values.port.at(-1) : undefined;
@@ -44,22 +43,14 @@ function askedPort(args: Array<string>): string | null {
 /** The arguments for next dev, or a reason to stop. */
 async function devArgs(args: Array<string>): Promise<Array<string> | string> {
   const asked = askedPort(args);
-  if (asked !== null) {
-    const port = Number(asked);
-    // Next refuses a port that is not a number itself.
-    const taken = Number.isInteger(port) ? await holder(port) : null;
-    return taken === null ? args : `Port ${port} is in use: another server answers at ${taken}, and localhost:${port} would open it. Stop it, or pick a free port with -p.`;
+  const port = asked === null ? PORT : Number(asked);
+  // Next refuses a port that is not a number itself.
+  const taken = Number.isInteger(port) ? await holder(port) : null;
+  if (taken !== null) {
+    const agents = asked === null ? " Agents reach Laken on this port, so free it, or pick another with -p and point them there." : " Stop it, or pick a free port with -p.";
+    return `Port ${port} is in use: another server answers at ${taken}, and localhost:${port} would open it.${agents}`;
   }
-  let first: string | null = null;
-  for (let port = DEFAULT_PORT; port <= DEFAULT_PORT + RETRIES; port += 1) {
-    const taken = await holder(port);
-    if (taken === null) {
-      if (first !== null) { process.stderr.write(` ⚠ Port ${DEFAULT_PORT} is in use: another server answers at ${first}. Using ${port} instead.\n`); }
-      return ["-p", String(port), ...args];
-    }
-    first ??= taken;
-  }
-  return `Ports ${DEFAULT_PORT} to ${DEFAULT_PORT + RETRIES} are all in use. Pick a free port with -p.`;
+  return asked === null ? ["-p", String(PORT), ...args] : args;
 }
 
 const chosen = await devArgs(process.argv.slice(2));

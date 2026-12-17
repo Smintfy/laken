@@ -35,14 +35,14 @@ export const tintOf = (port: Pick<InputSpec, "type" | "template">): Tint => (por
 export type WireData = { tint: Tint; label: string | null; dashed: boolean };
 export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
-/** The row over each card with the node's title. The card and its ports are under it. */
-export const LABEL_ROW = 25;
+/** The title bar along the top of each card, its ink line under it included. */
+export const LABEL_ROW = 24;
 
-/** The footer along the bottom of each card. */
-export const CARD_FOOTER = 30;
+/** The footer along the bottom of each card, its ink line over it included. */
+export const CARD_FOOTER = 32;
 
-/** The box inside a card over its footer, less the card's border and the footer's. */
-export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - LABEL_ROW - 2 - CARD_FOOTER - 1 };
+/** The box between a card's title bar and its footer, less the 1px bevel around the card. */
+export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - 2 - LABEL_ROW - CARD_FOOTER };
 
 /** The size globals.css draws a port at. An edge ends on its outer edge. */
 const HANDLE = 8;

@@ -34,7 +34,7 @@ export function ExportMenu({ target, canExportAll, busy, onExport }: ExportMenuP
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="export-menu"
-        render={<Button size="sm" />}
+        render={<Button />}
       >
         <Download data-icon="inline-start" />
         Export

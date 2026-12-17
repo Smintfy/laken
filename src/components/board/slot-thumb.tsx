@@ -52,7 +52,7 @@ export function SlotThumb({ art, asset }: { art: SlotArt | null; asset: string |
   const size = art1x && thumbSize(art1x.w, art1x.h);
 
   return (
-    <span className={cn("grid size-8 shrink-0 place-items-center overflow-hidden border", art === null ? "border-dashed" : "bg-checker")}>
+    <span className={cn("grid size-8 shrink-0 place-items-center overflow-hidden border", art === null ? "border-dashed border-faint" : "border-ink bg-checker")}>
       {png && size && (
         // The source is an object URL set by the ref; next/image has nothing to optimize.
         // oxlint-disable-next-line nextjs/no-img-element

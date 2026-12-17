@@ -158,7 +158,7 @@ function ChipLine({ chip }: { chip: Chip }) {
               width={preview.w * preview.frames}
               height={preview.h}
               unoptimized
-              className="h-14 w-auto max-w-full rounded-md border object-contain [image-rendering:pixelated]"
+              className="h-14 w-auto max-w-full bg-checker object-contain outline outline-ink [image-rendering:pixelated]"
             />
           ))}
         </div>

@@ -12,24 +12,24 @@ export type StageScene = {
 
 export const GRID_MIN_ZOOM = 6;
 
-/** A theme's --checker-a, --checker-b and --border, as the 2D canvas cannot read CSS variables, and the shadow under the art. */
+/** A theme's --checker-a, --checker-b, --ink and --hard-shadow, as the 2D canvas cannot read CSS variables. */
 export type StageInk = {
   checkerA: string;
   checkerB: string;
-  border: string;
-  shadow: string;
+  ink: string;
+  hardShadow: string;
 };
 
 export const STAGE_INK = {
-  light: { checkerA: "#f3f3f3", checkerB: "#e8e8e8", border: "rgb(0 0 0 / 9%)", shadow: "rgb(0 0 0 / 14%)" },
-  dark: { checkerA: "#1a1a1a", checkerB: "#151515", border: "rgb(255 255 255 / 8%)", shadow: "rgb(0 0 0 / 50%)" },
+  light: { checkerA: "#b9b9b9", checkerB: "#a8a8a8", ink: "#141414", hardShadow: "rgb(0 0 0 / 50%)" },
+  dark: { checkerA: "#292929", checkerB: "#232323", ink: "#0c0c0c", hardShadow: "rgb(0 0 0 / 60%)" },
 } satisfies Record<"light" | "dark", StageInk>;
 
 /** Mid grey shows over dark pixels and light ones alike. */
 const GRID_MINOR = "rgb(128 128 128 / 0.28)";
 const GRID_MAJOR = "rgb(128 128 128 / 0.6)";
-/** The art lifted off the stage. */
-const SHADOW = { blur: 60, y: 24 };
+/** How far the hard shadow under the art falls, right and down, in CSS pixels. */
+const SHADOW_OFFSET = 4;
 
 let checkerTile: { ink: StageInk; tile: OffscreenCanvas } | undefined;
 let gridLayer: OffscreenCanvas | undefined;
@@ -109,13 +109,10 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, ink 
   const w = pic.w * z;
   const h = pic.h * z;
 
-  ctx.save();
-  ctx.shadowColor = ink.shadow;
-  ctx.shadowBlur = SHADOW.blur * dpr;
-  ctx.shadowOffsetY = SHADOW.y * dpr;
-  ctx.fillStyle = ink.checkerA;
-  ctx.fillRect(ox, oy, w, h);
-  ctx.restore();
+  // The shadow falls from the outline, which lies one pixel outside the art.
+  const shadow = SHADOW_OFFSET * dpr;
+  ctx.fillStyle = ink.hardShadow;
+  ctx.fillRect(ox - dpr + shadow, oy - dpr + shadow, w + 2 * dpr, h + 2 * dpr);
 
   ctx.imageSmoothingEnabled = false;
   const pattern = ctx.createPattern(checker(ink), "repeat");
@@ -132,6 +129,6 @@ export function drawStage(canvas: HTMLCanvasElement, { pic, geo, dpr, grid, ink 
   }
 
   ctx.lineWidth = dpr;
-  ctx.strokeStyle = ink.border;
+  ctx.strokeStyle = ink.ink;
   ctx.strokeRect(ox - dpr / 2, oy - dpr / 2, w + dpr, h + dpr);
 }

@@ -2,7 +2,7 @@
 
 import { ArrowUpRight, Paintbrush } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getBoard } from "./use-board";
 
 const SUGGESTIONS = [
@@ -16,11 +16,10 @@ export function BoardEmpty() {
     <div className="pointer-events-none absolute inset-0 flex" data-testid="board-empty">
       <Empty>
         <EmptyHeader>
-          <EmptyMedia variant="icon">
+          <EmptyMedia variant="icon" className="bevel bg-secondary text-secondary-foreground">
             <Paintbrush />
           </EmptyMedia>
-          <EmptyTitle>What should we draw?</EmptyTitle>
-          <EmptyDescription>Describe a sprite, a scene or an animation below, or open an example from the bar on the left.</EmptyDescription>
+          <EmptyTitle className="text-ground-foreground">What should we draw?</EmptyTitle>
         </EmptyHeader>
         <EmptyContent className="pointer-events-auto items-stretch">
           {SUGGESTIONS.map((prompt) => (

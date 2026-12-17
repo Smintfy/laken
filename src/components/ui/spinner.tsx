@@ -1,4 +1,4 @@
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 import { Loader } from "@/components/icons"
 
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {

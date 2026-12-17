@@ -36,8 +36,8 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
   const logs = build?.logs ?? [];
 
   return (
-    <div className="flex max-h-[40%] min-h-11 shrink-0 flex-col border-t" data-testid="build-output">
-      <div className="flex h-10 shrink-0 items-center gap-2 px-4 text-sm text-muted-foreground">
+    <div className="flex max-h-[40%] min-h-12 shrink-0 flex-col border-t border-ink bg-card slab" data-testid="build-output">
+      <div className="flex h-10 shrink-0 items-center gap-2 px-4 text-muted-foreground">
         {building || build === null ? (
           <Spinner />
         ) : errors.length > 0 ? (
@@ -48,7 +48,7 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
         <span className="tabular-nums">{summary(build, building, errors.length)}</span>
       </div>
       {(errors.length > 0 || logs.length > 0) && (
-        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto px-2 pb-3 font-mono text-xs leading-5">
+        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto px-2 pb-2 font-mono leading-5">
           {errors.map((error, index) => {
             const at = position(error);
             return (
@@ -58,7 +58,7 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
                 data-testid="build-error"
                 disabled={at === null}
                 onClick={() => at && onJump(at.line, at.column)}
-                className="rounded-md px-2 py-1 text-left whitespace-pre-wrap text-destructive hover:bg-muted disabled:hover:bg-transparent"
+                className="px-2 py-1 text-left whitespace-pre-wrap text-destructive hover:bg-accent disabled:hover:bg-transparent"
               >
                 {error.message}
               </button>
@@ -66,7 +66,7 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
           })}
           {logs.length > 0 && (
             <div className="flex flex-col px-2 pt-1">
-              <span className="flex items-center gap-1.5 pb-1 font-sans font-medium text-muted-foreground">
+              <span className="flex items-center gap-2 pb-1 font-sans text-muted-foreground">
                 <Terminal />
                 Console
               </span>

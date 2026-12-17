@@ -14,12 +14,15 @@ import { cn } from "@/lib/utils";
 import { removePage } from "./page-menu";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
-/** The pages of the project: a click opens one, a double click renames it, a right click opens its menu. A page spins while Claude paints on it. Its own height is capped, so the tabs under it keep their room. */
-export function PageList() {
+/**
+ * The pages of the project: a click opens one, a double click renames it, a right click opens its menu.
+ * A page spins while Claude paints on it. It fills the panel the sidebar gives it, and scrolls inside
+ * it. `shown` is false when that panel is shut to this heading.
+ */
+export function PageList({ shown, onShownChange }: { shown: boolean; onShownChange: (shown: boolean) => void }) {
   const { store } = getBoard();
   const { doc, page: open } = useBoardSnapshot();
   const runs = useRuns();
-  const [shown, setShown] = useState(true);
   const [renaming, setRenaming] = useState<PageId | null>(null);
   const working = new Set<PageId>();
   for (const [id, run] of runs) {
@@ -28,27 +31,27 @@ export function PageList() {
   }
 
   return (
-    <section className="shrink-0 border-b" aria-label="Pages">
-      <div className="flex h-8 items-center pr-2 pl-1.5">
+    <section className="flex h-full flex-col py-2" aria-label="Pages">
+      <div className="flex h-control shrink-0 items-center px-2">
         <button
           type="button"
           aria-expanded={shown}
           data-testid="pages-toggle"
-          className="flex h-7 flex-1 items-center gap-1 px-1 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          onClick={() => setShown(!shown)}
+          className="flex h-control flex-1 items-center gap-2 px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          onClick={() => onShownChange(!shown)}
         >
           <ChevronDown className={cn("text-muted-foreground transition-transform motion-reduce:transition-none", !shown && "-rotate-90")} />
           Pages
         </button>
         <Hint
           label="New page"
-          render={<Button variant="ghost" size="icon-xs" aria-label="New page" data-testid="page-add" className="text-muted-foreground" onClick={() => setRenaming(store.addPage())} />}
+          render={<Button variant="ghost" size="icon" aria-label="New page" data-testid="page-add" className="text-muted-foreground" onClick={() => setRenaming(store.addPage())} />}
         >
           <Plus />
         </Hint>
       </div>
       {shown && (
-        <div className="max-h-44 overflow-y-auto overscroll-contain pb-1.5">
+        <div className="mt-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2">
           {doc.pages.map((p) => (
             <PageRow
               key={p.id}
@@ -76,7 +79,7 @@ type PageRowProps = {
   onRenamingChange: (renaming: boolean) => void;
 };
 
-const ROW = "flex h-7 w-full items-center gap-2 pr-2.5 pl-3.5 text-[13px]";
+const ROW = "flex h-control w-full items-center gap-2 px-2";
 
 function PageRow({ page, active, working, only, renaming, onRenamingChange }: PageRowProps) {
   const { store } = getBoard();
@@ -102,7 +105,7 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
               aria-current={active ? "page" : undefined}
               data-testid="page-row"
               data-active={active || undefined}
-              className={cn(ROW, "text-muted-foreground outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=page]:text-foreground")}
+              className={cn(ROW, "text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground")}
               onClick={() => store.switchPage(page.id)}
               onDoubleClick={() => onRenamingChange(true)}
             />
@@ -160,7 +163,7 @@ function PageTitleInput({ ref, page, onDone }: PageTitleInputProps) {
       data-testid="page-title-input"
       spellCheck={false}
       autoComplete="off"
-      className="-ml-1.5 h-6 min-w-0 flex-1 px-1.5 text-[13px] md:text-[13px]"
+      className="-ml-2 h-control-sm min-w-0 flex-1 px-2"
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => finish(true)}

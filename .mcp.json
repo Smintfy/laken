@@ -2,7 +2,7 @@
   "mcpServers": {
     "laken": {
       "type": "http",
-      "url": "${LAKEN_URL:-http://localhost:3001}/api/mcp"
+      "url": "${LAKEN_URL:-http://localhost:3217}/api/mcp"
     }
   }
 }

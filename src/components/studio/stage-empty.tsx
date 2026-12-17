@@ -1,18 +1,17 @@
 "use client";
 
 import { Shapes } from "@/components/icons";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 export function StageEmpty() {
   return (
     <div className="absolute inset-0 flex" data-testid="stage-empty">
-      <Empty>
+      <Empty className="text-ground-foreground">
         <EmptyHeader>
-          <EmptyMedia variant="icon">
+          <EmptyMedia variant="icon" className="bevel bg-card text-card-foreground">
             <Shapes />
           </EmptyMedia>
           <EmptyTitle>Nothing on the canvas yet</EmptyTitle>
-          <EmptyDescription>Describe a sprite or a scene to Claude, or write code in the Code view.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>

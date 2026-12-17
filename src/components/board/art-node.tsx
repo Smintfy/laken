@@ -64,7 +64,7 @@ function Elapsed({ since }: { since: number }) {
   const now = useSyncExternalStore(subscribeClock, clockSecond, clockSecond);
   const seconds = Math.max(0, now - Math.floor(since / 1000));
   return (
-    <span className="text-[10.5px] text-faint tabular-nums" data-testid="node-elapsed">
+    <span className="text-faint tabular-nums" data-testid="node-elapsed">
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </span>
   );
@@ -88,7 +88,7 @@ function Status({ art, status }: { art: ArtCard; status: ArtStatus }) {
   switch (status.kind) {
     case "working":
       return (
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-2">
           <PaintingDots />
           Painting
         </span>
@@ -149,23 +149,22 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
       <NodeFrame
         kind="art"
         title={<span className="min-w-0 truncate" title={art.title}>{art.title}</span>}
-        meta={size}
         selected={selected}
         attached={data.attached}
         slots={data.slots}
-        painting={painting}
         component={art.component}
         data-testid="art-node"
         data-title={art.title}
         data-selected={selected || undefined}
         data-attached={data.attached || undefined}
         data-component={art.component || undefined}
+        tag={painting ? <span className="flex h-control-sm items-center bg-tip px-2 whitespace-nowrap text-tip-foreground shadow-tip" data-testid="node-painting-tag">painting…</span> : undefined}
         footer={
           <>
             <span className="flex min-w-0 items-center" data-testid="node-status">
               <Status art={art} status={status} />
             </span>
-            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-[10.5px] text-faint tabular-nums">{size}</span>}
+            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-faint tabular-nums">{size}</span>}
           </>
         }
       >

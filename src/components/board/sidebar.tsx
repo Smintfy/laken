@@ -1,11 +1,16 @@
 "use client";
 
+import { useState } from "react";
+import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
+
 import { Hint } from "@/components/editor/hint";
 import { PanelLeft } from "@/components/icons";
 import { Button } from "@/components/ui/button";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
+import { cn } from "@/lib/utils";
 import { AssetsPanel } from "./assets-panel";
 import { ComponentsTab } from "./components-tab";
 import { PageList } from "./page-list";
@@ -19,6 +24,17 @@ const SIDEBAR_TABS = { components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
 const TAB_IDS: ReadonlyArray<SidebarTab> = ["components", "assets"];
 
+/** The Pages panel shut to its heading, and at its smallest open: the heading over one row. */
+const PAGES_SHUT = 48;
+const PAGES_MIN = 84;
+
+/** A folder tab over the strip's ink line. The tabs share the strip's width equally. The open one covers the line, so it runs into the page below. */
+const FOLDER_TAB = cn(
+  "h-control flex-1 border border-b-0 border-ink bg-muted px-3 text-muted-foreground shadow-[inset_1px_1px_0_var(--card)] frame-none",
+  "hover:frame-none hover:bg-accent hover:text-foreground",
+  "aria-pressed:-mb-px aria-pressed:box-content aria-pressed:frame-none aria-pressed:bg-popover aria-pressed:text-foreground aria-pressed:shadow-[inset_1px_1px_0_var(--bevel-hi)]",
+);
+
 type SidebarProps = {
   title: string;
   projects: OpenProjects;
@@ -31,46 +47,58 @@ type SidebarProps = {
 
 /** The project's title and menu, its pages, and its Components and Assets, docked on the left of the board. */
 export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: SidebarProps) {
+  const layout = useDefaultLayout({ id: "laken:sidebar" });
+  const pages = usePanelRef();
+  // The Pages panel shuts to its heading, by its chevron or by dragging the handle up past one row.
+  const [pagesShown, setPagesShown] = useState(true);
   return (
-    <aside className="flex w-75 shrink-0 flex-col border-r bg-popover text-popover-foreground" data-testid="sidebar">
-      <div className="flex h-12 shrink-0 items-center gap-0.5 border-b px-2">
+    <aside className="flex size-full flex-col bg-popover slab text-popover-foreground" data-testid="sidebar">
+      <div className="box-content flex h-12 shrink-0 items-center gap-1 border-b px-2">
         <ProjectMenu title={title} projects={projects} />
         <PaintingCount />
         <Hint
           label="Hide sidebar"
           side="bottom"
-          render={<Button variant="ghost" size="icon-sm" aria-label="Hide sidebar" data-testid="sidebar-hide" className="ml-auto text-muted-foreground" onClick={onClose} />}
+          render={<Button variant="ghost" size="icon" aria-label="Hide sidebar" data-testid="sidebar-hide" className="ml-auto text-muted-foreground" onClick={onClose} />}
         >
           <PanelLeft />
         </Hint>
       </div>
-      <PageList />
-      <div className="shrink-0 p-2">
-        <ToggleGroup
-          aria-label="Sidebar"
-          size="sm"
-          spacing={0}
-          value={[tab]}
-          className="w-full gap-0.5 bg-muted p-0.5"
-          onValueChange={(value) => {
-            const next = TAB_IDS.find((id) => id === value[0]);
-            if (next !== undefined) { onTabChange(next); }
-          }}
+      <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1" {...layout}>
+        <ResizablePanel
+          id="pages"
+          panelRef={pages}
+          defaultSize={120}
+          minSize={PAGES_MIN}
+          collapsible
+          collapsedSize={PAGES_SHUT}
+          groupResizeBehavior="preserve-pixel-size"
+          onResize={() => setPagesShown(!(pages.current?.isCollapsed() ?? false))}
         >
-          {TAB_IDS.map((id) => (
-            <ToggleGroupItem
-              key={id}
-              value={id}
-              data-testid={`sidebar-tab-${id}`}
-              className="h-7 flex-1 border border-transparent text-[12.5px] text-muted-foreground hover:bg-transparent aria-pressed:border-border aria-pressed:bg-popover aria-pressed:text-foreground"
-            >
-              {SIDEBAR_TABS[id]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-      {tab === "components" && <ComponentsTab onShow={onShow} />}
-      {tab === "assets" && <AssetsPanel />}
+          <PageList shown={pagesShown} onShownChange={(shown) => (shown ? pages.current?.expand() : pages.current?.collapse())} />
+        </ResizablePanel>
+        <ResizableHandle className="shadow-[0_1px_0_var(--bevel-hi)]" />
+        <ResizablePanel id="tabs" minSize={120} className="flex flex-col">
+          <ToggleGroup
+            aria-label="Sidebar"
+            spacing={1}
+            value={[tab]}
+            className="h-control-lg w-full shrink-0 items-end border-b border-ink px-2"
+            onValueChange={(value) => {
+              const next = TAB_IDS.find((id) => id === value[0]);
+              if (next !== undefined) { onTabChange(next); }
+            }}
+          >
+            {TAB_IDS.map((id) => (
+              <ToggleGroupItem key={id} value={id} data-testid={`sidebar-tab-${id}`} className={FOLDER_TAB}>
+                {SIDEBAR_TABS[id]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          {tab === "components" && <ComponentsTab onShow={onShow} />}
+          {tab === "assets" && <AssetsPanel />}
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </aside>
   );
 }
@@ -80,7 +108,7 @@ export function PaintingCount() {
   const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
   if (count === 0) { return null; }
   return (
-    <span className="flex h-5 shrink-0 items-center gap-1.5 px-1.5 text-[11px] whitespace-nowrap text-muted-foreground tabular-nums" data-testid="painting-count">
+    <span className="flex h-control-sm shrink-0 items-center gap-2 px-2 whitespace-nowrap text-muted-foreground tabular-nums" data-testid="painting-count">
       <PaintingDots />
       {count} painting
     </span>
