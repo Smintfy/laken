@@ -6,9 +6,10 @@
     "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/dev.ts",
     "build": "next build",
     "start": "next start",
-    "lint": "next typegen && oxlint --disable-nested-config",
+    "typegen": "next typegen",
+    "lint": "oxlint --disable-nested-config",
     "test": "node --experimental-import-text --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "bench": "node --expose-gc --disable-warning=MODULE_TYPELESS_PACKAGE_JSON bench/engine.bench.ts"
   },
   "dependencies": {

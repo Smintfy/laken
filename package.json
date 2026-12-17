@@ -3,12 +3,15 @@
   "private": true,
   "scripts": {
     "dev": "pnpm --filter @laken/editor dev",
-    "build": "pnpm --filter @laken/editor build",
+    "build": "turbo run build",
     "start": "pnpm --filter @laken/editor start",
-    "lint": "pnpm --filter @laken/editor lint",
-    "test": "pnpm --filter @laken/editor test",
-    "typecheck": "pnpm --filter @laken/editor typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
     "bench": "pnpm --filter @laken/editor bench"
   },
-  "packageManager": "pnpm@12.11.2"
+  "packageManager": "pnpm@12.11.2",
+  "devDependencies": {
+    "turbo": "2.11.16"
+  }
 }
