@@ -222,6 +222,12 @@ export class NewerFolderError extends Error {
 
 /** The board kept in folder `dir`. The caller writes one save at a time, as BoardStore does. */
 export function fileBoardStorage(dir: string): BoardStorage {
+  async function write(writes: BoardWrites): Promise<void> {
+    const journal = await stage(dir, writes);
+    if (journal === null) { return; }
+    await commit(dir, journal);
+    await finish(dir, journal);
+  }
   return {
     async load(): Promise<StoredBoard | null> {
       await recover(dir);
@@ -230,13 +236,14 @@ export function fileBoardStorage(dir: string): BoardStorage {
       if (mark.success && mark.data.version > VERSION) { throw new NewerFolderError(dir); }
       const [nodes, turns, slots, view] = await Promise.all([readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema)]);
       const meta = project && { ...project, ...view };
-      return parseBoard({ meta, nodes, turns, slots: slots ?? [] }, RECORDS);
+      const board = parseBoard({ meta, nodes, turns, slots: slots ?? [] }, RECORDS);
+      // A save may write what only this version reads into any file, so a Laken that reads only the earlier ones must refuse the folder first.
+      if (board !== null && mark.success && mark.data.version < VERSION) {
+        const { title, edges, pages, viewports, page, exportFolder } = board;
+        await write({ meta: { title, edges, pages, viewports, page, exportFolder }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
+      }
+      return board;
     },
-    async write(writes: BoardWrites): Promise<void> {
-      const journal = await stage(dir, writes);
-      if (journal === null) { return; }
-      await commit(dir, journal);
-      await finish(dir, journal);
-    },
+    write,
   };
 }

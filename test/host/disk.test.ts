@@ -160,6 +160,19 @@ test("a folder saved before pages loads with every node on the first page, at th
   assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 2);
 });
 
+test("a folder saved before pages says it is of this version once opened, before a save writes into it what that version cannot read", async () => {
+  const dir = await folder();
+  await mkdir(join(dir, "nodes"));
+  const { page: _page, data: { component: _component, ...data }, ...cat } = art("cat");
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 1, title: "Cats", exportFolder: "", edges: [] }));
+  await writeFile(join(dir, "nodes", "cat.json"), JSON.stringify({ ...cat, data }));
+  const storage = fileBoardStorage(dir);
+  const state = boardState(await storage.load() ?? assert.fail("no board"));
+  await storage.write(diffBoards(state, { ...state, doc: reduce(state.doc, { type: "art/component", id: id("cat"), component: true }) }) ?? assert.fail("nothing to write"));
+  const { version, pages } = JSON.parse(await readFile(join(dir, "project.json"), "utf8"));
+  assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [2, [FIRST_PAGE], true]);
+});
+
 test("a node file that is not JSON, or names another node, is left out; the rest loads", async () => {
   const dir = await folder();
   const storage = fileBoardStorage(dir);
