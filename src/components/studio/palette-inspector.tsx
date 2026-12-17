@@ -2,8 +2,8 @@
 
 import { useMemo } from "react";
 
-import { hexOf, paletteKeys } from "@/lib/studio/replay";
-import type { Pic } from "@/lib/studio/replay";
+import { hexOf, paletteKeys } from "@/lib/studio/pixels";
+import type { Pic } from "@/lib/studio/pixels";
 import { cn } from "@/lib/utils";
 import type { Vec } from "./viewport";
 
@@ -12,13 +12,6 @@ type PaletteInspectorProps = {
   pic: Pic | null;
   hover: Vec | null;
 };
-
-/** Dark text on light swatches, light text on dark ones. */
-function inkFor(hex: string): string {
-  const n = Number.parseInt(hex.slice(1, 7), 16);
-  const luma = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return luma > 150 ? "rgb(0 0 0 / 0.7)" : "rgb(255 255 255 / 0.9)";
-}
 
 export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps) {
   const keys = useMemo(() => paletteKeys(palette), [palette]);
@@ -35,26 +28,24 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
           {entries.map(([k, hex]) => (
             <span
               key={k}
-              title={`${k}  ${hex}`}
+              title={hex}
               className={cn(
-                "flex aspect-square items-center justify-center font-mono text-[10px] shadow-[inset_0_0_0_1px_var(--border)]",
+                "aspect-square shadow-[inset_0_0_0_1px_var(--border)]",
                 key === k && "ring-2 ring-ring",
               )}
-              style={{ backgroundColor: hex, color: inkFor(hex) }}
-            >
-              {k}
-            </span>
+              style={{ backgroundColor: hex }}
+            />
           ))}
         </div>
       )}
       <div className="flex h-9 items-center gap-2 border px-2.5 text-xs" data-testid="inspector">
         {inside && color !== null ? (
           <>
-            <span className="w-14 font-mono tabular-nums">
+            <span className="w-14 tabular-nums">
               {hover.x}, {hover.y}
             </span>
             <span className={cn("size-5 shrink-0 border", color === 0 && "bg-checker")} style={color === 0 ? undefined : { background: hexOf(color) }} />
-            <span className="flex-1 truncate font-mono">{color === 0 ? "transparent" : hexOf(color)}</span>
+            <span className="flex-1 truncate">{color === 0 ? "transparent" : hexOf(color)}</span>
             <span className="font-mono text-muted-foreground">
               key {key}
             </span>

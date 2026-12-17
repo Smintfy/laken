@@ -88,8 +88,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
   }, []);
 
   const playback = usePlayback(studio, state);
-  const { payload, frames, seek, stepFrame, togglePlay, inspect } = playback;
-  const inspected = mode === "canvas" ? playback.step : null;
+  const { payload, frames, seek, stepFrame, togglePlay } = playback;
   const stageView = useStageView(selected, playback.pic, covered);
   const { zoom, fit, geo } = stageView;
 
@@ -116,7 +115,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
     "=": () => zoom(1),
     "-": () => zoom(-1),
     _: () => zoom(-1),
-    Escape: () => (inspected !== null ? inspect(null) : store.unfocus()),
+    Escape: () => store.unfocus(),
   });
 
   const exportTarget =
@@ -154,7 +153,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
             {node?.data.title}
           </h2>
           {build?.status === "loaded" && (
-            <span className="shrink-0 pr-2 pl-1 font-mono text-[11px] text-faint tabular-nums">
+            <span className="shrink-0 pr-2 pl-1 text-[11px] text-faint tabular-nums">
               {assets.length} asset{assets.length === 1 ? "" : "s"}
             </span>
           )}
@@ -174,9 +173,6 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
         <div className="pointer-events-none absolute inset-x-4 top-17 z-10 flex flex-col items-center gap-2">
           {alert}
           {mode === "canvas" && <StageError build={build} info={info} />}
-          {inspected !== null && payload !== null && (
-            <StepInspect step={inspected} of={payload.steps.length} label={payload.steps[inspected].label} onClose={() => inspect(null)} />
-          )}
           {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} />}
         </div>
         <div ref={controls} className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4">
@@ -214,8 +210,6 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
           onFilterChange={setFilter}
           onNavigate={navigate}
           payload={payload}
-          step={playback.step}
-          onInspect={inspect}
           pic={playback.pic}
           hover={hover}
         />
@@ -236,7 +230,7 @@ type CanvasModeProps = {
 
 /** The selected asset on the stage, with its build status. */
 function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info }: CanvasModeProps) {
-  const { payload, pic, change } = playback;
+  const { payload, pic } = playback;
   const { geo } = stageView;
   const empty = snapshot.build?.status === "loaded" && snapshot.build.assets.length === 0;
 
@@ -244,7 +238,6 @@ function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info 
     <>
       <CanvasStage
         pic={pic}
-        change={change}
         grid={grid}
         geo={geo}
         stage={stageView.stage}
@@ -258,24 +251,6 @@ function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info 
       <StageStatus build={snapshot.build} building={snapshot.building} />
       {empty && <StageEmpty />}
     </>
-  );
-}
-
-/** The painting step on the stage, picked from the Steps list, and the way back to the finished art. */
-function StepInspect({ step, of, label, onClose }: { step: number; of: number; label: string; onClose: () => void }) {
-  return (
-    <Island data-testid="step-inspect" className="pointer-events-auto max-w-lg gap-2 pl-3">
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-        Painting step <span className="font-medium text-foreground">{step}</span> / {of - 1}
-      </span>
-      <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground" title={label}>
-        {label}
-      </span>
-      <IslandSeparator />
-      <Button variant="ghost" size="sm" data-testid="show-finished" onClick={onClose}>
-        Show finished
-      </Button>
-    </Island>
   );
 }
 
@@ -316,7 +291,6 @@ function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange,
       <IslandSeparator />
       <ToggleGroup
         aria-label="View"
-        variant="outline"
         size="sm"
         spacing={0}
         value={[mode]}
@@ -327,7 +301,7 @@ function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange,
         }}
       >
         {MODES.map(({ value, label }) => (
-          <ToggleGroupItem key={value} value={value} data-testid={`mode-${value}`} className="h-[26px] border-0 text-[12.5px] text-muted-foreground aria-pressed:text-foreground">
+          <ToggleGroupItem key={value} value={value} data-testid={`mode-${value}`} className="h-[26px] text-[12.5px] text-muted-foreground aria-pressed:text-foreground">
             {label}
           </ToggleGroupItem>
         ))}

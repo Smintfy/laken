@@ -2,7 +2,7 @@
 
 import { useMemo, useReducer, useState } from "react";
 
-import type { Pic } from "@/lib/studio/replay";
+import type { Pic } from "@/lib/studio/pixels";
 import { geometry, resolveView, viewReducer } from "./viewport";
 import type { StageSize, Vec } from "./viewport";
 

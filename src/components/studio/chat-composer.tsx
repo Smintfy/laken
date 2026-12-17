@@ -205,7 +205,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   <span className="truncate" title={node.title}>
                     {node.title}
                   </span>
-                  <span className="font-mono text-[10px] text-muted-foreground">{ATTACHED_TAGS[node.kind]}</span>
+                  <span className="text-[10px] text-muted-foreground">{ATTACHED_TAGS[node.kind]}</span>
                   <InputGroupButton
                     size="icon-xs"
                     aria-label={`Leave ${node.title} out of this prompt`}

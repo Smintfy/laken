@@ -39,7 +39,7 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
       <div className="flex shrink-0 items-center gap-[7px] pb-[7px] text-[12.5px] leading-none font-medium" style={{ height: LABEL_ROW }}>
         {component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
         {title}
-        <span className="ml-auto shrink-0 font-mono text-[11px] font-normal text-faint">{meta}</span>
+        <span className="ml-auto shrink-0 text-[11px] font-normal text-faint tabular-nums">{meta}</span>
       </div>
       <div
         className={cn(
@@ -56,7 +56,7 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
         </div>
         {slots.length > 0 && (
           <span
-            className="absolute top-2 left-2 z-10 inline-flex h-5 max-w-32 items-center gap-[5px] border bg-popover px-1.5 font-mono text-[10.5px] text-popover-foreground"
+            className="absolute top-2 left-2 z-10 inline-flex h-5 max-w-32 items-center gap-[5px] border bg-popover px-1.5 text-[10.5px] text-popover-foreground"
             title={`In Assets as ${slots.join(", ")}`}
             data-testid="node-slots"
           >

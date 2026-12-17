@@ -3,29 +3,25 @@
 import { useEffect, useMemo, useReducer, useRef } from "react";
 
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
-import { Replay } from "@/lib/studio/replay";
-import type { Pic } from "@/lib/studio/replay";
+import type { Pic } from "@/lib/studio/pixels";
 import { createPlayback, frameDelay, playbackReducer, resolvePlayback } from "./playback";
 import type { Speed } from "./playback";
 import { useAsset } from "./use-asset";
 
-/** The selected asset on the stage: its animation played, paused or stepped, or a painting step picked for a look. */
+/** The selected asset on the stage: its animation played, paused or stepped. */
 export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue }: ArtStudioSnapshot) {
   const [playback, dispatch] = useReducer(playbackReducer, cue, createPlayback);
   // Claude repainted the selected asset: show it afresh from its first frame.
   if (playback.cue !== cue) { dispatch({ type: "repaint", target: selected, cue }); }
 
   const payload = useAsset(studio, version, selected, true)?.payload ?? null;
-  const replay = useMemo(() => (payload ? new Replay(payload) : null), [payload]);
   const frames = payload?.anim.length ?? 0;
-  const { frame, playing, step } = resolvePlayback(playback, selected, frames, payload?.steps.length ?? 0);
+  const { frame, playing } = resolvePlayback(playback, selected, frames);
 
   const pic = useMemo<Pic | null>(() => {
-    if (payload === null || replay === null) { return null; }
-    if (step !== null) { return replay.at(step); }
+    if (payload === null) { return null; }
     return { w: payload.w, h: payload.h, data: frames > 1 ? payload.anim[frame].image : payload.image };
-  }, [payload, replay, step, frames, frame]);
-  const change = step !== null && payload ? payload.steps[step] : null;
+  }, [payload, frames, frame]);
 
   const ms = payload?.anim[frame]?.ms ?? 0;
   const { speed } = playback;
@@ -50,16 +46,13 @@ export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue
   return {
     payload,
     pic,
-    change,
     frame,
     frames,
     playing,
-    step,
     speed,
     seek,
     stepFrame: (by: 1 | -1) => seek((frame + by + frames) % frames),
     togglePlay: () => dispatch({ type: "toggle", target: selected, frames }),
-    inspect: (to: number | null) => dispatch({ type: "inspect", target: selected, step: to }),
     setSpeed: (to: Speed) => dispatch({ type: "speed", speed: to }),
   };
 }

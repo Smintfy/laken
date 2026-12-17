@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { Library, Package, Palette, SquarePlus, TriangleAlert } from "@/components/icons";
+import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";
@@ -19,6 +19,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -31,14 +32,14 @@ import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { activeNode } from "@/lib/board/view";
 import type { LiveSnapshot } from "@/lib/live/client";
 import { EXAMPLES } from "@/lib/engine/examples";
-import { AssetsPanel } from "./assets-panel";
 import { BoardCanvas } from "./board-canvas";
-import { PageTabs } from "./page-tabs";
-import { PaintingDots } from "./painting-dots";
+import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
+import { PaintingCount, Sidebar } from "./sidebar";
+import type { SidebarTab } from "./sidebar";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
-import { getBoard, showInAddress, useBoardSnapshot, useProjects, useRuns } from "./use-board";
+import { getBoard, showInAddress, useBoardSnapshot, useProjects } from "./use-board";
 
 type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
@@ -98,8 +99,9 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
   // Not saved: a reload starts with Select, as Figma does.
   const [tool, setTool] = useState<BoardTool>("select");
-  // Held here, so the panel is open again on the way back from an open node, which has no room for it.
-  const [assetsOpen, setAssetsOpen] = useState(false);
+  // Held here, so the sidebar is as it was on the way back from an open node, which has no room for it.
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
   const { doc, view, page, storage } = snapshot;
   const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
@@ -116,6 +118,22 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
     setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)) }));
   }
 
+  /** A node cannot be both the one a prompt is sent from and one it brings in: selecting one it brings in lets it go. */
+  function letGoOfActive() {
+    const active = activeNode(store.getSnapshot().view);
+    if (active !== null && draft.attached.includes(active)) { toggleInPrompt(active); }
+  }
+
+  function select(ids: ReadonlyArray<NodeId>) {
+    store.select(ids);
+    letGoOfActive();
+  }
+
+  function show(id: NodeId) {
+    store.show([id]);
+    letGoOfActive();
+  }
+
   return (
     <TooltipProvider delay={400}>
       <div className="relative flex h-dvh overflow-hidden">
@@ -130,17 +148,35 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
           />
         ) : (
           <>
+            {sidebarOpen && (
+              <Sidebar
+                title={doc.title}
+                projects={projects}
+                tab={sidebarTab}
+                onTabChange={setSidebarTab}
+                onClose={() => setSidebarOpen(false)}
+                onShow={show}
+              />
+            )}
+            <ToolColumn tool={tool} onToolChange={setTool} />
             <main className="relative min-w-0 flex-1">
-              <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} tool={tool} onToolChange={setTool} />
-              <Island className="absolute top-4 left-4">
-                <ProjectMenu title={doc.title} projects={projects} />
-                <PaintingCount />
-                <IslandSeparator />
-                <PageTabs />
-                <IslandSeparator />
-                <AssetsToggle open={assetsOpen} onOpenChange={setAssetsOpen} />
-              </Island>
-              <ToolRail tool={tool} onToolChange={setTool} />
+              <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
+              {!sidebarOpen && (
+                <Island className="absolute top-4 left-4">
+                  <Hint
+                    label="Show sidebar"
+                    side="bottom"
+                    render={<Button variant="ghost" size="icon-sm" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                  >
+                    <PanelLeft />
+                  </Hint>
+                  <IslandSeparator />
+                  <ProjectMenu title={doc.title} projects={projects} />
+                  <PaintingCount />
+                  <IslandSeparator />
+                  <PageMenu />
+                </Island>
+              )}
               <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
                 <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
               </div>
@@ -149,7 +185,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                 <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
               )}
             </main>
-            {assetsOpen && <AssetsPanel onClose={() => setAssetsOpen(false)} />}
           </>
         )}
       </div>
@@ -157,44 +192,14 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   );
 }
 
-/** How many nodes of this project Claude is painting, while there are any. */
-function PaintingCount() {
-  const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
-  if (count === 0) { return null; }
-  return (
-    <span className="ml-1 flex h-5 shrink-0 items-center gap-1.5 border-l px-2 font-mono text-[11px] text-muted-foreground" data-testid="painting-count">
-      <PaintingDots />
-      {count} painting
-    </span>
-  );
-}
-
-/** Opens and closes the Assets panel. */
-function AssetsToggle({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      aria-pressed={open}
-      data-testid="assets-toggle"
-      className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
-      onClick={() => onOpenChange(!open)}
-    >
-      <Package data-icon="inline-start" />
-      Assets
-    </Button>
-  );
-}
-
-/** The tools, then what can be added to the board: blank art, a style, or an example. */
-function ToolRail({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
+/** The tools, then what can be added to the board: blank art, a style, or an example. Docked between the sidebar and the board. */
+function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
   const { store } = getBoard();
   return (
-    <Island className="absolute top-1/2 left-4 -translate-y-1/2 flex-col">
+    <nav aria-label="Toolbar" data-testid="tool-column" className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r bg-popover py-1.5 text-popover-foreground">
       <ToggleGroup
         aria-label="Tools"
         orientation="vertical"
-        size="sm"
         spacing={0.5}
         value={[tool]}
         onValueChange={(value) => {
@@ -210,25 +215,25 @@ function ToolRail({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool
               label={label}
               shortcut={shortcut}
               side="right"
-              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="w-7 px-0 text-muted-foreground aria-pressed:text-foreground" />}
+              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="w-8 px-0 text-muted-foreground aria-pressed:text-foreground" />}
             >
               <Icon />
             </Hint>
           );
         })}
       </ToggleGroup>
-      <IslandSeparator orientation="horizontal" />
-      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon-sm" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
+      <Separator className="my-1 data-horizontal:w-5" />
+      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
         <SquarePlus />
       </Hint>
-      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon-sm" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
+      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
         <Palette />
       </Hint>
       <DropdownMenu>
         <Hint
           label="Examples"
           side="right"
-          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon-sm" aria-label="Examples" className="text-muted-foreground" />} />}
+          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon" aria-label="Examples" className="text-muted-foreground" />} />}
         >
           <Library />
         </Hint>
@@ -243,6 +248,6 @@ function ToolRail({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-    </Island>
+    </nav>
   );
 }

@@ -1,15 +1,13 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { Geist_Mono, Geist_Pixel } from "next/font/google";
 import "./globals.css";
 import { DevTools } from "@/components/dev-tools";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
-const inter = Inter({subsets:['latin'],variable:'--font-sans'});
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const geistPixel = Geist_Pixel({
+  variable: "--font-sans",
   subsets: ["latin"],
 });
 
@@ -29,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("h-full", "antialiased", geistSans.variable, geistMono.variable, "font-sans", inter.variable)}
+      className={cn("h-full", "antialiased", geistPixel.variable, geistMono.variable, "font-sans")}
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider>

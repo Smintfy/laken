@@ -48,7 +48,7 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
         footer={
           <>
             <span>Style</span>
-            <span className="font-mono text-[10.5px] text-faint tabular-nums">{style.text.length} chars</span>
+            <span className="text-[10.5px] text-faint tabular-nums">{style.text.length} chars</span>
           </>
         }
       >

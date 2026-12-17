@@ -117,7 +117,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
         placeholder={DEFAULT_BOARD_TITLE}
         spellCheck={false}
         autoComplete="off"
-        className="h-7 w-auto max-w-64 min-w-12 flex-none border-transparent px-1.5 text-[13px] font-medium field-sizing-content hover:border-input md:text-[13px] dark:bg-transparent"
+        className="h-7 w-auto max-w-64 min-w-12 shrink border-transparent px-1.5 text-[13px] font-medium field-sizing-content hover:border-input md:text-[13px] dark:bg-transparent"
         onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
         onBlur={() => {
           if (title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }

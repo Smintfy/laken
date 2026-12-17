@@ -69,7 +69,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
         >
           {thumb}
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate font-mono text-xs font-medium">{name}</span>
+            <span className="truncate text-xs font-medium">{name}</span>
             <span className="truncate text-[11px] text-muted-foreground" data-testid="slot-line">
               {slotLine(doc, slot, painting)}
             </span>
@@ -143,7 +143,7 @@ function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>;
     const holds = slot.fill?.node === node.id && slot.fill.asset === asset;
     return (
       <DropdownMenuItem key={asset} data-testid="fill-asset-item" data-asset={asset} disabled={holds} onClick={() => onFill([{ name: slot.name, node: node.id, asset }])}>
-        <span className="min-w-0 truncate font-mono text-xs">{asset}</span>
+        <span className="min-w-0 truncate text-xs">{asset}</span>
         {holds && <DropdownMenuShortcut className="tracking-normal">In slot</DropdownMenuShortcut>}
       </DropdownMenuItem>
     );
@@ -176,7 +176,7 @@ function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; f
           data-testid="slot-rename-field"
           spellCheck={false}
           autoComplete="off"
-          className="px-2 font-mono text-xs md:text-xs"
+          className="px-2 text-xs md:text-xs"
           onChange={(event) => setTyped(event.target.value)}
           onBlur={() => end(check.ok)}
           onKeyDown={(event) => {

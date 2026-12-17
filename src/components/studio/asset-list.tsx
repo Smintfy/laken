@@ -20,8 +20,8 @@ type AssetListProps = {
 
 function detail(asset: AssetInfo): string {
   if (!asset.result.ok) { return "error"; }
-  const { w, h, steps, frames } = asset.result;
-  return [`${w}×${h}`, `${steps} step${steps === 1 ? "" : "s"}`, frames > 1 ? `${frames} frames` : ""].filter(Boolean).join(" · ");
+  const { w, h, frames } = asset.result;
+  return frames > 1 ? `${w}×${h} · ${frames} frames` : `${w}×${h}`;
 }
 
 export const AssetList = memo(function AssetList({ studio, groups, selected, version, showChanges }: AssetListProps) {
@@ -35,7 +35,7 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
     <div ref={listRef} data-testid="asset-list" className="flex flex-col">
       {groups.map((group) => (
         <section key={group.title} className="flex flex-col">
-          <h4 className="flex items-center justify-between px-0.5 pt-2 pb-1.5 font-mono text-[10.5px] font-medium tracking-[0.06em] text-faint uppercase">
+          <h4 className="flex items-center justify-between px-0.5 pt-2 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-faint uppercase">
             {group.title}
             <span className="tabular-nums">{group.assets.length}</span>
           </h4>
@@ -48,7 +48,7 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
                 key={asset.name}
                 size="xs"
                 variant={current ? "muted" : "default"}
-                className="gap-2.5 p-1.5 hover:bg-muted/50 aria-current:bg-muted aria-current:shadow-[inset_2px_0_0_var(--port-art)]"
+                className="gap-2.5 p-1.5 hover:bg-muted/50 aria-current:bg-muted"
                 data-testid="asset-row"
                 data-name={asset.name}
                 aria-current={current}
@@ -59,7 +59,7 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
                 </ItemMedia>
                 <ItemContent className="min-w-0 gap-0.5">
                   <ItemTitle className="text-[12.5px] font-normal">{asset.name}</ItemTitle>
-                  <ItemDescription className={cn("font-mono text-[10.5px] text-faint tabular-nums", failed && "text-destructive")}>{detail(asset)}</ItemDescription>
+                  <ItemDescription className={cn("text-[10.5px] text-faint tabular-nums", failed && "text-destructive")}>{detail(asset)}</ItemDescription>
                 </ItemContent>
                 {(failed || changed) && (
                   <ItemActions>

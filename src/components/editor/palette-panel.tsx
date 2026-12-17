@@ -33,7 +33,7 @@ export function PalettePanel({ color, onColorChange }: PalettePanelProps) {
         />
         <div className="flex flex-col">
           <span className="text-xs text-muted-foreground">Current</span>
-          <span className="font-mono text-sm tabular-nums">{color}</span>
+          <span className="text-sm tabular-nums">{color}</span>
         </div>
       </section>
     </aside>
