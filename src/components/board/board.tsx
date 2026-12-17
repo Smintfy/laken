@@ -32,6 +32,7 @@ import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { activeNode } from "@/lib/board/view";
 import type { LiveSnapshot } from "@/lib/live/client";
 import { EXAMPLES } from "@/lib/engine/examples";
+import { cn } from "@/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
@@ -162,7 +163,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                   onShow={show}
                 />
               )}
-              <ToolColumn tool={tool} onToolChange={setTool} />
+              {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
               <main className="relative min-w-0 flex-1">
                 <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} zoomSlot={zoomSlot} />
                 {!sidebarOpen && (
@@ -181,6 +182,12 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                     <PageMenu />
                   </Island>
                 )}
+                {!sidebarOpen && (
+                  // Centred by layout, which lands on whole pixels where a transform would not.
+                  <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
+                    <ToolColumn tool={tool} onToolChange={setTool} floating />
+                  </div>
+                )}
                 <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
                   <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
                 </div>
@@ -198,11 +205,21 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   );
 }
 
-/** The tools, then what can be added to the board: blank art, a style, or an example. Docked between the sidebar and the board. */
-function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
+/**
+ * The tools, then what can be added to the board: blank art, a style, or an example. Docked between
+ * the sidebar and the board; with the sidebar hidden it is `floating`, an island at the board's left edge.
+ */
+function ToolColumn({ tool, onToolChange, floating = false }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void; floating?: boolean }) {
   const { store } = getBoard();
   return (
-    <nav aria-label="Toolbar" data-testid="tool-column" className="box-content flex w-12 shrink-0 flex-col items-center gap-1 border-r border-ink bg-popover slab py-1 text-popover-foreground">
+    <nav
+      aria-label="Toolbar"
+      data-testid="tool-column"
+      className={cn(
+        "flex shrink-0 flex-col items-center gap-1 bg-popover text-popover-foreground",
+        floating ? "pointer-events-auto p-1 shadow-island" : "box-content w-12 border-r border-ink slab py-1",
+      )}
+    >
       <ToggleGroup
         aria-label="Tools"
         orientation="vertical"
