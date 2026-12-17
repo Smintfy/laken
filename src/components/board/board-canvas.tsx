@@ -65,13 +65,15 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
  * fitted when there is none. Mount one per page, so each opens at its own view.
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
  * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
- * it in or let it go, through `onToggleAttached`. V and H ask to switch `tool`, through `onToolChange`.
+ * it in or let it go, through `onToggleAttached`. Clicks and boxes ask to select through `onSelect`.
+ * V and H ask to switch `tool`, through `onToolChange`.
  */
 type BoardCanvasProps = {
   page: PageId;
   coveredBy?: RefObject<HTMLElement | null>;
   attached: ReadonlyArray<NodeId>;
   onToggleAttached: (id: NodeId) => void;
+  onSelect: (ids: ReadonlyArray<NodeId>) => void;
   tool: BoardTool;
   onToolChange: (tool: BoardTool) => void;
 };
@@ -84,7 +86,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
   );
 }
 
-function Canvas({ page, coveredBy, attached, onToggleAttached, tool, onToolChange }: BoardCanvasProps) {
+function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc: all, view, viewports } = useBoardSnapshot();
   const doc = useMemo(() => onPage(all, page), [all, page]);
@@ -100,13 +102,6 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, tool, onToolChang
   const nodes = useMemo(() => mapping.nodes(doc, selected, attached), [mapping, doc, selected, attached]);
   const edges = useMemo(() => mapping.edges(doc), [mapping, doc]);
   const empty = nodes.length === 0;
-
-  /** Selects `ids`. A node cannot be both the one a prompt is sent from and one it brings in. */
-  function choose(ids: ReadonlyArray<NodeId>) {
-    store.select(ids);
-    const active = activeNode(store.getSnapshot().view);
-    if (active !== null && attached.includes(active)) { onToggleAttached(active); }
-  }
 
   /** React Flow reports each node a gesture selects, lets go of, moves or deletes; each kind becomes one change to the board. */
   function onNodesChange(changes: NodeChangeset<BoardFlowNode>) {
@@ -138,7 +133,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, tool, onToolChang
           break;
       }
     }
-    if (selection !== null && started.kind === "select") { choose([...started.kept, ...selection]); }
+    if (selection !== null && started.kind === "select") { onSelect([...started.kept, ...selection]); }
     if (removed.length > 0) { store.remove(removed); }
   }
 
@@ -242,7 +237,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, tool, onToolChang
           const id = toNodeId(node.id);
           if (kind === "attach") { onToggleAttached(id); }
           // React Flow keeps several selected when one of them is clicked, so they drag together. A click that moves nothing picks that one, as Figma does.
-          else if (!event.shiftKey) { choose([id]); }
+          else if (!event.shiftKey) { onSelect([id]); }
         }}
         onNodeDragStart={() => {
           gesture.current = { ...gesture.current, dragged: true };

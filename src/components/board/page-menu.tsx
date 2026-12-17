@@ -22,7 +22,8 @@ import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
-function removePage(page: Page) {
+/** Deletes `page` and says how to bring it back. */
+export function removePage(page: Page) {
   const { store } = getBoard();
   const { doc } = store.getSnapshot();
   const count = Object.values(doc.nodes).filter((node) => node.page === page.id).length;

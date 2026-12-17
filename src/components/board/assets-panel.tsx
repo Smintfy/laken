@@ -1,7 +1,7 @@
 "use client";
 
 import { useMachineReducer } from "glimse/reducer";
-import { Folder, TriangleAlert, Upload, X } from "lucide-react";
+import { Folder, TriangleAlert, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Heading } from "@/components/studio/asset-panel";
@@ -37,9 +37,9 @@ function useDestination(): ExportDestination | null {
 
 /**
  * The project's Assets: one row per slot, the name a game loads and the art behind it, and Export,
- * which writes their files into the folder the user set as LAKEN_EXPORT_DIR. Docked beside the board.
+ * which writes their files into the folder the user set as LAKEN_EXPORT_DIR. A tab of the sidebar.
  */
-export function AssetsPanel({ onClose }: { onClose: () => void }) {
+export function AssetsPanel() {
   const board = getBoard();
   const { doc, view } = useBoardSnapshot();
   const runs = useRuns();
@@ -57,16 +57,9 @@ export function AssetsPanel({ onClose }: { onClose: () => void }) {
   const canExport = destination?.ok === true && !exporting;
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l bg-popover" data-testid="assets-panel">
-      <div className="flex flex-col gap-2.5 border-b px-3.5 pt-3 pb-3">
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <Heading title="Assets" aside={`${filled}/${doc.slots.length}`} />
-          </div>
-          <Button variant="ghost" size="icon-xs" aria-label="Close Assets" className="-mr-1 text-muted-foreground" onClick={onClose}>
-            <X />
-          </Button>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="assets-panel">
+      <div className="flex flex-col gap-2.5 border-b px-3.5 pt-1 pb-3">
+        <Heading title="Slots" aside={`${filled}/${doc.slots.length}`} />
         <Destination destination={destination} doc={doc} />
       </div>
 
@@ -102,7 +95,7 @@ export function AssetsPanel({ onClose }: { onClose: () => void }) {
         {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} className="w-full shadow-none" />}
       </div>
       {dialog}
-    </aside>
+    </div>
   );
 }
 
