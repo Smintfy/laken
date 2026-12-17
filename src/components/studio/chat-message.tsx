@@ -105,7 +105,7 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
             </div>
           )}
           {text !== "" && (
-            <Bubble align="end" variant="muted" className="*:data-[slot=bubble-content]:well *:data-[slot=bubble-content]:bg-well">
+            <Bubble align="end">
               <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
             </Bubble>
           )}
