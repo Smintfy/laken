@@ -137,7 +137,7 @@ export class Room {
     const results = ops.map((op) => {
       try {
         const before = this.board.store.getSnapshot().doc;
-        const intent = op.kind === "set" ? this.set(op.write, asker) : this.run(op, asker);
+        const intent = op.kind === "set" ? this.set(op.write, asker) : this.run(op, { ...asker, ...op.at });
         // A command that changed nothing, such as an undo with nothing to take back, moves no view.
         return { seq: op.seq, ok: true as const, intent: this.board.store.getSnapshot().doc === before ? null : intent };
       } catch (error) {

@@ -152,7 +152,7 @@ test("a project removed while a tab still edits it stays gone: its ops are refus
   const { id: garden } = await ask(link, { kind: "create" });
   await host.room(garden);
   const presence = { page: AGENT.page, view: AGENT.view, sight: AGENT.sight };
-  const edit = (seq: number) => host.fetch(new Request("http://laken.test/ops", { method: "POST", body: toWire({ session: "tab", project: garden, epoch: host.epoch, presence, ops: [{ seq, kind: "addStyle", id: newNodeId() }] }) }));
+  const edit = (seq: number) => host.fetch(new Request("http://laken.test/ops", { method: "POST", body: toWire({ session: "tab", project: garden, epoch: host.epoch, presence, ops: [{ seq, at: presence, kind: "addStyle", id: newNodeId() }] }) }));
 
   const removed = ask(link, { kind: "remove", project: garden });
   await going.promise;

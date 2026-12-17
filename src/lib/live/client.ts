@@ -17,7 +17,7 @@ import type { BoardView, Intent, Look } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
 import { TurnWatch } from "./turn.ts";
 import { WIRE, fieldKey, fromWire } from "./wire.ts";
-import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, RunStates } from "./wire.ts";
+import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, Presence, RunStates } from "./wire.ts";
 
 /** How the tab reaches the host: `path` is "/stream", "/ops" or "/ask", with its query. */
 export type Link = (path: string, init?: RequestInit) => Promise<Response>;
@@ -363,7 +363,7 @@ export class LiveStore {
 
   /** @internal Sends a command, in order after everything sent before it. */
   send(command: Command): void {
-    this.queue.push({ seq: ++this.seq, ...command });
+    this.queue.push({ seq: ++this.seq, at: this.presence(), ...command });
     this.pump();
   }
 
@@ -541,7 +541,7 @@ export class LiveStore {
   private async post(ops: Array<Op>): Promise<void> {
     for (let failures = 0; !this.closed && !this.ended() && this.inflight === ops; failures++) {
       const epoch = this.epoch ?? "";
-      const body: OpsBody = { session: this.session, project: this.project, epoch, presence: { ...this.look, sight: this.sight }, ops };
+      const body: OpsBody = { session: this.session, project: this.project, epoch, presence: this.presence(), ops };
       try {
         const response = await this.link("/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         if (response.status === 404) {
@@ -576,6 +576,10 @@ export class LiveStore {
     this.settle();
     this.publish();
     this.pump();
+  }
+
+  private presence(): Presence {
+    return { ...this.look, sight: this.sight };
   }
 
   /** Nothing more is sent: the project is gone, or the page is older than the host. */
@@ -644,8 +648,7 @@ export class LiveRuns {
   /** Sends a prompt from `from`, and gives the nodes it makes at once. A new piece goes on the page the tab has open now. */
   prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
     const ids = Array.from({ length: prompt.variations ?? 1 }, () => newNodeId());
-    const page = prompt.page ?? (from === null ? this.store.getSnapshot().page : undefined);
-    this.store.send({ kind: "prompt", from, prompt: { ...prompt, ...(page !== undefined && { page }), references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
+    this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
     return ids;
   }
 

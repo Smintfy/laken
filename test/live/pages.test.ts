@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { FIRST_PAGE_ID, toPageId } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
+import type { Link } from "../../src/lib/live/client.ts";
+import type { Host } from "../../src/host/host.ts";
 import { converged, direct, ready, world } from "./world.ts";
 
 /** Two tabs on one project of a fresh host. */
@@ -26,6 +28,17 @@ async function pair() {
 const titles = (tab: LiveStore) => tab.getSnapshot().doc.pages.map((page) => page.title);
 const looks = (tab: LiveStore) => [tab.getSnapshot().page, tab.getSnapshot().view];
 const pageOf = (tab: LiveStore, id: NodeId) => tab.getSnapshot().doc.nodes[id]?.page;
+
+/** A link to `host` whose answers to ops wait while held, as on a slow network. */
+function slow(host: Host) {
+  let gate: PromiseWithResolvers<void> | null = null;
+  const link: Link = async (path, init) => {
+    const response = await direct(host)(path, init);
+    if (path === "/ops" && gate) { await gate.promise; }
+    return response;
+  };
+  return { link, hold: () => { gate = Promise.withResolvers(); }, release: () => { gate?.resolve(); gate = null; } };
+}
 
 /** Whether `tab` shows node `id` as a component. */
 function component(tab: LiveStore, id: NodeId): boolean {
@@ -146,6 +159,7 @@ test("a component marked in one tab shows in both, and a prompt from it makes a 
 test("undo opens the page that shows what it took back, in the tab that pressed it", async () => {
   const { a, b, both, end } = await pair();
   const cat = a.addArt({ title: "cat", source: "" });
+  await a.settled();
   const ui = a.addPage("UI");
   await both();
   b.switchPage(ui);
@@ -199,4 +213,59 @@ test("a tab that has not seen the project opens the page looked at last; a brows
   assert.deepEqual(await opened("back", { kept: { page: FIRST_PAGE_ID, viewports: { [ui]: view } } }), ["page-1", { [ui]: view }]);
   assert.deepEqual(await opened("stale", { kept: { page: toPageId("gone"), viewports: {} } }), ["page-1", {}]);
   await end();
+});
+
+test("what a tab asks for while its last change is on the way goes on the page it had open when it asked", async () => {
+  const { host, project, room } = await world();
+  const { link, hold, release } = slow(host);
+  const tab = new LiveStore(link, "a", project);
+  await ready(tab);
+  const a = tab.addArt({ title: "a", source: "" });
+  const b = tab.addArt({ title: "b", source: "" });
+  const two = tab.addPage("Two");
+  await tab.settled();
+  tab.switchPage(FIRST_PAGE_ID);
+  tab.dispatch({ type: "node/move", id: a, position: { x: 0, y: 0 } });
+  tab.dispatch({ type: "node/move", id: b, position: { x: 900, y: 700 } });
+  await tab.settled();
+
+  hold();
+  tab.dispatch({ type: "node/move", id: a, position: { x: 1, y: 1 } });
+  tab.tidy([a, b]);
+  const made = tab.addArt({ title: "made", source: "" });
+  tab.switchPage(two);
+  release();
+  await tab.settled();
+  const { nodes } = room.board.store.getSnapshot().doc;
+  assert.deepEqual([nodes[b].position, nodes[made].page, tab.getSnapshot().page, tab.refusals()], [{ x: 1, y: 361 }, FIRST_PAGE_ID, two, []]);
+  await tab.close();
+  await host.close();
+});
+
+test("art and a prompt asked on a page another tab removes on the way are refused with a reason, and made on no other page", async () => {
+  const { host, project, room } = await world();
+  const { link, hold, release } = slow(host);
+  const a = new LiveStore(link, "a", project);
+  const b = new LiveStore(direct(host), "b", project);
+  await Promise.all([ready(a), ready(b)]);
+  const two = a.addPage("Two");
+  a.addPage("Three");
+  await a.settled();
+  a.switchPage(two);
+  const count = Object.keys(room.board.store.getSnapshot().doc.nodes).length;
+
+  hold();
+  a.dispatch({ type: "board/rename", title: "Garden" });
+  const made = a.addArt({ title: "made on Two", source: "" });
+  const [prompted] = new LiveRuns(a).prompt(null, { text: "a tree" });
+  b.removePage(two);
+  await b.settled();
+  release();
+  await a.settled();
+  const { nodes } = room.board.store.getSnapshot().doc;
+  assert.deepEqual([nodes[made], nodes[prompted], Object.keys(nodes).length], [undefined, undefined, count]);
+  assert.deepEqual(a.refusals(), ["That page was removed, so nothing was added to it.", "That page was removed, so nothing was added to it."]);
+  await a.close();
+  await b.close();
+  await host.close();
 });

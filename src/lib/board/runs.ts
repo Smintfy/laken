@@ -16,8 +16,7 @@ import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage } fro
 import { promptAttachments } from "./attach.ts";
 import { newNodeId } from "./doc.ts";
 import type { ArtNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
-import { promptPage } from "./pages.ts";
-import { openPage } from "./store.ts";
+import { addingTo, promptPage } from "./pages.ts";
 import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
@@ -98,7 +97,7 @@ export class Runs {
     if (ids.length !== variations) { throw new Error(`${ids.length} ids were given for ${variations} variations`); }
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
     const { doc } = this.store.getSnapshot();
-    const page = promptPage({ doc, page: openPage(asker, doc) }, from, given);
+    const page = addingTo(doc, promptPage({ doc, page: asker.page }, from, given));
     const parent = from === null ? undefined : doc.nodes[from];
     const art = parent?.kind === "art" ? parent : undefined;
     // A new piece from a component starts from its art, which goes with the prompt, and none of its conversation.

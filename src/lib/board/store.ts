@@ -11,7 +11,7 @@ import type { ArtData, BoardDoc, BoardNode, NodeId, PageId, PortRef, Position, S
 import { placeChildren, placeCopies, placeInSight, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
-import { findPage, nextPageTitle, onPage, pageToShow, promptPage } from "./pages.ts";
+import { addingTo, findPage, nextPageTitle, onPage, pageToShow, promptPage } from "./pages.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import { settleSlots } from "./slots.ts";
@@ -31,7 +31,7 @@ function actorKey(by: Actor): string {
 /**
  * Who asks for a change, the page they have open, where their new nodes go, what they were looking
  * at, which undo goes back to, and the board point in the middle of what they can see, where their
- * new roots go. A page that is gone counts as the first page.
+ * new roots go. New nodes are refused on a page that is gone; for the rest it counts as the first page.
  */
 export interface Asker {
   by: Actor;
@@ -231,15 +231,16 @@ export class BoardStore {
   /** A new root made by hand, on the asker's page. `id` may be given by the asker, so a second ask with it is refused, not done twice. */
   addArt(seed: { title: string; source: string }, asker: Asker, id: NodeId = newNodeId()): Committed<NodeId> {
     const { doc } = this.snapshot;
-    const page = this.open(asker);
+    const page = addingTo(doc, asker.page);
     const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1)[0], data } }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "art" } };
   }
 
   /** A new style made by hand, with no instructions yet, on `page`: the asker's page unless another is named. */
-  addStyle(asker: Asker, id: NodeId = newNodeId(), page: PageId = this.open(asker)): Committed<NodeId> {
-    const node: BoardNode = { id, kind: "style", page, position: placeInSight(onPage(this.snapshot.doc, page), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
+  addStyle(asker: Asker, id: NodeId = newNodeId(), page: PageId = asker.page): Committed<NodeId> {
+    const on = addingTo(this.snapshot.doc, page);
+    const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
   }
@@ -256,7 +257,7 @@ export class BoardStore {
     if (ids.length === 0) { throw new Error("a prompt makes at least one node"); }
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
     const parent = from === null ? null : doc.nodes[from];
-    const on = promptPage({ doc, page: this.open(asker) }, from, page);
+    const on = addingTo(doc, promptPage({ doc, page: asker.page }, from, page));
     const room = onPage(doc, on);
     const { data, link } = seed(parent, title);
     const links = [...(link ? [link] : []), ...promptAttachments(doc, from, attached, on).map(broughtIn)];
@@ -296,7 +297,7 @@ export class BoardStore {
    */
   paste(clip: Clip, asker: Asker, copies?: ReadonlyArray<NodeId>): Committed<Array<NodeId>> {
     const { doc } = this.snapshot;
-    const page = this.open(asker);
+    const page = addingTo(doc, asker.page);
     const here = { ...clip, nodes: clip.nodes.map((node) => ({ ...node, page })) };
     return this.addCopies(here, placeShapeInSight(onPage(doc, page), asker.sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id), copies, asker);
   }

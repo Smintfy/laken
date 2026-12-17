@@ -20,7 +20,7 @@ import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
 /** Raised whenever a tab of this version would misread the host, or the host the tab. */
-export const WIRE = 3;
+export const WIRE = 4;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -84,20 +84,21 @@ export const commandSchema = z.discriminatedUnion("kind", [
 ]);
 export type Command = z.infer<typeof commandSchema>;
 
-export const opSchema = z.union([
-  z.object({ seq: z.number().int().positive(), kind: z.literal("set"), write: fieldWriteSchema }),
-  z.intersection(z.object({ seq: z.number().int().positive() }), commandSchema),
-]);
-export type Op = z.infer<typeof opSchema>;
-
 const viewSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("board"), selected: ids.readonly(), reveal: ids.readonly().optional() }),
   z.object({ mode: z.literal("focus"), node: nodeIdSchema }),
 ]);
 
-/** Where a tab looks, sent with its ops: new nodes go on the page it has open, where it looks, and undo remembers what it looked at. */
+/** Where a tab looks: new nodes go on the page it has open, where it looks, and undo remembers what it looked at. */
 export const presenceSchema = z.object({ page: pageIdSchema, view: viewSchema, sight: position });
 export type Presence = z.infer<typeof presenceSchema>;
+
+/** A field write, or a command with where the tab looked when it was asked, which may be another page by the time it is sent. */
+export const opSchema = z.union([
+  z.object({ seq: z.number().int().positive(), kind: z.literal("set"), write: fieldWriteSchema }),
+  z.intersection(z.object({ seq: z.number().int().positive(), at: presenceSchema }), commandSchema),
+]);
+export type Op = z.infer<typeof opSchema>;
 
 export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("create") }),

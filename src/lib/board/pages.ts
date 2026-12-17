@@ -64,6 +64,12 @@ export function pageToShow(live: BoardDoc, restored: BoardDoc, open: PageId, the
   return restored.pages.find((page) => changed.has(page.id))?.id ?? [open, then].find(has) ?? restored.pages[0].id;
 }
 
+/** `page`, for new nodes to go on. Throws, saying why, when it has been removed: they go on no page their asker did not pick. */
+export function addingTo(doc: Pick<BoardDoc, "pages">, page: PageId): PageId {
+  if (!findPage(doc, page)) { throw new Error("That page was removed, so nothing was added to it."); }
+  return page;
+}
+
 /**
  * The page the nodes of a prompt sent from `from` go on: the page of `from`, or with no node to send
  * from, `page` when given and else the open page. Throws when `page` is not the page of `from`: a
