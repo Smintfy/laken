@@ -1,10 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { ChevronDown, FitView, Grid, Minus, Pause, Play, Plus, StepBack, StepForward } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,11 +14,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import { cn } from "@/lib/utils";
+import { BarSeparator } from "./bar-separator";
 import { SPEEDS } from "./playback";
 import type { Speed } from "./playback";
 
@@ -74,7 +73,7 @@ export function Transport({
   const animated = frames > 1;
 
   return (
-    <Island data-testid="transport" className={cn("pointer-events-auto", animated && "w-full max-w-160")}>
+    <div data-testid="transport" className="box-content flex h-control-lg shrink-0 items-center justify-center gap-1 border-t border-ink bg-card px-2 slab">
       {animated && (
         <>
           <IconButton label="Previous frame" shortcut="←" onClick={() => onStepFrame(-1)}>
@@ -83,7 +82,7 @@ export function Transport({
           <Hint
             label={playing ? "Pause" : "Play"}
             shortcut="Space"
-            render={<Button size="icon" aria-label={playing ? "Pause" : "Play"} data-testid="play" onClick={onTogglePlay} />}
+            render={<Button variant="secondary" size="icon" aria-label={playing ? "Pause" : "Play"} data-testid="play" onClick={onTogglePlay} />}
           >
             {playing ? <Pause /> : <Play />}
           </Hint>
@@ -91,16 +90,8 @@ export function Transport({
             <StepForward />
           </IconButton>
 
-          <Slider
-            aria-label="Frame"
-            data-testid="scrubber"
-            className="ml-3 min-w-16 flex-1"
-            min={0}
-            max={frames - 1}
-            step={1}
-            value={[frame]}
-            onValueChange={(value: number | ReadonlyArray<number>) => onSeek(typeof value === "number" ? value : value[0])}
-          />
+          <BarSeparator />
+          <FrameCells frames={frames} frame={frame} onSeek={onSeek} />
           <FrameCounter anim={anim} frame={frame} />
 
           <DropdownMenu>
@@ -127,7 +118,7 @@ export function Transport({
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <IslandSeparator />
+          <BarSeparator />
         </>
       )}
 
@@ -138,7 +129,7 @@ export function Transport({
       >
         <Grid />
       </Hint>
-      <IslandSeparator />
+      <BarSeparator />
 
       <IconButton label="Zoom out" shortcut="−" disabled={!canZoomOut} onClick={() => onZoom(-1)}>
         <Minus />
@@ -152,7 +143,7 @@ export function Transport({
       <IconButton label="Fit to view" shortcut="F" onClick={onFit}>
         <FitView />
       </IconButton>
-    </Island>
+    </div>
   );
 }
 
@@ -166,7 +157,7 @@ function FrameCounter({ anim, frame }: { anim: AssetPayload["anim"]; frame: numb
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span className="mx-3 shrink-0 text-right text-muted-foreground tabular-nums" style={{ width: `${String(last).length * 2 + 1}ch` }} />}
+        render={<span className="mx-2 shrink-0 text-right text-muted-foreground tabular-nums" style={{ width: `${String(last).length * 2 + 1}ch` }} />}
         data-testid="frame-counter"
       >
         <span className="text-foreground">{frame}</span>/{last}
@@ -175,5 +166,91 @@ function FrameCounter({ anim, frame }: { anim: AssetPayload["anim"]; frame: numb
         {`${anim[frame].ms}\u00a0ms · ${anim.length}\u00a0frames · ${seconds(loop)}\u00a0s loop`}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** How wide the strip of frame cells is, whatever the frame count. */
+const STRIP_WIDTH = 256;
+/** A cell narrower than this has no room for its number. */
+const LABEL_MIN_WIDTH = 16;
+
+/** Cell widths in whole pixels that fill the strip between 1px ink lines, or null when the lines would leave a cell under 2px. */
+function cellWidths(frames: number): Array<number> | null {
+  const room = STRIP_WIDTH - (frames + 1);
+  if (room < frames * 2) { return null; }
+  const base = Math.floor(room / frames);
+  const extra = room % frames;
+  return Array.from({ length: frames }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/** The frames as a strip of cells, the shown one filled. One slider for assistive tech: click or drag across it to seek, arrows to step. */
+function FrameCells({ frames, frame, onSeek }: { frames: number; frame: number; onSeek: (frame: number) => void }) {
+  const widths = cellWidths(frames);
+  const last = frames - 1;
+
+  function seekAt(event: PointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const at = Math.min(Math.max(Math.floor(((event.clientX - rect.left) / rect.width) * frames), 0), last);
+    if (at !== frame) { onSeek(at); }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const to = {
+      ArrowLeft: frame - 1,
+      ArrowDown: frame - 1,
+      ArrowRight: frame + 1,
+      ArrowUp: frame + 1,
+      PageDown: frame - 10,
+      PageUp: frame + 10,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (to === undefined) { return; }
+    event.preventDefault();
+    onSeek(Math.min(Math.max(to, 0), last));
+  }
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label="Frame"
+      aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={last}
+      aria-valuenow={frame}
+      data-testid="scrubber"
+      className="mx-1 grid h-control-sm shrink-0 touch-none bg-ink p-px outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      style={{
+        width: STRIP_WIDTH,
+        gap: widths === null ? 0 : 1,
+        gridTemplateColumns: widths === null ? `repeat(${frames}, 1fr)` : widths.map((w) => `${w}px`).join(" "),
+      }}
+      onKeyDown={handleKeyDown}
+      onPointerDown={(event) => {
+        if (event.button !== 0) { return; }
+        event.currentTarget.setPointerCapture(event.pointerId);
+        seekAt(event);
+      }}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) { seekAt(event); }
+      }}
+    >
+      {Array.from({ length: frames }, (_, i) => {
+        const labelled = widths !== null && widths[i] >= LABEL_MIN_WIDTH;
+        return (
+          <span
+            key={i}
+            className={cn(
+              "flex min-w-0 items-center justify-center overflow-hidden tabular-nums",
+              i === frame ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground hover:bg-raised-hover",
+              labelled && i !== frame && "shadow-[inset_1px_1px_0_var(--bevel-hi)]",
+            )}
+          >
+            {labelled ? i : null}
+          </span>
+        );
+      })}
+    </div>
   );
 }
