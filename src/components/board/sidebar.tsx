@@ -3,9 +3,10 @@
 import { Hint } from "@/components/editor/hint";
 import { PanelLeft } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import { Segmented, SegmentedItem } from "@/components/segmented";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
+import { cn } from "@/lib/utils";
 import { AssetsPanel } from "./assets-panel";
 import { ComponentsTab } from "./components-tab";
 import { PageList } from "./page-list";
@@ -18,6 +19,13 @@ type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 const SIDEBAR_TABS = { components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
 const TAB_IDS: ReadonlyArray<SidebarTab> = ["components", "assets"];
+
+/** A folder tab over the strip's ink line. The open one stands taller and covers the line, so it runs into the page below. */
+const FOLDER_TAB = cn(
+  "h-control-sm border border-b-0 border-ink bg-muted px-3 text-muted-foreground shadow-[inset_1px_1px_0_var(--card)] frame-none",
+  "hover:frame-none hover:bg-accent hover:text-foreground",
+  "aria-pressed:-mb-px aria-pressed:h-control aria-pressed:frame-none aria-pressed:bg-popover aria-pressed:text-foreground aria-pressed:shadow-[inset_1px_1px_0_var(--bevel-hi)]",
+);
 
 type SidebarProps = {
   title: string;
@@ -32,7 +40,7 @@ type SidebarProps = {
 /** The project's title and menu, its pages, and its Components and Assets, docked on the left of the board. */
 export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: SidebarProps) {
   return (
-    <aside className="box-content flex w-75 shrink-0 flex-col border-r bg-popover text-popover-foreground" data-testid="sidebar">
+    <aside className="box-content flex w-75 shrink-0 flex-col border-r border-ink bg-popover slab text-popover-foreground" data-testid="sidebar">
       <div className="box-content flex h-12 shrink-0 items-center gap-1 border-b px-2">
         <ProjectMenu title={title} projects={projects} />
         <PaintingCount />
@@ -45,23 +53,22 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: 
         </Hint>
       </div>
       <PageList />
-      <div className="shrink-0 px-4 py-2">
-        <Segmented
-          aria-label="Sidebar"
-          value={[tab]}
-          className="w-full"
-          onValueChange={(value) => {
-            const next = TAB_IDS.find((id) => id === value[0]);
-            if (next !== undefined) { onTabChange(next); }
-          }}
-        >
-          {TAB_IDS.map((id) => (
-            <SegmentedItem key={id} value={id} data-testid={`sidebar-tab-${id}`}>
-              {SIDEBAR_TABS[id]}
-            </SegmentedItem>
-          ))}
-        </Segmented>
-      </div>
+      <ToggleGroup
+        aria-label="Sidebar"
+        spacing={1}
+        value={[tab]}
+        className="h-control-lg w-full shrink-0 items-end border-b border-ink px-1"
+        onValueChange={(value) => {
+          const next = TAB_IDS.find((id) => id === value[0]);
+          if (next !== undefined) { onTabChange(next); }
+        }}
+      >
+        {TAB_IDS.map((id) => (
+          <ToggleGroupItem key={id} value={id} data-testid={`sidebar-tab-${id}`} className={FOLDER_TAB}>
+            {SIDEBAR_TABS[id]}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
       {tab === "components" && <ComponentsTab onShow={onShow} />}
       {tab === "assets" && <AssetsPanel />}
     </aside>

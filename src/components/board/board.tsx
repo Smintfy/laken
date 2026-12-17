@@ -196,7 +196,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
 function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
   const { store } = getBoard();
   return (
-    <nav aria-label="Toolbar" data-testid="tool-column" className="box-content flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-popover py-1 text-popover-foreground">
+    <nav aria-label="Toolbar" data-testid="tool-column" className="box-content flex w-12 shrink-0 flex-col items-center gap-1 border-r border-ink bg-popover slab py-1 text-popover-foreground">
       <ToggleGroup
         aria-label="Tools"
         orientation="vertical"
