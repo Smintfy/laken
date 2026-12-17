@@ -175,7 +175,7 @@ function FolderField({ folder }: { folder: string }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <InputGroup className="inset-ring-border dark:bg-transparent">
+      <InputGroup>
         <InputGroupAddon>
           <Folder />
         </InputGroupAddon>

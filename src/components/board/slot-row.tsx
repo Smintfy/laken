@@ -220,7 +220,7 @@ export function SlotNameField({ ref, doc, self, label, testid, autoFocus, keepOp
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <InputGroup className="inset-ring-border dark:bg-transparent">
+      <InputGroup>
         <InputGroupInput
           ref={ref}
           // The field opens only when the user asks for it.

@@ -21,8 +21,8 @@ export type StageInk = {
 };
 
 export const STAGE_INK = {
-  light: { checkerA: "#f3f3f3", checkerB: "#e8e8e8", border: "rgb(0 0 0 / 9%)", shadow: "rgb(0 0 0 / 14%)" },
-  dark: { checkerA: "#1a1a1a", checkerB: "#151515", border: "rgb(255 255 255 / 8%)", shadow: "rgb(0 0 0 / 50%)" },
+  light: { checkerA: "#f0f0f0", checkerB: "#dedede", border: "#a3a3a3", shadow: "rgb(0 0 0 / 14%)" },
+  dark: { checkerA: "#292929", checkerB: "#232323", border: "#222222", shadow: "rgb(0 0 0 / 50%)" },
 } satisfies Record<"light" | "dark", StageInk>;
 
 /** Mid grey shows over dark pixels and light ones alike. */

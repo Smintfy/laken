@@ -64,7 +64,7 @@ export function PageMenu() {
         data-testid="page-title"
         spellCheck={false}
         autoComplete="off"
-        className="w-auto max-w-48 min-w-12 flex-none inset-ring-transparent px-2 field-sizing-content hover:inset-ring-input dark:bg-transparent"
+        className="w-auto max-w-48 min-w-12 flex-none frame-none bg-transparent px-2 field-sizing-content hover:well hover:bg-well focus-visible:well focus-visible:bg-well"
         onFocus={() => { before.current = page.title; }}
         onChange={(event) => rename(event.target.value)}
         onBlur={() => {

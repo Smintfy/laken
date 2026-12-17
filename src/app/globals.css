@@ -54,7 +54,23 @@
   --color-port-style: var(--port-style);
   --color-port-component: var(--port-component);
   --color-dot: var(--dot);
+  --color-ground-foreground: var(--ground-foreground);
+  --color-ground-muted: var(--ground-muted);
+  --color-ink: var(--ink);
+  --color-bevel-hi: var(--bevel-hi);
+  --color-bevel-lo: var(--bevel-lo);
+  --color-raised-hover: var(--raised-hover);
+  --color-well: var(--well);
+  --color-bar: var(--bar);
+  --color-winbar: var(--winbar);
+  --color-winbar-foreground: var(--winbar-foreground);
+  --color-tip: var(--tip);
+  --color-tip-foreground: var(--tip-foreground);
+  --color-wire-art: var(--wire-art);
+  --color-wire-style: var(--wire-style);
+  --color-wire-component: var(--wire-component);
   --shadow-island: var(--island-shadow);
+  --shadow-tip: 0 0 0 1px var(--ink), 3px 3px 0 0 var(--hard-shadow);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -101,109 +117,198 @@
     var(--background);
 }
 
+/*
+ * Pixel chrome. A frame is drawn with inset shadows: it takes no space from the content, and a
+ * focus ring or a drop shadow still adds to it, since each sets its own layer of the one box-shadow.
+ * A control carries one frame; cn() in lib/utils.ts lets the last one named win.
+ */
+
+/* Raised: an ink outline, light on the top and left, shade on the right, and a 2px lip below. */
+@utility bevel {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--bevel-hi), inset -2px -3px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* Pressed in: the shade moves to the top and left. */
+@utility bevel-in {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 3px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* Sunk into the chrome: what a field or a list sits in. Pair it with bg-well. */
+@utility well {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--well-edge);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* The face of a docked panel: lit from the top left, with no outline. Its neighbours draw the ink line between them. */
+@utility slab {
+  --tw-inset-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* No frame, for a control inside one that already has it. */
+@utility frame-none {
+  --tw-inset-shadow: 0 0 #0000;
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* One pixel cut from each corner, stepped, not curved. A browser without corner-shape rounds by 1px. */
+@utility notch {
+  border-radius: 1px;
+  corner-shape: notch;
+}
+
 :root {
   color-scheme: light;
-  --background: #f4f4f4;
-  --foreground: #171717;
-  --card: #ffffff;
-  --card-foreground: #171717;
-  --popover: #ffffff;
-  --popover-foreground: #171717;
-  --primary: #171717;
-  --primary-foreground: #fafafa;
-  --secondary: #ececec;
-  --secondary-foreground: #171717;
-  --muted: #ececec;
-  --muted-foreground: #6b6b6b;
-  --accent: #ececec;
-  --accent-foreground: #171717;
-  --destructive: #dc2f2f;
-  --border: rgb(0 0 0 / 9%);
-  --input: rgb(0 0 0 / 16%);
-  --ring: #3d3d3d;
+  /* The ground: the board and the stage, behind all chrome. */
+  --background: #6f6f6f;
+  /* Text on chrome. Text set straight on the ground takes --ground-foreground. */
+  --foreground: #1c1c1c;
+  --ground-foreground: #f4f4f4;
+  --ground-muted: #c4c4c4;
+  --card: #d6d6d6;
+  --card-foreground: #1c1c1c;
+  --popover: #d6d6d6;
+  --popover-foreground: #1c1c1c;
+  /* The one accent: what is selected, and the button that sends or exports. */
+  --primary: #3d63e0;
+  --primary-foreground: #ffffff;
+  --primary-hi: #86a2ff;
+  --primary-lo: #2641ab;
+  --secondary: #d6d6d6;
+  --secondary-foreground: #1c1c1c;
+  --muted: #c5c5c5;
+  --muted-foreground: #5a5a5a;
+  --accent: #c7c7c7;
+  --accent-foreground: #1c1c1c;
+  --destructive: #c8372d;
+  --border: #a3a3a3;
+  --input: #1c1c1c;
+  --ring: #3d63e0;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #171717;
-  --sidebar-primary: #171717;
-  --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #ececec;
-  --sidebar-accent-foreground: #171717;
-  --sidebar-border: rgb(0 0 0 / 9%);
-  --sidebar-ring: #3d3d3d;
+  --sidebar: #d6d6d6;
+  --sidebar-foreground: #1c1c1c;
+  --sidebar-primary: #3d63e0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #c7c7c7;
+  --sidebar-accent-foreground: #1c1c1c;
+  --sidebar-border: #a3a3a3;
+  --sidebar-ring: #3d63e0;
   /* Quieter than muted-foreground: sizes, counts and other meta beside a label. */
-  --faint: #999999;
-  /* What flows along an edge, one colour per port type: the ports, the wires and the square by a node's title. */
+  --faint: #868686;
+  /* The outline of every frame, and the line between two docked panels. */
+  --ink: #1c1c1c;
+  /* The lit and the shaded edge of a raised face. */
+  --bevel-hi: #f6f6f6;
+  --bevel-lo: #a3a3a3;
+  --raised-hover: #e3e3e3;
+  /* Sunk into the chrome: fields, and a pressed toggle. */
+  --well: #f4f4f4;
+  --well-edge: #cbcbcb;
+  /* The title bar of a node, and of a window such as the prompt. */
+  --bar: #bebebe;
+  --winbar: #3c3c3c;
+  --winbar-foreground: #f4f4f4;
+  --tip: #fff3ae;
+  --tip-foreground: #1c1c1c;
+  /* Under floating chrome: offset, never blurred. */
+  --hard-shadow: rgb(0 0 0 / 45%);
+  /* What flows along an edge, one colour per port type: the ports and the square by a node's title. */
   --port-art: #3366e6;
-  --port-style: #b97c00;
-  /* A component: its card, the icon by its title, and the port and wire of each new piece made from it. */
+  --port-style: #c98500;
+  /* A component: its title bar, and the port of each new piece made from it. */
   --port-component: #8b3dff;
-  --dot: rgb(0 0 0 / 12%);
+  /* The same three on the ground, where a wire runs: tints that read on mid grey. */
+  --wire-art: #b9cdff;
+  --wire-style: #ffd166;
+  --wire-component: #dcbcff;
+  --dot: #848484;
   /* Behind art, where it is transparent. */
-  --checker-a: #f3f3f3;
-  --checker-b: #e8e8e8;
-  /* The edge is the first layer, not a border, so it and the soft shadow blend as one and do not stack into a grey band. */
-  --island-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 6%);
+  --checker-a: #f0f0f0;
+  --checker-b: #dedede;
+  /* A floating slab: lit like a docked one, outlined in ink outside its box, over a hard shadow. */
+  --island-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 0 0 1px var(--ink), 5px 5px 0 0 var(--hard-shadow);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #0f0f0f;
-  --foreground: #f5f5f5;
-  --card: #161616;
-  --card-foreground: #f5f5f5;
-  --popover: #171717;
-  --popover-foreground: #f5f5f5;
-  --primary: #fafafa;
-  --primary-foreground: #0f0f0f;
-  --secondary: #222222;
-  --secondary-foreground: #f5f5f5;
-  --muted: #222222;
-  --muted-foreground: #8e8e8e;
-  --accent: #222222;
-  --accent-foreground: #f5f5f5;
-  --destructive: #ff6464;
-  --border: rgb(255 255 255 / 8%);
-  --input: rgb(255 255 255 / 14%);
-  --ring: #d4d4d4;
+  --background: #1a1a1a;
+  --foreground: #eeeeee;
+  --ground-foreground: #ededed;
+  --ground-muted: #7a7a7a;
+  --card: #363636;
+  --card-foreground: #eeeeee;
+  --popover: #363636;
+  --popover-foreground: #eeeeee;
+  --primary: #4a70ee;
+  --primary-foreground: #ffffff;
+  --primary-hi: #8ba6ff;
+  --primary-lo: #2a46b0;
+  --secondary: #363636;
+  --secondary-foreground: #eeeeee;
+  --muted: #2c2c2c;
+  --muted-foreground: #a6a6a6;
+  --accent: #424242;
+  --accent-foreground: #eeeeee;
+  --destructive: #ff6b5e;
+  --border: #222222;
+  --input: #0c0c0c;
+  --ring: #8ba6ff;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: #171717;
-  --sidebar-foreground: #f5f5f5;
-  --sidebar-primary: #fafafa;
-  --sidebar-primary-foreground: #0f0f0f;
-  --sidebar-accent: #222222;
-  --sidebar-accent-foreground: #f5f5f5;
-  --sidebar-border: rgb(255 255 255 / 8%);
-  --sidebar-ring: #d4d4d4;
-  --faint: #5e5e5e;
-  --port-art: #5b8cff;
+  --sidebar: #363636;
+  --sidebar-foreground: #eeeeee;
+  --sidebar-primary: #4a70ee;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #424242;
+  --sidebar-accent-foreground: #eeeeee;
+  --sidebar-border: #222222;
+  --sidebar-ring: #8ba6ff;
+  --faint: #747474;
+  --ink: #0c0c0c;
+  --bevel-hi: #525252;
+  --bevel-lo: #222222;
+  --raised-hover: #404040;
+  --well: #202020;
+  --well-edge: #151515;
+  --bar: #2a2a2a;
+  --winbar: #555555;
+  --winbar-foreground: #f4f4f4;
+  --tip: #f6e58d;
+  --tip-foreground: #1a1a1a;
+  --hard-shadow: rgb(0 0 0 / 60%);
+  --port-art: #6f95ff;
   --port-style: #f4c04e;
-  --port-component: #a879ff;
-  --dot: rgb(255 255 255 / 8.5%);
-  --checker-a: #1a1a1a;
-  --checker-b: #151515;
-  --island-shadow: 0 0 0 1px rgb(255 255 255 / 8%), 0 10px 30px rgb(0 0 0 / 45%);
+  --port-component: #b28aff;
+  --wire-art: #6f95ff;
+  --wire-style: #f4c04e;
+  --wire-component: #b28aff;
+  --dot: #2a2a2a;
+  --checker-a: #292929;
+  --checker-b: #232323;
+  --island-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo), 0 0 0 1px var(--ink), 5px 5px 0 0 var(--hard-shadow);
 }
 
 /* The board canvas draws in the theme's colours, not React Flow's own. */
 .react-flow {
   --xy-background-color: var(--background);
-  --xy-edge-stroke: var(--muted-foreground);
-  --xy-edge-stroke-selected: var(--foreground);
-  --xy-connectionline-stroke: var(--muted-foreground);
-  --xy-handle-background-color: var(--muted-foreground);
+  --xy-edge-stroke: var(--ground-muted);
+  --xy-edge-stroke-selected: var(--ground-foreground);
+  --xy-connectionline-stroke: var(--ground-muted);
+  --xy-handle-background-color: var(--ground-muted);
   --xy-handle-border-color: var(--background);
   /* Only an outline, so the nodes under the box drawn to select stay in sight. */
   --xy-selection-background-color: transparent;
-  --xy-selection-border: 1px solid var(--ring);
+  --xy-selection-border: 1px solid var(--ground-foreground);
   --xy-node-color: var(--card-foreground);
   --xy-attribution-background-color: var(--muted);
 }
@@ -216,7 +321,7 @@
   min-height: 0;
   border: 0;
   border-radius: 0;
-  box-shadow: 0 0 0 2px var(--background);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 
 /* Empty board shows the arrow in the Select tool, as in Figma, not a pointing hand. */

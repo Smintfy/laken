@@ -59,7 +59,7 @@ export function AssetPanel({
     <aside className="box-content flex w-80 shrink-0 flex-col border-l bg-popover" data-testid="asset-panel">
       <div className="flex flex-col gap-2 px-4 py-2">
         <Heading title="Assets" aside={total} />
-        <InputGroup className="inset-ring-border dark:bg-transparent">
+        <InputGroup>
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
