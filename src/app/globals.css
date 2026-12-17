@@ -354,6 +354,12 @@
   font-family: var(--font-sans);
 }
 
+/* The React Flow credit stays in the page but is not shown, and takes no clicks while unseen. */
+.react-flow .react-flow__attribution {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Toasts and the React Flow credit set their own small sizes outside any layer. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"],
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button],
