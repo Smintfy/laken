@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Hint } from "@/components/editor/hint";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -136,10 +137,9 @@ export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger data-testid="node-add-assets" render={<Button variant="ghost" className="text-muted-foreground" />}>
-          <PackagePlus data-icon="inline-start" />
-          Add to Assets
-        </DropdownMenuTrigger>
+        <Hint label="Add to Assets" side="top" render={<DropdownMenuTrigger data-testid="node-add-assets" render={<Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Add to Assets" />} />}>
+          <PackagePlus />
+        </Hint>
         <DropdownMenuContent align="start" className="w-60">
           <AddItems node={node} onAdd={fill} />
         </DropdownMenuContent>
