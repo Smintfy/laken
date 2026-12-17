@@ -1,4 +1,4 @@
 [mcp_servers.laken]
-url = "http://localhost:3001/api/mcp"
+url = "http://localhost:3217/api/mcp"
 # Allow for a 240-second drawing wait, the tab's reply margin, and a reload.
 tool_timeout_sec = 320

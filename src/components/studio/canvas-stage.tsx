@@ -144,11 +144,11 @@ export function CanvasStage({
       <canvas ref={canvasRef} data-testid="stage-canvas" className="absolute inset-0 size-full" />
       {geo !== null && pic !== null && label !== null && (
         <div
-          className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-2 pb-3 text-xs whitespace-nowrap"
+          className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-2 pb-2 whitespace-nowrap"
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
-          <span className="max-w-60 truncate font-medium text-foreground">{label.name}</span>
-          <span className="text-[11px] text-faint tabular-nums">
+          <span className="max-w-60 truncate text-foreground">{label.name}</span>
+          <span className="text-faint tabular-nums">
             {[`${pic.w} × ${pic.h}`, label.kind, label.frames > 1 ? `${label.frames} frames` : ""].filter(Boolean).join(" · ")}
           </span>
         </div>

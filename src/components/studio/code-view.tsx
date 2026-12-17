@@ -48,7 +48,7 @@ export function CodeView({ studio, source, build, building, covered }: CodeViewP
         <div
           ref={gutterRef}
           aria-hidden
-          className="w-14 shrink-0 overflow-hidden border-r bg-card pr-3 pb-3 text-right font-mono text-sm whitespace-pre text-faint tabular-nums select-none"
+          className="w-14 shrink-0 overflow-hidden border-r bg-card pr-3 pb-3 text-right font-mono whitespace-pre text-faint tabular-nums select-none"
           style={{ lineHeight: `${LINE_HEIGHT}px`, paddingTop: TOP }}
         >
           {lineNumbers(source)}
@@ -66,7 +66,7 @@ export function CodeView({ studio, source, build, building, covered }: CodeViewP
           aria-label="art.js"
           data-testid="code-editor"
           placeholder={"// art.js is empty. Write code here, or ask Claude.\nuse(\"sweetie16\")"}
-          className="min-w-0 flex-1 resize-none overflow-auto bg-transparent px-4 pb-3 font-mono text-sm whitespace-pre outline-none [tab-size:2] placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 resize-none overflow-auto bg-transparent px-4 pb-3 font-mono whitespace-pre outline-none [tab-size:2] placeholder:text-muted-foreground"
           style={{ lineHeight: `${LINE_HEIGHT}px`, paddingTop: TOP }}
           onChange={(event) => studio.edit(event.target.value)}
           onScroll={(event) => {

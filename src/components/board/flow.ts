@@ -36,10 +36,10 @@ export type WireData = { tint: Tint; label: string | null; dashed: boolean };
 export type WireFlowEdge = FlowEdge<WireData, "wire">;
 
 /** The row over each card with the node's title. The card and its ports are under it. */
-export const LABEL_ROW = 25;
+export const LABEL_ROW = 24;
 
 /** The footer along the bottom of each card. */
-export const CARD_FOOTER = 30;
+export const CARD_FOOTER = 32;
 
 /** The box inside a card over its footer, less the card's border and the footer's. */
 export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - LABEL_ROW - 2 - CARD_FOOTER - 1 };

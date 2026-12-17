@@ -79,7 +79,7 @@ function BoardLoading({ problem }: { problem: string | null }) {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3" data-testid="board-loading">
       <Spinner />
-      {problem !== null && <p className="max-w-sm text-center text-sm text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
+      {problem !== null && <p className="max-w-sm text-center text-muted-foreground" data-testid="board-loading-problem">{problem}</p>}
     </div>
   );
 }
@@ -166,7 +166,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                   <Hint
                     label="Show sidebar"
                     side="bottom"
-                    render={<Button variant="ghost" size="icon-sm" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                    render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
                   >
                     <PanelLeft />
                   </Hint>
@@ -196,11 +196,12 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
 function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (tool: BoardTool) => void }) {
   const { store } = getBoard();
   return (
-    <nav aria-label="Toolbar" data-testid="tool-column" className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r bg-popover py-1.5 text-popover-foreground">
+    <nav aria-label="Toolbar" data-testid="tool-column" className="box-content flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-popover py-1 text-popover-foreground">
       <ToggleGroup
         aria-label="Tools"
         orientation="vertical"
-        spacing={0.5}
+        size="lg"
+        spacing={1}
         value={[tool]}
         onValueChange={(value) => {
           const next = BOARD_TOOL_IDS.find((id) => id === value[0]);
@@ -215,25 +216,25 @@ function ToolColumn({ tool, onToolChange }: { tool: BoardTool; onToolChange: (to
               label={label}
               shortcut={shortcut}
               side="right"
-              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="w-8 px-0 text-muted-foreground aria-pressed:text-foreground" />}
+              render={<ToggleGroupItem value={id} aria-label={label} data-testid={`tool-${id}`} className="px-0 text-muted-foreground aria-pressed:text-foreground" />}
             >
               <Icon />
             </Hint>
           );
         })}
       </ToggleGroup>
-      <Separator className="my-1 data-horizontal:w-5" />
-      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
+      <Separator className="my-1 data-horizontal:w-6" />
+      <Hint label="Blank art" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add blank art" data-testid="add-blank" className="text-muted-foreground" onClick={() => store.addArt({ title: "Blank", source: "" })} />}>
         <SquarePlus />
       </Hint>
-      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
+      <Hint label="Style" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
         <Palette />
       </Hint>
       <DropdownMenu>
         <Hint
           label="Examples"
           side="right"
-          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon" aria-label="Examples" className="text-muted-foreground" />} />}
+          render={<DropdownMenuTrigger data-testid="add-examples" render={<Button variant="ghost" size="icon-lg" aria-label="Examples" className="text-muted-foreground" />} />}
         >
           <Library />
         </Hint>

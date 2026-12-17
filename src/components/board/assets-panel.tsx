@@ -58,16 +58,16 @@ export function AssetsPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="assets-panel">
-      <div className="flex flex-col gap-2.5 border-b px-3.5 pt-1 pb-3">
+      <div className="flex flex-col gap-2 border-b px-4 py-2">
         <Heading title="Slots" aside={`${filled}/${doc.slots.length}`} />
         <Destination destination={destination} doc={doc} />
       </div>
 
       <NewSlot doc={doc} />
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
         {doc.slots.length === 0 ? (
-          <p className="px-3.5 py-6 text-center text-xs text-balance text-muted-foreground" data-testid="assets-empty">
+          <p className="px-2 py-6 text-center text-balance text-muted-foreground" data-testid="assets-empty">
             No slots yet. Add a name your game loads, or select an art node and choose Add to Assets.
           </p>
         ) : (
@@ -86,11 +86,11 @@ export function AssetsPanel() {
         )}
       </div>
 
-      <div className="flex flex-col gap-2.5 border-t px-3.5 py-3">
+      <div className="flex flex-col gap-2 border-t px-4 py-2">
         <Button className="w-full" data-testid="assets-export-all" disabled={!canExport || filled === 0} onClick={() => dispatchExport({ type: "export", names: null })}>
           {exporting ? <Spinner data-icon="inline-start" /> : <Upload data-icon="inline-start" />}
           Export all
-          <span className="text-xs opacity-70 tabular-nums">{filled}</span>
+          <span className="opacity-70 tabular-nums">{filled}</span>
         </Button>
         {notice !== null && <Notice notice={notice} onDismiss={() => dispatchExport({ type: "dismiss" })} className="w-full shadow-none" />}
       </div>
@@ -102,20 +102,20 @@ export function AssetsPanel() {
 /** The export folder the server writes into, or why there is none, and the project's folder inside it. */
 function Destination({ destination, doc }: { destination: ExportDestination | null; doc: ViewDoc }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex min-w-0 items-baseline gap-1.5 text-xs" data-testid="assets-destination">
+    <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 items-baseline gap-2" data-testid="assets-destination">
         <span className="shrink-0 text-muted-foreground">Export to</span>
         {destination === null && <Spinner className="self-center text-muted-foreground" />}
         {destination?.ok === true && (
           // Cut at the start: the end of the path names the game's folder.
-          <span className="min-w-0 truncate text-left text-[11px] [direction:rtl]" title={destination.root}>
+          <span className="min-w-0 truncate text-left [direction:rtl]" title={destination.root}>
             <bdi>{destination.root}</bdi>
           </span>
         )}
       </div>
       {destination?.ok === false && (
-        <p className="flex gap-1.5 text-[11px] text-muted-foreground" data-testid="assets-destination-problem">
-          <TriangleAlert className="mt-px text-destructive" />
+        <p className="flex gap-2 text-muted-foreground" data-testid="assets-destination-problem">
+          <TriangleAlert className="mt-1 text-destructive" />
           {destination.problem}
         </p>
       )}
@@ -144,7 +144,7 @@ function FolderField({ folder }: { folder: string }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <InputGroup className="h-[30px] border-border dark:bg-transparent">
+      <InputGroup className="inset-ring-border dark:bg-transparent">
         <InputGroupAddon>
           <Folder />
         </InputGroupAddon>
@@ -156,7 +156,6 @@ function FolderField({ folder }: { folder: string }) {
           data-testid="assets-folder"
           spellCheck={false}
           autoComplete="off"
-          className="text-xs md:text-xs"
           onChange={(event) => setTyped(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
@@ -165,7 +164,7 @@ function FolderField({ folder }: { folder: string }) {
           }}
         />
       </InputGroup>
-      {!valid && <span className="text-[11px] text-destructive">Use folder names of letters, digits, _, -, . and spaces, joined by /</span>}
+      {!valid && <span className="text-destructive">Use folder names of letters, digits, _, -, . and spaces, joined by /</span>}
     </div>
   );
 }
@@ -183,8 +182,8 @@ function NewSlot({ doc }: { doc: ViewDoc }) {
   }
 
   return (
-    <div className="flex flex-col gap-1 border-b px-3.5 py-2.5">
-      <InputGroup className="h-[30px] border-border dark:bg-transparent">
+    <div className="flex flex-col gap-1 border-b px-4 py-2">
+      <InputGroup className="inset-ring-border dark:bg-transparent">
         <InputGroupInput
           value={typed}
           placeholder="New slot name"
@@ -193,7 +192,6 @@ function NewSlot({ doc }: { doc: ViewDoc }) {
           data-testid="slot-new"
           spellCheck={false}
           autoComplete="off"
-          className="text-xs md:text-xs"
           onChange={(event) => setTyped(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") { add(); }
@@ -206,7 +204,7 @@ function NewSlot({ doc }: { doc: ViewDoc }) {
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      {!check.ok && check.why !== null && <span className="text-[11px] text-destructive">{check.why}</span>}
+      {!check.ok && check.why !== null && <span className="text-destructive">{check.why}</span>}
     </div>
   );
 }

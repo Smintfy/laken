@@ -64,7 +64,7 @@ export function PageMenu() {
         data-testid="page-title"
         spellCheck={false}
         autoComplete="off"
-        className="h-7 w-auto max-w-48 min-w-12 flex-none border-transparent px-1.5 text-[13px] field-sizing-content hover:border-input md:text-[13px] dark:bg-transparent"
+        className="w-auto max-w-48 min-w-12 flex-none inset-ring-transparent px-2 field-sizing-content hover:inset-ring-input dark:bg-transparent"
         onFocus={() => { before.current = page.title; }}
         onChange={(event) => rename(event.target.value)}
         onBlur={() => {
@@ -86,7 +86,7 @@ export function PageMenu() {
           input.current?.select();
         }}
       >
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Pages" data-testid="page-menu" className="text-muted-foreground" />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Pages" data-testid="page-menu" className="text-muted-foreground" />}>
           <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-56" finalFocus={() => !renaming.current}>

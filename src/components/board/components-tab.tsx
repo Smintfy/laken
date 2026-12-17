@@ -25,18 +25,18 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
 
   if (groups.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-6 py-8 text-center" data-testid="components-empty">
+      <div className="flex flex-col items-center gap-2 px-4 py-8 text-center" data-testid="components-empty">
         <Component className="text-port-component" />
-        <p className="text-xs text-balance text-muted-foreground">No components yet. Select an art node and choose Make component, then prompt from it to make new pieces.</p>
+        <p className="text-balance text-muted-foreground">No components yet. Select an art node and choose Make component, then prompt from it to make new pieces.</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2" data-testid="components-tab">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" data-testid="components-tab">
       {groups.map(({ page, components }) => (
         <section key={page} aria-label={findPage(doc, page)?.title}>
-          {doc.pages.length > 1 && <h4 className="truncate px-3.5 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground">{findPage(doc, page)?.title}</h4>}
+          {doc.pages.length > 1 && <h4 className="flex h-control items-center px-2 text-muted-foreground"><span className="truncate">{findPage(doc, page)?.title}</span></h4>}
           {components.map(({ id, pieces }) => {
             const node = doc.nodes[id];
             if (node.kind !== "art") { return null; }
@@ -48,14 +48,14 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
                 data-testid="component-row"
                 data-node={id}
                 aria-pressed={page === open && selected.has(id)}
-                className="flex w-full items-center gap-2.5 px-3.5 py-1.5 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-muted"
+                className="flex w-full items-center gap-2 px-2 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-muted"
                 onClick={() => onShow(id)}
                 onDoubleClick={() => store.focus(id)}
               >
                 <Thumb preview={node.data.preview} />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-[13px]" title={node.data.title}>{node.data.title}</span>
-                  <span className="text-[11px] text-muted-foreground tabular-nums">{pieces === 0 ? "No pieces yet" : plural(pieces, "piece")}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" title={node.data.title}>{node.data.title}</span>
+                  <span className="text-muted-foreground tabular-nums">{pieces === 0 ? "No pieces yet" : plural(pieces, "piece")}</span>
                 </span>
                 {painting && <PaintingDots />}
               </button>

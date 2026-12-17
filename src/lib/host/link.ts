@@ -12,8 +12,8 @@ const HELD_MS = 5000;
 /** How long a host that closed its port may take to end. */
 const EXIT_MS = 10_000;
 
-/** The request headers the host reads, and the answer headers a caller reads, besides MCP's own `mcp-*` headers. */
-const ASKED = new Set(["accept", "content-type", "last-event-id"]);
+/** The request headers the host reads, and the answer headers a caller reads, besides MCP's own `mcp-*` headers. The user agent names an MCP client that names itself only in initialize. */
+const ASKED = new Set(["accept", "content-type", "last-event-id", "user-agent"]);
 const ANSWERED = new Set(["content-type", "cache-control"]);
 
 /** The headers of `from` that `names` holds or MCP defines. */

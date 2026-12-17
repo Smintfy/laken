@@ -53,24 +53,24 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
   const thumb = <SlotThumb art={art} asset={fill?.asset ?? null} />;
 
   return (
-    <div data-testid="slot-row" data-slot={name} className="flex items-center gap-0.5 pr-2 hover:bg-muted/50">
+    <div data-testid="slot-row" data-slot={name} className="flex items-center gap-1 hover:bg-muted/50">
       {renaming ? (
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-2">
           {thumb}
           <RenameField doc={doc} slot={slot} field={field} onDone={() => setRenaming(false)} />
         </div>
       ) : (
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3.5 text-left outline-none focus-visible:bg-muted disabled:cursor-default"
+          className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-2 text-left outline-none focus-visible:bg-muted disabled:cursor-default"
           disabled={node === null}
           title={node ? "Show on board" : undefined}
           onClick={() => node && store.show([node.id])}
         >
           {thumb}
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-xs font-medium">{name}</span>
-            <span className="truncate text-[11px] text-muted-foreground" data-testid="slot-line">
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{name}</span>
+            <span className="truncate text-muted-foreground" data-testid="slot-line">
               {slotLine(doc, slot, painting)}
             </span>
           </span>
@@ -79,7 +79,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
       <Hint
         label={`Export ${name}`}
         side="left"
-        render={<Button variant="ghost" size="icon-xs" aria-label={`Export ${name}`} data-testid="slot-export" className="text-muted-foreground" disabled={!canExport || fill === null} onClick={onExport} />}
+        render={<Button variant="ghost" size="icon" aria-label={`Export ${name}`} data-testid="slot-export" className="text-muted-foreground" disabled={!canExport || fill === null} onClick={onExport} />}
       >
         <Upload />
       </Hint>
@@ -93,7 +93,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
           field.current?.select();
         }}
       >
-        <DropdownMenuTrigger aria-label={`More for ${name}`} data-testid="slot-more" render={<Button variant="ghost" size="icon-xs" className="text-muted-foreground" />}>
+        <DropdownMenuTrigger aria-label={`More for ${name}`} data-testid="slot-more" render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}>
           <Ellipsis />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52" finalFocus={() => !renameNext.current}>
@@ -143,7 +143,7 @@ function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>;
     const holds = slot.fill?.node === node.id && slot.fill.asset === asset;
     return (
       <DropdownMenuItem key={asset} data-testid="fill-asset-item" data-asset={asset} disabled={holds} onClick={() => onFill([{ name: slot.name, node: node.id, asset }])}>
-        <span className="min-w-0 truncate text-xs">{asset}</span>
+        <span className="min-w-0 truncate">{asset}</span>
         {holds && <DropdownMenuShortcut className="tracking-normal">In slot</DropdownMenuShortcut>}
       </DropdownMenuItem>
     );
@@ -167,7 +167,7 @@ function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; f
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <InputGroup className="h-7 border-border dark:bg-transparent">
+      <InputGroup className="inset-ring-border dark:bg-transparent">
         <InputGroupInput
           ref={field}
           value={typed}
@@ -176,7 +176,7 @@ function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; f
           data-testid="slot-rename-field"
           spellCheck={false}
           autoComplete="off"
-          className="px-2 text-xs md:text-xs"
+          className="px-2"
           onChange={(event) => setTyped(event.target.value)}
           onBlur={() => end(check.ok)}
           onKeyDown={(event) => {
@@ -185,7 +185,7 @@ function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; f
           }}
         />
       </InputGroup>
-      {!check.ok && check.why !== null && <span className="text-[11px] text-destructive">{check.why}</span>}
+      {!check.ok && check.why !== null && <span className="text-destructive">{check.why}</span>}
     </div>
   );
 }

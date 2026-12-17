@@ -59,7 +59,7 @@ const NO_NAMES: Record<ExportedNames["status"], string> = { building: "Building 
 /** Why a menu of an art file's names lists none: it is building, it does not build, or it has no assets. */
 export function NamesNote({ names }: { names: ExportedNames }) {
   return (
-    <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-muted-foreground">
+    <div className="flex items-center gap-2 px-2 py-1 text-muted-foreground">
       {names.status === "building" && <Spinner />}
       {NO_NAMES[names.status]}
     </div>
@@ -136,7 +136,7 @@ export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger data-testid="node-add-assets" render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}>
+        <DropdownMenuTrigger data-testid="node-add-assets" render={<Button variant="ghost" className="text-muted-foreground" />}>
           <PackagePlus data-icon="inline-start" />
           Add to Assets
         </DropdownMenuTrigger>
@@ -163,7 +163,7 @@ function AddItems({ node, onAdd }: { node: ArtNode<ArtCard>; onAdd: (fills: Read
           const one = fillOf(choice, node.id);
           return (
             <DropdownMenuItem key={choice.asset} data-testid="add-asset-item" data-asset={choice.asset} disabled={one === null} onClick={() => one && onAdd([one])}>
-              <span className="min-w-0 truncate text-xs">{choice.asset}</span>
+              <span className="min-w-0 truncate">{choice.asset}</span>
               <DropdownMenuShortcut className="tracking-normal">{ADD_LABEL[choice.does]}</DropdownMenuShortcut>
             </DropdownMenuItem>
           );

@@ -64,7 +64,7 @@ function Elapsed({ since }: { since: number }) {
   const now = useSyncExternalStore(subscribeClock, clockSecond, clockSecond);
   const seconds = Math.max(0, now - Math.floor(since / 1000));
   return (
-    <span className="text-[10.5px] text-faint tabular-nums" data-testid="node-elapsed">
+    <span className="text-faint tabular-nums" data-testid="node-elapsed">
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </span>
   );
@@ -88,7 +88,7 @@ function Status({ art, status }: { art: ArtCard; status: ArtStatus }) {
   switch (status.kind) {
     case "working":
       return (
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-2">
           <PaintingDots />
           Painting
         </span>
@@ -165,7 +165,7 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
             <span className="flex min-w-0 items-center" data-testid="node-status">
               <Status art={art} status={status} />
             </span>
-            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-[10.5px] text-faint tabular-nums">{size}</span>}
+            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-faint tabular-nums">{size}</span>}
           </>
         }
       >

@@ -160,6 +160,24 @@ export type OpsAnswer = { applied: number; rev: number; results: Array<OpResult>
 
 export type RunStates = Record<NodeId, RunState>;
 
+/** An outside agent that has called the MCP endpoint since the host started. */
+export type AgentSeen = {
+  /** What it calls itself, such as "Claude Code" or "Codex", or null when it gave no name Laken can read. */
+  name: string | null;
+  /** When the host last heard from it, in ms since 1970. */
+  seen: number;
+  /** The tools it is waiting on, in the order it called them. */
+  working: Array<string>;
+};
+
+/** What the host knows of the outside agents that call its MCP endpoint. There is no session to watch: a client calls when its agent uses a tool. */
+export type AgentStatus = {
+  /** Each agent heard since the host started, in the order first heard. */
+  agents: Array<AgentSeen>;
+  /** The project they work in. */
+  project: ProjectId;
+};
+
 export type LiveEvent =
   | { type: "hello"; wire: number; epoch: string }
   | { type: "projects"; projects: Array<ProjectEntry>; working: Array<ProjectId> }
@@ -170,6 +188,8 @@ export type LiveEvent =
   | { type: "follow"; intent: Intent }
   /** An outside agent opened project `project`. */
   | { type: "open"; project: ProjectId }
+  /** What the host knows of the outside agent now: null until one has called since the host started. */
+  | { type: "agent"; agent: AgentStatus | null }
   | { type: "gone" }
   | TurnEvent;
 

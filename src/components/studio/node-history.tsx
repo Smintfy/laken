@@ -41,7 +41,7 @@ function Messages({ messages, reading, working, className }: MessagesProps) {
             ))}
             {reading && (
               <MessageScrollerItem messageId="pending">
-                <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span className="flex items-center gap-2 text-muted-foreground">
                   <Spinner />
                   {MODELS[promptModel(messages)].label} is reading…
                 </span>
@@ -63,7 +63,7 @@ export function NodeHistory({ id, className }: { id: NodeId; className?: string 
 
   if (!working && messages.length === 0 && (node?.kind !== "art" || node.data.digest.messages === 0)) {
     return (
-      <p className={cn("text-sm text-muted-foreground", className)} data-testid="history-empty">
+      <p className={cn("text-muted-foreground", className)} data-testid="history-empty">
         No history. A prompt makes a new node from this one.
       </p>
     );

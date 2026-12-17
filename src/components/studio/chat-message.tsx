@@ -45,7 +45,7 @@ function TracePart({ part }: { part: Part }) {
 
 function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       {blocks(parts).map((block) =>
         block.kind === "text" ? (
           <p key={block.key} className="whitespace-pre-wrap">
@@ -78,9 +78,9 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
           {(style || component !== undefined || arts.length > 0) && (
             <div className="flex flex-wrap justify-end gap-1">
               {style && (
-                <Badge variant="secondary" title={style.text} data-testid="user-style">
+                <Badge variant="secondary" title={style.text} className="max-w-full" data-testid="user-style">
                   <Palette data-icon="inline-start" />
-                  {style.title}
+                  <span className="truncate">{style.title}</span>
                 </Badge>
               )}
               {component !== undefined && (

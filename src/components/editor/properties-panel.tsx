@@ -26,7 +26,7 @@ type PropertiesPanelProps = {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{title}</h3>
+      <h3>{title}</h3>
       {children}
     </section>
   );
@@ -34,7 +34,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex h-8 items-center gap-2 text-sm">
+    <div className="flex h-control items-center gap-2">
       <span className="flex-1 text-muted-foreground">{label}</span>
       {children}
     </div>
@@ -91,7 +91,6 @@ export function PropertiesPanel({
           <ToggleGroup
             aria-label="Grid"
             variant="outline"
-            size="sm"
             spacing={0}
             value={[grid ? "on" : "off"]}
             onValueChange={(value) => {
@@ -115,7 +114,7 @@ export function PropertiesPanel({
         <Row label="Zoom">
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Zoom out"
             disabled={zoom === null || !canZoom(zoom, -1)}
             onClick={() => onZoom(-1)}
@@ -125,7 +124,7 @@ export function PropertiesPanel({
           <span className="w-12 text-center tabular-nums">{zoom === null ? "–" : `${zoom * 100}%`}</span>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Zoom in"
             disabled={zoom === null || !canZoom(zoom, 1)}
             onClick={() => onZoom(1)}
@@ -148,7 +147,7 @@ export function PropertiesPanel({
         <Row label="Hex">
           <HexField color={color} onCommit={onColorChange} />
           <label
-            className="relative size-8 shrink-0 cursor-pointer rounded-lg border has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+            className="relative size-control shrink-0 cursor-pointer rounded-lg border has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
             style={{ backgroundColor: color }}
           >
             <input

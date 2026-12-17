@@ -20,7 +20,7 @@ export function Notice({ notice, onDismiss, className }: { notice: NoticeValue; 
       {error ? <CircleAlert /> : <Info />}
       <AlertDescription>{notice.text}</AlertDescription>
       <AlertAction>
-        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>
+        <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={onDismiss}>
           <X />
         </Button>
       </AlertAction>

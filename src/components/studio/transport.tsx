@@ -45,7 +45,7 @@ const speedLabel = (speed: Speed) => `${speed}×`;
 
 function IconButton({ label, shortcut, disabled, onClick, children }: { label: string; shortcut?: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Hint label={label} shortcut={shortcut} render={<Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} className="text-muted-foreground" onClick={onClick} />}>
+    <Hint label={label} shortcut={shortcut} render={<Button variant="ghost" size="icon" aria-label={label} disabled={disabled} className="text-muted-foreground" onClick={onClick} />}>
       {children}
     </Hint>
   );
@@ -76,9 +76,9 @@ export function Transport({
   return (
     <Island data-testid="transport" className={cn("pointer-events-auto flex-col items-stretch gap-0 p-0", animated && "w-full max-w-160")}>
       {animated && (
-        <div className="flex h-8 min-w-0 items-center gap-3 border-b px-3 text-[11px] text-muted-foreground">
+        <div className="flex h-control min-w-0 items-center gap-3 border-b px-3 text-muted-foreground">
           <span className="shrink-0 tabular-nums" data-testid="frame-counter">
-            <span className="font-medium text-foreground">{frame}</span> / {frames - 1}
+            <span className="text-foreground">{frame}</span> / {frames - 1}
           </span>
           <span className="shrink-0 tabular-nums">{anim[frame].ms} ms</span>
           <span className="ml-auto min-w-0 truncate tabular-nums">
@@ -86,7 +86,7 @@ export function Transport({
           </span>
         </div>
       )}
-      <div className="flex items-center gap-0.5 p-1">
+      <div className="flex items-center gap-1 p-1">
         {animated && (
           <>
             <IconButton label="Previous frame" shortcut="←" onClick={() => onStepFrame(-1)}>
@@ -95,7 +95,7 @@ export function Transport({
             <Hint
               label={playing ? "Pause" : "Play"}
               shortcut="Space"
-              render={<Button size="icon-sm" aria-label={playing ? "Pause" : "Play"} data-testid="play" onClick={onTogglePlay} />}
+              render={<Button size="icon" aria-label={playing ? "Pause" : "Play"} data-testid="play" onClick={onTogglePlay} />}
             >
               {playing ? <Pause /> : <Play />}
             </Hint>
@@ -115,7 +115,7 @@ export function Transport({
             />
 
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}>
+              <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
                 {speedLabel(speed)}
                 <ChevronDown data-icon="inline-end" />
               </DropdownMenuTrigger>
@@ -145,7 +145,7 @@ export function Transport({
         <Hint
           label="Pixel grid"
           shortcut="G"
-          render={<Toggle size="sm" aria-label="Pixel grid" className="w-7 px-0 text-muted-foreground aria-pressed:text-foreground" pressed={grid} onPressedChange={onGridToggle} />}
+          render={<Toggle aria-label="Pixel grid" className="px-0 text-muted-foreground aria-pressed:text-foreground" pressed={grid} onPressedChange={onGridToggle} />}
         >
           <Grid />
         </Hint>
@@ -154,7 +154,7 @@ export function Transport({
         <IconButton label="Zoom out" shortcut="−" disabled={!canZoomOut} onClick={() => onZoom(-1)}>
           <Minus />
         </IconButton>
-        <span className="w-7 text-center text-[11px] text-muted-foreground tabular-nums" data-testid="zoom">
+        <span className="w-8 text-center text-muted-foreground tabular-nums" data-testid="zoom">
           {zoom === null ? "–" : `${zoom}×`}
         </span>
         <IconButton label="Zoom in" shortcut="+" disabled={!canZoomIn} onClick={() => onZoom(1)}>

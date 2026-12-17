@@ -18,6 +18,7 @@ import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode, WireFlowEdge } from "./flow";
+import { AgentIsland } from "./agent-island";
 import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
@@ -275,7 +276,8 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
         {/* Top right, where a narrow window's composer cannot cover it. Placed by style: the library's own margin would win over a class. */}
-        <Panel position="top-right" style={{ margin: 16 }}>
+        <Panel position="top-right" className="flex gap-2" style={{ margin: 16 }}>
+          <AgentIsland />
           <ZoomIsland />
         </Panel>
         <SelectionToolbar />
@@ -291,17 +293,17 @@ function ZoomIsland() {
   const { zoom } = useViewport();
   return (
     <Island>
-      <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
+      <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
         <Minus />
       </Hint>
-      <span className="w-11 text-center text-[11.5px] text-muted-foreground tabular-nums" data-testid="board-zoom">
+      <span className="w-12 text-center text-muted-foreground tabular-nums" data-testid="board-zoom">
         {Math.round(zoom * 100)}%
       </span>
-      <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
+      <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
         <Plus />
       </Hint>
       <IslandSeparator />
-      <Hint label="Fit to view" side="bottom" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
+      <Hint label="Fit to view" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
         <FitView />
       </Hint>
     </Island>

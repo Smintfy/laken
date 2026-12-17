@@ -66,7 +66,7 @@ const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", componen
 function NodeThumb({ node }: { node: ShownNode }) {
   const previewRef = usePreviewRef(node.png);
   return (
-    <span className={cn("grid size-[22px] shrink-0 place-items-center overflow-hidden border", node.kind === "style" ? "bg-card" : "bg-checker")}>
+    <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border", node.kind === "style" ? "bg-card" : "bg-checker")}>
       {node.kind === "style" ? (
         <span className="size-2 bg-port-style" />
       ) : (
@@ -81,7 +81,7 @@ function NodeThumb({ node }: { node: ShownNode }) {
 }
 
 /** Composer buttons read quiet until hovered. */
-const BAR_BUTTON = "h-7 px-2 text-[12.5px] text-muted-foreground";
+const BAR_BUTTON = "text-muted-foreground";
 
 type ChatComposerProps = {
   draft: PromptDraft;
@@ -129,7 +129,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           <CircleAlert />
           <AlertDescription className="[overflow-wrap:anywhere]">{error}</AlertDescription>
           <AlertAction>
-            <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => dispatchAttach({ type: "dismiss" })}>
+            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => dispatchAttach({ type: "dismiss" })}>
               <X />
             </Button>
           </AlertAction>
@@ -163,14 +163,14 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           }}
         />
         {/* The form draws the frame, and the caret shows focus: the group's own border and ring stay off. */}
-        <InputGroup className="border-0 dark:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
+        <InputGroup className="inset-ring-0 dark:bg-transparent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
           {aim && (
-            <InputGroupAddon align="block-start" className="gap-2 pt-[9px] pb-0 text-xs font-normal">
-              <InputGroupText className="min-w-0 gap-2 text-xs">
+            <InputGroupAddon align="block-start" className="gap-2 px-4 pt-2 pb-0">
+              <InputGroupText className="min-w-0 gap-2">
                 <aim.Icon />
                 {aim.lead !== null && <span className="text-faint">{aim.lead}</span>}
                 {aim.node && <NodeThumb node={aim.node} />}
-                <span className="truncate font-medium text-foreground" title={aim.title} data-testid="composer-target">
+                <span className="truncate text-foreground" title={aim.title} data-testid="composer-target">
                   {aim.title}
                 </span>
               </InputGroupText>
@@ -179,7 +179,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   label={aim.clear}
                   render={
                     <InputGroupButton
-                      size="icon-xs"
+                      size="icon"
                       aria-label={aim.clear}
                       data-testid="clear-target"
                       className="ml-auto text-faint"
@@ -193,11 +193,11 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </InputGroupAddon>
           )}
           {attached.length > 0 && (
-            <InputGroupAddon align="block-start" className="flex-wrap gap-1.5 pt-2 pb-0 font-normal" data-testid="composer-attached">
+            <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-4 pt-2 pb-0" data-testid="composer-attached">
               {attached.map((node) => (
                 <span
                   key={node.id}
-                  className="inline-flex h-7 max-w-56 min-w-0 items-center gap-[7px] border bg-secondary pr-0.5 pl-[3px] text-xs text-foreground"
+                  className="inline-flex h-control max-w-56 min-w-0 items-center gap-2 border bg-secondary pr-1 pl-1 text-foreground"
                   data-testid="attached-chip"
                   data-title={node.title}
                 >
@@ -205,9 +205,9 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   <span className="truncate" title={node.title}>
                     {node.title}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">{ATTACHED_TAGS[node.kind]}</span>
+                  <span className="text-muted-foreground">{ATTACHED_TAGS[node.kind]}</span>
                   <InputGroupButton
-                    size="icon-xs"
+                    size="icon-sm"
                     aria-label={`Leave ${node.title} out of this prompt`}
                     data-testid="remove-attached"
                     className="text-faint"
@@ -220,16 +220,16 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </InputGroupAddon>
           )}
           {references.length > 0 && (
-            <InputGroupAddon align="block-start" className="flex-wrap" data-testid="composer-references">
+            <InputGroupAddon align="block-start" className="flex-wrap px-4" data-testid="composer-references">
               {references.map((reference, index) => (
                 // The same file may be attached twice, so its place is what tells it apart.
                 <div key={index} className="relative">
                   <ReferenceThumb reference={reference} className="h-14 w-auto max-w-32" />
                   <InputGroupButton
-                    size="icon-xs"
+                    size="icon-sm"
                     variant="secondary"
                     aria-label={`Remove ${reference.source}`}
-                    className="absolute -top-1.5 -right-1.5"
+                    className="absolute -top-2 -right-2"
                     onClick={() => onDraftChange((d) => ({ ...d, references: d.references.filter((_, i) => i !== index) }))}
                   >
                     <X />
@@ -243,7 +243,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             aria-label="Prompt"
             data-testid="composer"
             placeholder={aim?.placeholder ?? "Describe a sprite, a scene or an animation…"}
-            className="max-h-48 min-h-[54px] px-3 pt-2.5 pb-1.5 leading-[1.45]"
+            className="max-h-48 min-h-14 px-4 pt-2 pb-2 leading-[1.45]"
             onChange={(event) => onDraftChange((d) => ({ ...d, text: event.target.value }))}
             onPaste={(event) => {
               const images = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
@@ -258,16 +258,16 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
               }
             }}
           />
-          <InputGroupAddon align="block-end" className="gap-0.5 px-1.5 pb-1.5">
+          <InputGroupAddon align="block-end" className="gap-1 px-2 pb-2">
             <Hint
               label={`Attach reference images (up to ${MAX_ATTACHMENTS})`}
               render={
                 // Not disabled when full: a disabled control fades the whole input group.
                 <InputGroupButton
-                  size="icon-xs"
+                  size="icon"
                   aria-label="Attach reference images"
                   data-testid="attach"
-                  className="size-7 text-muted-foreground"
+                  className="text-muted-foreground"
                   onClick={() => (references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : dispatchAttach({ type: "full" }))}
                 />
               }
@@ -276,7 +276,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </Hint>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<InputGroupButton size="xs" className={cn("ml-auto", BAR_BUTTON)} aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
+                render={<InputGroupButton size="default" className={cn("ml-auto", BAR_BUTTON)} aria-label={`Model: ${MODELS[model].label}`} data-testid="model" />}
               >
                 <Bot />
                 {MODELS[model].label}
@@ -309,7 +309,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             {choice !== null && effort !== undefined && (
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={<InputGroupButton size="xs" className={BAR_BUTTON} aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
+                  render={<InputGroupButton size="default" className={BAR_BUTTON} aria-label={`Reasoning: ${EFFORT_LABELS[effort]}`} data-testid="effort" />}
                 >
                   <Brain />
                   {EFFORT_LABELS[effort]}
@@ -337,7 +337,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             )}
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<InputGroupButton size="xs" className={BAR_BUTTON} aria-label={`Variations: ${variations}`} data-testid="variations" />}
+                render={<InputGroupButton size="default" className={BAR_BUTTON} aria-label={`Variations: ${variations}`} data-testid="variations" />}
               >
                 <Layers />
                 {variations}
@@ -364,14 +364,14 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             </DropdownMenu>
             <IslandSeparator />
             {busy ? (
-              <InputGroupButton variant="default" size="icon-sm" aria-label="Stop" data-testid="stop" onClick={onStop}>
+              <InputGroupButton variant="default" size="icon" aria-label="Stop" data-testid="stop" onClick={onStop}>
                 <Stop />
               </InputGroupButton>
             ) : (
               <InputGroupButton
                 type="submit"
                 variant="default"
-                size="icon-sm"
+                size="icon"
                 aria-label="Send"
                 data-testid="send"
               >

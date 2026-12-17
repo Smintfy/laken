@@ -218,11 +218,11 @@ export function CanvasViewport({
       {view !== null && origin !== null && (
         <>
           <div
-            className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-center gap-1 pb-1.5 text-xs whitespace-nowrap text-muted-foreground"
+            className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-center gap-1 pb-2 whitespace-nowrap text-muted-foreground"
             style={{ transform: `translate(${origin.x}px, ${origin.y}px)` }}
           >
             <Hash />
-            <span className="max-w-60 truncate font-medium">{title}</span>
+            <span className="max-w-60 truncate">{title}</span>
             <span className="ml-1 tabular-nums">
               {SIZE} × {SIZE}
             </span>

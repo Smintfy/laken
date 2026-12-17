@@ -20,7 +20,7 @@ export function ChatError({ text, onDismiss }: { text: string; onDismiss: () => 
       <AlertTitle>{setup ? setup.title : "The model ran into a problem"}</AlertTitle>
       <AlertDescription className="[overflow-wrap:anywhere]">{text}</AlertDescription>
       <AlertAction>
-        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={onDismiss}>
+        <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={onDismiss}>
           <X />
         </Button>
       </AlertAction>

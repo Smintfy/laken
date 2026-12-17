@@ -58,8 +58,8 @@ export interface KeptLook {
   viewports: Readonly<Record<PageId, Viewport>>;
 }
 
-/** What the stream tells of the projects, for the list a tab keeps. */
-export type ListEvent = Extract<LiveEvent, { type: "projects" | "open" }>;
+/** What the stream tells of the projects and the agent, for the list a tab keeps. */
+export type ListEvent = Extract<LiveEvent, { type: "projects" | "open" | "agent" }>;
 
 const NOTHING: ViewDoc = { ...EMPTY_BOARD, nodes: {} };
 
@@ -457,6 +457,7 @@ export class LiveStore {
       }
       case "projects":
       case "open":
+      case "agent":
         this.heard(event);
         return;
       case "snapshot":

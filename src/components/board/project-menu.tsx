@@ -117,7 +117,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
         placeholder={DEFAULT_BOARD_TITLE}
         spellCheck={false}
         autoComplete="off"
-        className="h-7 w-auto max-w-64 min-w-12 shrink border-transparent px-1.5 text-[13px] font-medium field-sizing-content hover:border-input md:text-[13px] dark:bg-transparent"
+        className="w-auto max-w-64 min-w-12 shrink inset-ring-transparent px-2 field-sizing-content hover:inset-ring-input dark:bg-transparent"
         onChange={(event) => store.dispatch({ type: "board/rename", title: event.target.value })}
         onBlur={() => {
           if (title.trim() === "") { store.dispatch({ type: "board/rename", title: DEFAULT_BOARD_TITLE }); }
@@ -137,7 +137,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           input.current?.select();
         }}
       >
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Projects" data-testid="project-menu" className="text-muted-foreground" />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Projects" data-testid="project-menu" className="text-muted-foreground" />}>
           <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-72" finalFocus={() => !renaming.current}>

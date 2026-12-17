@@ -8,13 +8,13 @@ import { ArrowLeft, History, PanelRight } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useLeasedStudio, useStudioSnapshot } from "@/components/board/use-board";
 import { Island, IslandSeparator } from "@/components/island";
+import { Segmented, SegmentedItem } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { AssetInfo } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 import { groupAssets, neighbor } from "./asset-groups";
-import { AssetPanel } from "./asset-panel";
+import { AssetPanel, Heading } from "./asset-panel";
 import { CanvasStage } from "./canvas-stage";
 import { CodeView } from "./code-view";
 import { exportArtMachine, exportNotice } from "./export-art";
@@ -124,9 +124,11 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
   return (
     <div className="flex min-w-0 flex-1 overflow-hidden" data-testid="node-studio">
       {historyOpen && (
-        <aside className="flex w-80 shrink-0 flex-col border-r bg-popover" data-testid="history-panel">
-          <h3 className="px-3.5 pt-3 text-xs font-semibold">History</h3>
-          <NodeHistory id={id} className="px-3.5 py-3" />
+        <aside className="box-content flex w-80 shrink-0 flex-col border-r bg-popover" data-testid="history-panel">
+          <div className="px-4 pt-2">
+            <Heading title="History" />
+          </div>
+          <NodeHistory id={id} className="px-4 py-2" />
         </aside>
       )}
       <main className="relative min-w-0 flex-1 bg-dot-grid">
@@ -144,16 +146,16 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
           <CodeView studio={studio} source={source} build={build} building={state.building} covered={covered} />
         )}
         <Island className="absolute top-4 left-4 max-w-[calc(50%-1.5rem)]">
-          <Button variant="ghost" size="sm" data-testid="back-to-board" onClick={() => store.unfocus()}>
+          <Button variant="ghost" data-testid="back-to-board" onClick={() => store.unfocus()}>
             <ArrowLeft data-icon="inline-start" />
             Board
           </Button>
           <IslandSeparator />
-          <h2 className="min-w-0 truncate px-1 text-[13px] font-medium" data-testid="node-title" title={node?.data.title}>
+          <h2 className="min-w-0 truncate px-1" data-testid="node-title" title={node?.data.title}>
             {node?.data.title}
           </h2>
           {build?.status === "loaded" && (
-            <span className="shrink-0 pr-2 pl-1 text-[11px] text-faint tabular-nums">
+            <span className="shrink-0 pr-2 pl-1 text-faint tabular-nums">
               {assets.length} asset{assets.length === 1 ? "" : "s"}
             </span>
           )}
@@ -277,7 +279,7 @@ function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange,
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Toggle history"
             aria-pressed={historyOpen}
             data-testid="toggle-history"
@@ -289,23 +291,21 @@ function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange,
         <History />
       </Hint>
       <IslandSeparator />
-      <ToggleGroup
+      <Segmented
         aria-label="View"
         size="sm"
-        spacing={0}
         value={[mode]}
-        className="border"
         onValueChange={(value) => {
           const next = MODES.find((m) => m.value === value[0]);
           if (next) { onModeChange(next.value); }
         }}
       >
         {MODES.map(({ value, label }) => (
-          <ToggleGroupItem key={value} value={value} data-testid={`mode-${value}`} className="h-[26px] text-[12.5px] text-muted-foreground aria-pressed:text-foreground">
+          <SegmentedItem key={value} value={value} data-testid={`mode-${value}`}>
             {label}
-          </ToggleGroupItem>
+          </SegmentedItem>
         ))}
-      </ToggleGroup>
+      </Segmented>
       <IslandSeparator />
       <ExportMenu target={exportTarget} canExportAll={canExportAll} busy={exporting} onExport={onExport} />
       <Hint
@@ -314,7 +314,7 @@ function OpenNodeActions({ historyOpen, onHistoryOpenChange, mode, onModeChange,
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Toggle assets"
             aria-pressed={panelOpen}
             className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"

@@ -36,10 +36,10 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
 export function NodeFrame({ kind, title, meta, selected, attached, slots = [], painting = false, component = false, footer, children, className, ...rest }: NodeFrameProps) {
   return (
     <div className={cn("flex size-full flex-col", className)} {...rest}>
-      <div className="flex shrink-0 items-center gap-[7px] pb-[7px] text-[12.5px] leading-none font-medium" style={{ height: LABEL_ROW }}>
+      <div className="flex shrink-0 items-center gap-2 pb-2 leading-none" style={{ height: LABEL_ROW }}>
         {component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
         {title}
-        <span className="ml-auto shrink-0 text-[11px] font-normal text-faint tabular-nums">{meta}</span>
+        <span className="ml-auto shrink-0 text-faint tabular-nums">{meta}</span>
       </div>
       <div
         className={cn(
@@ -51,12 +51,12 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
         )}
       >
         {children}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t px-2.5 text-[11.5px] text-muted-foreground" style={{ height: CARD_FOOTER + 1 }}>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t px-2 text-muted-foreground" style={{ height: CARD_FOOTER + 1 }}>
           {footer}
         </div>
         {slots.length > 0 && (
           <span
-            className="absolute top-2 left-2 z-10 inline-flex h-5 max-w-32 items-center gap-[5px] border bg-popover px-1.5 text-[10.5px] text-popover-foreground"
+            className="absolute top-2 left-2 z-10 inline-flex h-control-sm max-w-32 items-center gap-1 border bg-popover px-2 text-popover-foreground"
             title={`In Assets as ${slots.join(", ")}`}
             data-testid="node-slots"
           >
@@ -66,7 +66,7 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
           </span>
         )}
         {attached && (
-          <span className="absolute top-2 right-2 z-10 inline-flex h-5 items-center gap-[5px] bg-primary px-1.5 text-[10.5px] font-semibold text-primary-foreground">
+          <span className="absolute top-2 right-2 z-10 inline-flex h-control-sm items-center gap-1 bg-primary px-2 text-primary-foreground">
             <CornerDownRight />
             In prompt
           </span>

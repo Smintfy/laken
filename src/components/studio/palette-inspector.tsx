@@ -24,7 +24,7 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
   return (
     <>
       {entries.length > 0 && (
-        <div className="grid grid-cols-9 gap-[3px]" data-testid="palette">
+        <div className="grid grid-cols-9 gap-1" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
               key={k}
@@ -38,13 +38,13 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
           ))}
         </div>
       )}
-      <div className="flex h-9 items-center gap-2 border px-2.5 text-xs" data-testid="inspector">
+      <div className="flex h-control-lg items-center gap-2 px-2 inset-ring inset-ring-border" data-testid="inspector">
         {inside && color !== null ? (
           <>
             <span className="w-14 tabular-nums">
               {hover.x}, {hover.y}
             </span>
-            <span className={cn("size-5 shrink-0 border", color === 0 && "bg-checker")} style={color === 0 ? undefined : { background: hexOf(color) }} />
+            <span className={cn("size-6 shrink-0 border", color === 0 && "bg-checker")} style={color === 0 ? undefined : { background: hexOf(color) }} />
             <span className="flex-1 truncate">{color === 0 ? "transparent" : hexOf(color)}</span>
             <span className="font-mono text-muted-foreground">
               key {key}

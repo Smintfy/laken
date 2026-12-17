@@ -11,7 +11,7 @@ function ErrorCard({ title, message }: { title: string; message: string }) {
       <CircleAlert />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
-        <pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">{message}</pre>
+        <pre className="max-h-40 overflow-auto font-mono whitespace-pre-wrap">{message}</pre>
       </AlertDescription>
     </Alert>
   );
@@ -38,7 +38,7 @@ export function StageStatus({ build, building }: { build: BuildState | null; bui
       )}
       {build === null && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span className="flex items-center gap-2 text-muted-foreground">
             <Spinner />
             Starting the engine
           </span>

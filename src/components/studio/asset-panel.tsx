@@ -30,9 +30,9 @@ type AssetPanelProps = {
 /** A panel's heading, with a quiet count or note at its end. */
 export function Heading({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
-    <h3 className="flex items-baseline justify-between text-xs font-semibold">
+    <h3 className="flex h-control items-center justify-between">
       {title}
-      {aside !== undefined && <span className="text-[11px] font-normal text-faint tabular-nums">{aside}</span>}
+      {aside !== undefined && <span className="text-faint tabular-nums">{aside}</span>}
     </h3>
   );
 }
@@ -56,15 +56,14 @@ export function AssetPanel({
   const showChanges = version > 1 && assets.some((a) => !a.changed);
 
   return (
-    <aside className="flex w-80 shrink-0 flex-col border-l bg-popover" data-testid="asset-panel">
-      <div className="flex flex-col gap-2.5 px-3.5 pt-3 pb-2">
+    <aside className="box-content flex w-80 shrink-0 flex-col border-l bg-popover" data-testid="asset-panel">
+      <div className="flex flex-col gap-2 px-4 py-2">
         <Heading title="Assets" aside={total} />
-        <InputGroup className="h-[30px] border-border dark:bg-transparent">
+        <InputGroup className="inset-ring-border dark:bg-transparent">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
           <InputGroupInput
-            className="text-xs md:text-xs"
             value={filter}
             placeholder="Filter assets"
             aria-label="Filter assets"
@@ -82,17 +81,17 @@ export function AssetPanel({
         </InputGroup>
       </div>
 
-      <div className="min-h-24 flex-[3] overflow-y-auto overscroll-contain px-3.5 pb-3">
+      <div className="min-h-24 flex-[3] overflow-y-auto overscroll-contain px-2 pb-2">
         {groups.length > 0 ? (
           <AssetList studio={studio} groups={groups} selected={selected} version={version} showChanges={showChanges} />
         ) : (
-          <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+          <p className="px-2 py-6 text-center text-muted-foreground">
             {loadFailed ? "art.js did not load" : total === 0 ? "No assets yet" : `Nothing matches “${filter.trim()}”`}
           </p>
         )}
       </div>
 
-      <section className="flex flex-col gap-2.5 border-t px-3.5 py-3">
+      <section className="flex flex-col gap-2 border-t px-4 py-2">
         <Heading title="Palette" aside={payload ? Object.keys(payload.palette).length : undefined} />
         <PaletteInspector palette={payload?.palette ?? {}} pic={pic} hover={hover} />
       </section>

@@ -28,13 +28,13 @@ export function PageList() {
   }
 
   return (
-    <section className="shrink-0 border-b" aria-label="Pages">
-      <div className="flex h-8 items-center pr-2 pl-1.5">
+    <section className="shrink-0 border-b py-2" aria-label="Pages">
+      <div className="flex h-control items-center px-2">
         <button
           type="button"
           aria-expanded={shown}
           data-testid="pages-toggle"
-          className="flex h-7 flex-1 items-center gap-1 px-1 text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="flex h-control flex-1 items-center gap-2 px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onClick={() => setShown(!shown)}
         >
           <ChevronDown className={cn("text-muted-foreground transition-transform motion-reduce:transition-none", !shown && "-rotate-90")} />
@@ -42,13 +42,13 @@ export function PageList() {
         </button>
         <Hint
           label="New page"
-          render={<Button variant="ghost" size="icon-xs" aria-label="New page" data-testid="page-add" className="text-muted-foreground" onClick={() => setRenaming(store.addPage())} />}
+          render={<Button variant="ghost" size="icon" aria-label="New page" data-testid="page-add" className="text-muted-foreground" onClick={() => setRenaming(store.addPage())} />}
         >
           <Plus />
         </Hint>
       </div>
       {shown && (
-        <div className="max-h-44 overflow-y-auto overscroll-contain pb-1.5">
+        <div className="max-h-44 overflow-y-auto overscroll-contain px-2">
           {doc.pages.map((p) => (
             <PageRow
               key={p.id}
@@ -76,7 +76,7 @@ type PageRowProps = {
   onRenamingChange: (renaming: boolean) => void;
 };
 
-const ROW = "flex h-7 w-full items-center gap-2 pr-2.5 pl-3.5 text-[13px]";
+const ROW = "flex h-control w-full items-center gap-2 px-2";
 
 function PageRow({ page, active, working, only, renaming, onRenamingChange }: PageRowProps) {
   const { store } = getBoard();
@@ -160,7 +160,7 @@ function PageTitleInput({ ref, page, onDone }: PageTitleInputProps) {
       data-testid="page-title-input"
       spellCheck={false}
       autoComplete="off"
-      className="-ml-1.5 h-6 min-w-0 flex-1 px-1.5 text-[13px] md:text-[13px]"
+      className="-ml-2 h-control-sm min-w-0 flex-1 px-2"
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => finish(true)}
