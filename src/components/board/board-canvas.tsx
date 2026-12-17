@@ -275,6 +275,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         minZoom={0.1}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
+        <WireScale />
         <SelectionToolbar />
         {zoomSlot && createPortal(<ZoomControls />, zoomSlot)}
       </ReactFlow>
@@ -283,6 +284,12 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
       {empty && <BoardEmpty />}
     </div>
   );
+}
+
+/** Tells the wires how far out the board is, so they stay as wide on screen as at 100%. Zoomed in, they grow with the nodes. */
+function WireScale() {
+  const { zoom } = useViewport();
+  return <style>{`.react-flow__edges { --wire-scale: ${Math.max(1, 1 / zoom)}; }`}</style>;
 }
 
 /** Zoom out, the zoom now, zoom in, and fit. */
