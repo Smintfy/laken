@@ -1,4 +1,4 @@
 [mcp_servers.laken]
 url = "http://localhost:3217/api/mcp"
-# Allow for a 240-second drawing wait, the tab's reply margin, and a reload.
+# Codex gives up on a tool call sooner than a prompt's 240-second drawing wait.
 tool_timeout_sec = 320
