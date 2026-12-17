@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronDown, PanelLeft, PanelRight } from "lucide-react";
-
+import { ChevronDown, PanelLeft, PanelRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

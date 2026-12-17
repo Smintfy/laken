@@ -1,8 +1,8 @@
 "use client";
 
-import { Component, CornerDownRight, Package } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { Component, CornerDownRight, Package } from "@/components/icons";
 import type { NodeKind } from "@/lib/board/doc";
 import { cn } from "@/lib/utils";
 import { CARD_FOOTER, LABEL_ROW } from "./flow";
@@ -37,7 +37,7 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
   return (
     <div className={cn("flex size-full flex-col", className)} {...rest}>
       <div className="flex shrink-0 items-center gap-[7px] pb-[7px] text-[12.5px] leading-none font-medium" style={{ height: LABEL_ROW }}>
-        {component ? <Component aria-label="Component" className="size-3 shrink-0 text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
+        {component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
         {title}
         <span className="ml-auto shrink-0 font-mono text-[11px] font-normal text-faint">{meta}</span>
       </div>
@@ -60,14 +60,14 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
             title={`In Assets as ${slots.join(", ")}`}
             data-testid="node-slots"
           >
-            <Package className="size-3.5 shrink-0 text-port-art" />
+            <Package className="text-port-art" />
             <span className="min-w-0 truncate">{slots[0]}</span>
             {slots.length > 1 && <span className="shrink-0 text-muted-foreground">+{slots.length - 1}</span>}
           </span>
         )}
         {attached && (
           <span className="absolute top-2 right-2 z-10 inline-flex h-5 items-center gap-[5px] bg-primary px-1.5 text-[10.5px] font-semibold text-primary-foreground">
-            <CornerDownRight className="size-3.5" />
+            <CornerDownRight />
             In prompt
           </span>
         )}

@@ -1,7 +1,6 @@
 "use client";
 
-import { CircleAlert, Info, X } from "lucide-react";
-
+import { CircleAlert, Info, X } from "@/components/icons";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

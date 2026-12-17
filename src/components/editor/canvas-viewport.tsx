@@ -2,8 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, PointerEvent as ReactPointerEvent } from "react";
-import { Hash } from "lucide-react";
 
+import { Hash } from "@/components/icons";
 import { line, pixelAt, SIZE, toImageData } from "@/lib/sprite";
 import type { Pixels, Point } from "@/lib/sprite";
 import type { DocAction } from "@/lib/sprite-history";
@@ -221,7 +221,7 @@ export function CanvasViewport({
             className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-center gap-1 pb-1.5 text-xs whitespace-nowrap text-muted-foreground"
             style={{ transform: `translate(${origin.x}px, ${origin.y}px)` }}
           >
-            <Hash className="size-3" />
+            <Hash />
             <span className="max-w-60 truncate font-medium">{title}</span>
             <span className="ml-1 tabular-nums">
               {SIZE} × {SIZE}

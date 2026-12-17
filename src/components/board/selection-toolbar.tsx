@@ -1,9 +1,9 @@
 "use client";
 
 import { NodeToolbar, Position } from "@xyflow/react";
-import { BrushCleaning, ClipboardCopy, Component, Copy, Ellipsis, Files, Maximize2, MessageSquareText, MoveRight, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Trash } from "@/components/icons";
 import { Island } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import {
@@ -69,13 +69,13 @@ export function SelectionToolbar() {
       <Island>
         {selected.length > 1 && (
           <Button variant="ghost" size="sm" className="text-muted-foreground" data-testid="node-tidy" onClick={() => store.tidy(selected)}>
-            <BrushCleaning data-icon="inline-start" />
+            <Broom data-icon="inline-start" />
             Tidy up
           </Button>
         )}
         {art !== null && (
           <Button variant="ghost" size="sm" data-testid="node-open" onClick={() => store.focus(art.id)}>
-            <Maximize2 data-icon="inline-start" />
+            <Expand data-icon="inline-start" />
             Open
           </Button>
         )}
@@ -113,7 +113,7 @@ export function SelectionToolbar() {
               <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem data-testid="node-copy-prompt" disabled={prompt === null} onClick={() => prompt !== null && copy(prompt, "Prompt")}>
-              <MessageSquareText />
+              <MessageText />
               Copy prompt
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -126,7 +126,7 @@ export function SelectionToolbar() {
             </DropdownMenuItem>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger data-testid="node-move">
-                <MoveRight />
+                <ArrowRight />
                 Move to page
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-44">
@@ -144,7 +144,7 @@ export function SelectionToolbar() {
             </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" data-testid="node-delete" onClick={() => store.remove(selected)}>
-              <Trash2 />
+              <Trash />
               Delete
             </DropdownMenuItem>
           </DropdownMenuContent>

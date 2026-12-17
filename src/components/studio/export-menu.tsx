@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronDown, Download } from "lucide-react";
-
+import { ChevronDown, Download } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

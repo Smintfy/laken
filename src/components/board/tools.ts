@@ -1,11 +1,11 @@
-import { Hand, MousePointer2 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Hand, Pointer } from "@/components/icons";
+import type { PixelIcon } from "@/components/icons";
 
-type ToolSpec = { label: string; shortcut: string; icon: LucideIcon };
+type ToolSpec = { label: string; shortcut: string; icon: PixelIcon };
 
 /** What a drag on empty board does: Select draws a box that selects what it touches, Hand pans. */
 export const BOARD_TOOLS = {
-  select: { label: "Select", shortcut: "V", icon: MousePointer2 },
+  select: { label: "Select", shortcut: "V", icon: Pointer },
   hand: { label: "Hand", shortcut: "H", icon: Hand },
 } as const satisfies Record<string, ToolSpec>;
 

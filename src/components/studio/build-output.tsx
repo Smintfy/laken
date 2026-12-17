@@ -1,7 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleCheck, Terminal } from "lucide-react";
-
+import { CircleAlert, CircleCheck, Terminal } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
 import type { BuildState, ErrInfo } from "@/lib/engine/runtime/protocol";
 
@@ -42,9 +41,9 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
         {building || build === null ? (
           <Spinner />
         ) : errors.length > 0 ? (
-          <CircleAlert className="size-4 text-destructive" />
+          <CircleAlert className="text-destructive" />
         ) : (
-          <CircleCheck className="size-4" />
+          <CircleCheck />
         )}
         <span className="tabular-nums">{summary(build, building, errors.length)}</span>
       </div>
@@ -68,7 +67,7 @@ export function BuildOutput({ build, building, onJump }: BuildOutputProps) {
           {logs.length > 0 && (
             <div className="flex flex-col px-2 pt-1">
               <span className="flex items-center gap-1.5 pb-1 font-sans font-medium text-muted-foreground">
-                <Terminal className="size-3.5" />
+                <Terminal />
                 Console
               </span>
               {logs.map((line, index) => (

@@ -1,9 +1,9 @@
 "use client";
 
 import { useMachineReducer } from "glimse/reducer";
-import { Folder, TriangleAlert, Upload, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Folder, TriangleAlert, Upload, X } from "@/components/icons";
 import { Heading } from "@/components/studio/asset-panel";
 import { Notice } from "@/components/studio/notice";
 import { Button } from "@/components/ui/button";
@@ -112,7 +112,7 @@ function Destination({ destination, doc }: { destination: ExportDestination | nu
     <div className="flex flex-col gap-1.5">
       <div className="flex min-w-0 items-baseline gap-1.5 text-xs" data-testid="assets-destination">
         <span className="shrink-0 text-muted-foreground">Export to</span>
-        {destination === null && <Spinner className="size-3 self-center text-muted-foreground" />}
+        {destination === null && <Spinner className="self-center text-muted-foreground" />}
         {destination?.ok === true && (
           // Cut at the start: the end of the path names the game's folder.
           <span className="min-w-0 truncate text-left font-mono text-[11px] [direction:rtl]" title={destination.root}>
@@ -122,7 +122,7 @@ function Destination({ destination, doc }: { destination: ExportDestination | nu
       </div>
       {destination?.ok === false && (
         <p className="flex gap-1.5 text-[11px] text-muted-foreground" data-testid="assets-destination-problem">
-          <TriangleAlert className="mt-px size-3.5 shrink-0 text-destructive" />
+          <TriangleAlert className="mt-px text-destructive" />
           {destination.problem}
         </p>
       )}

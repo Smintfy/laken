@@ -1,7 +1,6 @@
 "use client";
 
-import { CircleAlert, KeyRound, X } from "lucide-react";
-
+import { CircleAlert, Key, X } from "@/components/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
@@ -17,7 +16,7 @@ export function ChatError({ text, onDismiss }: { text: string; onDismiss: () => 
 
   return (
     <Alert variant={setup ? "default" : "destructive"} data-testid="chat-error">
-      {setup ? <KeyRound /> : <CircleAlert />}
+      {setup ? <Key /> : <CircleAlert />}
       <AlertTitle>{setup ? setup.title : "The model ran into a problem"}</AlertTitle>
       <AlertDescription className="[overflow-wrap:anywhere]">{text}</AlertDescription>
       <AlertAction>
