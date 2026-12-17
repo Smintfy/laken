@@ -1,4 +1,4 @@
-import { base, tests } from "@laken/oxlint-config";
+import { aria, base, tests } from "@laken/oxlint-config";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
@@ -7,11 +7,7 @@ export default defineConfig({
   plugins: [...base.plugins, "nextjs"],
   rules: {
     ...base.rules,
-    "jsx-a11y/aria-props": "error",
-    "jsx-a11y/aria-proptypes": "error",
-    "jsx-a11y/aria-unsupported-elements": "error",
-    "jsx-a11y/role-has-required-aria-props": "error",
-    "jsx-a11y/role-supports-aria-props": "error",
+    ...aria,
     "nextjs/google-font-display": "error",
     "nextjs/google-font-preconnect": "error",
     "nextjs/inline-script-id": "error",
