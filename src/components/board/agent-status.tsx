@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Copy, Plus } from "@/components/icons";
-import { Island } from "@/components/island";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,8 +25,8 @@ function ago(then: number, now: number): string {
   return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
-/** "Connect MCP" opens the steps to add Laken to an agent until one has called Laken since its server started; then "MCP connected" opens a menu with when it last called. */
-export function AgentIsland() {
+/** "Connect MCP" opens the steps to add Laken to an agent until one has called Laken since its server started; then "MCP connected" opens a menu with when it last called. Sits in the status bar. */
+export function AgentStatus() {
   const projects = useProjects();
   const [connecting, setConnecting] = useState(false);
   // When the menu opened: the time since the last call reads from then, so rendering stays pure.
@@ -37,21 +36,21 @@ export function AgentIsland() {
   const working = agent?.agents.some((a) => a.working.length > 0) ?? false;
 
   return (
-    <Island>
+    <>
       {agent === null ? (
-        <Button variant="ghost" data-testid="agent-status" data-agent="none" className="text-muted-foreground" onClick={() => setConnecting(true)}>
-          <span className="size-1.5 border border-muted-foreground" aria-hidden />
+        <Button variant="ghost" size="sm" data-testid="agent-status" data-agent="none" className="gap-2 text-muted-foreground" onClick={() => setConnecting(true)}>
+          <span className="size-2 border border-muted-foreground" aria-hidden />
           Connect MCP
         </Button>
       ) : (
         <DropdownMenu onOpenChange={(open) => { if (open) { setNow(Date.now()); } }}>
           <DropdownMenuTrigger
-            render={<Button variant="ghost" data-testid="agent-status" data-agent={working ? "working" : "idle"} className="text-muted-foreground" />}
+            render={<Button variant="ghost" size="sm" data-testid="agent-status" data-agent={working ? "working" : "idle"} className="gap-2 text-muted-foreground" />}
           >
-            {working ? <PaintingDots /> : <span className="size-1.5 bg-muted-foreground" aria-hidden />}
+            {working ? <PaintingDots /> : <span className="size-2 bg-muted-foreground ring-1 ring-ink" aria-hidden />}
             MCP connected
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-72">
+          <DropdownMenuContent side="top" align="end" className="w-72">
             <div className="flex flex-col gap-1 px-2 py-1 text-muted-foreground" data-testid="agent-detail">
               <Seen agent={agent} now={now} projects={projects.projects} current={projects.current} />
             </div>
@@ -68,7 +67,7 @@ export function AgentIsland() {
         </DropdownMenu>
       )}
       <ConnectDialog open={connecting} onOpenChange={setConnecting} />
-    </Island>
+    </>
   );
 }
 

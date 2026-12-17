@@ -36,6 +36,7 @@ import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
 import { PaintingCount, Sidebar } from "./sidebar";
+import { StatusBar } from "./status-bar";
 import type { SidebarTab } from "./sidebar";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
@@ -102,6 +103,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   // Held here, so the sidebar is as it was on the way back from an open node, which has no room for it.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
+  // A node, so the board's zoom controls can be portalled into the status bar, outside the board's React Flow.
+  const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null);
   const { doc, view, page, storage } = snapshot;
   const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
@@ -147,45 +150,48 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
             alert={storageAlert}
           />
         ) : (
-          <>
-            {sidebarOpen && (
-              <Sidebar
-                title={doc.title}
-                projects={projects}
-                tab={sidebarTab}
-                onTabChange={setSidebarTab}
-                onClose={() => setSidebarOpen(false)}
-                onShow={show}
-              />
-            )}
-            <ToolColumn tool={tool} onToolChange={setTool} />
-            <main className="relative min-w-0 flex-1">
-              <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
-              {!sidebarOpen && (
-                <Island className="absolute top-4 left-4">
-                  <Hint
-                    label="Show sidebar"
-                    side="bottom"
-                    render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
-                  >
-                    <PanelLeft />
-                  </Hint>
-                  <IslandSeparator />
-                  <ProjectMenu title={doc.title} projects={projects} />
-                  <PaintingCount />
-                  <IslandSeparator />
-                  <PageMenu />
-                </Island>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 flex-1">
+              {sidebarOpen && (
+                <Sidebar
+                  title={doc.title}
+                  projects={projects}
+                  tab={sidebarTab}
+                  onTabChange={setSidebarTab}
+                  onClose={() => setSidebarOpen(false)}
+                  onShow={show}
+                />
               )}
-              <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-                <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-              </div>
-              {storageAlert && (
-                // Under the islands, so a narrow window does not cover the project menu.
-                <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
-              )}
-            </main>
-          </>
+              <ToolColumn tool={tool} onToolChange={setTool} />
+              <main className="relative min-w-0 flex-1">
+                <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} zoomSlot={zoomSlot} />
+                {!sidebarOpen && (
+                  <Island className="absolute top-4 left-4">
+                    <Hint
+                      label="Show sidebar"
+                      side="bottom"
+                      render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                    >
+                      <PanelLeft />
+                    </Hint>
+                    <IslandSeparator />
+                    <ProjectMenu title={doc.title} projects={projects} />
+                    <PaintingCount />
+                    <IslandSeparator />
+                    <PageMenu />
+                  </Island>
+                )}
+                <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                  <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
+                </div>
+                {storageAlert && (
+                  // Under the islands, so a narrow window does not cover the project menu.
+                  <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+                )}
+              </main>
+            </div>
+            <StatusBar tool={tool} selected={view.mode === "board" ? view.selected.length : 0} zoomSlot={setZoomSlot} />
+          </div>
         )}
       </div>
     </TooltipProvider>

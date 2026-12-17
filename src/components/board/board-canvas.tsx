@@ -1,13 +1,13 @@
 "use client";
 
-import { Background, BackgroundVariant, Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
 import type { NodeChangeset } from "@xyflow/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { RefObject } from "react";
 
 import { FitView, Minus, Plus } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
@@ -18,7 +18,6 @@ import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
 import { createFlowMapping } from "./flow";
 import type { BoardFlowNode, WireFlowEdge } from "./flow";
-import { AgentIsland } from "./agent-island";
 import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
@@ -67,7 +66,7 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
  * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
  * it in or let it go, through `onToggleAttached`. Clicks and boxes ask to select through `onSelect`.
- * V and H ask to switch `tool`, through `onToolChange`.
+ * V and H ask to switch `tool`, through `onToolChange`. The zoom controls go into `zoomSlot`, in the status bar.
  */
 type BoardCanvasProps = {
   page: PageId;
@@ -77,6 +76,7 @@ type BoardCanvasProps = {
   onSelect: (ids: ReadonlyArray<NodeId>) => void;
   tool: BoardTool;
   onToolChange: (tool: BoardTool) => void;
+  zoomSlot: HTMLElement | null;
 };
 
 export function BoardCanvas(props: BoardCanvasProps) {
@@ -87,7 +87,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
   );
 }
 
-function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange }: BoardCanvasProps) {
+function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange, zoomSlot }: BoardCanvasProps) {
   const { store } = getBoard();
   const { doc: all, view, viewports } = useBoardSnapshot();
   const doc = useMemo(() => onPage(all, page), [all, page]);
@@ -275,37 +275,34 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
         minZoom={0.1}
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--dot)" bgColor="var(--background)" />
-        {/* Top right, where a narrow window's composer cannot cover it. Placed by style: the library's own margin would win over a class. */}
-        <Panel position="top-right" className="flex gap-2" style={{ margin: 16 }}>
-          <AgentIsland />
-          <ZoomIsland />
-        </Panel>
         <SelectionToolbar />
+        {zoomSlot && createPortal(<ZoomControls />, zoomSlot)}
       </ReactFlow>
+      {/* The ground sits below the chrome around it. */}
+      <div className="pointer-events-none absolute inset-0 shadow-[inset_2px_2px_0_var(--ground-edge)]" />
       {empty && <BoardEmpty />}
     </div>
   );
 }
 
 /** Zoom out, the zoom now, zoom in, and fit. */
-function ZoomIsland() {
+function ZoomControls() {
   const flow = useReactFlow();
   const { zoom } = useViewport();
   return (
-    <Island>
-      <Hint label="Zoom out" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
+    <>
+      <Hint label="Zoom out" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom out" className="text-muted-foreground" onClick={() => void flow.zoomOut()} />}>
         <Minus />
       </Hint>
-      <span className="w-12 text-center text-muted-foreground tabular-nums" data-testid="board-zoom">
+      <span className="w-12 text-center tabular-nums" data-testid="board-zoom">
         {Math.round(zoom * 100)}%
       </span>
-      <Hint label="Zoom in" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
+      <Hint label="Zoom in" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Zoom in" className="text-muted-foreground" onClick={() => void flow.zoomIn()} />}>
         <Plus />
       </Hint>
-      <IslandSeparator />
-      <Hint label="Fit to view" side="bottom" render={<Button variant="ghost" size="icon" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
+      <Hint label="Fit to view" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Fit to view" className="text-muted-foreground" onClick={() => void flow.fitView(FIT)} />}>
         <FitView />
       </Hint>
-    </Island>
+    </>
   );
 }
