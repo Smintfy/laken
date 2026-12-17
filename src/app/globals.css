@@ -69,6 +69,9 @@
   --color-wire-art: var(--wire-art);
   --color-wire-style: var(--wire-style);
   --color-wire-component: var(--wire-component);
+  --color-select-ring: var(--select-ring);
+  --color-component-bar: var(--component-bar);
+  --color-ground-edge: var(--ground-edge);
   --shadow-island: var(--island-shadow);
   --shadow-tip: 0 0 0 1px var(--ink), 3px 3px 0 0 var(--hard-shadow);
   --radius-sm: calc(var(--radius) * 0.6);
@@ -167,6 +170,8 @@
   --foreground: #1c1c1c;
   --ground-foreground: #f4f4f4;
   --ground-muted: #c4c4c4;
+  /* The shaded top and left edge of the ground, which sits below the chrome around it. */
+  --ground-edge: #595959;
   --card: #d6d6d6;
   --card-foreground: #1c1c1c;
   --popover: #d6d6d6;
@@ -215,6 +220,10 @@
   --bar: #bebebe;
   --winbar: #3c3c3c;
   --winbar-foreground: #f4f4f4;
+  /* Around a selected node, on the ground. */
+  --select-ring: #ffffff;
+  /* The title bar of a component. White text reads on it in both themes, which it does not on port-component. */
+  --component-bar: #7c46e8;
   --tip: #fff3ae;
   --tip-foreground: #1c1c1c;
   /* Under floating chrome: offset, never blurred. */
@@ -242,6 +251,7 @@
   --foreground: #eeeeee;
   --ground-foreground: #ededed;
   --ground-muted: #7a7a7a;
+  --ground-edge: #101010;
   --card: #363636;
   --card-foreground: #eeeeee;
   --popover: #363636;
@@ -283,6 +293,8 @@
   --bar: #2a2a2a;
   --winbar: #555555;
   --winbar-foreground: #f4f4f4;
+  --select-ring: #8ba6ff;
+  --component-bar: #7c46e8;
   --tip: #f6e58d;
   --tip-foreground: #1a1a1a;
   --hard-shadow: rgb(0 0 0 / 60%);
