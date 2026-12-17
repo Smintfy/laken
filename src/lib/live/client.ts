@@ -6,14 +6,14 @@ import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
 import type { ViewDoc } from "../board/delta.ts";
-import { EMPTY_BOARD, newNodeId, toNodeId } from "../board/doc.ts";
-import type { NodeId, Position, SlotName, Viewport } from "../board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
+import type { NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
 import type { ProjectId } from "../board/projects.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
-import { BOARD_VIEW, FIRST_SIGHT, sameView, surviving, viewAfter } from "../board/view.ts";
-import type { BoardView, Intent } from "../board/view.ts";
+import { BOARD_VIEW, FIRST_SIGHT, lookAfter, sameView, surviving } from "../board/view.ts";
+import type { BoardView, Intent, Look } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
 import { TurnWatch } from "./turn.ts";
 import { WIRE, fieldKey, fromWire } from "./wire.ts";
@@ -38,7 +38,10 @@ export interface LiveSnapshot {
   /** The host has sent the board. */
   ready: boolean;
   doc: ViewDoc;
-  viewport: Viewport | null;
+  /** The page this tab has open: the board shows only its nodes, and only they are selected. Another tab may show another. */
+  page: PageId;
+  /** Where this tab left the view of each page, by page. A page without one fits its nodes when it opens. */
+  viewports: Readonly<Record<PageId, Viewport>>;
   storage: StoreSnapshot["storage"];
   view: BoardView;
   sight: Position;
@@ -47,6 +50,12 @@ export interface LiveSnapshot {
   /** The host speaks a newer wire than this page, which sends nothing more and must be loaded again. */
   outdated: boolean;
   runs: RunStates;
+}
+
+/** Where a tab looked at a project last, as its browser keeps it: the page it had open, and its view of each page. */
+export interface KeptLook {
+  page: PageId | null;
+  viewports: Readonly<Record<PageId, Viewport>>;
 }
 
 /** What the stream tells of the projects, for the list a tab keeps. */
@@ -59,11 +68,14 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
   switch (write.field) {
     case "board.title": return { ...doc, title: write.value };
     case "board.exportFolder": return { ...doc, exportFolder: write.value };
+    case "page.title":
+      return { ...doc, pages: doc.pages.map((page) => (page.id === write.page ? { ...page, title: write.value } : page)) };
     default: {
       const node = doc.nodes[write.node];
       if (node === undefined) { return doc; }
       const patched = write.field === "node.position" ? { ...node, position: write.value }
         : write.field === "art.source" && node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } }
+        : write.field === "art.component" && node.kind === "art" ? { ...node, data: { ...node.data, component: write.value } }
         : write.field === "style.title" && node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } }
         : write.field === "style.text" && node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } }
         : node;
@@ -105,9 +117,11 @@ export class LiveStore {
   /** Where the tab looks changed since the host last heard: it hears with the next batch, empty if need be. */
   private looked = false;
 
-  private view: BoardView = BOARD_VIEW;
+  private look: Look = { page: FIRST_PAGE_ID, view: BOARD_VIEW };
+  /** This tab has a page of its own: one its browser kept, or one it opened. Until then it opens the page the host kept. */
+  private paged: boolean;
   private sight: Position = FIRST_SIGHT;
-  private viewport: Viewport | null = null;
+  private viewports: Readonly<Record<PageId, Viewport>>;
   private snapshot: LiveSnapshot;
   private listeners = new Set<() => void>();
   private settledWaiters: Array<() => void> = [];
@@ -123,14 +137,17 @@ export class LiveStore {
   /** The tab wants another stream than the one open: the next one opens at once. */
   private reopen = false;
 
-  /** `heard` hears each change to the list of projects, and each project an outside agent opens. */
-  constructor(link: Link, session: string, project: ProjectId, { heard = () => undefined, visible = true }: { heard?: (event: ListEvent) => void; visible?: boolean } = {}) {
+  /** `heard` hears each change to the list of projects, and each project an outside agent opens. `kept` is where this browser looked at the project last. */
+  constructor(link: Link, session: string, project: ProjectId, { heard = () => undefined, visible = true, kept = { page: null, viewports: {} } }: { heard?: (event: ListEvent) => void; visible?: boolean; kept?: KeptLook } = {}) {
     this.link = link;
     this.session = session;
     this.project = project;
     this.heard = heard;
     this.visible = visible;
-    this.snapshot = { ready: false, doc: NOTHING, viewport: null, storage: "ok", view: BOARD_VIEW, sight: FIRST_SIGHT, gone: false, outdated: false, runs: {} };
+    this.paged = kept.page !== null;
+    this.look = { page: kept.page ?? FIRST_PAGE_ID, view: BOARD_VIEW };
+    this.viewports = kept.viewports;
+    this.snapshot = { ready: false, doc: NOTHING, ...this.look, viewports: this.viewports, storage: "ok", sight: FIRST_SIGHT, gone: false, outdated: false, runs: {} };
     void this.listen();
   }
 
@@ -155,6 +172,8 @@ export class LiveStore {
         if (action.patch.title !== undefined) { this.write({ field: "style.title", node: action.id, value: action.patch.title }); }
         if (action.patch.text !== undefined) { this.write({ field: "style.text", node: action.id, value: action.patch.text }); }
         break;
+      case "page/rename": this.write({ field: "page.title", page: action.id, value: action.title }); break;
+      case "art/component": this.write({ field: "art.component", node: action.id, value: action.component }); break;
       case "slot/add": case "slot/fill": case "slot/clear": case "slot/remove": case "slot/rename":
         this.send({ kind: "slots", actions: [action] });
         break;
@@ -179,26 +198,70 @@ export class LiveStore {
     this.send({ kind: "seal" });
   }
 
+  /** Selects `ids` on the board: those on the open page, each once. */
   select(ids: ReadonlyArray<NodeId>): void {
     const { nodes } = this.snapshot.doc;
-    this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id] !== undefined) });
+    this.setView({ mode: "board", selected: [...new Set(ids)].filter((id) => nodes[id]?.page === this.look.page) });
   }
 
+  /** Opens the page of the first of `ids` on the board, selects those of them on it, and brings them all into sight. */
   show(ids: ReadonlyArray<NodeId>): void {
-    this.view = viewAfter(this.view, { kind: "shown", ids }, this.snapshot.doc);
+    this.follow({ kind: "shown", ids });
     this.publish();
   }
 
+  /** Opens art node `id` in its studio, on its page. */
   focus(id: NodeId): void {
-    this.setView(viewAfter(this.view, { kind: "opened", node: id }, this.snapshot.doc));
+    const { view } = this.look;
+    if (view.mode === "focus" && view.node === id) { return; }
+    this.follow({ kind: "opened", node: id });
+    this.publish();
   }
 
   unfocus(): void {
-    if (this.view.mode === "focus") { this.setView({ mode: "board", selected: [this.view.node] }); }
+    const { view } = this.look;
+    if (view.mode === "focus") { this.setView({ mode: "board", selected: [view.node] }); }
   }
 
-  setViewport(viewport: Viewport): void {
-    this.viewport = viewport;
+  /** Opens page `id` in this tab, with nothing selected. Other tabs stay on their page. */
+  switchPage(id: PageId): void {
+    if (!this.snapshot.doc.pages.some((page) => page.id === id)) { throw new Error(`page ${id} is not on the board`); }
+    if (id === this.look.page) { return; }
+    this.look = { page: id, view: BOARD_VIEW };
+    this.paged = true;
+    this.publish();
+  }
+
+  /** A new page after the others, titled `title` or else "Page N". This tab opens it once the host has made it. */
+  addPage(title?: string): PageId {
+    const id = newPageId();
+    this.send({ kind: "addPage", id, ...(title !== undefined && { title }) });
+    return id;
+  }
+
+  /** Removes page `id` and the nodes on it. A tab that has it open opens the page right of it, or the one left of it when it is the last. */
+  removePage(id: PageId): void {
+    this.send({ kind: "removePage", page: id });
+  }
+
+  /**
+   * Moves the nodes to page `to`, or to a new page when it is null, cutting each link to a node left
+   * behind. This tab stays on its page. Gives the page they go to.
+   */
+  moveToPage(ids: ReadonlyArray<NodeId>, to: PageId | null): PageId {
+    const page = to ?? newPageId();
+    this.send({ kind: "moveToPage", ids: [...ids], to: page, fresh: to === null });
+    return page;
+  }
+
+  /** Marks art node `id` as a component, or takes the mark away. */
+  setComponent(id: NodeId, component: boolean): void {
+    this.dispatch({ type: "art/component", id, component });
+  }
+
+  /** Where this tab left the view of `page`. The board of a page that just closed may report it late, so it names its page. */
+  setViewport(page: PageId, viewport: Viewport): void {
+    this.viewports = { ...this.viewports, [page]: viewport };
     this.publish();
   }
 
@@ -398,7 +461,17 @@ export class LiveStore {
         this.rev = event.rev;
         this.runStates = event.runs;
         this.storage = event.storage;
-        break;
+        if (!this.paged) {
+          // A browser that has not seen the project starts where it was last looked at.
+          this.paged = true;
+          this.look = { ...this.look, page: event.kept.page };
+          this.viewports = { ...event.kept.viewports, ...this.viewports };
+        }
+        this.settle();
+        this.publish();
+        // Ops wait for the board: until it is here the tab cannot say which page it looks at.
+        this.pump();
+        return;
       case "delta":
         if (this.host === null || event.rev !== this.rev + 1) {
           this.resync = true;
@@ -410,7 +483,7 @@ export class LiveStore {
         this.rev = event.rev;
         break;
       case "follow":
-        this.view = viewAfter(this.view, event.intent, this.overlaid());
+        this.follow(event.intent);
         break;
       case "gone":
         this.gone = true;
@@ -445,11 +518,16 @@ export class LiveStore {
     const due = this.follows.filter((follow) => follow.rev <= this.rev);
     this.follows = this.follows.filter((follow) => follow.rev > this.rev);
     const doc = this.overlaid();
-    for (const { intent } of due) { this.view = viewAfter(this.view, intent, doc); }
+    for (const { intent } of due) { this.look = lookAfter(this.look, intent, doc); }
+  }
+
+  /** Moves this tab's page and view as `intent` asks, on the board it shows now. */
+  private follow(intent: Intent): void {
+    this.look = lookAfter(this.look, intent, this.overlaid());
   }
 
   private pump(): void {
-    if (this.closed || this.ended() || this.inflight !== null || (this.queue.length === 0 && !this.looked) || this.epoch === null) { return; }
+    if (this.closed || this.ended() || this.inflight !== null || (this.queue.length === 0 && !this.looked) || this.epoch === null || this.host === null) { return; }
     this.looked = false;
     this.inflight = this.queue.splice(0);
     void this.post(this.inflight);
@@ -458,7 +536,7 @@ export class LiveStore {
   private async post(ops: Array<Op>): Promise<void> {
     for (let failures = 0; !this.closed && this.inflight === ops; failures++) {
       const epoch = this.epoch ?? "";
-      const body: OpsBody = { session: this.session, project: this.project, epoch, presence: { view: this.view, sight: this.sight }, ops };
+      const body: OpsBody = { session: this.session, project: this.project, epoch, presence: { ...this.look, sight: this.sight }, ops };
       try {
         const response = await this.link("/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         if (response.status === 404) {
@@ -511,8 +589,8 @@ export class LiveStore {
   }
 
   private setView(view: BoardView): void {
-    if (sameView(view, this.view)) { return; }
-    this.view = view;
+    if (sameView(view, this.look.view)) { return; }
+    this.look = { ...this.look, view };
     this.publish();
   }
 
@@ -522,15 +600,16 @@ export class LiveStore {
 
   private publish(): void {
     const doc = this.overlaid();
-    this.view = surviving(this.view, doc);
-    const next: LiveSnapshot = { ready: this.host !== null, doc, viewport: this.viewport, storage: this.storage, view: this.view, sight: this.sight, gone: this.gone, outdated: this.outdated, runs: this.runStates };
     const was = this.snapshot;
+    // Before the board is here there is nothing to check the page a browser kept against.
+    if (this.host !== null) { this.look = surviving(this.look, doc, was.doc.pages); }
+    const next: LiveSnapshot = { ready: this.host !== null, doc, ...this.look, viewports: this.viewports, storage: this.storage, sight: this.sight, gone: this.gone, outdated: this.outdated, runs: this.runStates };
     this.wake();
-    const same = was.doc === next.doc && was.ready === next.ready && was.viewport === next.viewport && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone && was.outdated === next.outdated && was.runs === next.runs;
+    const same = was.doc === next.doc && was.ready === next.ready && was.page === next.page && was.viewports === next.viewports && was.storage === next.storage && was.view === next.view && was.sight === next.sight && was.gone === next.gone && was.outdated === next.outdated && was.runs === next.runs;
     if (same && this.failures.length === 0) { return; }
     // Unchanged, the snapshot stays the same object, and a page renders nothing new; a listener reads the refusals.
     if (!same) { this.snapshot = next; }
-    if (was.view !== next.view || was.sight !== next.sight) {
+    if (was.page !== next.page || was.view !== next.view || was.sight !== next.sight) {
       this.looked = true;
       this.pump();
     }
@@ -559,10 +638,11 @@ export class LiveRuns {
     return this.snapshot;
   };
 
-  /** Sends a prompt from `from`, and gives the nodes it makes at once. */
+  /** Sends a prompt from `from`, and gives the nodes it makes at once. A new piece goes on the page the tab has open now. */
   prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
     const ids = Array.from({ length: prompt.variations ?? 1 }, () => newNodeId());
-    this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
+    const page = prompt.page ?? (from === null ? this.store.getSnapshot().page : undefined);
+    this.store.send({ kind: "prompt", from, prompt: { ...prompt, ...(page !== undefined && { page }), references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
     return ids;
   }
 

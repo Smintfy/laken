@@ -51,7 +51,7 @@ const styleNote = z.object({
 });
 export type StyleNote = z.infer<typeof styleNote>;
 
-/** The art file of another node on the user's board, brought into a prompt for Claude to use. */
+/** The art file of another node on the user's board, brought into a prompt for Claude to use, or of the component a new piece starts from. */
 const attachedArt = z.object({
   title: z.string().max(MAX_ATTACHED_TITLE),
   source: z.string().min(1).max(MAX_ATTACHED_SOURCE),
@@ -220,8 +220,11 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-/** Custom parts of a message: the reference images, the style and the art of other nodes a user message carries. */
-export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; art: AttachedArt };
-export const studioDataSchemas = { reference: referenceImage, style: styleNote, art: attachedArt };
+/**
+ * Custom parts of a message: the reference images, the style, the art of other nodes, and the art of
+ * the component a new piece starts from, that a user message carries.
+ */
+export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; art: AttachedArt; component: AttachedArt };
+export const studioDataSchemas = { reference: referenceImage, style: styleNote, art: attachedArt, component: attachedArt };
 
 export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;

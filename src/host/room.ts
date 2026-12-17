@@ -109,9 +109,10 @@ export class Room {
     return () => this.streams.delete(send);
   }
 
-  /** Takes note of where a tab looks, as it says with its ops. */
+  /** Takes note of where a tab looks, as it says with its ops, and keeps its page for a viewer who has not seen the board. */
   see(presence: Presence): void {
     this.looked = presence;
+    this.board.store.keepPage(presence.page);
   }
 
   /** Where the tab that sent ops last looks, or null when none has. */
@@ -206,6 +207,8 @@ export class Room {
       case "node.position": store.dispatch({ type: "node/move", id: write.node, position: write.value }, asker); break;
       case "style.title": store.dispatch({ type: "style/patch", id: write.node, patch: { title: write.value } }, asker); break;
       case "style.text": store.dispatch({ type: "style/patch", id: write.node, patch: { text: write.value } }, asker); break;
+      case "art.component": store.dispatch({ type: "art/component", id: write.node, component: write.value }, asker); break;
+      case "page.title": store.dispatch({ type: "page/rename", id: write.page, title: write.value }, asker); break;
       case "art.source": {
         // The studio is the one writer of art: it keeps the versions, and builds the preview.
         const lease = studios.acquire(write.node);
@@ -229,6 +232,9 @@ export class Room {
       case "paste": return store.paste(this.clipIn(command.clip), asker, command.copies).intent;
       case "remove": store.remove(command.ids, asker); return null;
       case "tidy": return store.tidy(command.ids, asker).intent;
+      case "addPage": return store.addPage(asker, command.title, command.id).intent;
+      case "removePage": store.removePage(command.page, asker); return null;
+      case "moveToPage": store.moveToPage(command.ids, command.fresh ? null : command.to, asker, command.to); return null;
       case "slots": store.changeSlots(command.actions, asker); return null;
       case "undo": return store.undo(asker);
       case "redo": return store.redo(asker);
@@ -255,7 +261,8 @@ export class Room {
 
   private snapshot(): BoardEvent {
     const { doc, runs, storage } = this.sent;
-    return { type: "snapshot", rev: this.rev, doc: lightDoc(doc), runs, storage };
+    const { page, viewports } = this.board.store.getSnapshot();
+    return { type: "snapshot", rev: this.rev, doc: lightDoc(doc), runs, storage, kept: { page, viewports } };
   }
 
   /** Sends what changed since the last delta, once the change under way is done. */

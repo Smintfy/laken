@@ -9,7 +9,7 @@ import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
 import type { ArtCard, DocDelta, ViewDoc } from "../board/delta.ts";
-import { exportFolderSchema, nodeIdSchema, slotNameSchema } from "../board/doc.ts";
+import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
 import { projectIdSchema } from "../board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
@@ -20,7 +20,7 @@ import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
 /** Raised whenever a tab of this version would misread the host, or the host the tab. */
-export const WIRE = 2;
+export const WIRE = 3;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -30,12 +30,15 @@ export const fieldWriteSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("board.exportFolder"), value: exportFolderSchema }),
   z.object({ field: z.literal("node.position"), node: nodeIdSchema, value: position }),
   z.object({ field: z.enum(["art.source", "style.title", "style.text"]), node: nodeIdSchema, value: z.string() }),
+  /** Whether an art node is a component. */
+  z.object({ field: z.literal("art.component"), node: nodeIdSchema, value: z.boolean() }),
+  z.object({ field: z.literal("page.title"), page: pageIdSchema, value: z.string() }),
 ]);
 export type FieldWrite = z.infer<typeof fieldWriteSchema>;
 
 /** The field a write sets, so a later write to it takes the place of an earlier one not yet sent. */
 export function fieldKey(write: FieldWrite): string {
-  return "node" in write ? `${write.field}:${write.node}` : write.field;
+  return "node" in write ? `${write.field}:${write.node}` : "page" in write ? `${write.field}:${write.page}` : write.field;
 }
 
 const slotAction = z.discriminatedUnion("type", [
@@ -53,9 +56,10 @@ export const promptSchema = z.object({
   model: z.enum(MODEL_IDS).optional(),
   effort: z.enum(EFFORTS).optional(),
   variations: z.union(VARIATIONS.map((n) => z.literal(n))).optional(),
+  page: pageIdSchema.optional(),
 });
 
-/** What a tab asks the host to do. A command that makes nodes names them, so sent twice it is refused, not done twice. */
+/** What a tab asks the host to do. A command that makes nodes or a page names them, so sent twice it is refused, not done twice. */
 export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("addArt"), id: nodeIdSchema, seed: z.object({ title: z.string(), source: z.string() }) }),
   z.object({ kind: z.literal("addStyle"), id: nodeIdSchema }),
@@ -66,6 +70,10 @@ export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("paste"), clip: z.string(), copies: ids }),
   z.object({ kind: z.literal("remove"), ids }),
   z.object({ kind: z.literal("tidy"), ids }),
+  z.object({ kind: z.literal("addPage"), id: pageIdSchema, title: z.string().optional() }),
+  z.object({ kind: z.literal("removePage"), page: pageIdSchema }),
+  /** Moves `ids` to page `to`, which the move makes first when it is `fresh`. */
+  z.object({ kind: z.literal("moveToPage"), ids, to: pageIdSchema, fresh: z.boolean() }),
   z.object({ kind: z.literal("slots"), actions: z.array(slotAction) }),
   z.object({ kind: z.literal("undo") }),
   z.object({ kind: z.literal("redo") }),
@@ -87,8 +95,8 @@ const viewSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("focus"), node: nodeIdSchema }),
 ]);
 
-/** Where a tab looks, sent with its ops: new nodes go where it looks, and undo remembers what it looked at. */
-export const presenceSchema = z.object({ view: viewSchema, sight: position });
+/** Where a tab looks, sent with its ops: new nodes go on the page it has open, where it looks, and undo remembers what it looked at. */
+export const presenceSchema = z.object({ page: pageIdSchema, view: viewSchema, sight: position });
 export type Presence = z.infer<typeof presenceSchema>;
 
 export const askSchema = z.discriminatedUnion("kind", [
@@ -99,8 +107,8 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("projects") }),
   /** A tab opened `project`: the agent works there from now on, and so does a new tab. */
   z.object({ kind: z.literal("open"), project: projectIdSchema }),
-  /** The project file of `project`, with the tab's `viewport` in it. */
-  z.object({ kind: z.literal("file"), project: projectIdSchema, viewport: viewportSchema.nullable() }),
+  /** The project file of `project`, with the page the tab has open and its view of each page in it. */
+  z.object({ kind: z.literal("file"), project: projectIdSchema, page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
   /** Where the Assets panel's exports go. */
   z.object({ kind: z.literal("destination") }),
   /** Writes the game files of the slots `names`, or of every slot, into the export folder. */
@@ -151,7 +159,8 @@ export type RunStates = Record<NodeId, RunState>;
 export type LiveEvent =
   | { type: "hello"; wire: number; epoch: string }
   | { type: "projects"; projects: Array<ProjectEntry>; working: Array<ProjectId> }
-  | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"] }
+  /** `kept` is the page a viewer looked at last and where each page was last looked at: where a tab that has not seen the board starts. */
+  | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"]; kept: Pick<StoreSnapshot, "page" | "viewports"> }
   | { type: "delta"; rev: number; delta: DocDelta<ArtCard> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
   /** An outside agent made or showed something on this project: the tab's view follows it. */
   | { type: "follow"; intent: Intent }

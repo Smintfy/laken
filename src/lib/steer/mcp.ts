@@ -21,6 +21,7 @@ const INSTRUCTIONS = [
   "Check art without spending credits: look as text or stats, compare two nodes, assets, frames or versions, and validate sizes, palettes, baselines, loops and head jumps.",
   "history lists the earlier versions Laken keeps of a node's art and restores one.",
   "A tab open on the project shows every change as it happens, and show points it at nodes.",
+  "A board can have pages, each its own canvas shown as a tab: read_board lists them, add_page and move_to_page organize them, and new nodes go on the open page unless you name one.",
   "To put art into the user's game, use the project's Assets panel: read_slots lists the named slots the game loads, fill_slot puts a node's asset behind one, and export_slots writes their files into the folder the user set as LAKEN_EXPORT_DIR.",
   "export writes one node's files there.",
 ].join(" ");

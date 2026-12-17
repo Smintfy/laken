@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toEdgeId, toSlotName } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE, FIRST_PAGE_ID, toEdgeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { art, artData, baseEdge, board, id, say, style, styleEdge, styled, talk, usesEdge } from "./support.ts";
+import { art, artData, baseEdge, board, componentEdge, id, say, style, styleEdge, styled, talk, usesEdge } from "./support.ts";
 
 const doc = board([art("root")], [art("a"), "root"], [art("a1"), "a"], [art("b"), "root"], [art("solo")]);
 
@@ -39,6 +39,25 @@ test("style/patch changes a style, and returns the same board for an art node, a
   assert.equal(reduce(doc, { type: "style/patch", id: id("chef"), patch: { text: "x" } }), doc);
   assert.equal(reduce(doc, { type: "style/patch", id: id("gone"), patch: { text: "x" } }), doc);
   assert.equal(reduce(doc, { type: "art/patch", id: id("look"), patch: { source: "x" } }), doc);
+});
+
+test("art/component marks an art node or takes the mark away, and returns the same board for a style, a missing node, or no change", () => {
+  const marked = reduce(doc, { type: "art/component", id: id("a"), component: true });
+  assert.deepEqual([marked.nodes[id("a")], marked.nodes[id("b")] === doc.nodes[id("b")], marked.edges === doc.edges], [art("a", { component: true }), true, true]);
+  assert.deepEqual(reduce(marked, { type: "art/component", id: id("a"), component: false }).nodes[id("a")], art("a"));
+  assert.equal(reduce(marked, { type: "art/component", id: id("a"), component: true }), marked);
+  assert.equal(reduce(doc, { type: "art/component", id: id("gone"), component: true }), doc);
+  const drawn = styled();
+  assert.equal(reduce(drawn, { type: "art/component", id: id("look"), component: true }), drawn);
+});
+
+test("removing a component keeps each new piece made from it with its art and only its own conversation; only the edge from it goes", () => {
+  const hero = art("hero", { source: "h", turn: talk("hero"), component: true });
+  const knight = art("knight", { source: "k", turn: talk("knight") });
+  const doc = reduce(board([hero]), { type: "node/add", node: knight, edges: [componentEdge("hero", "knight")] });
+  assert.deepEqual([baseOf(doc, id("knight")), thread(doc, id("knight"))], [null, talk("knight")]);
+  const gone = reduce(doc, { type: "node/remove", id: id("hero") });
+  assert.deepEqual([gone.nodes[id("knight")], gone.edges, thread(gone, id("knight"))], [knight, [], talk("knight")]);
 });
 
 test("removing a style keeps the art drawn in it, which loses only the edge from it and keeps its thread", () => {
@@ -184,4 +203,56 @@ test("removing a node keeps a copy of its art in each slot it fills; other slots
     doc.slots[2],
   ]);
   assert.equal(reduce(doc, { type: "node/remove", id: id("look") }).slots, doc.slots);
+});
+
+const NPCS = toPageId("npcs");
+/** Root, kid and grand in a chain on the first page, with a style on grand, and an empty page NPCs. */
+const paged = reduce(
+  reduce(board([art("root", { turn: talk("root") })], [art("kid", { turn: talk("kid") }), "root"], [art("grand", { turn: talk("grand") }), "kid"]), { type: "node/add", node: style("look") }),
+  { type: "page/add", page: { id: NPCS, title: "NPCs" } },
+);
+const withLook = reduce(paged, { type: "edge/add", edge: styleEdge("look", "grand") });
+
+test("page/add puts a page after the others and page/rename renames it; a page id taken twice throws", () => {
+  assert.deepEqual(paged.pages, [FIRST_PAGE, { id: "npcs", title: "NPCs" }]);
+  assert.throws(() => reduce(paged, { type: "page/add", page: { id: NPCS, title: "Again" } }), /page npcs is already on the board/);
+  assert.deepEqual(reduce(paged, { type: "page/rename", id: NPCS, title: "Villagers" }).pages, [FIRST_PAGE, { id: "npcs", title: "Villagers" }]);
+  assert.equal(reduce(paged, { type: "page/rename", id: NPCS, title: "NPCs" }), paged);
+  assert.equal(reduce(paged, { type: "page/rename", id: toPageId("gone"), title: "x" }), paged);
+});
+
+test("a node goes only on a page the board has, and an edge joins two nodes of one page", () => {
+  assert.throws(() => reduce(board(), { type: "node/add", node: art("guard", {}, { x: 0, y: 0 }, NPCS) }), /node guard is on page npcs, which is not on the board/);
+  const guard = reduce(paged, { type: "node/add", node: art("guard", {}, { x: 0, y: 0 }, NPCS) });
+  assert.throws(() => reduce(guard, { type: "node/add", node: art("hat"), edges: [baseEdge("guard", "hat")] }), /edge guard->hat joins page npcs to page page-1/);
+  assert.throws(() => reduce(guard, { type: "edge/add", edge: styleEdge("look", "guard") }), /edge look~>guard joins page page-1 to page npcs/);
+});
+
+test("node/page puts nodes on a page at their new places and cuts every link to a node left behind; a node cut from its parent keeps its conversation", () => {
+  const moved = reduce(withLook, { type: "node/page", page: NPCS, nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }, { id: id("grand"), position: { x: 336, y: 0 } }, { id: id("gone"), position: { x: 9, y: 9 } }] });
+  assert.deepEqual(
+    [moved.nodes[id("kid")].page, moved.nodes[id("kid")].position, moved.nodes[id("grand")].page, moved.nodes[id("grand")].position, moved.edges],
+    ["npcs", { x: 0, y: 0 }, "npcs", { x: 336, y: 0 }, [baseEdge("kid", "grand")]],
+  );
+  assert.deepEqual([artData(moved, id("kid")).inherited, artData(moved, id("grand")).inherited, thread(moved, id("grand"))], [talk("root"), [], talk("root", "kid", "grand")]);
+  assert.equal(moved.nodes[id("root")], withLook.nodes[id("root")]);
+
+  assert.equal(reduce(moved, { type: "node/page", page: NPCS, nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }] }), moved, "a node already there, at that place, does not change");
+  const along = reduce(moved, { type: "node/page", page: NPCS, nodes: [{ id: id("kid"), position: { x: 0, y: 360 } }] });
+  assert.deepEqual([along.nodes[id("kid")].position, along.edges], [{ x: 0, y: 360 }, [baseEdge("kid", "grand")]], "a node already there only moves");
+  assert.throws(() => reduce(paged, { type: "node/page", page: toPageId("gone"), nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }] }), /page gone is not on the board/);
+});
+
+test("page/remove takes the page and every node on it as node/remove takes one: a slot keeps a copy of its art; the only page cannot go", () => {
+  const moved = reduce(
+    reduce(withLook, { type: "node/page", page: NPCS, nodes: [{ id: id("kid"), position: { x: 0, y: 0 } }, { id: id("grand"), position: { x: 336, y: 0 } }] }),
+    { type: "slot/fill", name: toSlotName("hero"), node: id("grand"), asset: "hero" },
+  );
+  const removed = reduce(moved, { type: "page/remove", id: NPCS });
+  assert.deepEqual(
+    [removed.pages, Object.keys(removed.nodes), removed.edges, removed.slots],
+    [[FIRST_PAGE], ["root", "look"], [], [{ name: "hero", fill: { node: "grand", asset: "hero", kept: { title: "grand", source: "", preview: null } } }]],
+  );
+  assert.equal(reduce(removed, { type: "page/remove", id: NPCS }), removed);
+  assert.throws(() => reduce(removed, { type: "page/remove", id: FIRST_PAGE_ID }), /page page-1 is the board's only page/);
 });

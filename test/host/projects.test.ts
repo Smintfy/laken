@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import { encodeProject } from "../../src/lib/board/project-file.ts";
 import { toProjectId } from "../../src/lib/board/projects.ts";
 import { boardState, emptyBoard, storedBoard } from "../../src/lib/board/storage.ts";
@@ -44,7 +45,7 @@ test("projects list in title order, each under the title its board has", async (
 test("a project a browser kept is made under its id from its file, and the folder's own export is that file again", async () => {
   const folders = fileProjects(fresh());
   const docs = session(3, 120);
-  const board = asRead({ ...storedBoard({ doc: docs.at(-1) ?? assert.fail("no doc"), viewport: { x: 3, y: 4, zoom: 2 } }), title: "Garden" });
+  const board = asRead({ ...storedBoard({ doc: docs.at(-1) ?? assert.fail("no doc"), viewports: { [FIRST_PAGE_ID]: { x: 3, y: 4, zoom: 2 } }, page: FIRST_PAGE_ID }), title: "Garden" });
   assert.ok(board.nodes.length > 3 && board.slots.length > 0, "a board with something on it");
   const file = encodeProject(board);
   assert.deepEqual(await folders.adopt(cats, file), { kind: "adopted", title: "Garden" });

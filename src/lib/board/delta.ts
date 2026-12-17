@@ -1,7 +1,7 @@
 // What changed between two boards, by identity: the one diff that what storage writes and what a
 // tab is sent are both made from. A tab holds cards in place of art: no conversation and no
 // versions, which can be megabytes and which it reads only for the node it shows.
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
@@ -14,12 +14,14 @@ export type ViewDoc = BoardDoc<ArtCard>;
 
 /** A node's fields that changed: a move carries no art, and a change to art carries no position. */
 export type NodePatch<A = ArtData> =
-  | { id: NodeId; kind: "art"; position?: Position; data?: Partial<A> }
-  | { id: NodeId; kind: "style"; position?: Position; data?: Partial<StyleData> };
+  | { id: NodeId; kind: "art"; page?: PageId; position?: Position; data?: Partial<A> }
+  | { id: NodeId; kind: "style"; page?: PageId; position?: Position; data?: Partial<StyleData> };
 
 export interface DocDelta<A = ArtData> {
   title?: string;
   exportFolder?: string;
+  /** All of them in tab order, when one was added, renamed or removed. */
+  pages?: ReadonlyArray<Page>;
   /** All of them, when any changed. */
   edges?: ReadonlyArray<Edge>;
   added: ReadonlyArray<BoardNode<A>>;
@@ -43,8 +45,14 @@ function samePosition(a: Position, b: Position): boolean {
   return a === b || (a.x === b.x && a.y === b.y);
 }
 
-function sameEdges(a: ReadonlyArray<Edge>, b: ReadonlyArray<Edge>): boolean {
-  return a === b || (a.length === b.length && a.every((edge, i) => edge === b[i]));
+function sameItems<T>(a: ReadonlyArray<T>, b: ReadonlyArray<T>): boolean {
+  return a === b || (a.length === b.length && a.every((item, i) => item === b[i]));
+}
+
+/** Whether `delta` changes nothing. */
+function isEmpty<A>(delta: DocDelta<A>): boolean {
+  return delta.title === undefined && delta.exportFolder === undefined && delta.pages === undefined && delta.edges === undefined
+    && delta.added.length + delta.patched.length + delta.removed.length + delta.slots.length + delta.unslot.length === 0;
 }
 
 /** What changed from `before` to `after`, comparing by identity. Null when nothing did. */
@@ -58,8 +66,8 @@ export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<
       added.push(node);
       continue;
     }
-    const position = samePosition(was.position, node.position) ? undefined : node.position;
-    const at = position && { position };
+    const moved = { ...(was.page !== node.page && { page: node.page }), ...(!samePosition(was.position, node.position) && { position: node.position }) };
+    const at = moved.page !== undefined || moved.position !== undefined ? moved : undefined;
     if (node.kind === "art" && was.kind === "art") {
       const data = was.data === node.data ? undefined : changed(was.data, node.data);
       if (at || data) { patched.push({ id: node.id, kind: "art", ...at, ...(data && { data }) }); }
@@ -76,12 +84,11 @@ export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<
   const delta: DocDelta<A> = {
     ...(before.title !== after.title && { title: after.title }),
     ...(before.exportFolder !== after.exportFolder && { exportFolder: after.exportFolder }),
-    ...(!sameEdges(before.edges, after.edges) && { edges: after.edges }),
+    ...(!sameItems(before.pages, after.pages) && { pages: after.pages }),
+    ...(!sameItems(before.edges, after.edges) && { edges: after.edges }),
     added, patched, removed, slots, unslot,
   };
-  const empty = delta.title === undefined && delta.exportFolder === undefined && delta.edges === undefined
-    && added.length + patched.length + removed.length + slots.length + unslot.length === 0;
-  return empty ? null : delta;
+  return isEmpty(delta) ? null : delta;
 }
 
 /** `doc` with `delta` applied. Nodes it does not touch keep their identity. Applying a delta twice gives what applying it once does. */
@@ -91,11 +98,12 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
   for (const node of delta.added) { nodes[node.id] = node; }
   for (const patch of delta.patched) {
     const node = nodes[patch.id];
-    const position = patch.position ?? node?.position;
-    if (node?.kind === "art" && patch.kind === "art") {
-      nodes[patch.id] = { ...node, position, data: patch.data ? { ...node.data, ...patch.data } : node.data };
-    } else if (node?.kind === "style" && patch.kind === "style") {
-      nodes[patch.id] = { ...node, position, data: patch.data ? { ...node.data, ...patch.data } : node.data };
+    if (node === undefined) { continue; }
+    const at = { page: patch.page ?? node.page, position: patch.position ?? node.position };
+    if (node.kind === "art" && patch.kind === "art") {
+      nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data };
+    } else if (node.kind === "style" && patch.kind === "style") {
+      nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data };
     }
   }
   let { slots } = doc;
@@ -108,6 +116,7 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
   return {
     title: delta.title ?? doc.title,
     exportFolder: delta.exportFolder ?? doc.exportFolder,
+    pages: delta.pages ?? doc.pages,
     edges: delta.edges ?? doc.edges,
     nodes,
     slots,
@@ -116,8 +125,8 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
 
 /** `art` as a tab holds it. */
 export function cardOf(art: ArtData): ArtCard {
-  const { title, source, unseen, preview, built, lastRun, wrote, turn } = art;
-  return { title, source, unseen, preview, built, lastRun, wrote, digest: turnDigest(turn) };
+  const { title, source, component, unseen, preview, built, lastRun, wrote, turn } = art;
+  return { title, source, component, unseen, preview, built, lastRun, wrote, digest: turnDigest(turn) };
 }
 
 /** Each node's card, made once: a node not changed since keeps its card, as a tab's board does. */
@@ -156,10 +165,9 @@ export function lighten(delta: DocDelta): DocDelta<ArtCard> | null {
       continue;
     }
     const data = patch.data && lightArt(patch.data);
-    if (patch.position || data) { patched.push({ id: patch.id, kind: "art", ...(patch.position && { position: patch.position }), ...(data && { data }) }); }
+    const { data: _data, ...at } = patch;
+    if (at.page !== undefined || at.position !== undefined || data) { patched.push({ ...at, ...(data && { data }) }); }
   }
   const light: DocDelta<ArtCard> = { ...delta, added: delta.added.map(lightNode), patched };
-  const empty = light.title === undefined && light.exportFolder === undefined && light.edges === undefined
-    && light.added.length + patched.length + light.removed.length + light.slots.length + light.unslot.length === 0;
-  return empty ? null : light;
+  return isEmpty(light) ? null : light;
 }

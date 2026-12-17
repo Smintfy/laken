@@ -2,30 +2,34 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
-import type { NodeId, Viewport } from "@/lib/board/doc";
+import { pageIdSchema } from "@/lib/board/doc";
+import type { NodeId } from "@/lib/board/doc";
 import type { ProjectId } from "@/lib/board/projects";
 import type { RunState } from "@/lib/board/runs";
 import { viewportSchema } from "@/lib/board/storage";
 import { createEngineClient } from "@/lib/engine/runtime/spawn";
 import { adoptBrowserProjects } from "@/lib/live/adopt";
-import type { LiveSnapshot, Link } from "@/lib/live/client";
+import type { KeptLook, LiveSnapshot, Link } from "@/lib/live/client";
 import { LiveProjects } from "@/lib/live/projects";
 import type { LiveBoard, LiveProjectsSnapshot } from "@/lib/live/projects";
 import type { TurnSnapshot, TurnWatch } from "@/lib/live/turn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
-/** Where this browser last looked at each project. */
-const viewports = {
-  load(id: ProjectId): Viewport | null {
+const lookSchema = z.object({ page: pageIdSchema.nullable(), viewports: z.record(pageIdSchema, viewportSchema) });
+
+/** Where this browser last looked at each project: the page it had open, and its view of each page. */
+const looks = {
+  load(id: ProjectId): KeptLook {
     try {
-      return viewportSchema.parse(JSON.parse(localStorage.getItem(`laken:viewport:${id}`) ?? "null"));
+      return lookSchema.parse(JSON.parse(localStorage.getItem(`laken:look:${id}`) ?? "null"));
     } catch {
-      return null;
+      return { page: null, viewports: {} };
     }
   },
-  save(id: ProjectId, viewport: Viewport): void {
-    localStorage.setItem(`laken:viewport:${id}`, JSON.stringify(viewport));
+  save(id: ProjectId, look: KeptLook): void {
+    localStorage.setItem(`laken:look:${id}`, JSON.stringify(look));
   },
 };
 
@@ -56,7 +60,7 @@ async function adoptOnce(): Promise<string | null> {
 export function getProjects(): LiveProjects {
   if (projects === undefined) {
     const wanted = new URLSearchParams(window.location.search).get(PROJECT_PARAM);
-    const made = new LiveProjects(link, { client: createEngineClient(), wanted, before: adoptOnce, follows: () => document.visibilityState === "visible", viewports });
+    const made = new LiveProjects(link, { client: createEngineClient(), wanted, before: adoptOnce, follows: () => document.visibilityState === "visible", looks });
     // A browser has six connections to Laken for all its tabs: a tab in the background gives its stream back.
     if (document.visibilityState !== "visible") { made.setVisible(false); }
     let hiding: ReturnType<typeof setTimeout> | undefined;

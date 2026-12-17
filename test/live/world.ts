@@ -11,6 +11,7 @@ import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { serverImages } from "../../src/lib/agent/server-images.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import { lightDoc } from "../../src/lib/board/delta.ts";
+import { FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import type { Asker } from "../../src/lib/board/store.ts";
 import { BOARD_VIEW, FIRST_SIGHT } from "../../src/lib/board/view.ts";
 import { createHost } from "../../src/host/host.ts";
@@ -25,7 +26,7 @@ const root = await mkdtemp(join(tmpdir(), "laken-live-"));
 after(() => rm(root, { recursive: true, force: true }));
 let worlds = 0;
 
-export const AGENT: Asker = { by: { kind: "agent" }, view: BOARD_VIEW, sight: FIRST_SIGHT };
+export const AGENT: Asker = { by: { kind: "agent" }, page: FIRST_PAGE_ID, view: BOARD_VIEW, sight: FIRST_SIGHT };
 export const art = (n: number) => `use("pico8")\nsprite("slime", "${"123456789abcdef"[n % 15]}b\\nb8")`;
 
 /**

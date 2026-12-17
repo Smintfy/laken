@@ -144,8 +144,11 @@ function shell(d: number): Array<Step> {
   return steps.sort((a, b) => turn(a) - turn(b));
 }
 
-/** The spots of `shape` moved together the fewest whole columns and rows to where none of them is crowded. */
-function nearestFree<A extends ArtFields>(doc: BoardDoc<A>, shape: ReadonlyArray<Position>): Array<Position> {
+/**
+ * Where nodes laid out as `shape` go, in the same order: moved together the fewest whole columns and
+ * rows to where none of them is crowded, trying below, right, above, then left.
+ */
+export function placeShape<A extends ArtFields>(doc: BoardDoc<A>, shape: ReadonlyArray<Position>): Array<Position> {
   // The board has finitely many nodes, so some spot is free.
   for (let d = 0; ; d++) {
     for (const { dx, dy } of shell(d)) {
@@ -168,7 +171,7 @@ export function placeShapeInSight<A extends ArtFields>(doc: BoardDoc<A>, center:
   const xs = shape.map((p) => p.x), ys = shape.map((p) => p.y);
   const dx = center.x - (Math.min(...xs) + Math.max(...xs) + NODE_SIZE.width) / 2;
   const dy = center.y - (Math.min(...ys) + Math.max(...ys) + NODE_SIZE.height) / 2;
-  return nearestFree(doc, shape.map((p) => ({ x: p.x + dx, y: p.y + dy })));
+  return placeShape(doc, shape.map((p) => ({ x: p.x + dx, y: p.y + dy })));
 }
 
 /**
@@ -176,7 +179,7 @@ export function placeShapeInSight<A extends ArtFields>(doc: BoardDoc<A>, center:
  * the nearest spot with room for all of them, trying below, right, above, then left.
  */
 export function placeCopies<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Array<Position> {
-  return nearestFree(doc, ids.map((id) => doc.nodes[id].position));
+  return placeShape(doc, ids.map((id) => doc.nodes[id].position));
 }
 
 /** `ids`, each once, each after those of them it has an edge from. */

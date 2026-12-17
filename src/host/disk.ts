@@ -13,7 +13,7 @@ import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
 /** Raised whenever a folder of this version would be misread by a Laken that reads only the ones before. */
-const VERSION = 1;
+const VERSION = 2;
 
 const PROJECT = "project.json";
 const VIEW = "view.json";
@@ -43,7 +43,8 @@ export interface Journal {
 const relative = z.string().refine((path) => pathNames(path) !== null);
 const journalSchema = z.object({ batch: z.string().regex(STEM), renames: z.array(relative), unlinks: z.array(relative) });
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number() });
-const viewSchema = z.object({ viewport: viewportSchema.nullable().catch(null) });
+// Where the board was last looked at: the page and each page's view, or the one view of a folder saved before pages.
+const viewSchema = z.object({ page: z.string().optional(), viewports: z.record(z.string(), z.unknown()).optional(), viewport: viewportSchema.nullable().optional() });
 const named = z.looseObject({ name: z.string() });
 const listed = z.array(z.unknown());
 const RECORDS = jsonRecords("storage");
@@ -138,9 +139,9 @@ async function readRecords(dir: string): Promise<Array<{ id: string }>> {
 function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<string, string>; unlinks: Array<string> } {
   const put = new Map<string, string>();
   if (writes.meta) {
-    const { title, exportFolder, edges, viewport } = writes.meta;
-    put.set(PROJECT, JSON.stringify({ laken: KIND, version: VERSION, title, exportFolder, edges }));
-    put.set(VIEW, JSON.stringify({ viewport }));
+    const { title, exportFolder, pages, edges, page, viewports } = writes.meta;
+    put.set(PROJECT, JSON.stringify({ laken: KIND, version: VERSION, title, exportFolder, pages, edges }));
+    put.set(VIEW, JSON.stringify({ page, viewports }));
   }
   for (const node of writes.nodes) { put.set(`${NODES}/${stem(node.id)}.json`, JSON.stringify(nodeInJson(node))); }
   for (const turn of writes.turns) { put.set(`${TURNS}/${stem(turn.id)}.json`, JSON.stringify(turn)); }
@@ -228,7 +229,7 @@ export function fileBoardStorage(dir: string): BoardStorage {
       const mark = markSchema.safeParse(project);
       if (mark.success && mark.data.version > VERSION) { throw new NewerFolderError(dir); }
       const [nodes, turns, slots, view] = await Promise.all([readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema)]);
-      const meta = project && { ...project, viewport: view?.viewport ?? null };
+      const meta = project && { ...project, ...view };
       return parseBoard({ meta, nodes, turns, slots: slots ?? [] }, RECORDS);
     },
     async write(writes: BoardWrites): Promise<void> {

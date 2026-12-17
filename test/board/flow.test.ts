@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFlowMapping } from "../../src/components/board/flow.ts";
+import { createFlowMapping, tintOf } from "../../src/components/board/flow.ts";
 import { lightDoc } from "../../src/lib/board/delta.ts";
-import { toSlotName } from "../../src/lib/board/doc.ts";
+import { KINDS, toSlotName } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
-import { art, board, id, styled, usesEdge } from "./support.ts";
+import { art, board, componentEdge, id, styled, usesEdge } from "./support.ts";
 
 const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
 
@@ -20,16 +20,17 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -4, y: 81, width: 8, height: 8 },
-      { id: "style", type: "target", position: "left", x: -4, y: 141, width: 8, height: 8 },
-      { id: "uses", type: "target", position: "left", x: -4, y: 200, width: 8, height: 8 },
+      { id: "base", type: "target", position: "left", x: -4, y: 69, width: 8, height: 8 },
+      { id: "component", type: "target", position: "left", x: -4, y: 117, width: 8, height: 8 },
+      { id: "style", type: "target", position: "left", x: -4, y: 164, width: 8, height: 8 },
+      { id: "uses", type: "target", position: "left", x: -4, y: 212, width: 8, height: 8 },
       { id: "art", type: "source", position: "right", x: 236, y: 141, width: 8, height: 8 },
     ],
     selected: true,
     ariaLabel: "a",
   });
   assert.deepEqual(mapping.edges(lightDoc(doc)), [
-    { id: "a->b", type: "wire", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", data: { type: "art", label: null, dashed: false }, selectable: false, deletable: false, focusable: false },
+    { id: "a->b", type: "wire", source: "a", sourceHandle: "art", target: "b", targetHandle: "base", data: { tint: "art", label: null, dashed: false }, selectable: false, deletable: false, focusable: false },
   ]);
 });
 
@@ -50,16 +51,27 @@ test("a style becomes a style flow node with its one output, and its edge into a
     ariaLabel: "look",
   });
   assert.deepEqual(mapping.edges(lightDoc(doc)), [
-    { id: "look~>chef", type: "wire", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", data: { type: "style", label: "style", dashed: false }, selectable: false, deletable: false, focusable: false },
+    { id: "look~>chef", type: "wire", source: "look", sourceHandle: "style", target: "chef", targetHandle: "style", data: { tint: "style", label: "style", dashed: false }, selectable: false, deletable: false, focusable: false },
   ]);
 });
 
 test("a wire takes the colour of what it carries; art brought in is dashed, and every input but the lineage names its wire", () => {
   const used = reduce(doc, { type: "edge/add", edge: usesEdge("c", "b") });
   assert.deepEqual(createFlowMapping().edges(lightDoc(used)).map((e) => [e.id, e.data]), [
-    ["a->b", { type: "art", label: null, dashed: false }],
-    ["c=>b", { type: "art", label: "uses", dashed: true }],
+    ["a->b", { tint: "art", label: null, dashed: false }],
+    ["c=>b", { tint: "art", label: "uses", dashed: true }],
   ]);
+});
+
+test("a new piece's wire from its component is in the component colour, solid and named, and so is the port it leads into", () => {
+  const piece = reduce(doc, { type: "node/add", node: art("knight", {}, { x: 304, y: 296 }), edges: [componentEdge("c", "knight")] });
+  const mapping = createFlowMapping();
+  assert.deepEqual(mapping.edges(lightDoc(piece)).map((e) => [e.id, e.targetHandle, e.data]), [
+    ["a->b", "base", { tint: "art", label: null, dashed: false }],
+    ["c#>knight", "component", { tint: "component", label: "component", dashed: false }],
+  ]);
+  assert.deepEqual(mapping.nodes(lightDoc(piece), [], []).map((n) => [n.id, n.data.wired]), [["a", ["art"]], ["b", ["base"]], ["c", ["art"]], ["knight", ["component"]]]);
+  assert.deepEqual(KINDS.art.inputs.map((input) => [input.id, tintOf(input)]), [["base", "art"], ["component", "component"], ["style", "style"], ["uses", "art"]]);
 });
 
 test("an unchanged board maps to the same flow nodes and edges", () => {

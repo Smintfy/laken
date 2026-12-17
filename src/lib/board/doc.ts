@@ -15,6 +15,18 @@ export const toEdgeId = (id: string): EdgeId => edgeIdSchema.parse(id);
 export const newNodeId = (): NodeId => toNodeId(crypto.randomUUID());
 export const newEdgeId = (): EdgeId => toEdgeId(crypto.randomUUID());
 
+/** A page id is unique within its project only. */
+export const pageIdSchema = z.string().min(1).brand<"PageId">();
+export type PageId = z.infer<typeof pageIdSchema>;
+export const toPageId = (id: string): PageId => pageIdSchema.parse(id);
+export const newPageId = (): PageId => toPageId(crypto.randomUUID());
+
+/** A canvas of its own inside a project, such as one for UI and one for characters. Its nodes are those whose `page` it is. */
+export interface Page {
+  id: PageId;
+  title: string;
+}
+
 export interface Position {
   x: number;
   y: number;
@@ -43,6 +55,8 @@ export interface InputSpec extends PortSpec {
   fixed?: boolean;
   /** Takes any number of edges. */
   multiple?: boolean;
+  /** Links a piece to the component it was made from. Its port and wires are in the component colour. */
+  template?: boolean;
 }
 
 export interface KindSpec {
@@ -91,6 +105,8 @@ export interface ArtData {
    * from: its parent was deleted, or it was copied without it. Empty while it has a parent.
    */
   inherited: ReadonlyArray<StudioUIMessage>;
+  /** A component: a prompt from it makes a new piece that starts from its art, not its next version. */
+  component: boolean;
   /** The source has content Claude has not seen: written by hand, or edited since Claude last read or wrote it. */
   unseen: boolean;
   /** From the last build that loaded, so the board can draw the node without building it. */
@@ -108,6 +124,14 @@ export interface ArtData {
 /** What every holder of an art node has: the art, without the conversation and versions a tab does not hold. */
 export type ArtFields = Omit<ArtData, "turn" | "inherited" | "versions">;
 
+/**
+ * The fields of art data that are the board's structure, not its art: board undo takes them back
+ * together with the edges, and an art patch never writes them.
+ */
+export type ArtStructure = Pick<ArtData, "inherited" | "component">;
+
+export const artStructure = ({ inherited, component }: ArtData): ArtStructure => ({ inherited, component });
+
 export interface StyleData {
   /** Names the style on its node and in the composer. */
   title: string;
@@ -118,6 +142,7 @@ export interface StyleData {
 interface NodeOf<K extends string, D> {
   id: NodeId;
   kind: K;
+  page: PageId;
   position: Position;
   data: D;
 }
@@ -135,8 +160,14 @@ export type NodeKind = BoardNode["kind"];
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
-    // `uses` is the art of other nodes brought into the prompt that made the node. Not a lineage: deleting one keeps the node.
-    inputs: [{ id: "base", type: "art", fixed: true }, { id: "style", type: "style" }, { id: "uses", type: "art", multiple: true }],
+    // `component` is the component the node is a new piece of, and `uses` the art of other nodes brought into the prompt that
+    // made it. Neither is a lineage: deleting one keeps the node.
+    inputs: [
+      { id: "base", type: "art", fixed: true },
+      { id: "component", type: "art", template: true },
+      { id: "style", type: "style" },
+      { id: "uses", type: "art", multiple: true },
+    ],
     outputs: [{ id: "art", type: "art" }],
   },
   style: {
@@ -190,6 +221,8 @@ export interface Slot {
 
 export interface BoardDoc<A = ArtData> {
   title: string;
+  /** In tab order, at least one, each id once. Every node is on one of them, and every edge joins two nodes of one page. */
+  pages: ReadonlyArray<Page>;
   nodes: Readonly<Record<NodeId, BoardNode<A>>>;
   edges: ReadonlyArray<Edge>;
   /** The Assets panel, in slot-name order (numeric, case and accents ignored, then by code unit), each name once ignoring case. */
@@ -201,4 +234,9 @@ export interface BoardDoc<A = ArtData> {
 export const DEFAULT_BOARD_TITLE = "Untitled";
 export const DEFAULT_STYLE_TITLE = "Style";
 
-export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, nodes: {}, edges: [], slots: [], exportFolder: "" };
+/** The page every project starts with. A board saved before pages has its nodes on it, under the same id at every load. */
+export const FIRST_PAGE_ID = toPageId("page-1");
+export const DEFAULT_PAGE_TITLE = "Page 1";
+export const FIRST_PAGE: Page = { id: FIRST_PAGE_ID, title: DEFAULT_PAGE_TITLE };
+
+export const EMPTY_BOARD: BoardDoc = { title: DEFAULT_BOARD_TITLE, pages: [FIRST_PAGE], nodes: {}, edges: [], slots: [], exportFolder: "" };

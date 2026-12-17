@@ -11,7 +11,8 @@ import { Island, IslandSeparator } from "@/components/island";
 import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@/components/ui/button";
 import { toNodeId } from "@/lib/board/doc";
-import type { NodeId, Viewport } from "@/lib/board/doc";
+import type { NodeId, PageId, Viewport } from "@/lib/board/doc";
+import { onPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
@@ -60,11 +61,14 @@ function pointedAt(target: EventTarget | null): "node" | "board" | "other" {
 }
 
 /**
+ * The board of `page`: its nodes and the edges between them, at the view the user left it at, or
+ * fitted when there is none. Mount one per page, so each opens at its own view.
  * `coveredBy` floats over the bottom of the board; nodes brought into sight are kept clear of it.
  * `attached` are the nodes the next prompt brings in; a Cmd- or Ctrl-click on a node asks to bring
  * it in or let it go, through `onToggleAttached`. V and H ask to switch `tool`, through `onToolChange`.
  */
 type BoardCanvasProps = {
+  page: PageId;
   coveredBy?: RefObject<HTMLElement | null>;
   attached: ReadonlyArray<NodeId>;
   onToggleAttached: (id: NodeId) => void;
@@ -80,12 +84,13 @@ export function BoardCanvas(props: BoardCanvasProps) {
   );
 }
 
-function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: BoardCanvasProps) {
+function Canvas({ page, coveredBy, attached, onToggleAttached, tool, onToolChange }: BoardCanvasProps) {
   const { store } = getBoard();
-  const { doc, view, viewport } = useBoardSnapshot();
+  const { doc: all, view, viewports } = useBoardSnapshot();
+  const doc = useMemo(() => onPage(all, page), [all, page]);
   const flow = useReactFlow<BoardFlowNode>();
   const [mapping] = useState(createFlowMapping);
-  const [initialViewport] = useState(viewport);
+  const [initialViewport] = useState<Viewport | null>(viewports[page] ?? null);
 
   const gesture = useRef<Gesture>(PLAIN);
   // Bringing nodes into sight while a box is drawn would pan the board under it.
@@ -169,7 +174,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
       const key = event.key.toLowerCase();
       if (key === "a") {
         event.preventDefault();
-        store.select(Object.values(current.nodes).map((n) => n.id));
+        store.select(Object.values(current.nodes).flatMap((n) => (n.page === page ? [n.id] : [])));
       } else if (key === "z" || (key === "y" && event.ctrlKey)) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) { store.redo(); }
@@ -254,7 +259,7 @@ function Canvas({ coveredBy, attached, onToggleAttached, tool, onToolChange }: B
         }}
         onNodeDoubleClick={(_, node) => store.focus(toNodeId(node.id))}
         onMoveEnd={(_, next) => {
-          store.setViewport(next);
+          store.setViewport(page, next);
           store.setSight(sightAt(next));
         }}
         // Every edge is made with the node it leads into. To let the user draw one, wire onConnect through `canConnect` from graph.ts.

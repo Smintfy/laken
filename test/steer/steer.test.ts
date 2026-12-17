@@ -2,12 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import type { AgentBoard as Board } from "../../src/lib/board/agent-board.ts";
-import { toSlotName } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE_ID, toSlotName } from "../../src/lib/board/doc.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { baseOf } from "../../src/lib/board/graph.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
 import { parseCall } from "../../src/lib/steer/contract.ts";
 import type { SteerAnswer, SteerResult } from "../../src/lib/steer/contract.ts";
+import { nodeContext } from "../../src/lib/steer/outline.ts";
 import { steer } from "../../src/lib/steer/steer.ts";
 import type { Desk } from "../../src/lib/steer/steer.ts";
 import { STATIC_CATALOG } from "../../src/lib/agent/models.ts";
@@ -99,7 +100,7 @@ test("read_board lists the projects, and open_project opens another one for the 
   const opened = board_(await call(desk, "open_project", { id: "p1" }));
   assert.deepEqual([desk.opened(), opened.header, opened.nodes], [1, {
     projects: [{ id: "p0", title: "Untitled" }, { id: "p1", title: "Untitled", open: true }],
-    board: "Untitled", slots: 0, storage: "ok", view: { selected: [] }, nodes: 0, shown: 0,
+    board: "Untitled", pages: [{ id: "page-1", title: "Page 1", nodes: 0, open: true }], slots: 0, storage: "ok", view: { selected: [] }, nodes: 0, shown: 0,
   }, []]);
   await call(desk, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
   assert.deepEqual([nodeIds(game).length, nodeIds(other).length], [1, 1]);
@@ -345,6 +346,81 @@ test("duplicate names each copy, and show points the user at nodes or opens one"
   assert.deepEqual(board.store.getSnapshot().view, { mode: "focus", node: desk });
 });
 
+test("read_board lists the pages, how many nodes each holds, the open one and those Claude paints on; with several, each node names its page", async () => {
+  const board = await setup("hang");
+  const desk = board.store.addArt({ title: "a desk", source: DESK });
+  await until(() => board.node(desk)?.data.built !== null);
+  const added = read(await call(board, "add_page", { title: "NPCs" }));
+  const npcs = board.store.getSnapshot().doc.pages[1].id;
+  assert.deepEqual([added, board.store.getSnapshot().page], [{ error: false, content: [`Added page ${npcs} "NPCs" and opened it.`] }, npcs]);
+  const made = read(await call(board, "prompt", { from: null, text: "a guard", wait_seconds: 0 }));
+  const guard = nodeIds(board)[1];
+  assert.equal(made.content[0], `Made 1 node on page ${npcs} "NPCs" with Claude Opus 5.5: ${guard}.`);
+  const { header, nodes } = board_(await call(board, "read_board", {}));
+  assert.deepEqual(header.pages, [{ id: "page-1", title: "Page 1", nodes: 1 }, { id: npcs, title: "NPCs", nodes: 1, open: true, working: true }]);
+  assert.deepEqual(nodes.map((n) => [n.id, n.page]), [[desk, "page-1"], [guard, npcs]]);
+  assert.deepEqual(board_(await call(board, "read_board", { page: npcs })).nodes.map((n) => n.id), [guard]);
+  assert.deepEqual(read(await call(board, "read_board", { page: "nope" })), { error: true, content: ["Page nope is not on the board. Call read_board for the pages it has."] });
+  board.runs.stop(guard);
+});
+
+test("prompt, draw and write_style put a new node on the page named, or from's page, and open it; another page than from's, or nodes brought in from another page, are refused", async () => {
+  const board = await setup(writeArt(SLIME), say("A guard."));
+  const desk = board.store.addArt({ title: "a desk", source: DESK });
+  await until(() => board.node(desk)?.data.built !== null);
+  const npcs = board.store.addPage("NPCs");
+  board.store.switchPage(FIRST_PAGE_ID);
+
+  const styled = read(await call(board, "write_style", { title: "Kairosoft", text: "16x16", page: npcs }));
+  const look = lastStyle(board);
+  assert.deepEqual([styled.content, board.store.getSnapshot().page], [[`Made style ${look} "Kairosoft" on page ${npcs} "NPCs".`], npcs]);
+  assert.deepEqual(read(await call(board, "write_style", { id: look, text: "8x8", page: FIRST_PAGE_ID })), { error: true, content: ["page places a new style. To put this style on another page, use move_to_page."] });
+
+  assert.deepEqual(read(await call(board, "prompt", { from: desk, text: "a chair", page: npcs })), {
+    error: true,
+    content: [`The prompt was not sent: art ${desk} "a desk" is on page page-1 "Page 1", and the nodes made from it go there. Leave page out, or give page: page-1.`],
+  });
+  assert.deepEqual(read(await call(board, "prompt", { from: null, text: "a guard", page: npcs, attached: [desk] })), {
+    error: true,
+    content: [`The prompt was not sent: ${desk} is on page "Page 1", and the prompt's nodes go on page "NPCs": a prompt brings in only nodes of its own page.`],
+  });
+  assert.deepEqual(read(await call(board, "prompt", { from: null, text: "a guard", page: "nope" })), { error: true, content: ["Page nope is not on the board. Call read_board for the pages it has."] });
+
+  board.store.switchPage(FIRST_PAGE_ID);
+  const made = read(await call(board, "prompt", { from: look, text: "a guard", wait_seconds: 5 }));
+  const guard = nodeIds(board)[2];
+  assert.deepEqual([made.content[0], board.node(guard)?.page, board.store.getSnapshot().page], [`Made 1 node from style ${look} "Kairosoft" on page ${npcs} "NPCs" with Claude Opus 5.5: ${guard}.`, npcs, npcs]);
+
+  assert.deepEqual(read(await call(board, "draw", { from: guard, title: "a hat", source: DESK, page: FIRST_PAGE_ID })), nothing(
+    `art ${guard} "a guard" is on page ${npcs} "NPCs", and the nodes made from it go there. Leave page out, or give page: ${npcs}.`,
+  ));
+  assert.deepEqual(read(await call(board, "draw", { node: desk, source: DESK, page: npcs })), nothing("with node, draw changes that node in place, so leave from, attached and page out."));
+  const drawn = read(await call(board, "draw", { title: "a lamp", source: DESK, page: FIRST_PAGE_ID }));
+  const lamp = nodeIds(board)[3];
+  assert.match(drawn.content[0], new RegExp(`^Drew art ${lamp} "a lamp" on page page-1 "Page 1"\\.`));
+  assert.deepEqual([board.node(lamp)?.page, board.store.getSnapshot().page], [FIRST_PAGE_ID, FIRST_PAGE_ID]);
+});
+
+test("move_to_page moves nodes and cuts their links to nodes left behind, leaving a node already there; show opens the first node's page and names those left out", async () => {
+  const board = await setup();
+  const room = board.store.addArt({ title: "an office", source: `sprite("office_floor", "44")` });
+  const [chair] = board.store.branch(room, "a chair", 1, []);
+  const lamp = board.store.addArt({ title: "a lamp", source: DESK });
+  await until(() => nodeIds(board).every((id) => board.node(id)?.data.built !== null));
+  const ui = board.store.addPage("UI");
+  board.store.switchPage(FIRST_PAGE_ID);
+  assert.deepEqual(read(await call(board, "move_to_page", { nodes: [chair, lamp], page: ui })), { error: false, content: [`Moved 2 nodes to page ${ui} "UI": ${chair}, ${lamp}. Cut 1 link.`] });
+  assert.deepEqual([board.node(chair)?.page, board.store.getSnapshot().doc.edges, board.store.getSnapshot().page], [ui, [], FIRST_PAGE_ID]);
+  assert.deepEqual(read(await call(board, "move_to_page", { nodes: [lamp], page: ui })), { error: false, content: [`${lamp} is on page ${ui} "UI" already.`] });
+  assert.deepEqual(read(await call(board, "move_to_page", { nodes: [room], page: "nope" })), { error: true, content: ["Page nope is not on the board. Call read_board for the pages it has."] });
+
+  assert.deepEqual(read(await call(board, "show", { nodes: [chair, room] })), {
+    error: false,
+    content: [`Showed the user art ${chair} "a chair" on page ${ui} "UI".\nLeft out ${room}: it is on another page, and the board shows one page at a time.`],
+  });
+  assert.deepEqual([board.store.getSnapshot().page, board.store.getSnapshot().view], [ui, { mode: "board", selected: [chair] }]);
+});
+
 test("read_board gives the board as JSON lines: what the user sees, then each node after the one it was made from", async () => {
   const board = await setup(writeArt(SLIME), say("A chef."), "hang");
   await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
@@ -362,10 +438,30 @@ test("read_board gives the board as JSON lines: what the user sees, then each no
     { id: desk, kind: "art", title: "a desk", status: "unprompted", parent: null, assets: ["desk"], errors: 0 },
   ]);
   const { header } = board_(await call(board, "read_board", {}));
-  assert.deepEqual(header, { projects: [{ id: "p0", title: "Untitled", open: true }], board: "Untitled", slots: 0, storage: "ok", view: { selected: [kid] }, nodes: 4, shown: 4 });
+  assert.deepEqual(header, {
+    projects: [{ id: "p0", title: "Untitled", open: true }], board: "Untitled", pages: [{ id: "page-1", title: "Page 1", nodes: 4, open: true, working: true }],
+    slots: 0, storage: "ok", view: { selected: [kid] }, nodes: 4, shown: 4,
+  });
   board.runs.stop(kid);
   const [stopped] = board_(await call(board, "read_board", { branch: kid, detail: "full" })).nodes;
   assert.deepEqual([stopped.status, stopped.model], ["stopped", "Claude Opus 5.5"]);
+});
+
+test("read_board marks a component, and a new piece a prompt makes from it names the component as instanceOf, not as its parent", async () => {
+  const board = await setup(say("A knight."));
+  const hero = board.store.addArt({ title: "hero", source: SLIME });
+  board.store.setComponent(hero, true);
+  await until(() => board.node(hero)?.data.built !== null);
+  await call(board, "prompt", { from: hero, text: "a knight", wait_seconds: 5 });
+  const knight = nodeIds(board)[1];
+  assert.deepEqual(board_(await call(board, "read_board", {})).nodes, [
+    { id: hero, kind: "art", title: "hero", component: true, status: "unprompted", parent: null, assets: ["slime"], errors: 0 },
+    { id: knight, kind: "art", title: "a knight", status: "done", parent: null, instanceOf: hero, assets: ["slime"], errors: 0 },
+  ]);
+  assert.equal(
+    nodeContext(board.store.getSnapshot().doc, { id: "p0", title: "Untitled" }, [hero, knight]),
+    `Laken project "Untitled" p0:\nart ${hero} "hero" at (0, 0), a component.\nart ${knight} "a knight" at (336, 0).`,
+  );
 });
 
 const LONG = `Replace the grids with these rows. ${"....HHHH....\n".repeat(40)}`;
@@ -502,7 +598,7 @@ test("draw without a title for a new node, without exactly one of source and edi
   assert.deepEqual(await draw({ title: "a slime", source: SLIME, edits: [{ old_string: "8b", new_string: "cc" }] }), nothing("give one of source, the whole art.js; edits to it; or ops on its assets."));
   assert.deepEqual(await draw({ title: "a slime" }), nothing("give one of source, the whole art.js; edits to it; or ops on its assets."));
   assert.deepEqual(await draw({ title: "a slime", edits: [{ old_string: "8b", new_string: "cc" }] }), nothing("art.js is empty, so there is nothing to edit. Give source instead."));
-  assert.deepEqual(await draw({ node: slime, from: null, source: SLIME }), nothing("with node, draw changes that node in place, so leave from and attached out."));
+  assert.deepEqual(await draw({ node: slime, from: null, source: SLIME }), nothing("with node, draw changes that node in place, so leave from, attached and page out."));
   const edits = [{ old_string: "8b", new_string: "cc" }, { old_string: "nope", new_string: "x" }, { old_string: "b8", new_string: "cc" }];
   assert.deepEqual(await draw({ from: slime, title: "a blue slime", edits }), nothing("edit 2 of 3: old_string was not found in art.js. Call look with source and copy the text exactly, including spaces and line breaks."));
   assert.deepEqual(await draw({ node: slime, edits: [{ old_string: "8", new_string: "9" }] }), nothing("edit 1 of 1: old_string occurs 3 times in art.js. Add surrounding text to make it unique, or set replace_all."));

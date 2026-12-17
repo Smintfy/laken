@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { EMPTY_BOARD, toSlotName } from "../../src/lib/board/doc.ts";
-import type { BoardDoc, Viewport } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { boardState, diffBoards, storedBoard, writesFor } from "../../src/lib/board/storage.ts";
 import type { BoardState, BoardStorage, StoredBoard } from "../../src/lib/board/storage.ts";
@@ -21,7 +21,7 @@ async function folder(): Promise<string> {
   return dir;
 }
 
-const read = (loaded: StoredBoard | null): BoardState => (loaded ? boardState(loaded) : { doc: EMPTY_BOARD, viewport: null });
+const read = (loaded: StoredBoard | null): BoardState => (loaded ? boardState(loaded) : { doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID });
 
 /** What is left in `dir` that a save in progress makes: its journal and files beside their place. */
 async function leftovers(dir: string): Promise<Array<string>> {
@@ -34,11 +34,11 @@ for (const [kind, make] of [["memory", async () => keptStorage()], ["files", asy
     for (let seed = 1; seed <= 6; seed++) {
       const storage: BoardStorage = await make();
       const next = random(seed * 7919);
-      let saved: BoardState = { doc: EMPTY_BOARD, viewport: null };
+      let saved: BoardState = { doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID };
       assert.equal(await storage.load(), null, "no board before the first save");
       for (const [step, doc] of session(seed, 80).entries()) {
-        const viewport: Viewport | null = next() < 0.2 ? { x: step, y: 100 - step, zoom: 1 + (step % 3) } : saved.viewport;
-        const state = { doc, viewport };
+        const viewports: BoardState["viewports"] = next() < 0.2 ? { ...saved.viewports, [FIRST_PAGE_ID]: { x: step, y: 100 - step, zoom: 1 + (step % 3) } } : saved.viewports;
+        const state: BoardState = { doc, viewports, page: FIRST_PAGE_ID };
         const writes = diffBoards(saved, state);
         if (writes === null) { continue; }
         await storage.write(writes);
@@ -64,8 +64,8 @@ const later: BoardDoc = [
   (doc: BoardDoc) => reduce(doc, { type: "board/rename", title: "After" }),
   (doc: BoardDoc) => reduce(doc, { type: "slot/fill", name: toSlotName("door"), node: id("a"), asset: "cat" }),
 ].reduce((doc, step) => step(doc), before);
-const old: BoardState = { doc: before, viewport: { x: 1, y: 2, zoom: 1 } };
-const fresh: BoardState = { doc: later, viewport: { x: 9, y: 9, zoom: 2 } };
+const old: BoardState = { doc: before, viewports: { [FIRST_PAGE_ID]: { x: 1, y: 2, zoom: 1 } }, page: FIRST_PAGE_ID };
+const fresh: BoardState = { doc: later, viewports: { [FIRST_PAGE_ID]: { x: 9, y: 9, zoom: 2 } }, page: FIRST_PAGE_ID };
 
 /** A folder holding the old board, and the save that would make it the new one. */
 async function saving() {
@@ -111,27 +111,27 @@ test("a crash once the journal is on disk loads the new board, after none, half 
 test("a save to a folder that is gone is refused and makes nothing", async () => {
   const dir = await folder();
   const storage = fileBoardStorage(dir);
-  await storage.write(writesFor({ title: "Cats", nodes: [art("a")], edges: [], slots: [], exportFolder: "", viewport: null }));
+  await storage.write(writesFor({ title: "Cats", nodes: [art("a")], edges: [], slots: [], exportFolder: "", pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID }));
   await rm(dir, { recursive: true });
-  await assert.rejects(storage.write(writesFor({ title: "Dogs", nodes: [art("b")], edges: [], slots: [], exportFolder: "", viewport: null })), /is gone/);
+  await assert.rejects(storage.write(writesFor({ title: "Dogs", nodes: [art("b")], edges: [], slots: [], exportFolder: "", pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID })), /is gone/);
   await assert.rejects(readdir(dir), /ENOENT/);
 });
 
 test("an id that could leave the folder is refused before it names a file", async () => {
   const storage = fileBoardStorage(await folder());
-  await assert.rejects(storage.write(writesFor({ title: "x", nodes: [art("../../escape")], edges: [], slots: [], exportFolder: "", viewport: null })), /cannot name a file/);
+  await assert.rejects(storage.write(writesFor({ title: "x", nodes: [art("../../escape")], edges: [], slots: [], exportFolder: "", pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID })), /cannot name a file/);
 });
 
 test("a folder saved by a newer Laken is not read", async () => {
   const dir = await folder();
-  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 2, title: "Later" }));
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 3, title: "Later" }));
   await assert.rejects(fileBoardStorage(dir).load(), /saved by a newer version of Laken/);
 });
 
 test("a node file that is not JSON, or names another node, is left out; the rest loads", async () => {
   const dir = await folder();
   const storage = fileBoardStorage(dir);
-  await storage.write(writesFor({ title: "Cats", nodes: [art("a"), art("b"), art("c")], edges: [], slots: [], exportFolder: "", viewport: null }));
+  await storage.write(writesFor({ title: "Cats", nodes: [art("a"), art("b"), art("c")], edges: [], slots: [], exportFolder: "", pages: [FIRST_PAGE], viewports: {}, page: FIRST_PAGE_ID }));
   await writeFile(join(dir, "nodes", "b.json"), "{ cut sh");
   await writeFile(join(dir, "nodes", "c.json"), await readFile(join(dir, "nodes", "a.json"), "utf8"));
   assert.deepEqual((await storage.load())?.nodes.map((node) => node.id), ["a"]);

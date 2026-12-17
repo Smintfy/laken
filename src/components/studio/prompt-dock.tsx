@@ -6,6 +6,7 @@ import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-boar
 import { promptAttachments } from "@/lib/board/attach";
 import type { ArtCard } from "@/lib/board/delta";
 import type { BoardNode } from "@/lib/board/doc";
+import { promptPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
 import { cn } from "@/lib/utils";
 import { ChatComposer } from "./chat-composer";
@@ -15,7 +16,11 @@ import { useModelCatalog } from "./use-models";
 
 type PromptDockProps = { draft: PromptDraft; onDraftChange: Dispatch<SetStateAction<PromptDraft>>; className?: string };
 
-const shown = (node: BoardNode<ArtCard>) => ({ title: node.data.title, kind: node.kind, png: node.kind === "art" ? (node.data.preview?.png ?? null) : null });
+const shown = (node: BoardNode<ArtCard>) => ({
+  title: node.data.title,
+  kind: node.kind === "art" && node.data.component ? ("component" as const) : node.kind,
+  png: node.kind === "art" ? (node.data.preview?.png ?? null) : null,
+});
 
 /**
  * The composer, aimed at the active node: a prompt makes a new node from it, or a new piece when
@@ -23,7 +28,8 @@ const shown = (node: BoardNode<ArtCard>) => ({ title: node.data.title, kind: nod
  */
 export function PromptDock({ draft, onDraftChange, className }: PromptDockProps) {
   const { runs, store } = getBoard();
-  const { doc, view } = useBoardSnapshot();
+  const snapshot = useBoardSnapshot();
+  const { doc, view } = snapshot;
   const active = activeNode(view);
   const allRuns = useRuns();
   const models = useModelCatalog();
@@ -31,7 +37,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
   const node = active !== null ? doc.nodes[active] : undefined;
   const held = view.mode === "board" && view.selected.length > 1;
   const target = held ? { kind: "selection" as const, count: view.selected.length } : node ? shown(node) : null;
-  const attached = promptAttachments(doc, active, draft.attached).map((n) => ({ id: n.id, ...shown(n) }));
+  const attached = promptAttachments(doc, active, draft.attached, promptPage(snapshot, active)).map((n) => ({ id: n.id, ...shown(n) }));
 
   return (
     <div className={cn("flex w-full max-w-160 flex-col gap-2", className)} data-testid="prompt-dock">

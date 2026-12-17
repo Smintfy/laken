@@ -286,7 +286,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     opened.see(presence);
     const fresh = sent.filter((op) => op.seq > kept.applied);
     const kinds = new Map(fresh.map((op) => [op.seq, op.kind]));
-    const asker: Asker = { by: { kind: "tab", session }, view: presence.view, sight: presence.sight };
+    const asker: Asker = { by: { kind: "tab", session }, ...presence };
     const rev = (results: ReturnType<Room["apply"]>) => results.map((r): OpResult => (r.ok ? { ...r, rev: opened.revision() } : r));
     for (const result of rev(opened.apply(fresh, asker))) {
       if (kinds.get(result.seq) === "set") { continue; }
@@ -376,7 +376,9 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "file": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
-        return json({ text: encodeProject(storedBoard({ doc: opened.board.store.getSnapshot().doc, viewport: asked.viewport })) } satisfies AskAnswers["file"]);
+        const { doc } = opened.board.store.getSnapshot();
+        const page = doc.pages.find((p) => p.id === asked.page)?.id ?? doc.pages[0].id;
+        return json({ text: encodeProject(storedBoard({ doc, viewports: asked.viewports, page })) } satisfies AskAnswers["file"]);
       }
     }
   }

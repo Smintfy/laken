@@ -3,10 +3,9 @@
 // when it opens another. It follows the agent to a project the agent opens, and leaves a project
 // that is removed. Runs belong to the host, so a tab holds the board of one project only.
 import type { EngineClientApi } from "../engine/runtime/client.ts";
-import type { Viewport } from "../board/doc.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import { LiveRuns, LiveStore, ask } from "./client.ts";
-import type { Link, ListEvent } from "./client.ts";
+import type { KeptLook, Link, ListEvent } from "./client.ts";
 import { RETRY_MS, wait } from "./sse.ts";
 import { TabStudios } from "./studios.ts";
 
@@ -37,8 +36,8 @@ export interface LiveProjectsOptions {
   before?: () => Promise<string | null>;
   /** Whether this tab follows the agent into a project it opens. */
   follows?: () => boolean;
-  /** Where this browser last looked at each project, which only it keeps. */
-  viewports?: { load(id: ProjectId): Viewport | null; save(id: ProjectId, viewport: Viewport): void };
+  /** Where this browser last looked at each project: the page it had open and its view of each page, which only it keeps. */
+  looks?: { load(id: ProjectId): KeptLook; save(id: ProjectId, look: KeptLook): void };
 }
 
 function same(a: LiveProjectsSnapshot, b: LiveProjectsSnapshot): boolean {
@@ -107,11 +106,12 @@ export class LiveProjects {
     await ask(this.link, { kind: "remove", project: id });
   }
 
-  /** The project file of the open project, as the host keeps it, with this tab's viewport. */
+  /** The project file of the open project, as the host keeps it, with the page this tab has open and its view of each page. */
   async file(): Promise<string> {
     const { store } = this.current();
     await store.flush();
-    const { text } = await ask(this.link, { kind: "file", project: store.project, viewport: store.getSnapshot().viewport });
+    const { page, viewports } = store.getSnapshot();
+    const { text } = await ask(this.link, { kind: "file", project: store.project, page, viewports });
     return text;
   }
 
@@ -164,17 +164,14 @@ export class LiveProjects {
       void was.board.store.flush().then(() => was.board.store.close());
     }
     // A session per store: the host counts each session's ops from one.
-    const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, { heard: (event) => this.heard(store, event), visible: this.visible });
+    const { looks } = this.options;
+    const store: LiveStore = new LiveStore(this.link, crypto.randomUUID(), id, { heard: (event) => this.heard(store, event), visible: this.visible, kept: looks?.load(id) });
     const board: LiveBoard = { store, runs: new LiveRuns(store), studios: new TabStudios(store, this.options.client), client: this.options.client };
-    const { viewports } = this.options;
-    let viewport = viewports?.load(id) ?? null;
-    if (viewport) { store.setViewport(viewport); }
+    let kept = store.getSnapshot();
     const stop = store.subscribe(() => {
-      const now = store.getSnapshot().viewport;
-      if (now !== null && now !== viewport) {
-        viewport = now;
-        viewports?.save(id, now);
-      }
+      const now = store.getSnapshot();
+      if (now.ready && (now.page !== kept.page || now.viewports !== kept.viewports)) { looks?.save(id, { page: now.page, viewports: now.viewports }); }
+      kept = now;
       this.left(store);
     });
     this.shown = { board, id, stop };

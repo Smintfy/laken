@@ -71,9 +71,9 @@ function boardToProject(transaction: IDBTransaction): void {
   });
 }
 
-/** The database at version 3, upgraded from an older one. Refused while a tab of an older Laken holds it at its version. */
+/** The database at version 4, upgraded from an older one. Refused while a tab of an older Laken holds it at its version. */
 function connect(): Promise<IDBDatabase> {
-  const request = indexedDB.open(DB, 3);
+  const request = indexedDB.open(DB, 4);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
     if (oldVersion === 0) {
@@ -87,6 +87,8 @@ function connect(): Promise<IDBDatabase> {
     }
     // Version 3 keeps the Assets panel's slots, each under its project and name.
     if (oldVersion < 3) { db.createObjectStore("slots", { keyPath: ["project", "name"] }).createIndex("project", "project"); }
+    // Version 4 changed no store: its meta records hold pages. A browser that ran that Laken is at
+    // version 4, and a database opens at no version below its own.
   };
   const blocked = new Promise<never>((_, reject) => {
     request.onblocked = () => reject(new Error("a tab of an older Laken holds this browser's projects"));

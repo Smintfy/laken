@@ -14,7 +14,7 @@ import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
-import { newNodeId } from "../../src/lib/board/doc.ts";
+import { FIRST_PAGE_ID, newNodeId } from "../../src/lib/board/doc.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
 import { AGENT, converged, direct, ready, when, world } from "./world.ts";
 
@@ -74,16 +74,17 @@ test("a tab makes, imports and removes projects: each opens where made, a taken 
   await host.close();
 });
 
-test("the project file has what the tab typed a moment ago, and the tab's viewport", async () => {
+test("the project file has what the tab typed a moment ago, and the tab's view of its page", async () => {
   const { host, project } = await world();
   const tab = new LiveProjects(direct(host), { client, wanted: null });
   await until(tab, () => shown(tab) === project);
   const { store } = tab.current();
   store.dispatch({ type: "board/rename", title: "Moss" });
-  store.setViewport({ x: 3, y: 4, zoom: 2 });
+  await ready(store);
+  store.setViewport(FIRST_PAGE_ID, { x: 3, y: 4, zoom: 2 });
   const read = decodeProject(await tab.file());
   assert.ok(read.ok);
-  assert.deepEqual([read.board.title, read.board.viewport], ["Moss", { x: 3, y: 4, zoom: 2 }]);
+  assert.deepEqual([read.board.title, read.board.page, read.board.viewports], ["Moss", "page-1", { "page-1": { x: 3, y: 4, zoom: 2 } }]);
   tab.close();
   await host.close();
 });
@@ -148,7 +149,7 @@ test("a project removed while a tab still edits it stays gone: its ops are refus
   const link = direct(host);
   const { id: garden } = await ask(link, { kind: "create" });
   await host.room(garden);
-  const presence = { view: AGENT.view, sight: AGENT.sight };
+  const presence = { page: AGENT.page, view: AGENT.view, sight: AGENT.sight };
   const edit = (seq: number) => host.fetch(new Request("http://laken.test/ops", { method: "POST", body: toWire({ session: "tab", project: garden, epoch: host.epoch, presence, ops: [{ seq, kind: "addStyle", id: newNodeId() }] }) }));
 
   const removed = ask(link, { kind: "remove", project: garden });

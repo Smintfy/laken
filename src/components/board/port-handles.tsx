@@ -3,13 +3,15 @@
 import { Handle, Position } from "@xyflow/react";
 
 import { KINDS } from "@/lib/board/doc";
-import type { NodeKind, PortType } from "@/lib/board/doc";
-import { portY } from "./flow";
+import type { NodeKind } from "@/lib/board/doc";
+import { portY, tintOf } from "./flow";
+import type { Tint } from "./flow";
 
-/** Each port in its type's colour. The library's stylesheet sets the background from this variable. */
-const PORT_COLOR: Record<PortType, string> = {
+/** Each port in its tint. The library's stylesheet sets the background from this variable. */
+const PORT_COLOR: Record<Tint, string> = {
   art: "[--xy-handle-background-color:var(--port-art)]",
   style: "[--xy-handle-background-color:var(--port-style)]",
+  component: "[--xy-handle-background-color:var(--port-component)]",
 };
 
 /**
@@ -22,10 +24,10 @@ export function PortHandles({ kind, wired }: { kind: NodeKind; wired: ReadonlyAr
   return (
     <>
       {inputs.map((port, i) => wired.includes(port.id) && (
-        <Handle key={port.id} type="target" position={Position.Left} id={port.id} isConnectable={false} className={PORT_COLOR[port.type]} style={{ top: portY(i, inputs.length) }} />
+        <Handle key={port.id} type="target" position={Position.Left} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(i, inputs.length) }} />
       ))}
       {outputs.map((port, i) => wired.includes(port.id) && (
-        <Handle key={port.id} type="source" position={Position.Right} id={port.id} isConnectable={false} className={PORT_COLOR[port.type]} style={{ top: portY(i, outputs.length) }} />
+        <Handle key={port.id} type="source" position={Position.Right} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(i, outputs.length) }} />
       ))}
     </>
   );
