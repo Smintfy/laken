@@ -34,7 +34,7 @@ const refuse = (from: [string, string], to: [string, string]) => {
   return result.ok ? "ok" : result.reason;
 };
 
-test("canConnect refuses missing nodes and ports, and any edge into a fixed input", () => {
+test("canConnect refuses missing nodes and ports, and any edge into a lineage input", () => {
   assert.equal(refuse(["gone", "art"], ["solo", "base"]), "that node is not on the board");
   assert.equal(refuse(["root", "out"], ["solo", "base"]), "art nodes have no output 'out'");
   assert.equal(refuse(["root", "art"], ["solo", "in"]), "art nodes have no input 'in'");

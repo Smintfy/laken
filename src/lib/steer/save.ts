@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { z } from "zod";
 import { pathNames } from "../file-name.ts";
 
 /** Where an export goes: the export folder as it really is on disk, and the folders inside it the agent named. */
 export interface Target {
-  root: string;
+  root: RealPath;
   dir: Array<string>;
 }
 
@@ -14,7 +15,12 @@ export type Saved = { ok: true; written: Array<string> } | Problem;
 
 const RESTART = "Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken.";
 
-function inside(root: string, path: string): boolean {
+const realPathSchema = z.string().brand<"RealPath">();
+type RealPath = z.output<typeof realPathSchema>;
+
+const realPathOf = async (path: string): Promise<RealPath> => realPathSchema.parse(await realpath(path));
+
+function inside(root: RealPath, path: RealPath): boolean {
   const rel = relative(root, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
@@ -29,7 +35,7 @@ export async function exportTarget(configured: string | undefined, dir: string |
   if (!isAbsolute(configured)) { return { ok: false, problem: `LAKEN_EXPORT_DIR is ${configured}, which is not an absolute path. ${RESTART}` }; }
   const isFolder = await stat(configured).then((s) => s.isDirectory(), () => false);
   if (!isFolder) { return { ok: false, problem: `LAKEN_EXPORT_DIR is ${configured}, which is not a folder. ${RESTART}` }; }
-  const root = await realpath(configured);
+  const root = await realPathOf(configured);
   const trimmed = (dir ?? "").replace(/\/+$/, "");
   if (trimmed === "") { return { ok: true, target: { root, dir: [] } }; }
   const parts = trimmed.startsWith("/") ? null : pathNames(trimmed);
@@ -39,14 +45,14 @@ export async function exportTarget(configured: string | undefined, dir: string |
   return { ok: true, target: { root, dir: parts } };
 }
 
-async function enter(root: string, names: ReadonlyArray<string>): Promise<string | null> {
+async function enter(root: RealPath, names: ReadonlyArray<string>): Promise<RealPath | null> {
   let at = root;
   for (const name of names) {
     const next = join(at, name);
     await mkdir(next).catch((error: unknown) => {
       if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) { throw error; }
     });
-    at = await realpath(next);
+    at = await realPathOf(next);
     if (!inside(root, at)) { return null; }
   }
   return at;

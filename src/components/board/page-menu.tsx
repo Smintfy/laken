@@ -21,6 +21,7 @@ import type { Page, PageId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
+import { useRenameFromMenu } from "./use-rename-from-menu";
 
 export function removePage(page: Page) {
   const { store } = getBoard();
@@ -34,8 +35,7 @@ export function PageMenu() {
   const { store } = getBoard();
   const { doc, page: open } = useBoardSnapshot();
   const runs = useRuns();
-  const input = useRef<HTMLInputElement>(null);
-  const renaming = useRef(false);
+  const renaming = useRenameFromMenu();
   const before = useRef("");
   const page = findPage(doc, open);
   if (!page) { return null; }
@@ -51,7 +51,7 @@ export function PageMenu() {
   return (
     <>
       <Input
-        ref={input}
+        ref={renaming.field}
         value={page.title}
         aria-label="Page title"
         data-testid="page-title"
@@ -69,20 +69,11 @@ export function PageMenu() {
           if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
         }}
       />
-      <DropdownMenu
-        onOpenChange={(isOpen) => {
-          if (isOpen) { renaming.current = false; }
-        }}
-        onOpenChangeComplete={(isOpen) => {
-          if (isOpen || !renaming.current) { return; }
-          input.current?.focus();
-          input.current?.select();
-        }}
-      >
+      <DropdownMenu {...renaming.menu}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Pages" data-testid="page-menu" className="text-muted-foreground" />}>
           <ChevronDown />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56" finalFocus={() => !renaming.current}>
+        <DropdownMenuContent align="start" className="w-56" finalFocus={renaming.finalFocus}>
           <DropdownMenuRadioGroup
             value={open}
             onValueChange={(value) => {
@@ -103,13 +94,13 @@ export function PageMenu() {
               data-testid="page-new"
               onClick={() => {
                 store.addPage();
-                renaming.current = true;
+                renaming.askToRename();
               }}
             >
               <Plus />
               New page
             </DropdownMenuItem>
-            <DropdownMenuItem data-testid="page-rename" onClick={() => { renaming.current = true; }}>
+            <DropdownMenuItem data-testid="page-rename" onClick={renaming.askToRename}>
               <Pencil />
               Rename
             </DropdownMenuItem>

@@ -22,14 +22,26 @@ import type { ToolId } from "./tools";
 const STORAGE_KEY = "laken:sprite:v1";
 const DEFAULT_TITLE = "Untitled";
 
-function loadSprite(): StoredSprite {
+function readStoredSprite(): StoredSprite | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const stored = raw === null ? null : parseStoredSprite(JSON.parse(raw));
-    if (stored !== null) { return stored; }
+    return raw === null ? null : parseStoredSprite(JSON.parse(raw));
   } catch {
+    return null;
   }
-  return { title: DEFAULT_TITLE, pixels: emptyPixels() };
+}
+
+function writeStoredSprite(sprite: StoredSprite): "stored" | "memory-only" {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sprite));
+    return "stored";
+  } catch {
+    return "memory-only";
+  }
+}
+
+function loadSprite(): StoredSprite {
+  return readStoredSprite() ?? { title: DEFAULT_TITLE, pixels: emptyPixels() };
 }
 
 function handlesOwnKeys(target: EventTarget | null): boolean {
@@ -55,10 +67,7 @@ export function PixelEditor() {
   const [altHeld, setAltHeld] = useState(false);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, pixels: doc.pixels }));
-    } catch {
-    }
+    writeStoredSprite({ title, pixels: doc.pixels });
   }, [title, doc.pixels]);
 
   useEffect(() => {

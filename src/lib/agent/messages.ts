@@ -99,7 +99,23 @@ function withPreviews<P extends { output: { previews: Array<PreviewOutput> } }>(
   return { ...part, output: { ...part.output, previews } };
 }
 
-function mapImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
+function imagesIn(part: Part): Array<ImageKind> {
+  switch (part.type) {
+    case "tool-write_art":
+    case "tool-edit_art":
+    case "tool-trace_reference":
+    case "tool-view_assets":
+      return part.state === "output-available" ? part.output.previews.filter((p) => p.png !== "").map((): ImageKind => "preview") : [];
+    case "data-reference":
+      return part.data.data === "" ? [] : ["reference"];
+    case "tool-fetch_image":
+      return part.state === "output-available" && part.output.data !== "" ? ["reference"] : [];
+    default:
+      return [];
+  }
+}
+
+function emptyImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
   switch (part.type) {
     case "tool-write_art":
     case "tool-edit_art":
@@ -123,18 +139,11 @@ function mapImages(part: Part, empty: (kind: ImageKind) => boolean): Part {
  * conversation changes only once per step. The same history always gives the same result.
  */
 export function dropOldImages(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
-  const held: Record<ImageKind, number> = { preview: 0, reference: 0 };
-  for (const message of messages) {
-    for (const part of message.parts) {
-      mapImages(part, (kind) => {
-        held[kind]++;
-        return false;
-      });
-    }
-  }
-  const drop: Record<ImageKind, number> = { preview: imagesToDrop(held.preview, BUDGET.preview), reference: imagesToDrop(held.reference, BUDGET.reference) };
+  const held = messages.flatMap((message) => message.parts.flatMap(imagesIn));
+  const dropOf = (kind: ImageKind) => imagesToDrop(held.filter((k) => k === kind).length, BUDGET[kind]);
+  const drop: Record<ImageKind, number> = { preview: dropOf("preview"), reference: dropOf("reference") };
   if (drop.preview === 0 && drop.reference === 0) { return messages; }
-  return messages.map((message) => ({ ...message, parts: message.parts.map((part) => mapImages(part, (kind) => drop[kind]-- > 0)) }));
+  return messages.map((message) => ({ ...message, parts: message.parts.map((part) => emptyImages(part, (kind) => drop[kind]-- > 0)) }));
 }
 
 export function shownReferences(messages: ReadonlyArray<StudioUIMessage>): Array<ReferenceImage> {

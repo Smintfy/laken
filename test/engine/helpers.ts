@@ -3,7 +3,12 @@ import { ArtError } from "../../src/lib/engine/core/errors.ts";
 import type { Project } from "../../src/lib/engine/core/project.ts";
 import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 
-export const PAL = 'use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11 }); ';
+function sharingLineOne(prefix: string): string {
+  if (prefix.includes("\n")) { throw new Error("a source prefix must not add a line, or every line number a test expects moves"); }
+  return prefix;
+}
+
+export const PAL = sharingLineOne('use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11 }); ');
 
 export function art(src: string, name: string, trace = false): string {
   const p = loadSource(src, "t.js", { trace });

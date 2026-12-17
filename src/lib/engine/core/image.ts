@@ -15,6 +15,14 @@ export interface Lamp {
   z: number;
 }
 
+export function hasNormal(norm: Int8Array, i: number): boolean {
+  return norm[i * 3 + 2] > 0;
+}
+
+export function clearNormal(norm: Int8Array, i: number): void {
+  norm[i * 3 + 2] = 0;
+}
+
 /** RGBA image as packed colors. Out-of-bounds reads are transparent, writes are ignored. */
 export class Img {
   readonly w: number;
@@ -90,6 +98,19 @@ export class Img {
     return this;
   }
 
+  private blitAtNaN(src: Img, dx: number, dy: number): void {
+    const s = src.data, sw = src.w;
+    if (!src.norm || this.norm) { return; }
+    for (let y = 0; y < src.h; y++) {
+      if (dy + y < 0 || dy + y >= this.h) { continue; }
+      for (let x = 0; x < sw; x++) {
+        if (s[y * sw + x] === TRANSPARENT || dx + x < 0 || dx + x >= this.w) { continue; }
+        this.normals();
+        return;
+      }
+    }
+  }
+
   /**
    * Draw src at (dx, dy); transparent source pixels are skipped. The last four arguments limit
    * it to a window of src: columns x0 up to x1, rows y0 up to y1, the ends not included.
@@ -97,19 +118,8 @@ export class Img {
   blit(src: Img, dx: number, dy: number, x0 = 0, y0 = 0, x1 = src.w, y1 = src.h): void {
     dx = Math.floor(dx);
     dy = Math.floor(dy);
+    if (Number.isNaN(dx) || Number.isNaN(dy)) { return this.blitAtNaN(src, dx, dy); }
     const s = src.data, d = this.data, sn = src.norm, sw = src.w, w = this.w;
-    if (Number.isNaN(dx) || Number.isNaN(dy)) {
-      if (!sn || this.norm) { return; }
-      for (let y = 0; y < src.h; y++) {
-        if (dy + y < 0 || dy + y >= this.h) { continue; }
-        for (let x = 0; x < sw; x++) {
-          if (s[y * sw + x] === TRANSPARENT || dx + x < 0 || dx + x >= w) { continue; }
-          this.normals();
-          return;
-        }
-      }
-      return;
-    }
     x0 = Math.max(x0, -dx);
     y0 = Math.max(y0, -dy);
     x1 = Math.min(x1, w - dx);
@@ -134,7 +144,7 @@ export class Img {
           dn[i * 3] = sn[j * 3];
           dn[i * 3 + 1] = sn[j * 3 + 1];
           dn[i * 3 + 2] = sn[j * 3 + 2];
-        } else if (dn) { dn[i * 3 + 2] = 0; }
+        } else if (dn) { clearNormal(dn, i); }
       }
     }
   }

@@ -52,10 +52,8 @@ test("two tabs and an agent working at once all end on the host's board, and eve
       const i = Math.floor(next() * 3);
       if (i === 2) {
         const target = pick(Object.values(room.board.store.getSnapshot().doc.nodes))?.id;
-        try {
-          if (target && next() < 0.5) { room.board.store.dispatch({ type: "node/move", id: target, position: { x: step * 7, y: 3 } }, AGENT); }
-          else { room.board.store.addArt({ title: `agent ${step}`, source: "" }, AGENT); }
-        } catch {}
+        if (target && next() < 0.5) { room.board.store.dispatch({ type: "node/move", id: target, position: { x: step * 7, y: 3 } }, AGENT); }
+        else { room.board.store.addArt({ title: `agent ${step}`, source: "" }, AGENT); }
       } else {
         const tab = tabs[i];
         const { doc } = tab.getSnapshot();

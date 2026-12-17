@@ -27,6 +27,7 @@ import { SlotThumb } from "./slot-thumb";
 import { SLOT_MARK, checkSlotName, slotFill } from "./slot-view";
 import type { Fill } from "./slot-view";
 import { getBoard } from "./use-board";
+import { useRenameFromMenu } from "./use-rename-from-menu";
 
 type SlotRowProps = {
   doc: ViewDoc;
@@ -45,8 +46,7 @@ const MARK = "flex shrink-0 items-center text-muted-foreground group-hover/slot:
 export function SlotRow({ doc, slot, painting, selected, canExport, onExport, onFill }: SlotRowProps) {
   const { store } = getBoard();
   const [renaming, setRenaming] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const renameNext = useRef(false);
+  const renameFromMenu = useRenameFromMenu();
   const { name, fill } = slot;
   const art = fill && slotArt(doc, fill);
   const node = art?.node ?? null;
@@ -60,7 +60,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
         <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
           {thumb}
           <SlotNameField
-            ref={field}
+            ref={renameFromMenu.field}
             doc={doc}
             self={slot}
             label={`New name for ${name}`}
@@ -111,20 +111,11 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
         >
           <Upload />
         </Hint>
-        <DropdownMenu
-          onOpenChange={(open) => {
-            if (open) { renameNext.current = false; }
-          }}
-          onOpenChangeComplete={(open) => {
-            if (open || !renameNext.current) { return; }
-            field.current?.focus();
-            field.current?.select();
-          }}
-        >
+        <DropdownMenu {...renameFromMenu.menu}>
           <DropdownMenuTrigger aria-label={`More for ${name}`} data-testid="slot-more" render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}>
             <Ellipsis />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52" finalFocus={() => !renameNext.current}>
+          <DropdownMenuContent align="end" className="w-52" finalFocus={renameFromMenu.finalFocus}>
             <DropdownMenuItem disabled={node === null} onClick={() => node && store.show([node.id])}>
               <Crosshair />
               Show on board
@@ -139,7 +130,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
             <DropdownMenuItem
               data-testid="slot-rename"
               onClick={() => {
-                renameNext.current = true;
+                renameFromMenu.askToRename();
                 setRenaming(true);
               }}
             >

@@ -31,10 +31,8 @@ const refusal = (text: string): CallToolResult => ({ content: [{ type: "text", t
 
 type ExportCall = Extract<SteerCall, { tool: "export" | "export_slots" }>;
 
-const isExport = (call: SteerCall): call is ExportCall => call.tool === "export" || call.tool === "export_slots";
-
-async function exportArt(desk: Desk, call: ExportCall, exportDir: string | undefined): Promise<CallToolResult> {
-  const target = await exportTarget(exportDir, call.tool === "export" ? call.input.dir : undefined);
+async function exportArt(desk: Desk, call: ExportCall, dir: string | undefined, exportDir: string | undefined): Promise<CallToolResult> {
+  const target = await exportTarget(exportDir, dir);
   if (!target.ok) { return refusal(`Nothing was exported: ${target.problem}`); }
   const answer = await steer(desk, call);
   if (answer.isError === true) { return toolResult(answer); }
@@ -56,7 +54,11 @@ export function steerMcpHandler(desk: Desk, { exportDir }: SteerOptions = {}): M
       const { description, input, annotations } = STEER_TOOLS[tool];
       server.registerTool(tool, { description, inputSchema: input, annotations }, async (args: unknown) => {
         const call = parseCall({ tool, input: args });
-        return isExport(call) ? exportArt(desk, call, exportDir) : toolResult(await steer(desk, call));
+        switch (call.tool) {
+          case "export": return exportArt(desk, call, call.input.dir, exportDir);
+          case "export_slots": return exportArt(desk, call, undefined, exportDir);
+          default: return toolResult(await steer(desk, call));
+        }
       });
     }
     server.registerTool("draw_guide", { description: DRAW_GUIDE, inputSchema: z.object({}), annotations: { readOnlyHint: true } }, () => ({ content: [{ type: "text", text: drawGuide() }] }));

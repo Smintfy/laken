@@ -8,7 +8,7 @@ import { art, board, componentEdge, id, styled, usesEdge } from "./support.ts";
 
 const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
 
-test("a board node becomes a fixed-size flow node with all its handles, inputs spaced down the left of its card, and its edge a fixed one", () => {
+test("a board node becomes a fixed-size flow node with all its handles, inputs spaced down the left of its card, and its edge a lineage one", () => {
   const mapping = createFlowMapping();
   const [a] = mapping.nodes(lightDoc(doc), [id("a")], []);
   assert.deepEqual(a, {

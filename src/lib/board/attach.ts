@@ -4,13 +4,15 @@ import { findPage } from "./pages.ts";
 
 const isStyle = <A extends ArtFields>(doc: BoardDoc<A>, id: NodeId | null) => id !== null && doc.nodes[id]?.kind === "style";
 
+const attachedOnPage = <A extends ArtFields>(doc: BoardDoc<A>, attached: ReadonlyArray<NodeId>, page: PageId) => attached.filter((id) => doc.nodes[id]?.page === page);
+
 export function toggleAttached<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, id: NodeId, page: PageId): Array<NodeId> {
-  const live = attached.filter((a) => doc.nodes[a]?.page === page);
-  if (live.includes(id)) { return live.filter((a) => a !== id); }
+  const here = attachedOnPage(doc, attached, page);
+  if (here.includes(id)) { return here.filter((a) => a !== id); }
   const node = doc.nodes[id];
-  if (node?.page !== page || id === from || (node.kind === "style" && isStyle(doc, from))) { return live; }
-  const kept = node.kind === "style" ? live.filter((a) => !isStyle(doc, a)) : live;
-  return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : live;
+  if (node?.page !== page || id === from || (node.kind === "style" && isStyle(doc, from))) { return here; }
+  const kept = node.kind === "style" ? here.filter((a) => !isStyle(doc, a)) : here;
+  return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : here;
 }
 
 export function attachedProblem<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): string | null {

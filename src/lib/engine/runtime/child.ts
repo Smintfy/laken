@@ -2,8 +2,8 @@ import { Engine, dispatch } from "./engine.ts";
 import type { EngineCall, EngineReply } from "./protocol.ts";
 import { errInfo } from "./session.ts";
 
-const send = process.send?.bind(process);
-if (send === undefined) { throw new Error("the engine child must be started with an IPC channel"); }
+const sendCapturedBeforeArt = process.send?.bind(process);
+if (sendCapturedBeforeArt === undefined) { throw new Error("the engine child must be started with an IPC channel"); }
 
 const off = (what: string) => () => { throw new Error(`${what} is off in the engine`); };
 const lock = (target: object, name: string, value: () => never) => Object.defineProperty(target, name, { value, writable: false, configurable: false, enumerable: false });
@@ -28,10 +28,13 @@ function closeSignals(): boolean {
 }
 
 const has = (scope: "fs.write" | "net" | "child" | "worker") => process.permission?.has(scope) ?? true;
-send({ ready: true, locked: closeSignals() && !has("fs.write") && !has("net") && !has("child") && !has("worker") });
+sendCapturedBeforeArt({ ready: true, locked: closeSignals() && !has("fs.write") && !has("net") && !has("child") && !has("worker") });
 
-process.on("uncaughtException", () => {});
-process.on("unhandledRejection", () => {});
+function surviveStrayArtErrors(): void {
+  process.on("uncaughtException", () => {});
+  process.on("unhandledRejection", () => {});
+}
+surviveStrayArtErrors();
 
 const engine = new Engine();
 
@@ -42,5 +45,5 @@ process.on("message", (call: EngineCall) => {
   } catch (error) {
     reply = { id: call.id, ok: false, error: errInfo(error) };
   }
-  send(reply);
+  sendCapturedBeforeArt(reply);
 });

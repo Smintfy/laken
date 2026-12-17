@@ -86,11 +86,15 @@ function connect(): Promise<IDBDatabase> {
   });
 }
 
+async function projectIdFromText(text: string): Promise<ProjectId> {
+  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return toProjectId(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
+}
+
 export async function legacyProjects(text: string | null): Promise<KeptProjects | null> {
   const legacy = legacyBoard(text);
   if (legacy === null || text === null) { return null; }
-  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const id = toProjectId(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
+  const id = await projectIdFromText(text);
   return { list: async () => [{ id, title: legacy.title }], load: async () => legacy };
 }
 

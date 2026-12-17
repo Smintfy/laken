@@ -16,6 +16,7 @@ const GRID_MIN_ZOOM = 4;
 
 const CHECKERBOARD = "repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%)";
 const GRID_LINE = "color-mix(in srgb, var(--foreground) 8%, transparent)";
+const HIDE_OUTER_GRID_LINE = "-1px";
 
 type Gesture =
   | { kind: "paint"; pointerId: number; last: Point; color: string | null }
@@ -277,12 +278,12 @@ function PixelGrid({ zoom }: { zoom: number }) {
   const columns: CSSProperties = {
     backgroundImage: `linear-gradient(to right, ${GRID_LINE} 1px, transparent 1px)`,
     backgroundSize: `${zoom}px 100%`,
-    backgroundPosition: "-1px 0",
+    backgroundPosition: `${HIDE_OUTER_GRID_LINE} 0`,
   };
   const rows: CSSProperties = {
     backgroundImage: `linear-gradient(to bottom, ${GRID_LINE} 1px, transparent 1px)`,
     backgroundSize: `100% ${zoom}px`,
-    backgroundPosition: "0 -1px",
+    backgroundPosition: `0 ${HIDE_OUTER_GRID_LINE}`,
   };
   return (
     <>

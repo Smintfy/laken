@@ -132,6 +132,11 @@ export type OpResult = { seq: number; ok: true; rev: number; intent: Intent | nu
 
 export type OpsAnswer = { applied: number; rev: number; results: Array<OpResult> } | { epoch: string };
 
+const opsAnswerEnvelope = z.union([z.looseObject({ epoch: z.string() }), z.looseObject({ applied: z.number(), rev: z.number(), results: z.array(z.looseObject({ seq: z.number(), ok: z.boolean() })) })]);
+export const opsAnswerSchema = z.custom<OpsAnswer>((value) => opsAnswerEnvelope.safeParse(value).success);
+
+export const askAnswerSchema = <K extends Ask["kind"]>() => z.custom<AskAnswers[K]>((value) => typeof value === "object" && value !== null);
+
 export type RunStates = Record<NodeId, RunState>;
 
 export type AgentSeen = {
@@ -156,6 +161,10 @@ export type LiveEvent =
   | { type: "gone" }
   | TurnEvent;
 
+const LIVE_EVENT_TYPES = { hello: "hello", projects: "projects", snapshot: "snapshot", delta: "delta", follow: "follow", open: "open", agent: "agent", gone: "gone", turn: "turn" } as const satisfies { [K in LiveEvent["type"]]: K };
+const liveEventEnvelope = z.looseObject({ type: z.enum(LIVE_EVENT_TYPES) });
+export const liveEventSchema = z.custom<LiveEvent>((value) => liveEventEnvelope.safeParse(value).success);
+
 export type BoardEvent = Extract<LiveEvent, { type: "snapshot" | "delta" }>;
 
 export type TurnEvent = { type: "turn"; reading: boolean } & TurnPatch;
@@ -164,8 +173,8 @@ export function toWire(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => (ArrayBuffer.isView(item) ? { $bytes: base64(new Uint8Array(item.buffer, item.byteOffset, item.byteLength)) } : item));
 }
 
-export function fromWire<T>(text: string): T {
-  return JSON.parse(text, (_key, item: unknown) => (isBytes(item) ? fromBase64(item.$bytes) : item)) as T;
+export function fromWire<T>(text: string, schema: z.ZodType<T>): T {
+  return schema.parse(JSON.parse(text, (_key, item: unknown) => (isBytes(item) ? fromBase64(item.$bytes) : item)));
 }
 
 function isBytes(item: unknown): item is { $bytes: string } {

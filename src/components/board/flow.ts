@@ -73,7 +73,7 @@ function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData)
 function wire(doc: ViewDoc, edge: Edge): WireData {
   const input = inputSpec(doc.nodes[edge.to.node], edge.to.port);
   const tint = input ? tintOf(input) : "art";
-  const lineage = input?.fixed === true;
+  const lineage = input?.lineage === true;
   return { tint, label: lineage ? null : edge.to.port, dashed: !lineage && tint === "art" };
 }
 

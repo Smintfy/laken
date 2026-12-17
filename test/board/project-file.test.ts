@@ -1,5 +1,7 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { z } from "zod";
 import { FIRST_PAGE_ID, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import { decodeProject, encodeProject, projectFileName } from "../../src/lib/board/project-file.ts";
 import { freeTitle, toProjectId } from "../../src/lib/board/projects.ts";
@@ -219,4 +221,24 @@ test("a project exported, deleted and imported comes back as it was, under its o
   assert.deepEqual(byPlace(await loaded(back)), byPlace(byTitle(game)));
   assert.deepEqual(await listed(), [{ id: other, title: "Other" }, { id: back, title: "Startup Story" }]);
   await host.close();
+});
+
+function fieldsOf(value: unknown, path: string, into: Set<string>): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) { fieldsOf(item, `${path}[]`, into); }
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, field] of Object.entries(value)) { fieldsOf(field, path === "" ? key : `${path}.${key}`, into); }
+  } else {
+    into.add(`${path}: ${value === null ? "null" : typeof value}`);
+  }
+  return into;
+}
+
+test("the fields a project file is written with change only together with its version", async () => {
+  const written: unknown = JSON.parse(encodeProject(game));
+  const file = new URL("./project-file-fields.json", import.meta.url);
+  const now = { version: z.object({ version: z.number() }).parse(written).version, fields: [...fieldsOf(written, "", new Set())].sort() };
+  if (process.env.UPDATE_PROJECT_FIELDS === "1") { await writeFile(file, `${JSON.stringify(now, null, 2)}\n`); }
+  const pinned: unknown = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual(now, pinned, "The fields a project file is written with changed. If an older Laken would misread the new file, raise VERSION in src/lib/board/project-file.ts. Then run this test with UPDATE_PROJECT_FIELDS=1.");
 });

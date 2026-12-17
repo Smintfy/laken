@@ -12,7 +12,7 @@ export function isStringArray(v: unknown): v is Array<string> {
 
 /** A string's characters. The language counts one code point as one character: a pixel in a grid row, a palette key. */
 export function codePoints(s: string): Array<string> {
-  return [...s];
+  return Array.from(s);
 }
 
 export function gridSize(rows: Array<string>): { w: number; h: number } {

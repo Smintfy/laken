@@ -17,9 +17,9 @@ export class EngineCallError extends Error {
   }
 }
 
-interface Pending {
-  call: EngineCall;
-  resolve(value: never): void;
+interface Pending<M extends EngineMethod = EngineMethod> {
+  call: EngineCall<M>;
+  resolve(value: ReturnType<EngineApi[M]> | PromiseLike<ReturnType<EngineApi[M]>>): void;
   reject(error: EngineCallError): void;
 }
 
@@ -27,7 +27,7 @@ export type EngineClientApi = { [M in EngineMethod]: (...args: Parameters<Engine
 
 export class EngineClient implements EngineClientApi {
   private worker?: WorkerLike;
-  private pending = new Map<number, Pending>();
+  private pendingOldestFirst = new Map<number, Pending>();
   private watchdog?: ReturnType<typeof setTimeout>;
   private nextId = 1;
   private readonly spawn: () => WorkerLike;
@@ -64,13 +64,13 @@ export class EngineClient implements EngineClientApi {
   }
 
   private post(entry: Pending): void {
-    this.pending.set(entry.call.id, entry);
+    this.pendingOldestFirst.set(entry.call.id, entry);
     this.live().postMessage(entry.call);
     this.arm();
   }
 
   private arm(): void {
-    if (this.watchdog === undefined && this.pending.size > 0) { this.watchdog = setTimeout(() => this.timedOut(), this.timeoutMs); }
+    if (this.watchdog === undefined && this.pendingOldestFirst.size > 0) { this.watchdog = setTimeout(() => this.timedOut(), this.timeoutMs); }
   }
 
   private live(): WorkerLike {
@@ -88,20 +88,20 @@ export class EngineClient implements EngineClientApi {
   }
 
   private settle(reply: EngineReply): void {
-    const entry = this.pending.get(reply.id);
+    const entry = this.pendingOldestFirst.get(reply.id);
     if (!entry) { return; }
-    this.pending.delete(reply.id);
+    this.pendingOldestFirst.delete(reply.id);
     clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.arm();
-    if (reply.ok) { entry.resolve(reply.value as never); }
+    if (reply.ok) { entry.resolve(reply.value); }
     else { entry.reject(new EngineCallError(reply.error)); }
   }
 
   private timedOut(): void {
-    const [stuck, ...waiting] = [...this.pending.values()];
+    const [stuck, ...waiting] = [...this.pendingOldestFirst.values()];
     this.kill();
-    this.pending.clear();
+    this.pendingOldestFirst.clear();
     const seconds = Math.round(this.timeoutMs / 1000);
     stuck.reject(new EngineCallError({
       message: `${stuck.call.method} took longer than ${seconds}s and was stopped. Look for a loop that never ends, or a canvas or count that is far too large.`,
@@ -117,8 +117,8 @@ export class EngineClient implements EngineClientApi {
   }
 
   private failAll(reason: string): void {
-    const waiting = [...this.pending.values()];
-    this.pending.clear();
+    const waiting = [...this.pendingOldestFirst.values()];
+    this.pendingOldestFirst.clear();
     for (const entry of waiting) { entry.reject(new EngineCallError({ message: reason })); }
   }
 }

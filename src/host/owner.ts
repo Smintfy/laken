@@ -17,6 +17,16 @@ function alive(pid: number): boolean {
   }
 }
 
+async function linkExclusive(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if (isCode(error, "EEXIST")) { return false; }
+    throw error;
+  }
+}
+
 export async function own(root: string, url: string): Promise<Owned> {
   await mkdir(root, { recursive: true });
   const path = join(root, "owner.json");
@@ -24,8 +34,7 @@ export async function own(root: string, url: string): Promise<Owned> {
   await writeDurable(beside, JSON.stringify({ pid: process.pid, url, root, started: Date.now() }));
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        await link(beside, path);
+      if (await linkExclusive(beside, path)) {
         return {
           kind: "owned",
           release: async () => {
@@ -33,8 +42,6 @@ export async function own(root: string, url: string): Promise<Owned> {
             if (record?.pid === process.pid) { await rm(path, { force: true }); }
           },
         };
-      } catch (error) {
-        if (!isCode(error, "EEXIST")) { throw error; }
       }
       const held = await readJson(path, ownerSchema);
       if (held !== undefined && held.pid !== process.pid && alive(held.pid)) { return { kind: "held", url: held.url }; }

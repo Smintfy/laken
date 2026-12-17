@@ -85,3 +85,13 @@ test("an art file that answers for a call queued behind it ends its child: no ca
   assert.deepEqual([await forger, await queued], [crashed, crashed]);
   assert.equal(await client.ascii(A, "a"), "    0\n  0 8");
 });
+
+test("a call the child cannot be sent fails at once, and the calls around it still get their own answers", async (t) => {
+  const client = createChildEngineClient({ timeoutMs: 5000 });
+  t.after(() => client.dispose());
+  const before = outcome(client, A);
+  const unsendable = client.exportFiles(A, new Proxy(["a"], {})).then(() => "sent", (error: unknown) => (error instanceof EngineCallError ? error.message : "?"));
+  const after = client.ascii(A, "a");
+  assert.deepEqual([await before, await unsendable, await after], ["built a", "exportFiles could not be sent to the engine: [object Array] could not be cloned.", "    0\n  0 8"]);
+  assert.equal(await client.ascii(A, "a"), "    0\n  0 8");
+});

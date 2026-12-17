@@ -35,9 +35,10 @@ const FIT = { maxZoom: 1 };
 const DELETE_KEYS = ["Delete", "Backspace"];
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt"]);
 const NONE: ReadonlyArray<NodeId> = [];
+const MIDDLE_BUTTON = 1;
 
 const DRAG: Record<BoardTool, { selectionOnDrag: boolean; panOnDrag: boolean | Array<number> }> = {
-  select: { selectionOnDrag: true, panOnDrag: [1] },
+  select: { selectionOnDrag: true, panOnDrag: [MIDDLE_BUTTON] },
   hand: { selectionOnDrag: false, panOnDrag: true },
 };
 

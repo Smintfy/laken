@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -14,7 +14,7 @@ import { adoptBrowserProjects } from "@/lib/live/adopt";
 import type { KeptLook, LiveSnapshot, Link } from "@/lib/live/client";
 import { LiveProjects } from "@/lib/live/projects";
 import type { LiveBoard, LiveProjectsSnapshot } from "@/lib/live/projects";
-import type { TurnSnapshot, TurnWatch } from "@/lib/live/turn";
+import type { TurnSnapshot } from "@/lib/live/turn";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 
 const lookSchema = z.object({ page: pageIdSchema.nullable(), viewports: z.record(pageIdSchema, viewportSchema) });
@@ -104,25 +104,43 @@ export function useRuns(): ReadonlyMap<NodeId, { state: RunState }> {
 const NO_TURN: TurnSnapshot = { messages: [], reading: false };
 const nothing = () => () => undefined;
 
+interface Hold<T> {
+  value: T;
+  listen: (onChange: () => void) => () => void;
+  release: () => void;
+}
+
+function heldWhileSubscribed<T>(hold: () => Hold<T>): { subscribe: (onChange: () => void) => () => void; current: () => T | undefined } {
+  let held: T | undefined;
+  return {
+    subscribe: (onChange) => {
+      const { value, listen, release } = hold();
+      held = value;
+      const unlisten = listen(onChange);
+      return () => {
+        unlisten();
+        release();
+        held = undefined;
+      };
+    },
+    current: () => held,
+  };
+}
+
 export function useTurn(id: NodeId): TurnSnapshot {
-  const [watch, setWatch] = useState<{ id: NodeId; turn: TurnWatch } | null>(null);
-  useEffect(() => {
-    const turn = getBoard().store.watchTurn(id);
-    setWatch({ id, turn });
-    return () => turn.close();
-  }, [id]);
-  const shown = watch?.id === id ? watch.turn : null;
-  return useSyncExternalStore(shown?.subscribe ?? nothing, () => shown?.getSnapshot() ?? NO_TURN, () => NO_TURN);
+  const turn = useMemo(() => heldWhileSubscribed(() => {
+    const watch = getBoard().store.watchTurn(id);
+    return { value: watch, listen: watch.subscribe, release: () => watch.close() };
+  }), [id]);
+  return useSyncExternalStore(turn.subscribe, () => turn.current()?.getSnapshot() ?? NO_TURN, () => NO_TURN);
 }
 
 export function useLeasedStudio(id: NodeId): ArtStudio | null {
-  const [held, setHeld] = useState<{ id: NodeId; studio: ArtStudio } | null>(null);
-  useEffect(() => {
+  const studio = useMemo(() => heldWhileSubscribed(() => {
     const lease = getBoard().studios.acquire(id);
-    setHeld({ id, studio: lease.studio });
-    return () => lease.release();
-  }, [id]);
-  return held?.id === id ? held.studio : null;
+    return { value: lease.studio, listen: nothing, release: () => lease.release() };
+  }), [id]);
+  return useSyncExternalStore(studio.subscribe, () => studio.current() ?? null, () => null);
 }
 
 export function useStudioSnapshot(studio: ArtStudio): ArtStudioSnapshot {

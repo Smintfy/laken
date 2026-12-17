@@ -16,7 +16,7 @@ export function applyGlow(img: Img, keys: string | Array<string>, o: GlowOpts, p
   return out;
 }
 
-let weight = new Float32Array(0), rgb = new Float32Array(0);
+let scratchWeight = new Float32Array(0), scratchRgb = new Float32Array(0);
 const SCRATCH_KEEP = 1 << 20;
 
 /** applyGlow() on the pixels themselves: `data` (w x h) is changed in place. */
@@ -62,12 +62,12 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
   x1 = Math.min(w - 1, x1 + rx);
   y1 = Math.min(h - 1, y1 + ry);
   const bw = x1 - x0 + 1, area = bw * (y1 - y0 + 1);
-  if (weight.length < area) {
-    weight = new Float32Array(area);
-    rgb = new Float32Array(area * 3);
+  if (scratchWeight.length < area) {
+    scratchWeight = new Float32Array(area);
+    scratchRgb = new Float32Array(area * 3);
   } else {
-    weight.fill(0, 0, area);
-    rgb.fill(0, 0, area * 3);
+    scratchWeight.fill(0, 0, area);
+    scratchRgb.fill(0, 0, area * 3);
   }
 
   const kw = 2 * rx + 1, falloff = new Float64Array(kw * (ry + 1)), reach = new Int32Array(ry + 1).fill(-1);
@@ -93,18 +93,18 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
       for (let x = xa; x <= xb; x++, k++, i++) {
         const f = falloff[k];
         if (!(f > 0)) { continue; }
-        if (f > weight[i]) { weight[i] = f; }
+        if (f > scratchWeight[i]) { scratchWeight[i] = f; }
         const j = i * 3, vr = f * cr, vg = f * cg, vb = f * cb;
-        if (vr > rgb[j]) { rgb[j] = vr; }
-        if (vg > rgb[j + 1]) { rgb[j + 1] = vg; }
-        if (vb > rgb[j + 2]) { rgb[j + 2] = vb; }
+        if (vr > scratchRgb[j]) { scratchRgb[j] = vr; }
+        if (vg > scratchRgb[j + 1]) { scratchRgb[j + 1] = vg; }
+        if (vb > scratchRgb[j + 2]) { scratchRgb[j + 2] = vb; }
       }
     }
   }
 
   for (let y = y0; y <= y1; y++) {
     for (let x = x0, i = y * w + x0, j = (y - y0) * bw; x <= x1; x++, i++, j++) {
-      const c = data[i], wt = weight[j];
+      const c = data[i], wt = scratchWeight[j];
       if (c === TRANSPARENT || wt === 0 || src.has(keyed[i])) { continue; }
       if (steps && up) {
         const s = wt * steps;
@@ -113,13 +113,17 @@ export function glowPixels(data: Uint32Array, w: number, h: number, keys: string
         data[i] = v;
         continue;
       }
-      const sr = 255 - ((255 - (c >>> 24)) * (255 - Math.min(255, rgb[j * 3] * strength))) / 255;
-      const sg = 255 - ((255 - ((c >>> 16) & 255)) * (255 - Math.min(255, rgb[j * 3 + 1] * strength))) / 255;
-      const sb = 255 - ((255 - ((c >>> 8) & 255)) * (255 - Math.min(255, rgb[j * 3 + 2] * strength))) / 255;
+      const sr = screen(c >>> 24, scratchRgb[j * 3] * strength);
+      const sg = screen((c >>> 16) & 255, scratchRgb[j * 3 + 1] * strength);
+      const sb = screen((c >>> 8) & 255, scratchRgb[j * 3 + 2] * strength);
       data[i] = pack(byte(sr), byte(sg), byte(sb), c & 255);
     }
   }
-  if (weight.length > SCRATCH_KEEP) { weight = rgb = new Float32Array(0); }
+  if (scratchWeight.length > SCRATCH_KEEP) { scratchWeight = scratchRgb = new Float32Array(0); }
+}
+
+function screen(base: number, glow: number): number {
+  return 255 - ((255 - base) * (255 - Math.min(255, glow))) / 255;
 }
 
 function byte(v: number): number {

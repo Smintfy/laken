@@ -22,10 +22,12 @@ export type Traced = {
 const KEYS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 export const MAX_TRACE_COLORS = KEYS.length;
 
-const ON_GRID = 0.5;
-const SAME_COLOR = 6;
-const WHOLE_BELOW = 4;
-const AS_GOOD = 1.25;
+const MAX_COLORS_BEFORE_BACKDROP = MAX_TRACE_COLORS + 1;
+
+const MIN_SHARE_OF_CHANGE_ON_GRID = 0.5;
+const SAME_COLOR_TOLERANCE = 6;
+const SMALLEST_CELL_READ_INSIDE_MARGIN = 4;
+const UNEXPLAINED_NEAR_BEST = 1.25;
 
 type Changes = { profile: Float64Array; total: number };
 
@@ -63,7 +65,7 @@ const pixelAt = (at: number) => Math.ceil(at - 0.5);
 
 function spans(origin: number, size: number, length: number): Array<Span> {
   const out: Array<Span> = [];
-  const margin = size < WHOLE_BELOW ? 0 : size / 4;
+  const margin = size < SMALLEST_CELL_READ_INSIDE_MARGIN ? 0 : size / 4;
   for (let start = origin - Math.ceil(origin / size) * size; start < length; start += size) {
     const from = Math.max(0, pixelAt(start)), to = Math.min(length, pixelAt(start + size)) - 1;
     if (from > to) { continue; }
@@ -83,14 +85,14 @@ type Cells = {
   w: number;
   h: number;
   colors: Int32Array;
-  off: number;
+  unexplained: number;
 };
 
 function readCells({ w, h, data }: Pixels, grid: Grid): Cells {
   const xs = spans(grid.x, grid.size, w), ys = spans(grid.y, grid.size, h);
   const wholeX = xs.filter((s) => s.whole), wholeY = ys.filter((s) => s.whole);
   const colors = new Int32Array(wholeX.length * wholeY.length);
-  let off = 0, at = 0;
+  let unexplained = 0, at = 0;
   for (const row of ys) {
     for (const col of xs) {
       const channels: Array<Array<number>> = [[], [], [], []];
@@ -103,13 +105,13 @@ function readCells({ w, h, data }: Pixels, grid: Grid): Cells {
       for (let py = row.from; py <= row.to; py++) {
         for (let px = col.from; px <= col.to; px++) {
           const i = (py * w + px) * 4;
-          if (Math.abs(data[i] - r) > SAME_COLOR || Math.abs(data[i + 1] - g) > SAME_COLOR || Math.abs(data[i + 2] - b) > SAME_COLOR || Math.abs(data[i + 3] - a) > SAME_COLOR) { off++; }
+          if (Math.abs(data[i] - r) > SAME_COLOR_TOLERANCE || Math.abs(data[i + 1] - g) > SAME_COLOR_TOLERANCE || Math.abs(data[i + 2] - b) > SAME_COLOR_TOLERANCE || Math.abs(data[i + 3] - a) > SAME_COLOR_TOLERANCE) { unexplained++; }
         }
       }
       if (row.whole && col.whole) { colors[at++] = a < 128 ? -1 : (r << 16) | (g << 8) | b; }
     }
   }
-  return { w: wholeX.length, h: wholeY.length, colors, off };
+  return { w: wholeX.length, h: wholeY.length, colors, unexplained };
 }
 
 function ink({ data }: Pixels): number {
@@ -124,41 +126,52 @@ function ink({ data }: Pixels): number {
   return data.length / 4 - most;
 }
 
-export function findGrid(image: Pixels): { grid: Grid; cells: Cells } | undefined {
-  const x = changes(image, "x"), y = changes(image, "y");
-  const total = x.total + y.total, long = Math.max(image.w, image.h);
-  if (total === 0) { return undefined; }
-  const strength = (size: number) => fit(x, size).strength + fit(y, size).strength;
+type Strength = (size: number) => number;
+type Found = { grid: Grid; cells: Cells };
+
+function candidateSizes(image: Pixels, long: number, strength: Strength, total: number): Array<number> {
   const sizes: Array<number> = [], strengths: Array<number> = [];
   for (let size = Math.min(image.w, image.h); size >= 2; size -= (size * size) / (8 * long)) {
     sizes.push(size);
     strengths.push(strength(size));
   }
-  const settle = (size: number): number => {
-    let at = size, top = strength(size);
-    for (let step = (size * size) / (8 * long), round = 0; round < 8; round++, step /= 2) {
-      for (const near of [at - step, at + step]) {
-        const s = strength(near);
-        if (s > top) { top = s; at = near; }
-      }
+  return sizes.filter((_, i) => strengths[i] >= MIN_SHARE_OF_CHANGE_ON_GRID * total && strengths[i] >= (strengths[i - 1] ?? 0) && strengths[i] >= (strengths[i + 1] ?? 0));
+}
+
+function settle(size: number, long: number, strength: Strength): number {
+  let at = size, top = strength(size);
+  for (let step = (size * size) / (8 * long), round = 0; round < 8; round++, step /= 2) {
+    for (const near of [at - step, at + step]) {
+      const s = strength(near);
+      if (s > top) { top = s; at = near; }
     }
-    return at;
-  };
-  const tries: Array<{ grid: Grid; cells: Cells }> = [];
-  for (const [i, s] of strengths.entries()) {
-    if (s < ON_GRID * total || s < (strengths[i - 1] ?? 0) || s < (strengths[i + 1] ?? 0)) { continue; }
-    const size = settle(sizes[i]);
+  }
+  return at;
+}
+
+function bestFit(image: Pixels, tries: ReadonlyArray<Found>): Found | undefined {
+  const least = Math.min(...tries.map((t) => t.cells.unexplained));
+  return least > ink(image) / 2 ? undefined : tries.find((t) => t.cells.unexplained <= least * UNEXPLAINED_NEAR_BEST);
+}
+
+export function findGrid(image: Pixels): Found | undefined {
+  const x = changes(image, "x"), y = changes(image, "y");
+  const total = x.total + y.total, long = Math.max(image.w, image.h);
+  if (total === 0) { return undefined; }
+  const strength: Strength = (size) => fit(x, size).strength + fit(y, size).strength;
+  const tries: Array<Found> = [];
+  for (const candidate of candidateSizes(image, long, strength, total)) {
+    const size = settle(candidate, long, strength);
     const grid = { size, x: fit(x, size).origin, y: fit(y, size).origin };
     const found = { grid, cells: readCells(image, grid) };
-    if (found.cells.off === 0) { return found; }
+    if (found.cells.unexplained === 0) { return found; }
     tries.push(found);
   }
-  const least = Math.min(...tries.map((t) => t.cells.off));
-  return least > ink(image) / 2 ? undefined : tries.find((t) => t.cells.off <= least * AS_GOOD);
+  return bestFit(image, tries);
 }
 
 const near = (a: number, b: number) =>
-  Math.abs((a >> 16) - (b >> 16)) <= SAME_COLOR && Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= SAME_COLOR && Math.abs((a & 255) - (b & 255)) <= SAME_COLOR;
+  Math.abs((a >> 16) - (b >> 16)) <= SAME_COLOR_TOLERANCE && Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)) <= SAME_COLOR_TOLERANCE && Math.abs((a & 255) - (b & 255)) <= SAME_COLOR_TOLERANCE;
 
 function indexColors(colors: Int32Array, max: number): { palette: Array<number>; cells: Int16Array } | undefined {
   const counts = new Map<number, number>();
@@ -207,7 +220,7 @@ export function trace(image: Pixels, { keepBackdrop = false, maxPixels = Infinit
   const cell = found ? Math.round(found.grid.size * 10) / 10 : 1;
   const readAs = found ? `read as pixel art enlarged ${cell}x` : "it shows no pixel grid, so each of its pixels was read as one art pixel";
   const tooManyColors = () => new Error(`The image has more than ${MAX_TRACE_COLORS} colors (${readAs}), so it is not pixel art that can be traced. Draw from it by eye instead.`);
-  const indexed = indexColors(read.colors, MAX_TRACE_COLORS + 1);
+  const indexed = indexColors(read.colors, MAX_COLORS_BEFORE_BACKDROP);
   if (!indexed) { throw tooManyColors(); }
   const { palette } = indexed;
   let { w, h } = read, { cells } = indexed, backdrop: string | undefined;

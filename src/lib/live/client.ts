@@ -12,8 +12,8 @@ import { BOARD_VIEW, FIRST_SIGHT, lookAfter, sameView, surviving } from "../boar
 import type { BoardView, Intent, Look } from "../board/view.ts";
 import { RETRY_MS, events, wait } from "./sse.ts";
 import { TurnWatch } from "./turn.ts";
-import { WIRE, fieldKey, fromWire } from "./wire.ts";
-import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsAnswer, OpsBody, Presence, RunStates } from "./wire.ts";
+import { WIRE, askAnswerSchema, fieldKey, fromWire, liveEventSchema, opsAnswerSchema } from "./wire.ts";
+import type { Ask, AskAnswers, Command, FieldWrite, LiveEvent, Op, OpsBody, Presence, RunStates } from "./wire.ts";
 
 export type Link = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -25,7 +25,7 @@ export async function ask<K extends Ask["kind"]>(link: Link, asked: Extract<Ask,
     const refused = refusalSchema.safeParse(await response.json().catch(() => null));
     throw new Error(refused.success ? refused.data.error : `Laken answered ${response.status}`);
   }
-  return fromWire<AskAnswers[K]>(await response.text());
+  return fromWire(await response.text(), askAnswerSchema<K>());
 }
 
 export interface LiveSnapshot {
@@ -68,6 +68,12 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
       return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [node.id]: patched } };
     }
   }
+}
+
+type SetOp = Extract<Op, { kind: "set" }>;
+
+function pendingWriteAfterLastCommand(queue: ReadonlyArray<Op>, key: string): SetOp | undefined {
+  return queue.slice(queue.findLastIndex((op) => op.kind !== "set") + 1).find((op): op is SetOp => op.kind === "set" && fieldKey(op.write) === key);
 }
 
 export class LiveStore {
@@ -322,9 +328,9 @@ export class LiveStore {
 
   private write(write: FieldWrite): void {
     const key = fieldKey(write);
-    const waiting = this.queue.slice(this.queue.findLastIndex((op) => op.kind !== "set") + 1).find((op) => op.kind === "set" && fieldKey(op.write) === key);
+    const waiting = pendingWriteAfterLastCommand(this.queue, key);
     const seq = waiting ? waiting.seq : ++this.seq;
-    if (waiting && waiting.kind === "set") { waiting.write = write; }
+    if (waiting) { waiting.write = write; }
     else { this.queue.push({ seq, kind: "set", write }); }
     this.pending = new Map(this.pending).set(key, { seq, write });
     this.publish();
@@ -354,14 +360,15 @@ export class LiveStore {
         if (!response.ok || response.body === null) { throw new Error(`the stream answered ${response.status}`); }
         for await (const text of events(response.body)) {
           failures = 0;
-          const event = fromWire<LiveEvent>(text);
+          const event = fromWire(text, liveEventSchema);
           if (event.type === "turn") { turn?.take(event); continue; }
           this.receive(event);
           if (this.resync || this.ended()) { break; }
         }
-      } catch {
+        abort.abort();
+      } catch (error) {
+        abort.abort(error);
       }
-      abort.abort();
       this.stream = null;
       if (this.reopen) {
         this.reopen = false;
@@ -440,13 +447,14 @@ export class LiveStore {
   }
 
   private restarted(): void {
-    const commands = [...(this.inflight ?? []), ...this.queue].filter((op) => op.kind !== "set");
-    if (commands.length > 0) { this.failures.push("Laken restarted; check the board."); }
+    const droppedCommands = [...(this.inflight ?? []), ...this.queue].filter((op) => op.kind !== "set");
+    if (droppedCommands.length > 0) { this.failures.push("Laken restarted; check the board."); }
     this.inflight = null;
     this.acks = [];
     this.follows = [];
     this.pending = new Map([...this.pending].map(([key, { write }]) => [key, { seq: ++this.seq, write }]));
-    this.queue = [...this.pending.values()].map(({ seq, write }) => ({ seq, kind: "set" as const, write }));
+    const resentWrites = [...this.pending.values()].map(({ seq, write }): SetOp => ({ seq, kind: "set", write }));
+    this.queue = resentWrites;
   }
 
   private settle(): void {
@@ -489,7 +497,7 @@ export class LiveStore {
           break;
         }
         if (response.ok || response.status === 409) {
-          const answer = fromWire<OpsAnswer>(await response.text());
+          const answer = fromWire(await response.text(), opsAnswerSchema);
           if (this.inflight !== ops) { return; }
           if ("epoch" in answer) { return; }
           this.acks.push({ seq: answer.applied, rev: answer.rev });
@@ -499,14 +507,13 @@ export class LiveStore {
           }
           break;
         }
-        if (response.status < 500) {
-          this.failures.push(`Laken refused this tab's changes (${response.status}).`);
-          this.pending = new Map([...this.pending].filter(([, { seq }]) => !ops.some((op) => op.seq === seq)));
-          break;
-        }
+        if (response.status >= 500) { throw new Error(`Laken answered ${response.status}`); }
+        this.failures.push(`Laken refused this tab's changes (${response.status}).`);
+        this.pending = new Map([...this.pending].filter(([, { seq }]) => !ops.some((op) => op.seq === seq)));
+        break;
       } catch {
+        await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
       }
-      await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
     }
     if (this.inflight === ops) { this.inflight = null; }
     this.settle();

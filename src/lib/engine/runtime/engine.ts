@@ -18,7 +18,7 @@ const VIEW_FRAMES = { auto: 8, strip: 8, grid: 16, sheet: 8 } as const;
 const COMPARE_ROWS = 8, COMPARE_FRAMES = 24, COMPARE_COLORS = 32;
 
 export class Engine implements EngineApi {
-  private sessions = new Map<string, Session>();
+  private sessionsLeastRecentFirst = new Map<string, Session>();
   private readonly capacity: number;
   private readonly file: string;
 
@@ -28,13 +28,13 @@ export class Engine implements EngineApi {
   }
 
   private session(source: string): Session {
-    let session = this.sessions.get(source);
-    if (session) { this.sessions.delete(source); }
+    let session = this.sessionsLeastRecentFirst.get(source);
+    if (session) { this.sessionsLeastRecentFirst.delete(source); }
     else { session = new Session(source, this.file); }
-    this.sessions.set(source, session);
-    for (const old of this.sessions.keys()) {
-      if (this.sessions.size <= this.capacity) { break; }
-      this.sessions.delete(old);
+    this.sessionsLeastRecentFirst.set(source, session);
+    for (const old of this.sessionsLeastRecentFirst.keys()) {
+      if (this.sessionsLeastRecentFirst.size <= this.capacity) { break; }
+      this.sessionsLeastRecentFirst.delete(old);
     }
     return session;
   }
@@ -219,7 +219,9 @@ function compareRow(a: CompareSide, b: CompareSide, pa: Pictures, pb: Pictures, 
   return { tiles, scale: previewScale(tiles[2].img, 768, cut ? ZOOM_MAX_SCALE : 16) };
 }
 
+type EngineHandlers = { [M in EngineMethod]: (...args: Parameters<EngineApi[M]>) => ReturnType<EngineApi[M]> };
+
 export function dispatch<M extends EngineMethod>(engine: EngineApi, call: EngineCall<M>): ReturnType<EngineApi[M]> {
-  const method = engine[call.method] as (...args: Parameters<EngineApi[M]>) => ReturnType<EngineApi[M]>;
-  return method.call(engine, ...call.args);
+  const handlers: EngineHandlers = engine;
+  return handlers[call.method](...call.args);
 }

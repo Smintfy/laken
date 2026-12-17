@@ -46,7 +46,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
     text(`${stem}.lua`, sheetLua(image, sheet, frames, tags));
   };
   const taken = new Set<string>();
-  const own = (from: number, path: Array<string> = [], loc?: string) => {
+  const claimPathsIgnoringCase = (from: number, path: Array<string> = [], loc?: string) => {
     if (opts.folders !== false) { return; }
     const written = files.slice(from);
     const clash = written.find((f) => taken.has(f.path.toLowerCase()));
@@ -98,7 +98,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
         if (frames.length) { files.push({ path: `_preview/${out}.gif`, bytes: encodeGif(frames.map((f) => ({ img: preview(f.img, shown.scale), ms: f.ms }))) }); }
         pv = ` @${shown.scale}x`;
       }
-      own(from, [`${def.kind} '${n}'`], def.loc);
+      claimPathsIgnoringCase(from, [`${def.kind} '${n}'`], def.loc);
       lines.push(`${def.kind} ${lineName(n, out)} ${b.img.w}x${b.img.h}${info}${pv}`);
     } catch (error) {
       errors.push(wrap(error));
@@ -127,7 +127,7 @@ export function buildOutputs(p: Project, opts: OutputOptions = {}): OutputResult
         png(`_preview/${out}.png`, preview(sheet, scale));
         pv = ` @${scale}x`;
       }
-      own(from);
+      claimPathsIgnoringCase(from);
       lines.push(`sheet ${lineName(s.name, out)} ${sheet.w}x${sheet.h} (${frames.length} frames)${pv}`);
     } catch (error) {
       errors.push(wrap(error).within(`sheet '${s.name}'`, s.loc));

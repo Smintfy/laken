@@ -51,7 +51,7 @@ export function isPublicAddress(address: string): boolean {
   return family === 6 && !BLOCKED[6].check(address, "ipv6");
 }
 
-export function checkUrl(raw: string, base?: URL): URL {
+export function checkUrlBeforeLookup(raw: string, base?: URL): URL {
   const url = URL.parse(raw, base);
   if (!url) { throw new FetchImageError(400, base ? "The site pointed to an address that is not a valid URL." : "That is not a valid URL."); }
   if (url.protocol !== "http:" && url.protocol !== "https:") { throw new FetchImageError(400, "Only http and https links can be fetched."); }
@@ -98,7 +98,7 @@ async function follow(start: URL, signal: AbortSignal): Promise<Answer> {
     if (status >= 300 && status < 400 && location !== undefined) {
       response.destroy();
       if (redirects === MAX_REDIRECTS) { throw new FetchImageError(502, `The link redirects more than ${MAX_REDIRECTS} times, so it was not followed.`); }
-      url = checkUrl(location, url);
+      url = checkUrlBeforeLookup(location, url);
       continue;
     }
     if (status < 200 || status >= 300) {
@@ -109,7 +109,7 @@ async function follow(start: URL, signal: AbortSignal): Promise<Answer> {
   }
 }
 
-function read(response: IncomingMessage, limit: number, tooLarge?: string): Promise<Buffer> {
+function readFirst(response: IncomingMessage, limit: number, signal: AbortSignal): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Array<Buffer> = [];
     let size = 0;
@@ -118,20 +118,26 @@ function read(response: IncomingMessage, limit: number, tooLarge?: string): Prom
       size += chunk.length;
       if (size <= limit) { return; }
       response.destroy();
-      if (tooLarge === undefined) { resolve(Buffer.concat(chunks).subarray(0, limit)); }
-      else { reject(new FetchImageError(422, tooLarge)); }
+      resolve(Buffer.concat(chunks).subarray(0, limit));
     });
     response.on("end", () => resolve(Buffer.concat(chunks)));
     response.on("error", reject);
     response.on("close", () => {
-      if (!response.complete) { reject(new FetchImageError(502, "The connection closed before the whole image arrived.")); }
+      if (response.complete) { return; }
+      reject(signal.aborted ? signal.reason : new FetchImageError(502, "The connection closed before the whole image arrived."));
     });
   });
 }
 
+async function readAll(response: IncomingMessage, limit: number, tooLarge: string, signal: AbortSignal): Promise<Buffer> {
+  const bytes = await readFirst(response, limit + 1, signal);
+  if (bytes.length > limit) { throw new FetchImageError(422, tooLarge); }
+  return bytes;
+}
+
 const META_TAG = /<meta\b[^>]*>/gi;
 const ATTRIBUTE = /([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
-const IMAGE_TAGS = ["og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src"];
+const IMAGE_TAGS_BEST_FIRST = ["og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src"];
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
 
 function decodeEntities(text: string): string {
@@ -151,7 +157,7 @@ export function pageImage(html: string, page: URL): URL | null {
     const content = attributes.get("content")?.trim();
     if (key !== undefined && content && !named.has(key)) { named.set(key, decodeEntities(content)); }
   }
-  for (const tag of IMAGE_TAGS) {
+  for (const tag of IMAGE_TAGS_BEST_FIRST) {
     const value = named.get(tag);
     const url = value === undefined ? null : URL.parse(value, page);
     if (url) { return url; }
@@ -183,18 +189,18 @@ function explain(error: unknown, signal: AbortSignal): Error {
 export async function fetchPublicImage(raw: string): Promise<{ bytes: Buffer; type: string; url: string }> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    let answer = await follow(checkUrl(raw), signal);
+    let answer = await follow(checkUrlBeforeLookup(raw), signal);
     if (PAGE_TYPES.has(answer.type)) {
-      const html = await read(answer.response, MAX_PAGE_BYTES);
+      const html = await readFirst(answer.response, MAX_PAGE_BYTES, signal);
       const image = pageImage(html.toString("utf8"), answer.url);
       if (!image) { throw new FetchImageError(422, NO_PAGE_IMAGE); }
-      answer = await follow(checkUrl(image.href), signal);
+      answer = await follow(checkUrlBeforeLookup(image.href), signal);
     }
     if (!IMAGE_TYPES.has(answer.type)) {
       answer.response.destroy();
       throw new FetchImageError(422, notAnImage(answer.type));
     }
-    const bytes = await read(answer.response, MAX_IMAGE_BYTES, `The image is larger than ${MAX_IMAGE_BYTES / 1_000_000} MB.`);
+    const bytes = await readAll(answer.response, MAX_IMAGE_BYTES, `The image is larger than ${MAX_IMAGE_BYTES / 1_000_000} MB.`, signal);
     return { bytes, type: answer.type, url: answer.url.href };
   } catch (error) {
     throw explain(error, signal);

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { z } from "zod";
 import type { EXAMPLES } from "../src/lib/engine/examples.ts";
 import type { loadSource } from "../src/lib/engine/runtime/load.ts";
 import type { Session } from "../src/lib/engine/runtime/session.ts";
@@ -25,26 +26,20 @@ const ABOUT: Record<Work, string> = {
 
 const LEAF = '\nsprite("bench_leaf", { w: 2, h: 2 }, rect(0, 0, 2, 2, "#f0f"))\n';
 
-interface Counts {
-  assets: number;
-  errors: number;
-  frames: number;
-  steps: number;
-  pixels: number;
-}
+const countsSchema = z.object({ assets: z.number(), errors: z.number(), frames: z.number(), steps: z.number(), pixels: z.number() });
+type Counts = z.infer<typeof countsSchema>;
 
-interface Result {
-  name: string;
-  counts: Counts;
-  checksum: string;
-  first: number;
-  ms: Record<Work, Array<number>>;
-}
+const resultSchema = z.object({
+  name: z.string(),
+  counts: countsSchema,
+  checksum: z.string(),
+  first: z.number(),
+  ms: z.record(z.enum(WORK), z.array(z.number())),
+});
+type Result = z.infer<typeof resultSchema>;
 
-interface Report {
-  root: string;
-  results: Array<Result>;
-}
+const reportSchema = z.object({ root: z.string(), results: z.array(resultSchema) });
+type Report = z.infer<typeof reportSchema>;
 
 function flag(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -62,8 +57,8 @@ const work = (flag("work")?.split(",") ?? [...WORK]).map((w) => {
   return w;
 });
 
-async function load<T>(path: string): Promise<T> {
-  return await import(pathToFileURL(resolve(root, path)).href);
+async function load<T>(path: string, shape: z.ZodType<T>): Promise<T> {
+  return shape.parse(await import(pathToFileURL(resolve(root, path)).href));
 }
 
 const median = (xs: Array<number>): number => {
@@ -86,9 +81,9 @@ function sample(f: (i: number) => void): Array<number> {
 
 async function measure(): Promise<Report> {
   const engine: Engine = {
-    ...(await load<Pick<Engine, "Session">>("src/lib/engine/runtime/session.ts")),
-    ...(await load<Pick<Engine, "loadSource">>("src/lib/engine/runtime/load.ts")),
-    ...(await load<Pick<Engine, "EXAMPLES">>("src/lib/engine/examples.ts")),
+    ...(await load("src/lib/engine/runtime/session.ts", z.object({ Session: z.custom<typeof Session>((v) => typeof v === "function") }))),
+    ...(await load("src/lib/engine/runtime/load.ts", z.object({ loadSource: z.custom<typeof loadSource>((v) => typeof v === "function") }))),
+    ...(await load("src/lib/engine/examples.ts", z.object({ EXAMPLES: z.custom<typeof EXAMPLES>((v) => Array.isArray(v)) }))),
   };
   const quiet = { log() {}, info() {}, warn() {}, error() {}, debug() {} };
 
@@ -148,7 +143,7 @@ function child(dir: string): Report {
   if (only) { args.push("--only", only.join(",")); }
   const out = spawnSync(process.execPath, args, { encoding: "utf8", maxBuffer: 1 << 28 });
   if (out.status !== 0) { throw new Error(`benchmark of ${dir} failed:\n${out.stderr}`); }
-  return JSON.parse(out.stdout);
+  return reportSchema.parse(JSON.parse(out.stdout));
 }
 
 function compare(other: string, rounds: number): string {

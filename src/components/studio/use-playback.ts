@@ -1,12 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef } from "react";
 
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 import type { Pic } from "@/lib/studio/pixels";
 import { createPlayback, frameDelay, playbackReducer, resolvePlayback } from "./playback";
 import type { Speed } from "./playback";
 import { useAsset } from "./use-asset";
+
+type FrameTimer = { delay: number | null; target: string | null; frame: number; frames: number };
+
+function useFrameTimer({ delay, target, frame, frames }: FrameTimer, onFrameEnd: () => void): void {
+  const firedAt = useRef<number | null>(null);
+  const fire = useEffectEvent(() => {
+    firedAt.current = performance.now();
+    onFrameEnd();
+  });
+  useEffect(() => {
+    const late = firedAt.current === null ? 0 : performance.now() - firedAt.current;
+    firedAt.current = null;
+    if (delay === null) { return; }
+    const timer = setTimeout(() => fire(), Math.max(0, delay - late));
+    return () => clearTimeout(timer);
+  }, [delay, target, frame, frames]);
+}
 
 export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue }: ArtStudioSnapshot) {
   const [playback, dispatch] = useReducer(playbackReducer, cue, createPlayback);
@@ -23,17 +40,7 @@ export function usePlayback(studio: ArtStudio, { selected, version, repaint: cue
 
   const ms = payload?.anim[frame]?.ms ?? 0;
   const { speed } = playback;
-  const fired = useRef<number | null>(null);
-  useEffect(() => {
-    const late = fired.current === null ? 0 : performance.now() - fired.current;
-    fired.current = null;
-    if (!playing) { return; }
-    const timer = setTimeout(() => {
-      fired.current = performance.now();
-      dispatch({ type: "advance", target: selected, frames });
-    }, Math.max(0, frameDelay(ms, speed) - late));
-    return () => clearTimeout(timer);
-  }, [playing, frame, frames, ms, speed, selected]);
+  useFrameTimer({ delay: playing ? frameDelay(ms, speed) : null, target: selected, frame, frames }, () => dispatch({ type: "advance", target: selected, frames }));
 
   const seek = (to: number) => {
     if (frames > 1) { dispatch({ type: "seek", target: selected, frame: to }); }

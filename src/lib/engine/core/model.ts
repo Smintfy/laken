@@ -251,6 +251,11 @@ export function isLayer(v: unknown): v is Layer {
   return typeof v === "object" && v !== null && "__layer" in v && v.__layer === true;
 }
 
+export function isFrameOpts(v: unknown): v is FrameOpts {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+    && Object.entries(v).every(([k, x]) => (k === "ms" || k === "hold") && (x === undefined || typeof x === "number"));
+}
+
 export function isItem(v: unknown): v is Item {
   return typeof v === "string" || typeof v === "function" || isOp(v) || isLayer(v);
 }

@@ -151,6 +151,8 @@ function same(a: Img, b: Img): boolean {
 }
 
 const TABLE = 1 << 14;
+const lzwWorstCaseBytes = (pixels: number) => Math.ceil(pixels * 1.6) + 64;
+const RED_WEIGHT = 2, GREEN_WEIGHT = 4, BLUE_WEIGHT = 3;
 const tableKey = new Int32Array(TABLE), tableCode = new Int16Array(TABLE);
 
 /**
@@ -158,7 +160,7 @@ const tableKey = new Int32Array(TABLE), tableCode = new Int16Array(TABLE);
  * as GIF data sub-blocks of up to 255 bytes.
  */
 function lzw(out: Bytes, index: Uint8Array, minSize: number): void {
-  out.reserve(Math.ceil(index.length * 1.6) + 64);
+  out.reserve(lzwWorstCaseBytes(index.length));
   const buf = out.buf, clear = 1 << minSize, eoi = clear + 1;
   let n = out.n, size = minSize + 1, next = eoi + 1;
   let cur = 0, shift = 0, block = -1, held = 0;
@@ -281,8 +283,9 @@ function nearestIn(pal: Array<number>): (rgb: number) => number {
     while (lo >= 0 || hi < n) {
       const below = lo >= 0 ? g - greens[lo] : Infinity, above = hi < n ? greens[hi] - g : Infinity;
       const k = below <= above ? lo-- : hi++, dg = below <= above ? below : above;
-      if (4 * dg * dg > bd) { break; }
-      const dr = reds[k] - r, db = blues[k] - b, d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+      const greenAlone = GREEN_WEIGHT * dg * dg;
+      if (greenAlone > bd) { break; }
+      const dr = reds[k] - r, db = blues[k] - b, d = RED_WEIGHT * dr * dr + greenAlone + BLUE_WEIGHT * db * db;
       if (d < bd || (d === bd && entry[k] < best)) { bd = d; best = entry[k]; }
     }
     return best;

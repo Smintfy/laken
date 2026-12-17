@@ -1,5 +1,6 @@
 import { ColorSet, TRANSPARENT } from "./color.ts";
 import type { Color } from "./color.ts";
+import { clearNormal } from "./image.ts";
 import type { Img } from "./image.ts";
 import type { Palette, Resolved } from "./palette.ts";
 import { ArtError, messageOf } from "./errors.ts";
@@ -48,7 +49,7 @@ export class Canvas {
   _y0 = Infinity;
   _x1 = -1;
   _y1 = -1;
-  _raw = { on: false };
+  _directImageAccess = { seen: false };
   /** Called after each top-level (non-nested) op call; used for tracing. */
   onOp?: (name: string, args: Array<unknown>) => void;
   /** Art-file location of the op item currently running (set by the builder). */
@@ -72,17 +73,17 @@ export class Canvas {
   get phase(): number { return this.frame / this.frames; }
 
   get img(): Img {
-    this._raw.on = true;
+    this._directImageAccess.seen = true;
     return this.im;
   }
   set img(img: Img) {
-    this._raw.on = true;
+    this._directImageAccess.seen = true;
     this.im = img;
   }
 
   /** Composite below the current layer (absolute coords), for `below` masks. */
   get below(): Img | undefined {
-    this._raw.on = true;
+    this._directImageAccess.seen = true;
     return this.under;
   }
   set below(img: Img | undefined) { this.under = img; }
@@ -139,14 +140,18 @@ export class Canvas {
     return rng(hash(seed, 0, this.seed));
   }
 
+  private colorOverridden(): boolean {
+    return this.color !== Canvas.prototype.color;
+  }
+
   private colorTest(on: string): (c: Color) => boolean {
     if (on === "*") { return opaque; }
-    const kept = typeof on === "string" && this.color === Canvas.prototype.color;
-    if (kept && this.testsPal !== this.pal) {
+    const cacheable = typeof on === "string" && !this.colorOverridden();
+    if (cacheable && this.testsPal !== this.pal) {
       this.testsPal = this.pal;
       this.tests.clear();
     }
-    let test = kept ? this.tests.get(on) : undefined;
+    let test = cacheable ? this.tests.get(on) : undefined;
     if (!test) {
       const set = new ColorSet();
       for (const k of colorList(on)) {
@@ -154,7 +159,7 @@ export class Canvas {
         if (c !== null) { set.add(c); }
       }
       test = (c) => set.has(c);
-      if (kept) {
+      if (cacheable) {
         if (this.tests.size >= MAX_TESTS) { this.tests.clear(); }
         this.tests.set(on, test);
       }
@@ -459,7 +464,7 @@ export class Canvas {
         if (src.norm) {
           const n = this.im.normals();
           n.set(src.norm.subarray(j * 3, j * 3 + 3), i * 3);
-        } else if (this.im.norm) { this.im.norm[i * 3 + 2] = 0; }
+        } else if (this.im.norm) { clearNormal(this.im.norm, i); }
       }
     }
   }
@@ -590,7 +595,7 @@ export class Canvas {
         const px = Math.floor(x) + i, py = Math.floor(y) + r;
         if (d === null || (this.clipPred && !this.clipPred(px, py)) || !this.im.inside(this.ox + px, this.oy + py)) { return; }
         const k = (this.oy + py) * this.im.w + this.ox + px;
-        if (d === "none") { if (this.im.norm) { this.im.norm[k * 3 + 2] = 0; } }
+        if (d === "none") { if (this.im.norm) { clearNormal(this.im.norm, k); } }
         else { setNormal(this.im.normals(), k, d[0], d[1], d[2]); }
       });
     });
@@ -639,10 +644,12 @@ export const OPS = [
 ] as const;
 export type OpName = (typeof OPS)[number];
 
-const ops: Record<OpName, (this: Canvas, ...args: Array<never>) => void> = Canvas.prototype;
-for (const name of OPS) {
+export type OpArgs<N extends OpName> = Parameters<Canvas[N]>;
+
+const ops: { [N in OpName]: (this: Canvas, ...args: OpArgs<N>) => void } = Canvas.prototype;
+function traceOp<N extends OpName>(name: N): void {
   const op = ops[name];
-  ops[name] = function (this: Canvas, ...args: Array<never>) {
+  const traced = function (this: Canvas, ...args: OpArgs<N>) {
     this._depth++;
     let ok = false;
     try {
@@ -653,7 +660,9 @@ for (const name of OPS) {
       if (ok && this._depth === 0 && this.onOp) { this.onOp(name, args); }
     }
   };
+  Object.defineProperty(Canvas.prototype, name, { value: traced });
 }
+for (const name of OPS) { traceOp(name); }
 
 const OP_NAMES = new Set<string>(OPS);
 
@@ -661,6 +670,6 @@ export function isOpName(name: string): name is OpName {
   return OP_NAMES.has(name);
 }
 
-export function runOp(c: Canvas, name: OpName, args: Array<unknown>): void {
-  ops[name].call(c, ...(args as Array<never>));
+export function runOp<N extends OpName>(c: Canvas, name: N, args: OpArgs<N>): void {
+  ops[name].call(c, ...args);
 }

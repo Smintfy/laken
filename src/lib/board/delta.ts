@@ -23,10 +23,16 @@ export interface DocDelta<A = ArtData> {
   unslot: ReadonlyArray<SlotName>;
 }
 
+function isKeyOf<T extends object>(value: T, key: PropertyKey): key is keyof T {
+  return key in value;
+}
+
 function changed<T extends object>(before: T, after: T): Partial<T> | undefined {
-  const was = new Map(Object.entries(before));
-  const fields = Object.entries(after).filter(([key, value]) => !Object.is(was.get(key), value));
-  return fields.length > 0 ? (Object.fromEntries(fields) as Partial<T>) : undefined;
+  const fields: Partial<T> = {};
+  for (const key of Object.keys(after)) {
+    if (isKeyOf(after, key) && !Object.is(before[key], after[key])) { fields[key] = after[key]; }
+  }
+  return Object.keys(fields).length > 0 ? fields : undefined;
 }
 
 function samePosition(a: Position, b: Position): boolean {

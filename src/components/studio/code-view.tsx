@@ -24,6 +24,10 @@ function lineNumbers(source: string): string {
   return Array.from({ length: count }, (_, i) => i + 1).join("\n");
 }
 
+function RoomForTextScrollbar() {
+  return <div className="h-12" />;
+}
+
 export function CodeView({ studio, source, build, building, covered }: CodeViewProps) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -50,7 +54,7 @@ export function CodeView({ studio, source, build, building, covered }: CodeViewP
           style={{ lineHeight: `${LINE_HEIGHT}px`, paddingTop: TOP }}
         >
           {lineNumbers(source)}
-          <div className="h-12" />
+          <RoomForTextScrollbar />
         </div>
         <textarea
           ref={textRef}

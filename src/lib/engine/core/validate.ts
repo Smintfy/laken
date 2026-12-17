@@ -36,6 +36,10 @@ const MOST_STRAY_COLORS = 8;
 const MOST_FRAMES = 16;
 const GROUND_SHOWN = 0.6;
 const REACH = 4;
+const MIN_FIGURE_ROWS = 8;
+const HEAD_SHARE = 0.3;
+const MIN_HEAD_ROWS = 3;
+const MIN_JUMP_PX = 2;
 
 const DIRECTION = /_(n|ne|e|se|s|sw|w|nw|north|south|east|west|up|down|left|right|front|back|side)$/;
 
@@ -212,14 +216,14 @@ function jumps({ frames, boxes }: Figure, i: number): Array<Finding> {
   const n = frames.length;
   for (let f = 0; f < n; f++) {
     const fig = boxes[f], next = (f + 1) % n;
-    if (!fig || fig[3] < 8) { continue; }
-    const top = Math.max(3, Math.round(fig[3] * 0.3));
+    if (!fig || fig[3] < MIN_FIGURE_ROWS) { continue; }
+    const top = Math.max(MIN_HEAD_ROWS, Math.round(fig[3] * HEAD_SHARE));
     const split = fig[1] + top;
-    const head = shift(frames[f], frames[next], (_, y) => y < split);
-    const rest = shift(frames[f], frames[next], (_, y) => y >= split && y < split + top);
+    const head = bestOffset(frames[f], frames[next], (_, y) => y < split);
+    const rest = bestOffset(frames[f], frames[next], (_, y) => y >= split && y < split + top);
     if (!head || !rest) { continue; }
     const dx = head[0] - rest[0], dy = head[1] - rest[1];
-    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) { continue; }
+    if (Math.abs(dx) < MIN_JUMP_PX && Math.abs(dy) < MIN_JUMP_PX) { continue; }
     found.push({
       check: "jump", parts: [i], frames: [f, next], box: box(frames[f], (_, y) => y < split),
       message: `From frame ${f} to ${next}, the top ${top} rows of the figure move ${moveText(head)} while the ${top} rows under them move ${moveText(rest)}.`,
@@ -230,7 +234,7 @@ function jumps({ frames, boxes }: Figure, i: number): Array<Finding> {
 
 const moveText = ([dx, dy]: [number, number]) => (dx === 0 && dy === 0 ? "not at all" : [dx === 0 ? "" : `${Math.abs(dx)} ${dx < 0 ? "left" : "right"}`, dy === 0 ? "" : `${Math.abs(dy)} ${dy < 0 ? "up" : "down"}`].filter(Boolean).join(" and "));
 
-function shift(from: Img, to: Img, keep: (x: number, y: number) => boolean): [number, number] | null {
+function bestOffset(from: Img, to: Img, keep: (x: number, y: number) => boolean): [number, number] | null {
   const pixels: Array<[number, number, Color]> = [];
   for (let y = 0; y < from.h; y++) {
     for (let x = 0; x < from.w; x++) {

@@ -1,10 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
-import { Readable } from "node:stream";
+import { Writable } from "node:stream";
 import { setTimeout as pause } from "node:timers/promises";
-import type { ReadableStream as WebStream } from "node:stream/web";
 import { TOKEN_HEADER } from "../lib/host/protocol.ts";
 
 function headersOf(request: IncomingMessage): Headers {
@@ -18,9 +16,13 @@ function sameToken(given: string | null, token: Buffer): boolean {
   return bytes.length === token.length && timingSafeEqual(bytes, token);
 }
 
+function dnsRebound(headers: Headers, port: number): boolean {
+  return headers.get("host") !== `127.0.0.1:${port}`;
+}
+
 async function answer(handler: (request: Request) => Promise<Response>, token: Buffer, port: number, incoming: IncomingMessage, outgoing: ServerResponse): Promise<void> {
   const headers = headersOf(incoming);
-  if (headers.get("host") !== `127.0.0.1:${port}`) {
+  if (dnsRebound(headers, port)) {
     outgoing.writeHead(421).end();
     return;
   }
@@ -41,7 +43,7 @@ async function answer(handler: (request: Request) => Promise<Response>, token: B
     outgoing.end();
     return;
   }
-  Readable.fromWeb(response.body as WebStream<Uint8Array>).on("error", () => outgoing.destroy()).pipe(outgoing);
+  await response.body.pipeTo(Writable.toWeb(outgoing));
 }
 
 const GRACE_MS = 500;
@@ -59,7 +61,12 @@ export function serve(handler: (request: Request) => Promise<Response>, token: s
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
-      port = (server.address() as AddressInfo).port;
+      const address = server.address();
+      if (typeof address !== "object" || address === null) {
+        reject(new Error(`the server listens on ${String(address)}, not a port`));
+        return;
+      }
+      port = address.port;
       resolve({
         port,
         close: async () => {

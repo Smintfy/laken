@@ -13,8 +13,15 @@ export interface Frame {
   changes?: Uint32Array;
 }
 
-let found = new Uint32Array(1024);
-const FOUND_KEEP = 1 << 20;
+let scratchChanges = new Uint32Array(1024);
+const SCRATCH_KEEP = 1 << 20;
+
+interface LatePicture {
+  data: Uint32Array;
+  live: boolean;
+  w: number;
+  h: number;
+}
 
 /** Records the composite image after every painting step of one asset build. */
 export class Trace {
@@ -25,10 +32,7 @@ export class Trace {
   private shown?: Uint32Array;
   private w = 0;
   private h = 0;
-  private late?: Uint32Array;
-  private lateLive?: Uint32Array;
-  private lateW = 0;
-  private lateH = 0;
+  private late?: LatePicture;
 
   constructor(max = 4000) {
     this.max = max;
@@ -54,30 +58,28 @@ export class Trace {
     if (!this.dropping) { return this.push(label, loc, w, h, data, x0, y0, x1, y1); }
     this.dropped++;
     if (live) {
-      this.lateLive = data;
-      this.late = undefined;
-    } else {
-      const dropped = this.lateLive ?? this.late, before = dropped ?? this.shown;
-      const sameSize = dropped ? w === this.lateW && h === this.lateH : w === this.w && h === this.h;
-      const whole = x0 <= 0 && y0 <= 0 && x1 >= w - 1 && y1 >= h - 1;
-      if (whole || !before || !sameSize) { this.late = data.slice(); }
-      else {
-        const late = (this.late ??= before.slice());
-        for (let y = y0; y <= y1; y++) { late.set(data.subarray(y * w + x0, y * w + x1 + 1), y * w + x0); }
-      }
-      this.lateLive = undefined;
+      this.late = { data, live: true, w, h };
+      return;
     }
-    this.lateW = w;
-    this.lateH = h;
+    const prev = this.late, before = prev?.data ?? this.shown;
+    const sameSize = prev ? w === prev.w && h === prev.h : w === this.w && h === this.h;
+    const whole = x0 <= 0 && y0 <= 0 && x1 >= w - 1 && y1 >= h - 1;
+    if (whole || !before || !sameSize) {
+      this.late = { data: data.slice(), live: false, w, h };
+      return;
+    }
+    const late = prev && !prev.live ? prev.data : before.slice();
+    for (let y = y0; y <= y1; y++) { late.set(data.subarray(y * w + x0, y * w + x1 + 1), y * w + x0); }
+    this.late = { data: late, live: false, w, h };
   }
 
   /** Make sure the last frame shows the final image. */
   finish(img: Img): void {
-    const late = this.lateLive ?? this.late;
-    if (this.dropped && late) { this.push(`… ${this.dropped} more steps`, undefined, this.lateW, this.lateH, late, 0, 0, this.lateW - 1, this.lateH - 1); }
+    const late = this.late;
+    if (this.dropped && late) { this.push(`… ${this.dropped} more steps`, undefined, late.w, late.h, late.data, 0, 0, late.w - 1, late.h - 1); }
     const last = this.shown;
     if (!last || this.w !== img.w || this.h !== img.h || !sameData(last, img.data)) { this.push("final", undefined, img.w, img.h, img.data, 0, 0, img.w - 1, img.h - 1); }
-    this.shown = this.late = this.lateLive = undefined;
+    this.shown = this.late = undefined;
   }
 
   private push(label: string, loc: string | undefined, w: number, h: number, data: Uint32Array, x0: number, y0: number, x1: number, y1: number): void {
@@ -89,7 +91,7 @@ export class Trace {
       this.h = h;
       return;
     }
-    let n = 0, out = found;
+    let n = 0, out = scratchChanges;
     for (let y = y0; y <= y1; y++) {
       const end = y * w + x1;
       for (let i = y * w + x0; i <= end; i++) {
@@ -106,7 +108,7 @@ export class Trace {
       }
     }
     this.frames.push({ label, loc, w, h, changes: out.slice(0, n) });
-    found = out.length > FOUND_KEEP ? new Uint32Array(1024) : out;
+    scratchChanges = out.length > SCRATCH_KEEP ? new Uint32Array(1024) : out;
   }
 }
 

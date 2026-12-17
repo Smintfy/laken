@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import type { ChatTransport, UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import { applyTurn, shapeOf, turnPatch } from "../../src/lib/live/turn.ts";
-import type { TurnPatch } from "../../src/lib/live/turn.ts";
-import { fromWire, toWire } from "../../src/lib/live/wire.ts";
+import { fromWire, liveEventSchema, toWire } from "../../src/lib/live/wire.ts";
 import { random } from "../board/sessions.ts";
 import { direct, ready, when, world } from "./world.ts";
 
@@ -39,7 +39,9 @@ test("a tab that applies each patch ends with the turn the host has, through eve
       const sent = turnPatch(shape, host);
       if (sent === null) { continue; }
       shape = sent.shape;
-      tab = applyTurn(tab, fromWire<TurnPatch>(toWire(sent.patch)));
+      const event = fromWire(toWire({ type: "turn", reading: true, ...sent.patch }), liveEventSchema);
+      assert.ok(event.type === "turn");
+      tab = applyTurn(tab, event);
       assert.deepEqual(tab, host, `seed ${seed} step ${step}`);
     }
   }
@@ -72,7 +74,7 @@ test("a tab that shows a node's history sees the prompt while the model works, t
   const other = new LiveStore(direct(host), "b", project);
   const later = other.watchTurn(made);
   await when(() => later.getSnapshot().messages.length > 0, [later.subscribe]);
-  assert.deepEqual(later.getSnapshot().messages, fromWire(toWire(stored.data.turn)), "the turn as the wire carries it");
+  assert.deepEqual(later.getSnapshot().messages, fromWire(toWire(stored.data.turn), z.array(z.unknown())), "the turn as the wire carries it");
   watch.close();
   later.close();
   await Promise.all([tab.close(), other.close()]);

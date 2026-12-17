@@ -33,7 +33,7 @@ function askedPort(args: Array<string>): string | null {
 
 async function devArgs(args: Array<string>): Promise<Array<string> | string> {
   const asked = askedPort(args);
-  const port = asked === null ? PORT : Number(asked);
+  const port = asked === null ? PORT : Number.parseInt(asked, 10);
   const taken = Number.isInteger(port) ? await holder(port) : null;
   if (taken !== null) {
     const agents = asked === null ? " Agents reach Laken on this port, so free it, or pick another with -p and point them there." : " Stop it, or pick a free port with -p.";

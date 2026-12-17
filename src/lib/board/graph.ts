@@ -6,13 +6,18 @@ const GAP = { x: 96, y: 96 } as const;
 export const inputSpec = (node: Pick<BoardNode, "kind">, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
 export const outputSpec = (node: Pick<BoardNode, "kind">, port: string) => KINDS[node.kind].outputs.find((o) => o.id === port);
 
-function intoFixed<A extends ArtFields>(doc: BoardDoc<A>, edge: Edge): boolean {
+function intoLineage<A extends ArtFields>(doc: BoardDoc<A>, edge: Edge): boolean {
   const target = doc.nodes[edge.to.node];
-  return target !== undefined && inputSpec(target, edge.to.port)?.fixed === true;
+  return target !== undefined && inputSpec(target, edge.to.port)?.lineage === true;
+}
+
+function intoChild<A extends ArtFields>(doc: BoardDoc<A>, edge: Edge): boolean {
+  const target = doc.nodes[edge.to.node];
+  return target !== undefined && inputSpec(target, edge.to.port)?.multiple !== true;
 }
 
 export function baseOf<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): NodeId | null {
-  return doc.edges.find((e) => e.to.node === id && intoFixed(doc, e))?.from.node ?? null;
+  return doc.edges.find((e) => e.to.node === id && intoLineage(doc, e))?.from.node ?? null;
 }
 
 export function lineage<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Array<BoardNode<A>> {
@@ -33,7 +38,7 @@ export function dependents<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyA
   const found: Array<NodeId> = [];
   for (const from of queue) {
     for (const edge of doc.edges) {
-      if (edge.from.node !== from || seen.has(edge.to.node) || !intoFixed(doc, edge)) { continue; }
+      if (edge.from.node !== from || seen.has(edge.to.node) || !intoLineage(doc, edge)) { continue; }
       seen.add(edge.to.node);
       queue.push(edge.to.node);
       found.push(edge.to.node);
@@ -67,7 +72,7 @@ export function canConnect<A extends ArtFields>(doc: BoardDoc<A>, from: PortRef,
   const output = outputSpec(source, from.port), input = inputSpec(target, to.port);
   if (!output) { return { ok: false, reason: `${source.kind} nodes have no output '${from.port}'` }; }
   if (!input) { return { ok: false, reason: `${target.kind} nodes have no input '${to.port}'` }; }
-  if (input.fixed) { return { ok: false, reason: `'${to.port}' is set when the node is made and cannot be rewired` }; }
+  if (input.lineage) { return { ok: false, reason: `'${to.port}' is set when the node is made and cannot be rewired` }; }
   if (output.type !== input.type) { return { ok: false, reason: `'${from.port}' gives ${output.type}, but '${to.port}' takes ${input.type}` }; }
   if (inputTaken(doc.edges, from, to, input)) { return { ok: false, reason: `'${to.port}' is already connected` }; }
   if (reaches(doc, to.node, from.node)) { return { ok: false, reason: "that would make a loop" }; }
@@ -104,7 +109,7 @@ const column = (top: Position, count: number) => Array.from({ length: count }, (
 
 export function placeChildren<A extends ArtFields>(doc: BoardDoc<A>, parent: NodeId, count: number): Array<Position> {
   const { position } = doc.nodes[parent];
-  const children = doc.edges.filter((e) => e.from.node === parent && !inputSpec(doc.nodes[e.to.node], e.to.port)?.multiple).map((e) => doc.nodes[e.to.node].position.y);
+  const children = doc.edges.filter((e) => e.from.node === parent && intoChild(doc, e)).map((e) => doc.nodes[e.to.node].position.y);
   const y = children.length ? Math.max(...children) + ROW : position.y - ((count - 1) * ROW) / 2;
   return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y }, count);
 }

@@ -110,7 +110,7 @@ test("removing a node with several children makes each of them a head that keeps
   assert.deepEqual(thread(next, id("5")), talk("1", "2", "3", "4", "5"));
 });
 
-test("edges into a fixed input are neither drawn nor removed by hand", () => {
+test("edges into a lineage input are neither drawn nor removed by hand", () => {
   assert.throws(() => reduce(doc, { type: "edge/add", edge: baseEdge("solo", "root") }), /'base' is set when the node is made and cannot be rewired/);
   assert.throws(() => reduce(doc, { type: "edge/remove", id: baseEdge("root", "a").id }), /is a node's lineage; it goes only with the node/);
 });

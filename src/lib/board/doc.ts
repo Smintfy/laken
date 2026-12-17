@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import { FILE_NAME, pathNames } from "../file-name.ts";
+import { PATH_SAFE_NAME, pathNames } from "../file-name.ts";
 
 export const nodeIdSchema = z.string().min(1).brand<"NodeId">();
 export const edgeIdSchema = z.string().min(1).brand<"EdgeId">();
@@ -41,7 +41,7 @@ export interface PortSpec {
 }
 
 export interface InputSpec extends PortSpec {
-  fixed?: boolean;
+  lineage?: boolean;
   multiple?: boolean;
   template?: boolean;
 }
@@ -115,7 +115,7 @@ export type NodeKind = BoardNode["kind"];
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
     inputs: [
-      { id: "base", type: "art", fixed: true },
+      { id: "base", type: "art", lineage: true },
       { id: "component", type: "art", template: true },
       { id: "style", type: "style" },
       { id: "uses", type: "art", multiple: true },
@@ -139,7 +139,7 @@ export interface Edge {
   to: PortRef;
 }
 
-export const slotNameSchema = z.string().max(64).regex(FILE_NAME).brand<"SlotName">();
+export const slotNameSchema = z.string().max(64).regex(PATH_SAFE_NAME).brand<"SlotName">();
 export type SlotName = z.infer<typeof slotNameSchema>;
 export const toSlotName = (name: string): SlotName => slotNameSchema.parse(name);
 

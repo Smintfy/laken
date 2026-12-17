@@ -1,13 +1,10 @@
 import sharp from "sharp";
-import { MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE } from "./config.ts";
 import type { ImageAccess } from "./execute.ts";
 import { FetchImageError, fetchPublicImage } from "./fetch-image.ts";
-import { base64, fromBase64, referenceSize } from "./reference.ts";
-import type { ReferenceSize } from "./reference.ts";
+import { REFUSED, encodeToFit, fromBase64, referenceName } from "./reference.ts";
+import type { ReferenceEncoding } from "./reference.ts";
 import type { ReferenceImage } from "./tools.ts";
 import type { Pixels } from "./trace.ts";
-
-const JPEG_TRIES = [[1024, 85], [768, 75], [512, 70]] as const;
 
 const READABLE = new Set(["png", "jpeg", "gif", "webp", "avif"]);
 
@@ -18,39 +15,30 @@ async function decode(bytes: Uint8Array, name: string): Promise<Decoded> {
   try {
     ({ format } = await sharp(bytes).metadata());
   } catch {
-    throw new Error(`${name} could not be read as an image.`);
+    throw new Error(REFUSED.unreadable(name));
   }
-  if (format === "svg") { throw new Error(`${name} is an SVG image. Use a PNG, JPEG, GIF or WebP instead.`); }
-  if (format === undefined || !READABLE.has(format)) { throw new Error(`${name} is not an image.`); }
+  if (format === "svg") { throw new Error(REFUSED.svg(name)); }
+  if (format === undefined || !READABLE.has(format)) { throw new Error(REFUSED.notAnImage(name)); }
   try {
     const { data, info } = await sharp(bytes, { autoOrient: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     return { data, w: info.width, h: info.height };
   } catch {
-    throw new Error(`${name} could not be read as an image.`);
+    throw new Error(REFUSED.unreadable(name));
   }
 }
 
-function encode({ data, w, h }: Decoded, size: ReferenceSize, mediaType: ReferenceImage["mediaType"], quality?: number): Promise<Buffer> {
+function encode({ data, w, h }: Decoded, encoding: ReferenceEncoding): Promise<Buffer> {
+  const { size } = encoding;
   const resized = sharp(data, { raw: { width: w, height: h, channels: 4 } })
     .resize(size.w, size.h, { fit: "fill", kernel: size.smooth ? "lanczos3" : "nearest" });
   // JPEG has no transparency: what was clear comes out white instead of black.
-  return mediaType === "image/jpeg" ? resized.flatten({ background: "#ffffff" }).jpeg({ quality }).toBuffer() : resized.png().toBuffer();
+  return encoding.mediaType === "image/jpeg" ? resized.flatten({ background: "#ffffff" }).jpeg({ quality: Math.round(encoding.quality * 100) }).toBuffer() : resized.png().toBuffer();
 }
 
 export async function prepareReferenceBytes(bytes: Uint8Array, source: string): Promise<ReferenceImage> {
-  const name = source.slice(0, MAX_REFERENCE_SOURCE) || "image";
+  const name = referenceName(source);
   const image = await decode(bytes, name);
-  const tries: Array<{ size: ReferenceSize; mediaType: ReferenceImage["mediaType"]; quality?: number }> = [
-    { size: referenceSize(image.w, image.h), mediaType: "image/png" },
-    ...JPEG_TRIES.map(([edge, quality]) => ({ size: referenceSize(image.w, image.h, edge), mediaType: "image/jpeg" as const, quality })),
-  ];
-  for (const { size, mediaType, quality } of tries) {
-    const encoded = await encode(image, size, mediaType, quality);
-    if (encoded.length <= MAX_REFERENCE_BYTES) {
-      return { source: name, w: image.w, h: image.h, scale: size.scale, mediaType, data: base64(encoded) };
-    }
-  }
-  throw new Error(`${name} has too much detail to send, even shrunk to ${JPEG_TRIES.at(-1)?.[0]} pixels.`);
+  return encodeToFit(name, image.w, image.h, (encoding) => encode(image, encoding));
 }
 
 async function fetchReference(url: string): Promise<ReferenceImage> {

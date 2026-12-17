@@ -114,6 +114,14 @@ export function AssetsPanel() {
   );
 }
 
+function TruncateStart({ text }: { text: string }) {
+  return (
+    <span className="min-w-0 truncate text-left [direction:rtl]" title={text}>
+      <bdi>{text}</bdi>
+    </span>
+  );
+}
+
 function ExportFolder({ destination, doc }: { destination: ExportDestination | null; doc: ViewDoc }) {
   const problem = destination?.ok === false;
   const label = problem ? "Export folder problem" : "Export folder";
@@ -131,9 +139,7 @@ function ExportFolder({ destination, doc }: { destination: ExportDestination | n
             {destination === null ? (
               <Spinner className="text-muted-foreground" />
             ) : (
-              <span className="min-w-0 truncate text-left [direction:rtl]" title={destination.root}>
-                <bdi>{destination.root}</bdi>
-              </span>
+              <TruncateStart text={destination.root} />
             )}
           </div>
         )}

@@ -4,48 +4,12 @@ import { OPS } from "./canvas.ts";
 import { ArtError, didYouMean, wrap } from "./errors.ts";
 import type { Img } from "./image.ts";
 import { LightFields } from "./light.ts";
-import { isItem, isLayer, isOp } from "./model.ts";
+import { isFrameOpts, isItem, isLayer, isOp } from "./model.ts";
 import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, RetouchDef, SheetDef, SheetOpts, Timeline } from "./model.ts";
 import { Palette } from "./palette.ts";
 import { Trace } from "./trace.ts";
+import { checkArgs } from "./signatures.ts";
 import { globRe, rng } from "./util.ts";
-
-export const SIGNATURES: Record<string, string> = {
-  px: "x:n y:n c:c",
-  rect: "x:n y:n w:n h:n c:c",
-  box: "x:n y:n w:n h:n c:c",
-  line: "x0:n y0:n x1:n y1:n c:c ?width:n",
-  hline: "x:n y:n len:n c:c",
-  vline: "x:n y:n len:n c:c",
-  ellipse: "cx:n cy:n rx:n ry:n c:c ?ring:b",
-  circ: "cx:n cy:n r:n c:c",
-  ring: "cx:n cy:n r:n c:c",
-  poly: "points:a c:c",
-  fill: "x:n y:n c:c",
-  dither: "x:n y:n w:n h:n c1:c c2:c ?density:n",
-  grad: "x:n y:n w:n h:n colors:S ?dir:s soft:n",
-  noise: "x:n y:n w:n h:n colors:S ?density:n seed:n on:s",
-  recolor: "map:o ?where:r density:n",
-  shade: "?where:r steps:n density:n",
-  light: "?where:r steps:n density:n",
-  move: "where:r dx:n dy:n",
-  copy: "where:r x:n y:n",
-  flip: "where:r axis:s",
-  stamp: "name:s ?x:n y:n opts:o",
-  tile: "name:s x:n y:n ?cols:n rows:n opts:o",
-  pattern: "name:s x:n y:n w:n h:n ?opts:o",
-  tilemap: "map:s opts:o",
-  scatter: "name:s x:n y:n w:n h:n count:n ?opts:o",
-  grid: "x:n y:n str:s",
-  wire: "x0:n y0:n x1:n y1:n sag:n c:c ?opts:o",
-  text: "x:n y:n str:t c:c ?opts:o",
-  clip: "where:r ...items:I",
-  lamp: "x:n y:n ?opts:o",
-  bump: "?shape:s opts:o",
-  normals: "x:n y:n str:s",
-  lighting: "?opts:o",
-  glow: "keys:S ?opts:o",
-};
 
 const OP_OPTS: Record<string, Array<string>> = {
   lamp: ["r", "color", "power", "z"],
@@ -54,14 +18,14 @@ const OP_OPTS: Record<string, Array<string>> = {
   glow: ["where", "r", "strength", "color", "bands", "ramp"],
 };
 
-const ASSET_OPTS: Record<AssetKind, Array<string>> = {
+const ASSET_OPTS: Record<AssetKind, Array<keyof AssetOpts>> = {
   sprite: ["w", "h", "base", "mx", "my", "swap", "flip", "rot", "outline", "outline8", "crop", "layers"],
   scene: ["w", "h", "bg", "mx", "my", "swap", "flip", "rot", "outline", "outline8", "crop", "layers"],
   anim: ["w", "h", "base", "mx", "my", "swap", "flip", "rot", "outline", "outline8", "crop", "layers", "fps", "frames", "loop"],
 };
 const FRAME_OPTS = ["ms", "hold"];
-const MAX_LOOP = 60_000;
-const LAYER_OPTS = ["x", "y", "hidden", "shade", "light", "density", "solid", "wall", "unlit"];
+const MAX_LOOP_MS = 60_000;
+const LAYER_OPTS: Array<keyof LayerOpts> = ["x", "y", "hidden", "shade", "light", "density", "solid", "wall", "unlit"];
 const SHEET_OPTS = ["cols", "pad"];
 const RETOUCH_OPTS = ["frames"];
 const MAX_FRAMES = 600;
@@ -70,43 +34,14 @@ function frameCount(tl: Timeline): number {
   return tl.durations ? tl.durations.length : Math.max(1, Math.min(MAX_FRAMES, Math.round(tl.loop / tl.step)));
 }
 
-function checkArgs(name: string, args: Array<unknown>): void {
-  const sig = SIGNATURES[name];
-  if (!sig) { return; }
-  let optional = false;
-  sig.split(" ").forEach((part, i) => {
-    if (part.startsWith("?")) { optional = true; part = part.slice(1); }
-    const [pname, type] = part.split(":");
-    if (pname.startsWith("...")) { return; }
-    const v = args[i];
-    if (v === undefined) {
-      if (!optional) { throw new ArtError(`${name}: missing argument ${i + 1} (${pname}); usage: ${name}(${usage(sig)})`); }
-      return;
-    }
-    const bad = (want: string) => {
-      throw new ArtError(`${name}: argument ${i + 1} (${pname}) must be ${want}, got ${JSON.stringify(v) ?? typeof v}; usage: ${name}(${usage(sig)})`);
-    };
-    switch (type) {
-      case "n": if (typeof v !== "number" || !Number.isFinite(v)) { bad("a number"); } break;
-      case "c": if (typeof v !== "string") { bad('a color key or "#hex"'); } break;
-      case "s": if (typeof v !== "string") { bad("a string"); } break;
-      case "t": if (typeof v !== "string" && typeof v !== "number") { bad("text"); } break;
-      case "S": if (typeof v !== "string" && !Array.isArray(v)) { bad('colors like "abc" or ["a","b"]'); } break;
-      case "a": if (!Array.isArray(v)) { bad("an array of numbers"); } break;
-      case "o": if (typeof v !== "object" || v === null || Array.isArray(v)) { bad("an options object"); } break;
-      case "b": if (typeof v !== "boolean") { bad("true/false"); } break;
-    }
-  });
-}
-
-function usage(sig: string): string {
-  return sig.split(" ").map((p) => p.replace(/:.*/, "").replace(/^\?/, "[")).join(", ") + (sig.includes("?") ? "]" : "");
-}
-
-function checkKeys(what: string, obj: object, allowed: Array<string>, loc?: string): void {
+function checkKeys(what: string, obj: object, allowed: ReadonlyArray<string>, loc?: string): void {
   for (const k of Object.keys(obj)) {
     if (!allowed.includes(k)) { throw new ArtError(`${what}: unknown option '${k}'${didYouMean(k, allowed)} (allowed: ${allowed.join(", ")})`, loc); }
   }
+}
+
+function checkOpts<T extends object>(what: string, obj: object, allowed: ReadonlyArray<keyof T & string>, loc?: string): asserts obj is T {
+  checkKeys(what, obj, allowed, loc);
 }
 
 /** A function art files can call. Each one checks the arguments it is given. */
@@ -114,6 +49,13 @@ export type DslBinding = (...args: Array<never>) => void;
 
 function isPlainObject(v: unknown): v is object {
   return typeof v === "object" && v !== null && !Array.isArray(v) && !isOp(v) && !isLayer(v);
+}
+
+function optsFirst(rest: Array<unknown>): object {
+  const first = rest[0];
+  if (!isPlainObject(first)) { return {}; }
+  rest.shift();
+  return first;
 }
 
 function checkItems(where: string, items: Array<unknown>, loc?: string): Array<Item> {
@@ -140,6 +82,7 @@ const callSites = (_: Error, sites: unknown) => sites;
 /** What `callSites` makes of `new Error().stack` under V8. */
 const isCallSites = (stack: unknown): stack is Array<CallSite> => Array.isArray(stack);
 const NEAR_FRAMES = 8;
+const FAR_FRAMES = 60;
 
 export class Project implements BuildCtx {
   readonly assets = new Map<string, AssetDef>();
@@ -195,7 +138,7 @@ export class Project implements BuildCtx {
   }
 
   callerLoc(): string | undefined {
-    return this.locInFrames(NEAR_FRAMES) ?? this.locInFrames(60);
+    return this.locInFrames(NEAR_FRAMES) ?? this.locInFrames(FAR_FRAMES);
   }
 
   private locInFrames(depth: number): string | undefined {
@@ -225,8 +168,8 @@ export class Project implements BuildCtx {
       if (typeof name !== "string" || !name) { throw new ArtError(`${kind} needs a name string first`, loc); }
       const prev = this.assets.get(name) ?? this.groups.get(name);
       if (prev) { throw new ArtError(`'${name}' is already defined at ${prev.loc}`, loc); }
-      const opts = (isPlainObject(rest[0]) ? rest.shift() : {}) as AssetOpts;
-      checkKeys(`${kind} '${name}'`, opts, ASSET_OPTS[kind], loc);
+      const opts = optsFirst(rest);
+      checkOpts<AssetOpts>(`${kind} '${name}'`, opts, ASSET_OPTS[kind], loc);
       const items = checkItems(`${kind} '${name}'`, rest, loc);
       this.assets.set(name, { kind, name, opts, items, pal: this.pal, loc });
       this.order.push(name);
@@ -250,16 +193,20 @@ export class Project implements BuildCtx {
     env.anim = (name: unknown, ...rest: Array<unknown>) => define("anim", name, rest);
     env.frame = (...args: Array<unknown>): Op => {
       const loc = this.callerLoc();
-      if (isPlainObject(args[0])) { checkKeys("frame", args[0], FRAME_OPTS, loc); }
-      checkItems("frame", isPlainObject(args[0]) ? args.slice(1) : args, loc);
+      const first = args[0];
+      if (isPlainObject(first)) {
+        checkKeys("frame", first, FRAME_OPTS, loc);
+        if (!isFrameOpts(first)) { throw new ArtError("frame: ms and hold must be numbers", loc); }
+      }
+      checkItems("frame", isPlainObject(first) ? args.slice(1) : args, loc);
       return { __op: true, name: "frame", args, loc };
     };
     env.scene = (name: unknown, ...rest: Array<unknown>) => define("scene", name, rest);
     env.layer = (name: unknown, ...rest: Array<unknown>): Layer => {
       const loc = this.callerLoc();
       if (typeof name !== "string") { throw new ArtError("layer needs a name string first", loc); }
-      const opts = (isPlainObject(rest[0]) ? rest.shift() : {}) as LayerOpts;
-      checkKeys(`layer '${name}'`, opts, LAYER_OPTS, loc);
+      const opts = optsFirst(rest);
+      checkOpts<LayerOpts>(`layer '${name}'`, opts, LAYER_OPTS, loc);
       return { __layer: true, name, opts, items: checkItems(`layer '${name}'`, rest, loc), loc };
     };
     env.group = (name: unknown, members: unknown) => {
@@ -282,9 +229,7 @@ export class Project implements BuildCtx {
     env.retouch = (name: unknown, ...rest: Array<unknown>) => {
       const loc = this.callerLoc();
       if (typeof name !== "string" || !name) { throw new ArtError("retouch needs an asset name first", loc); }
-      const first = rest[0];
-      const opts: object = isPlainObject(first) ? first : {};
-      if (opts === first) { rest.shift(); }
+      const opts = optsFirst(rest);
       checkKeys(`retouch '${name}'`, opts, RETOUCH_OPTS, loc);
       const frames: unknown = "frames" in opts ? opts.frames : undefined;
       if (frames !== undefined && (!Array.isArray(frames) || !frames.every((f): f is number => Number.isInteger(f) && f >= 0))) {
@@ -354,7 +299,7 @@ export class Project implements BuildCtx {
     const tl = first.anim;
     const acc = this.collect.at(-1);
     if (tl && track && acc) {
-      acc.loop = acc.loop ? Math.min(MAX_LOOP, lcm(acc.loop, tl.loop)) : tl.loop;
+      acc.loop = acc.loop ? Math.min(MAX_LOOP_MS, lcm(acc.loop, tl.loop)) : tl.loop;
       acc.step = acc.step ? gcd(acc.step, tl.step) : tl.step;
     }
     if (!tl || t === 0) { return first; }

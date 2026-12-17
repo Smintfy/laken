@@ -191,6 +191,10 @@ export class NewerFolderError extends Error {
   }
 }
 
+function rewritingOlderMeta(writes: BoardWrites, older: BoardMeta | null): BoardWrites {
+  return older !== null && writes.meta === undefined ? { ...writes, meta: older } : writes;
+}
+
 export function fileBoardStorage(dir: string): BoardStorage {
   let older: BoardMeta | null = null;
   return {
@@ -206,7 +210,7 @@ export function fileBoardStorage(dir: string): BoardStorage {
       return board;
     },
     async write(writes: BoardWrites): Promise<void> {
-      const journal = await stage(dir, older !== null && writes.meta === undefined ? { ...writes, meta: older } : writes);
+      const journal = await stage(dir, rewritingOlderMeta(writes, older));
       if (journal === null) { return; }
       await commit(dir, journal);
       await finish(dir, journal);

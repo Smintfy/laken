@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkUrl, fetchPublicImage, isPublicAddress, pageImage } from "../../src/lib/agent/fetch-image.ts";
+import { checkUrlBeforeLookup, fetchPublicImage, isPublicAddress, pageImage } from "../../src/lib/agent/fetch-image.ts";
 
 const PRIVATE_ADDRESS = "That address is on a private network. Ask the user to attach the image instead.";
 
@@ -18,7 +18,7 @@ test("only addresses on the public internet pass", () => {
 
 const refusal = (raw: string, base?: URL) => {
   try {
-    return checkUrl(raw, base).href;
+    return checkUrlBeforeLookup(raw, base).href;
   } catch (error) {
     return error instanceof Error && "status" in error ? `${String(error.status)} ${error.message}` : String(error);
   }

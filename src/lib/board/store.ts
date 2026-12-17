@@ -2,7 +2,7 @@ import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
 import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
-import type { ArtData, BoardDoc, BoardNode, NodeId, PageId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
@@ -102,16 +102,21 @@ function broughtIn(node: BoardNode): Link {
   }
 }
 
-function seed(parent: BoardNode | null, title: string): { data: ArtData; link: Link | null } {
+type Seed = { data: ArtData; link: Link | null };
+
+function instanceSeed(component: ArtNode, empty: ArtData): Seed {
+  const { source, preview, built } = component.data;
+  return { data: { ...empty, source, preview, built }, link: { from: { node: component.id, port: "art" }, input: "component" } };
+}
+
+function seed(parent: BoardNode | null, title: string): Seed {
   const empty: ArtData = { title, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
-      const { source, preview, built, unseen, component } = parent.data;
-      const from = { node: parent.id, port: "art" };
-      return component
-        ? { data: { ...empty, source, preview, built }, link: { from, input: "component" } }
-        : { data: { ...empty, source, preview, built, unseen }, link: { from, input: "base" } };
+      if (parent.data.component) { return instanceSeed(parent, empty); }
+      const { source, preview, built, unseen } = parent.data;
+      return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
     }
     case "style":
       return { data: empty, link: broughtIn(parent) };
@@ -120,10 +125,12 @@ function seed(parent: BoardNode | null, title: string): { data: ArtData; link: L
 
 const SAVE_DELAY_MS = 300;
 
+type Saved = { kind: "loading" } | { kind: "unreadable" } | { kind: "saved"; state: BoardState };
+
 export class BoardStore {
   private snapshot: StoreSnapshot = { ready: false, doc: EMPTY_BOARD, page: FIRST_PAGE_ID, viewports: {}, storage: "ok" };
   private listeners = new Set<() => void>();
-  private saved: BoardState | null = null;
+  private saved: Saved = { kind: "loading" };
   private saveTimer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
   private closed = false;
@@ -135,12 +142,13 @@ export class BoardStore {
     storage.load().then(
       (stored) => {
         const state: BoardState = stored ? boardState(stored) : { doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID };
-        this.saved = state;
+        this.saved = { kind: "saved", state };
         this.set({ ready: true, ...state });
       },
       (error: unknown) => {
         // oxlint-disable-next-line no-console -- the UI shows that the board is not saved; the console keeps the cause
         console.error("[board] the saved board could not be read; changes will not be saved", error);
+        this.saved = { kind: "unreadable" };
         this.set({ ready: true, storage: "unreadable" });
       },
     );
@@ -284,14 +292,14 @@ export class BoardStore {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     this.writing = this.writing.then(async () => {
-      if (this.closed || !this.saved) { return; }
+      if (this.closed || this.saved.kind !== "saved") { return; }
       const { doc, viewports, page } = this.snapshot;
       const next: BoardState = { doc, viewports, page };
-      const writes = diffBoards(this.saved, next);
+      const writes = diffBoards(this.saved.state, next);
       if (!writes) { return; }
       try {
         await this.storage.write(writes);
-        this.saved = next;
+        this.saved = { kind: "saved", state: next };
         if (this.snapshot.storage !== "ok") { this.set({ storage: "ok" }); }
       } catch (error) {
         // oxlint-disable-next-line no-console -- the UI shows that saving fails; the console keeps the cause
@@ -352,7 +360,7 @@ export class BoardStore {
   }
 
   private scheduleSave(): void {
-    if (!this.closed && this.saved && this.saveTimer === undefined) { this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS); }
+    if (!this.closed && this.saved.kind === "saved" && this.saveTimer === undefined) { this.saveTimer = setTimeout(() => void this.flush(), SAVE_DELAY_MS); }
   }
 
   private set(change: Partial<StoreSnapshot>): void {

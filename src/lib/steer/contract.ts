@@ -371,12 +371,38 @@ export const STEER_TOOL_NAMES = Object.keys(STEER_TOOLS).filter((name): name is 
 export type SteerInput<N extends SteerToolName> = z.output<(typeof STEER_TOOLS)[N]["input"]>;
 export type SteerCall = { [N in SteerToolName]: { tool: N; input: SteerInput<N> } }[SteerToolName];
 
-const callShape = z.object({ tool: z.enum(STEER_TOOL_NAMES), input: z.unknown() });
+type ToolInputs = { [N in SteerToolName]: { input: (typeof STEER_TOOLS)[N]["input"] } };
+const toolInputs: ToolInputs = STEER_TOOLS;
+const call = <N extends SteerToolName>(tool: N) => z.object({ tool: z.literal(tool), input: toolInputs[tool].input });
+
+const CALLS: { [N in SteerToolName]: ReturnType<typeof call<N>> } = {
+  read_board: call("read_board"),
+  open_project: call("open_project"),
+  prompt: call("prompt"),
+  look: call("look"),
+  compare: call("compare"),
+  validate: call("validate"),
+  write_style: call("write_style"),
+  duplicate: call("duplicate"),
+  remove: call("remove"),
+  show: call("show"),
+  add_page: call("add_page"),
+  move_to_page: call("move_to_page"),
+  draw: call("draw"),
+  history: call("history"),
+  export: call("export"),
+  read_slots: call("read_slots"),
+  add_slots: call("add_slots"),
+  fill_slot: call("fill_slot"),
+  clear_slots: call("clear_slots"),
+  export_slots: call("export_slots"),
+};
+
+const toolOf = z.object({ tool: z.enum(STEER_TOOL_NAMES) });
 
 /** A call read off the wire, parsed by its own tool's schema. Throws when it is not one. */
 export function parseCall(raw: unknown): SteerCall {
-  const { tool, input } = callShape.parse(raw);
-  return { tool, input: STEER_TOOLS[tool].input.parse(input) } as SteerCall;
+  return CALLS[toolOf.parse(raw).tool].parse(raw);
 }
 
 /** What the agent reads: text, and PNG images in base64. The same blocks as an MCP tool result. */

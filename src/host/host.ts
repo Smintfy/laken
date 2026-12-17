@@ -51,6 +51,7 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
   const encoder = new TextEncoder();
   let leave: (() => void) | null = null;
   let ended = false;
+  let cancelled = false;
   const stop = () => {
     ended = true;
     leave?.();
@@ -60,7 +61,7 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
     start: async (controller) => {
       const end = () => {
         stop();
-        try { controller.close(); } catch { }
+        if (!cancelled) { controller.close(); }
       };
       leave = await join((text) => controller.enqueue(encoder.encode(`data: ${text}\n\n`)));
       if (ended || signal.aborted) {
@@ -69,9 +70,20 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
       }
       signal.addEventListener("abort", end, { once: true });
     },
-    cancel: stop,
+    cancel: () => {
+      cancelled = true;
+      stop();
+    },
   });
   return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+}
+
+async function closeLeavingRunsInterrupted(opening: Promise<Room>): Promise<void> {
+  const opened = await opening.catch(() => null);
+  if (!opened) { return; }
+  await opened.board.store.flush();
+  await opened.board.store.close();
+  opened.close();
 }
 
 export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), catalog = async () => STATIC_CATALOG, exportDir }: HostOptions): Host {
@@ -224,6 +236,11 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     return opened !== null && open.get(id) === opened ? opened : null;
   }
 
+  async function presentBeforeClose(id: ProjectId): Promise<Room | null | "closing"> {
+    const opened = await present(id);
+    return closing ? "closing" : opened;
+  }
+
   async function stream(url: URL, signal: AbortSignal): Promise<Response> {
     const project = projectIdSchema.nullable().catch(null).parse(url.searchParams.get("project"));
     const since = url.searchParams.get("epoch") === epoch ? z.coerce.number().int().nullable().catch(null).parse(url.searchParams.get("since")) : null;
@@ -252,8 +269,8 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     if (!parsed.success) { return refuse("ops that do not fit"); }
     const { session, project, presence, ops: sent } = parsed.data;
     if (parsed.data.epoch !== epoch) { return json({ epoch } satisfies OpsAnswer, 409); }
-    const opened = await present(project);
-    if (closing) { return closed(); }
+    const opened = await presentBeforeClose(project);
+    if (opened === "closing") { return closed(); }
     if (opened === null) { return refuse(`project ${project} is gone`, 404); }
     const kept = sessions.get(session) ?? { applied: 0, results: new Map<number, OpResult>() };
     sessions.set(session, kept);
@@ -397,13 +414,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
 
     async close(): Promise<void> {
       closing = true;
-      await Promise.all([...rooms.values()].map(async (opening) => {
-        const opened = await opening.catch(() => null);
-        if (!opened) { return; }
-        await opened.board.store.flush();
-        await opened.board.store.close();
-        opened.close();
-      }));
+      await Promise.all([...rooms.values()].map(closeLeavingRunsInterrupted));
       shut.abort();
     },
   };

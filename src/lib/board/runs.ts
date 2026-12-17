@@ -7,10 +7,10 @@ import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
 import { shownReferences } from "../agent/messages.ts";
 import type { ModelId } from "../agent/models.ts";
-import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage } from "../agent/tools.ts";
+import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
 import { promptAttachments } from "./attach.ts";
 import { newNodeId } from "./doc.ts";
-import type { ArtNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
+import type { ArtNode, BoardDoc, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { addingTo, promptPage } from "./pages.ts";
 import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
@@ -36,13 +36,33 @@ interface Entry {
 export function chatErrorText(error: Error): string {
   try {
     const body: unknown = JSON.parse(error.message);
-    if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") { return body.error; }
+    return typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : error.message;
   } catch {
+    return error.message;
   }
-  return error.message;
 }
 
 const artFile = ({ data }: ArtNode): Array<AttachedArt> => (data.source === "" ? [] : [{ title: data.title.slice(0, MAX_ATTACHED_TITLE), source: data.source }]);
+
+type Start = { component: ArtNode | null; history: Array<StudioUIMessage>; unseen: boolean };
+
+function startFrom(doc: BoardDoc, art: ArtNode | undefined): Start {
+  if (art === undefined) { return { component: null, history: [], unseen: false }; }
+  if (art.data.component) { return { component: art, history: [], unseen: false }; }
+  return { component: null, history: thread(doc, art.id), unseen: art.data.unseen };
+}
+
+type PromptContent = { style: StyleNote | null; component: ArtNode | null; files: ReadonlyArray<AttachedArt>; references: ReadonlyArray<ReferenceImage>; text: string };
+
+function promptParts({ style, component, files, references, text }: PromptContent): StudioUIMessage["parts"] {
+  return [
+    ...(style ? [{ type: "data-style" as const, data: style }] : []),
+    ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
+    ...files.map((data) => ({ type: "data-art" as const, data })),
+    ...references.map((data) => ({ type: "data-reference" as const, data })),
+    ...(text ? [{ type: "text" as const, text }] : []),
+  ];
+}
 
 export class Runs {
   private runs = new Map<NodeId, Entry>();
@@ -74,23 +94,13 @@ export class Runs {
     const { doc } = this.store.getSnapshot();
     const page = addingTo(doc, promptPage({ doc, page: asker.page }, from, given));
     const parent = from === null ? undefined : doc.nodes[from];
-    const art = parent?.kind === "art" ? parent : undefined;
-    const component = art?.data.component ? art : undefined;
-    const base = component ? undefined : art;
-    const history = base ? thread(doc, base.id) : [];
-    const unseen = base?.data.unseen ?? false;
+    const { component, history, unseen } = startFrom(doc, parent?.kind === "art" ? parent : undefined);
     const brought = promptAttachments(doc, from, attached, page);
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
     const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), ids, attached, asker, page);
-    const parts = [
-      ...(style ? [{ type: "data-style" as const, data: style }] : []),
-      ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
-      ...files.map((data) => ({ type: "data-art" as const, data })),
-      ...references.map((data) => ({ type: "data-reference" as const, data })),
-      ...(text ? [{ type: "text" as const, text }] : []),
-    ];
+    const parts = promptParts({ style, component, files, references, text });
     ids.forEach((id, i) => {
       const metadata: StudioMetadata = {
         ...(unseen && { artChanged: true }),
@@ -147,7 +157,11 @@ export class Runs {
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
-    this.writeTurn(entry, id, chat.messages);
+    this.persistPrompt(id, entry, started);
+  }
+
+  private persistPrompt(id: NodeId, entry: Entry, started: number): void {
+    this.writeTurn(entry, id, entry.run.chat.messages);
     this.record(id, { outcome: "running", started });
   }
 

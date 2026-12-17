@@ -1,5 +1,6 @@
 import { fork } from "node:child_process";
 import { join } from "node:path";
+import { messageOf } from "../core/errors.ts";
 import { EngineClient } from "./client.ts";
 import type { WorkerLike } from "./client.ts";
 import type { EngineReply } from "./protocol.ts";
@@ -16,7 +17,9 @@ function isReply(data: unknown): data is EngineReply {
   return data.ok === false && "error" in data && typeof data.error === "object" && data.error !== null && "message" in data.error && typeof data.error.message === "string";
 }
 
-const STDERR_BYTES = 16 * 1024;
+const CHILD_LIFETIME_STDERR_BYTES = 16 * 1024;
+
+const envWithoutServerSecrets = () => ({ NODE_ENV: process.env.NODE_ENV });
 
 const isReady = (data: unknown): data is { ready: true; locked: boolean } =>
   typeof data === "object" && data !== null && "ready" in data && data.ready === true && "locked" in data && typeof data.locked === "boolean";
@@ -25,7 +28,7 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
   const engine = join(root, "src/lib/engine");
   const child = fork(join(engine, "runtime/child.ts"), [], {
     serialization: "advanced",
-    env: { NODE_ENV: process.env.NODE_ENV },
+    env: envWithoutServerSecrets(),
     execArgv: [
       "--permission",
       `--allow-fs-read=${engine}`,
@@ -38,11 +41,11 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
   });
   let printed = 0;
   child.stderr?.on("data", (chunk: Buffer) => {
-    if (printed >= STDERR_BYTES) { return; }
-    const room = STDERR_BYTES - printed;
+    if (printed >= CHILD_LIFETIME_STDERR_BYTES) { return; }
+    const room = CHILD_LIFETIME_STDERR_BYTES - printed;
     printed += chunk.length;
     process.stderr.write(chunk.subarray(0, room));
-    if (printed >= STDERR_BYTES) { process.stderr.write("\n[engine] the rest of this engine's output is not shown\n"); }
+    if (printed >= CHILD_LIFETIME_STDERR_BYTES) { process.stderr.write("\n[engine] the rest of this engine's output is not shown\n"); }
   });
 
   let state: "starting" | "ready" | "ended" = "starting";
@@ -57,7 +60,12 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
   };
 
   const send = (call: Parameters<WorkerLike["postMessage"]>[0]) => {
-    try { child.send(call); } catch {}
+    try {
+      child.send(call);
+    } catch (error) {
+      awaited.splice(awaited.indexOf(call.id), 1);
+      worker.onmessage?.(new MessageEvent("message", { data: { id: call.id, ok: false, error: { message: `${call.method} could not be sent to the engine: ${messageOf(error)}` } } }));
+    }
   };
 
   const worker: WorkerLike = {

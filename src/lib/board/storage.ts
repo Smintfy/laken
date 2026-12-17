@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
+import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
@@ -135,13 +136,13 @@ const metaSchema = z.object({
   pages: z.array(z.unknown()).catch([]),
   viewports: z.record(z.string(), z.unknown()).catch({}),
   page: z.string().catch(""),
-  viewport: viewportSchema.nullable().catch(null),
   exportFolder: exportFolderSchema.catch(""),
 });
 type Meta = z.output<typeof metaSchema>;
-const NO_META: Meta = { title: DEFAULT_BOARD_TITLE, edges: [], pages: [], viewports: {}, page: "", viewport: null, exportFolder: "" };
+const NO_META: Meta = { title: DEFAULT_BOARD_TITLE, edges: [], pages: [], viewports: {}, page: "", exportFolder: "" };
+const singlePageMetaSchema = z.object({ viewport: viewportSchema });
 
-function metaPages(meta: Pick<Meta, "pages" | "viewports" | "page" | "viewport">): Pick<StoredBoard, "pages" | "viewports" | "page"> {
+function metaPages(meta: Meta, raw: unknown): Pick<StoredBoard, "pages" | "viewports" | "page"> {
   const listed: Array<Page> = [];
   for (const record of meta.pages) {
     const parsed = pageSchema.safeParse(record);
@@ -153,7 +154,8 @@ function metaPages(meta: Pick<Meta, "pages" | "viewports" | "page" | "viewport">
     const view = viewportSchema.safeParse(meta.viewports[id]);
     if (view.success) { viewports[id] = view.data; }
   }
-  if (listed.length === 0 && meta.viewport !== null) { viewports[FIRST_PAGE_ID] = meta.viewport; }
+  const singlePage = listed.length === 0 ? singlePageMetaSchema.safeParse(raw) : undefined;
+  if (singlePage?.success) { viewports[FIRST_PAGE_ID] = singlePage.data.viewport; }
   return { pages, viewports, page: pages.find((p) => p.id === meta.page)?.id ?? pages[0].id };
 }
 const ended = { started: z.number(), ended: z.number() };
@@ -163,7 +165,8 @@ const runRecord = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("failed"), ...ended, error: z.string() }),
 ]);
 
-const messages = z.array(z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) }));
+const looseMessage = z.looseObject({ id: z.string(), role: z.enum(["user", "assistant"]), parts: z.array(z.looseObject({ type: z.string() })) });
+const messages = z.array(z.custom<StudioUIMessage>((value) => looseMessage.safeParse(value).success));
 const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
 
 export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
@@ -219,16 +222,22 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: 
   return slots.sort((a, b) => compareSlotNames(a.name, b.name));
 }
 
-export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> }, records: BoardRecords = STORED): StoredBoard | null {
+type RawBoard = { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown> };
+
+export function parseBoard(raw: RawBoard, records: BoardRecords = STORED): StoredBoard | null {
   if (raw.meta === undefined && raw.nodes.length === 0 && raw.slots.length === 0) { return null; }
+  return parseBoardRecords(raw, records);
+}
+
+export function parseBoardRecords(raw: RawBoard, records: BoardRecords = STORED): StoredBoard {
   const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? NO_META;
-  const { pages, viewports, page } = metaPages(meta);
+  const { pages, viewports, page } = metaPages(meta, raw.meta);
   const said = new Map<NodeId, Said>();
   for (const record of raw.turns) {
     const parsed = records.turn.safeParse(record);
     if (!parsed.success) { continue; }
     const { id, turn, inherited, versions } = parsed.data;
-    said.set(id, { turn, inherited, versions } as unknown as Said);
+    said.set(id, { turn, inherited, versions });
   }
 
   let doc: BoardDoc = { ...EMPTY_BOARD, title: meta.title, pages };
@@ -249,7 +258,7 @@ export function parseBoard(raw: { meta: unknown; nodes: Array<unknown>; turns: A
     const from = doc.nodes[edge.from.node], to = doc.nodes[edge.to.node];
     const input = to && KINDS[to.kind].inputs.find((i) => i.id === edge.to.port);
     if (!from) {
-      if (input?.fixed) { orphans.push(edge.to.node); }
+      if (input?.lineage) { orphans.push(edge.to.node); }
       continue;
     }
     const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);

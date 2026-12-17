@@ -216,6 +216,12 @@ function branchOf(doc: BoardDoc, id: NodeId): Set<NodeId> {
   return kept;
 }
 
+function pageWhenSeveral(doc: BoardDoc, record: NodeRecord): NodeRecord {
+  if (doc.pages.length > 1) { return record; }
+  const { page: _page, ...rest } = record;
+  return rest;
+}
+
 export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, definitions: ReadonlyMap<NodeId, ReadonlyArray<Definition>>, query: BoardQuery): { header: BoardHeader; records: Array<NodeRecord>; prints: Prints } {
   const { doc, view } = snapshot;
   const order = treeOrder(doc);
@@ -235,12 +241,7 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
     const names = node.kind === "art" ? (definitions.get(node.id) ?? []).map((d) => d.name) : [];
     return [node.data.title, ...names].some((text) => text.toLowerCase().includes(needle));
   };
-  const records = order.filter(keep).map((node) => {
-    const record = (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail);
-    if (doc.pages.length > 1) { return record; }
-    const { page: _page, ...rest } = record;
-    return rest;
-  });
+  const records = order.filter(keep).map((node) => pageWhenSeveral(doc, (query.detail === "full" ? full.get(node.id) : undefined) ?? nodeRecord(doc, node, sources, query.detail)));
   const onEach = Map.groupBy(order, (node) => node.page);
   const painting = new Set(order.flatMap((node) => (runs.get(node.id)?.state.status === "working" ? [node.page] : [])));
   const since = query.since;

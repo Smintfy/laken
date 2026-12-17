@@ -38,19 +38,19 @@ export function darken(c: Color, k: number): Color {
 
 export class ColorSet {
   private readonly colors = new Set<Color>();
-  private readonly maybe = new Uint8Array(256);
+  private readonly hashPrefilter = new Uint8Array(256);
   private last = -1;
   private hit = false;
 
   add(c: Color): void {
     this.colors.add(c);
-    this.maybe[Math.imul(c, 0x9e_37_79_b1) >>> 24] = 1;
+    this.hashPrefilter[Math.imul(c, 0x9e_37_79_b1) >>> 24] = 1;
     this.last = -1;
   }
 
   has(c: Color): boolean {
     if (c === this.last) { return this.hit; }
     this.last = c;
-    return (this.hit = this.maybe[Math.imul(c, 0x9e_37_79_b1) >>> 24] === 1 && this.colors.has(c));
+    return (this.hit = this.hashPrefilter[Math.imul(c, 0x9e_37_79_b1) >>> 24] === 1 && this.colors.has(c));
   }
 }

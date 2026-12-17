@@ -2,7 +2,7 @@ import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema } from "./doc.ts";
 import type { ArtPreview, Slot } from "./doc.ts";
-import { boardRecords, edgeSchema, pageSchema, parseBoard, viewportSchema, writesFor } from "./storage.ts";
+import { boardRecords, edgeSchema, pageSchema, parseBoardRecords, viewportSchema, writesFor } from "./storage.ts";
 import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
@@ -122,8 +122,7 @@ export function decodeProject(text: string): ReadProject {
   if (!file.success) { return { ok: false, error: `The file is damaged at ${where(file.error.issues[0].path)}.` }; }
   const { title, exportFolder, edges, nodes, turns, slots } = file.data;
   const shown = file.data.version === 1 ? { viewport: file.data.viewport } : { pages: file.data.pages, page: file.data.page, viewports: file.data.viewports };
-  const board = parseBoard({ meta: { title, exportFolder, edges, ...shown }, nodes, turns, slots });
-  if (board === null) { return { ok: false, error: NOT_A_PROJECT }; }
+  const board = parseBoardRecords({ meta: { title, exportFolder, edges, ...shown }, nodes, turns, slots });
   const lost = lostAt(file.data, board);
   return lost === null ? { ok: true, board } : { ok: false, error: `The file is damaged at ${lost}.` };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { ChevronDown, Contrast, Download, Monitor, Moon, Pencil, Plus, Sun, Trash, Upload } from "@/components/icons";
@@ -37,6 +37,7 @@ import { projectFileName } from "@/lib/board/project-file";
 import type { ProjectId } from "@/lib/board/projects";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { getBoard, getProjects } from "./use-board";
+import { useRenameFromMenu } from "./use-rename-from-menu";
 
 type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
@@ -96,8 +97,7 @@ function pickProjectFile() {
 
 export function ProjectMenu({ title, projects }: { title: string; projects: OpenProjects }) {
   const { store } = getBoard();
-  const input = useRef<HTMLInputElement>(null);
-  const renaming = useRef(false);
+  const renaming = useRenameFromMenu();
   const [deleting, setDeleting] = useState(false);
   const { theme, setTheme } = useTheme();
   const { current, working } = projects;
@@ -105,7 +105,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
   return (
     <>
       <Input
-        ref={input}
+        ref={renaming.field}
         value={title}
         aria-label="Project title"
         data-testid="board-title"
@@ -122,20 +122,11 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
           if (event.key === "Enter" || event.key === "Escape") { event.currentTarget.blur(); }
         }}
       />
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (open) { renaming.current = false; }
-        }}
-        onOpenChangeComplete={(open) => {
-          if (open || !renaming.current) { return; }
-          input.current?.focus();
-          input.current?.select();
-        }}
-      >
+      <DropdownMenu {...renaming.menu}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Projects" data-testid="project-menu" className="text-muted-foreground" />}>
           <ChevronDown />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-72" finalFocus={() => !renaming.current}>
+        <DropdownMenuContent align="start" className="w-72" finalFocus={renaming.finalFocus}>
           <DropdownMenuRadioGroup
             value={current}
             onValueChange={(value) => {
@@ -156,7 +147,7 @@ export function ProjectMenu({ title, projects }: { title: string; projects: Open
               <Plus />
               New project
             </DropdownMenuItem>
-            <DropdownMenuItem data-testid="project-rename" onClick={() => { renaming.current = true; }}>
+            <DropdownMenuItem data-testid="project-rename" onClick={renaming.askToRename}>
               <Pencil />
               Rename
             </DropdownMenuItem>

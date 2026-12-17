@@ -3,7 +3,7 @@ import { base64, fromBase64 } from "../agent/reference.ts";
 import { nodeIdSchema } from "./doc.ts";
 import type { BoardDoc, BoardNode, Edge, NodeId } from "./doc.ts";
 import { baseOf, upstreamFirst } from "./graph.ts";
-import { boardState, parseBoard, storedNode } from "./storage.ts";
+import { boardState, parseBoardRecords, storedNode } from "./storage.ts";
 import type { StoredBoard } from "./storage.ts";
 import { builtOn } from "./thread.ts";
 
@@ -73,15 +73,15 @@ const wire = z.object({
 });
 
 export function decodeClip(text: string): Clip | null {
-  let board: StoredBoard | null;
+  let board: StoredBoard;
   try {
     const parsed = wire.safeParse(JSON.parse(text));
     if (!parsed.success) { return null; }
     const { edges, nodes, turns } = parsed.data;
-    board = parseBoard({ meta: { edges }, nodes, turns, slots: [] });
+    board = parseBoardRecords({ meta: { edges }, nodes, turns, slots: [] });
   } catch {
     return null;
   }
-  if (board === null || board.nodes.length === 0) { return null; }
+  if (board.nodes.length === 0) { return null; }
   return clipOf(boardState(board).doc, board.nodes.map((n) => n.id));
 }

@@ -46,7 +46,7 @@ function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
   const nodes = { ...doc.nodes };
   for (const edge of gone) {
     const node = doc.nodes[edge.to.node];
-    if (node.kind === "art" && inputSpec(node, edge.to.port)?.fixed) { nodes[node.id] = { ...node, data: { ...node.data, inherited: builtOn(doc, node.id) } }; }
+    if (node.kind === "art" && inputSpec(node, edge.to.port)?.lineage) { nodes[node.id] = { ...node, data: { ...node.data, inherited: builtOn(doc, node.id) } }; }
   }
   return { ...doc, nodes, edges: doc.edges.filter((e) => !gone.has(e)) };
 }
@@ -164,7 +164,7 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       const edge = doc.edges.find((e) => e.id === action.id);
       if (!edge) { return doc; }
       const target = doc.nodes[edge.to.node];
-      if (target && KINDS[target.kind].inputs.find((i) => i.id === edge.to.port)?.fixed) {
+      if (target && KINDS[target.kind].inputs.find((i) => i.id === edge.to.port)?.lineage) {
         throw new Error(`edge ${edge.id} is a node's lineage; it goes only with the node`);
       }
       return { ...doc, edges: doc.edges.filter((e) => e !== edge) };

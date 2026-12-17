@@ -1,6 +1,6 @@
 import { TRANSPARENT, pack } from "./color.ts";
 import { ArtError } from "./errors.ts";
-import { Img } from "./image.ts";
+import { Img, hasNormal } from "./image.ts";
 import type { BumpOpts } from "./model.ts";
 import { codePoints } from "./util.ts";
 
@@ -123,7 +123,7 @@ export function normalImage(img: Img): Img {
   const out = new Img(img.w, img.h), n = img.norm;
   for (let i = 0; i < img.data.length; i++) {
     if (img.data[i] === TRANSPARENT) { continue; }
-    const has = n && n[i * 3 + 2] > 0;
+    const has = n && hasNormal(n, i);
     const nx = has ? n[i * 3] / 127 : 0, ny = has ? n[i * 3 + 1] / 127 : 0, nz = has ? n[i * 3 + 2] / 127 : 1;
     out.data[i] = pack(axisByte(nx), axisByte(-ny), axisByte(nz), 255);
   }

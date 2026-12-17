@@ -225,19 +225,18 @@ type Canvas =
   | { kind: "in place"; node: ArtNode; title: string | undefined }
   | { kind: "new"; from: BoardNode | null; title: string; attached: ReadonlyArray<NodeId>; page: PageId };
 
-function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">): Canvas | string {
+function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input: SteerInput<"draw">, node: BoardNode | undefined, parent: BoardNode | null): Canvas | string {
   const { doc } = snapshot;
-  const { node: id, from = null, title, attached = [] } = input;
-  if (id !== undefined) {
+  const { from = null, title, attached = [] } = input;
+  if (node !== undefined) {
+    const { id } = node;
     if (input.from !== undefined || input.attached !== undefined || input.page !== undefined) { return "with node, draw changes that node in place, so leave from, attached and page out."; }
-    const node = doc.nodes[id];
     if (node.kind === "style") { return `${named(node)} is a style; write_style changes a style. To draw a new piece in it, give from: ${id}.`; }
     if (working(runs, id)) { return `${named(node)} is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${id}.`; }
     if (node.data.turn.length > 0) { return `${named(node)} was made by a prompt, and draw never changes a node a prompt made. Draw from it with from: ${id} instead.`; }
     return { kind: "in place", node, title };
   }
   if (title === undefined) { return "a new node needs a title. Give title, or node to change a node no prompt made in place."; }
-  const parent = from === null ? null : doc.nodes[from];
   if (parent !== null && working(runs, parent.id)) { return `${named(parent)} is still working. Call look with wait_seconds to wait for it.`; }
   const off = offPage(doc, from, input.page);
   if (off !== null) { return `${off}.`; }
@@ -285,18 +284,20 @@ function stale(node: ArtNode, rev: Rev): string | null {
 
 interface InPlace { expected: string; title?: string }
 
-async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, inPlace?: InPlace): Promise<Content | null> {
-  const content = await withBuild(board, id, async (studio): Promise<Content | null> => {
-    if (inPlace !== undefined && studio.host.getSource() !== inPlace.expected) { return null; }
+type Written = { kind: "written"; content: Content } | { kind: "changed meanwhile" };
+
+async function writeArt(board: Board, id: NodeId, source: string, done: string, assets: ReadonlyArray<string> | undefined, inPlace?: InPlace): Promise<Written> {
+  const written = await withBuild(board, id, async (studio): Promise<Written> => {
+    if (inPlace !== undefined && studio.host.getSource() !== inPlace.expected) { return { kind: "changed meanwhile" }; }
     if (inPlace?.title !== undefined) { board.store.dispatch({ type: "art/patch", id, patch: { title: inPlace.title } }); }
     const state = await studio.apply(source, "agent");
     const main = state.status === "loaded" ? mainAsset(state.assets) : undefined;
     const names = assets ?? (main ? [main.name] : []);
     const shown = state.status === "loaded" && names.length > 0 ? await showAssets(board.client, source, names, AT_A_GLANCE) : { blocks: [], notes: [] };
-    return [text([done, `rev ${revOf(source)}`, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks];
+    return { kind: "written", content: [text([done, `rev ${revOf(source)}`, buildReport(state, ART_FILE).text, ...shown.notes]), ...shown.blocks] };
   });
   await board.store.flush();
-  return content;
+  return written;
 }
 
 const failing = (build: EngineBuild) => (build.status === "loaded" ? [...build.assets, ...build.sheets].flatMap((a) => (a.result.ok ? [] : [{ name: a.name, message: a.result.error.message }])) : []);
@@ -316,7 +317,8 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const { doc } = store.getSnapshot();
   const refused = missing(doc, [input.node, input.from].filter((id) => id !== undefined && id !== null)) ?? missingPage(doc, input.page);
   if (refused) { return refused; }
-  const canvas = canvasOf(store.getSnapshot(), runs.getSnapshot(), input);
+  const from = input.from ?? null;
+  const canvas = canvasOf(store.getSnapshot(), runs.getSnapshot(), input, input.node === undefined ? undefined : doc.nodes[input.node], from === null ? null : doc.nodes[from]);
   if (typeof canvas === "string") { return refuse(`Nothing was drawn: ${canvas}`); }
   const start = canvas.kind === "in place" ? canvas.node : canvas.from?.kind === "art" ? canvas.from : null;
   if (input.rev !== undefined) {
@@ -338,8 +340,8 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
   const node = store.getSnapshot().doc.nodes[id];
   const drawn = named(canvas.kind === "in place" && canvas.title !== undefined && node.kind === "art" ? { ...node, data: { ...node.data, title: canvas.title } } : node);
   const done = canvas.kind === "in place" ? `Changed ${drawn} in place.` : `Drew ${drawn}${canvas.from ? ` from ${named(canvas.from)}` : ""}${onPageText(store.getSnapshot().doc, canvas.page)}.`;
-  const content = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? { expected: base, title: canvas.title } : undefined);
-  return content === null ? changedMeanwhile("Nothing was drawn", named(node)) : { content };
+  const written = await writeArt(board, id, next.source, done, input.assets, canvas.kind === "in place" ? { expected: base, title: canvas.title } : undefined);
+  return written.kind === "written" ? { content: written.content } : changedMeanwhile("Nothing was drawn", named(node));
 }
 
 function wouldBuild(build: EngineBuild): Array<string> {
@@ -388,8 +390,8 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
   const inPlace = node.data.turn.length === 0;
   const target = inPlace ? id : store.branch(id, node.data.title, 1)[0];
   const done = inPlace ? `Restored ${named(node)} to ${restore} in place.` : `Drew ${named(store.getSnapshot().doc.nodes[target])} from ${named(node)} with its art at ${restore}. A prompt made ${named(node)}, so it was not changed.`;
-  const content = await writeArt(board, target, version.source, done, assets, inPlace ? { expected: source } : undefined);
-  return content === null ? changedMeanwhile("Nothing was restored", named(node)) : { content };
+  const written = await writeArt(board, target, version.source, done, assets, inPlace ? { expected: source } : undefined);
+  return written.kind === "written" ? { content: written.content } : changedMeanwhile("Nothing was restored", named(node));
 }
 
 const at = (frame: number | undefined) => (frame === undefined ? null : { frame });
@@ -413,9 +415,14 @@ async function sideOf(board: Board, node: ArtNode, rev: Rev | undefined): Promis
   return { node: node.id, rev, source: version.source, names: assets(build) };
 }
 
-function shared(side: Pick<Side, "names">, other: Pick<Side, "names">, both: boolean): Array<string> {
+function inBoth(side: Pick<Side, "names">, other: Pick<Side, "names">): Array<string> {
   const has = new Set(other.names);
-  return side.names.filter((name) => has.has(name) === both);
+  return side.names.filter((name) => has.has(name));
+}
+
+function onlyIn(side: Pick<Side, "names">, other: Pick<Side, "names">): Array<string> {
+  const has = new Set(other.names);
+  return side.names.filter((name) => !has.has(name));
 }
 
 async function compareArt(board: Board, { a, b: given, region }: SteerInput<"compare">): Promise<SteerAnswer> {
@@ -452,9 +459,9 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
 interface Looking { asset?: string; frame?: number }
 
 async function differences(board: Board, inA: Pick<Side, "source" | "names">, inB: Pick<Side, "source" | "names">, a: Looking, b: Looking, region?: Rect) {
-  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : shared(inA, inB, true).map((n) => [n, n]);
-  const onlyA = a.asset === undefined ? shared(inA, inB, false) : [];
-  const onlyB = a.asset === undefined ? shared(inB, inA, false) : [];
+  const names: Array<[string, string]> = a.asset !== undefined && b.asset !== undefined ? [[a.asset, b.asset]] : inBoth(inA, inB).map((n) => [n, n]);
+  const onlyA = a.asset === undefined ? onlyIn(inA, inB) : [];
+  const onlyB = a.asset === undefined ? onlyIn(inB, inA) : [];
   const label = (side: "A" | "B", name: string) => (names.length === 1 ? side : `${side} ${name}`);
   const { pairs, image } = await board.client.compare(names.map(([na, nb]) => ({
     a: { source: inA.source, name: na, label: label("A", na), ...at(a.frame) },

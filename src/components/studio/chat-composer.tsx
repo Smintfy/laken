@@ -35,7 +35,9 @@ import { cn } from "@/lib/utils";
 import { attachError, attachImagesMachine } from "./attach-images";
 import { ReferenceThumb } from "./reference-thumb";
 
-export type PromptDraft = { text: string; references: Array<ReferenceImage>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations };
+type DraftReference = { id: string; image: ReferenceImage };
+
+export type PromptDraft = { text: string; references: Array<DraftReference>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations };
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
@@ -49,6 +51,8 @@ const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; pl
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
   selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
+
+const NO_FOCUS_GLOW = "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0";
 
 const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style" };
 
@@ -86,7 +90,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const effort = effortFor(choice, draft.effort);
   const reasoning = choice !== null && effort !== undefined ? { efforts: choice.efforts, effort } : null;
   const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
-    input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared].slice(0, MAX_ATTACHMENTS) })) },
+    input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared.map((image) => ({ id: crypto.randomUUID(), image }))].slice(0, MAX_ATTACHMENTS) })) },
   });
   const error = attachError(attaching);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -95,7 +99,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
 
   function submit() {
     if (!ready) { return; }
-    onSend({ text: text.trim(), references, attached: attached.map((node) => node.id), model, effort, variations });
+    onSend({ text: text.trim(), references: references.map((reference) => reference.image), attached: attached.map((node) => node.id), model, effort, variations });
     onDraftChange((d) => ({ ...d, text: "", references: [], attached: [] }));
     dispatchAttach({ type: "dismiss" });
   }
@@ -172,7 +176,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           </div>
         )}
         <div className="flex flex-col gap-2 p-2">
-          <InputGroup className="has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
+          <InputGroup className={NO_FOCUS_GLOW}>
             {attached.length > 0 && (
               <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-2 pt-2 pb-0" data-testid="composer-attached">
                 {attached.map((node) => (
@@ -202,15 +206,15 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             )}
             {references.length > 0 && (
               <InputGroupAddon align="block-start" className="flex-wrap px-2" data-testid="composer-references">
-                {references.map((reference, index) => (
-                  <div key={index} className="relative">
-                    <ReferenceThumb reference={reference} className="h-14 w-auto max-w-32" />
+                {references.map(({ id, image }) => (
+                  <div key={id} className="relative">
+                    <ReferenceThumb reference={image} className="h-14 w-auto max-w-32" />
                     <InputGroupButton
                       size="icon-sm"
                       variant="secondary"
-                      aria-label={`Remove ${reference.source}`}
+                      aria-label={`Remove ${image.source}`}
                       className="absolute -top-2 -right-2"
-                      onClick={() => onDraftChange((d) => ({ ...d, references: d.references.filter((_, i) => i !== index) }))}
+                      onClick={() => onDraftChange((d) => ({ ...d, references: d.references.filter((reference) => reference.id !== id) }))}
                     >
                       <X />
                     </InputGroupButton>

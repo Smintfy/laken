@@ -79,13 +79,17 @@ export function when(done: () => boolean, sources: ReadonlyArray<Subscribe>): Pr
   return promise;
 }
 
+const GIVE_UP_MS = 10_000;
+
+const waitThenLetTheAssertionShowTheDiff = async (settled: Promise<void>): Promise<void> => { await Promise.race([settled, pause(GIVE_UP_MS)]); };
+
 export async function converged(room: Awaited<ReturnType<typeof world>>["room"], engine: ReturnType<typeof inProcessClient>, tabs: ReadonlyArray<LiveStore>): Promise<void> {
   await when(() => room.board.runs.getSnapshot().size === 0, [room.board.runs.subscribe]);
   await engine.idle();
   await room.board.store.flush();
   for (const tab of tabs) { await tab.settled(); }
   const host = () => lightDoc(room.board.store.getSnapshot().doc);
-  await Promise.race([when(() => tabs.every((tab) => isDeepStrictEqual(tab.getSnapshot().doc, host())), [room.board.store.subscribe, ...tabs.map((tab) => tab.subscribe)]), pause(10_000)]);
+  await waitThenLetTheAssertionShowTheDiff(when(() => tabs.every((tab) => isDeepStrictEqual(tab.getSnapshot().doc, host())), [room.board.store.subscribe, ...tabs.map((tab) => tab.subscribe)]));
   for (const [i, tab] of tabs.entries()) { assert.deepEqual(tab.getSnapshot().doc, host(), `tab ${i}`); }
 }
 
