@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HELP, readCommand } from "./args.ts";
+import { init } from "./init.ts";
 import { fail, say } from "./say.ts";
 import { serve } from "./serve.ts";
 
@@ -26,6 +27,8 @@ async function main(): Promise<number> {
     case "wrong":
       fail(`${command.message} Run laken --help for the options.`);
       return 1;
+    case "init":
+      return init(game, command.port);
     case "serve":
       return serve(game, command.port, command.chosen, layout, version());
   }

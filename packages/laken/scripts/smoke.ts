@@ -200,6 +200,14 @@ async function smoke(): Promise<void> {
   const { bin, pkg } = install();
   ok(`installed with ${via} into ${pkg}`);
   const port = await freePort();
+  const [command, ...args] = bin;
+  const made = run(command, [...args, "init", "-p", String(port)]);
+  const mcpJson: unknown = JSON.parse(readFileSync(join(game, ".mcp.json"), "utf8"));
+  expect(JSON.stringify(mcpJson) === JSON.stringify({ mcpServers: { laken: { type: "http", url: `http://127.0.0.1:${port}/api/mcp` } } }), `init wrote .mcp.json as ${JSON.stringify(mcpJson)}:\n${made}`);
+  expect(existsSync(join(game, ".laken/.gitignore")), `init made no .laken/.gitignore:\n${made}`);
+  const again = run(command, [...args, "init", "-p", String(port)]);
+  expect(again.includes("Nothing to change"), `init a second time said:\n${again}`);
+  ok("laken init made .laken/ and .mcp.json, and a second init changed nothing");
   hostileEnv(port);
   chmodTree(pkg, false);
   const before = snapshot(pkg);

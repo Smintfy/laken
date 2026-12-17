@@ -4,14 +4,16 @@ export const DEFAULT_PORT = 3217;
 
 export type Command =
   | { kind: "serve"; port: number; chosen: boolean }
+  | { kind: "init"; port: number }
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "wrong"; message: string };
 
 export const HELP = `Usage:
-  laken [-p <port>]   serve the editor on 127.0.0.1
+  laken [-p <port>]         serve the editor on 127.0.0.1
+  laken init [-p <port>]    make .laken/ and add Laken to .mcp.json
 
-Run it from your game's folder.
+Run both from your game's folder.
 
 Options:
   -p, --port <port>   the port (default ${DEFAULT_PORT}, or PORT from the environment)
@@ -40,10 +42,11 @@ export function readCommand(args: ReadonlyArray<string>, envPort: string | undef
   const { values, positionals } = parsed;
   if (values.help === true) { return { kind: "help" }; }
   if (values.version === true) { return { kind: "version" }; }
-  const [name] = positionals;
-  if (name !== undefined) { return { kind: "wrong", message: `There is no command ${JSON.stringify(name)}.` }; }
+  const [name, ...extra] = positionals;
+  if (name !== undefined && name !== "init") { return { kind: "wrong", message: `There is no command ${JSON.stringify(name)}. Run laken, or laken init.` }; }
+  if (extra.length > 0) { return { kind: "wrong", message: `Unexpected ${JSON.stringify(extra[0])}.` }; }
   const asked = values.port !== undefined ? { text: values.port, from: "-p" } : envPort !== undefined && envPort !== "" ? { text: envPort, from: "PORT" } : null;
   const port = asked === null ? DEFAULT_PORT : readPort(asked.text, asked.from);
   if (typeof port === "string") { return { kind: "wrong", message: port }; }
-  return { kind: "serve", port, chosen: asked !== null };
+  return name === "init" ? { kind: "init", port } : { kind: "serve", port, chosen: asked !== null };
 }

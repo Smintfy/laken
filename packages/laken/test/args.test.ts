@@ -20,5 +20,12 @@ test("--help and --version answer first, and an unknown option or command is ref
   assert.deepEqual(readCommand(["-p", "x", "--help"], undefined), { kind: "help" });
   assert.deepEqual(readCommand(["--version"], "x"), { kind: "version" });
   assert.equal(readCommand(["--host", "0.0.0.0"], undefined).kind, "wrong");
-  assert.deepEqual(readCommand(["serve"], undefined), { kind: "wrong", message: "There is no command \"serve\"." });
+  assert.deepEqual(readCommand(["serve"], undefined), { kind: "wrong", message: "There is no command \"serve\". Run laken, or laken init." });
+  assert.deepEqual(readCommand(["init", "now"], undefined), { kind: "wrong", message: "Unexpected \"now\"." });
+});
+
+test("laken init takes its port as laken does", () => {
+  assert.deepEqual(readCommand(["init"], undefined), { kind: "init", port: 3217 });
+  assert.deepEqual(readCommand(["init", "-p", "4100"], "4000"), { kind: "init", port: 4100 });
+  assert.deepEqual(readCommand(["init"], "4000"), { kind: "init", port: 4000 });
 });
