@@ -347,9 +347,11 @@
   display: none;
 }
 
-/* A toast is floating chrome: a hard shadow, not Sonner's soft one. */
+/* A toast is floating chrome: the UI font, square corners and a hard shadow, where Sonner sets its own. */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  border-radius: 0;
   box-shadow: 4px 4px 0 var(--hard-shadow);
+  font-family: var(--font-sans);
 }
 
 /* Toasts and the React Flow credit set their own small sizes outside any layer. */
