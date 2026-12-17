@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { EXAMPLES } from "../../../src/lib/engine/examples.ts";
+import { EXAMPLES } from "../../src/examples.ts";
 
 export interface CorpusEntry {
   name: string;

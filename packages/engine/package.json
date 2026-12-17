@@ -1,0 +1,42 @@
+{
+  "name": "@laken/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./core/color": "./src/core/color.ts",
+    "./core/errors": "./src/core/errors.ts",
+    "./core/validate": "./src/core/validate.ts",
+    "./docs/guide.md": "./src/docs/guide.md",
+    "./docs/lighting.md": "./src/docs/lighting.md",
+    "./docs/reference.md": "./src/docs/reference.md",
+    "./examples": "./src/examples.ts",
+    "./runtime/child-client": "./src/runtime/child-client.ts",
+    "./runtime/client": "./src/runtime/client.ts",
+    "./runtime/engine": "./src/runtime/engine.ts",
+    "./runtime/load": "./src/runtime/load.ts",
+    "./runtime/outputs": "./src/runtime/outputs.ts",
+    "./runtime/protocol": "./src/runtime/protocol.ts",
+    "./runtime/session": "./src/runtime/session.ts",
+    "./runtime/spawn": "./src/runtime/spawn.ts"
+  },
+  "scripts": {
+    "lint": "oxlint --disable-nested-config",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "bench": "node --expose-gc bench/engine.bench.ts"
+  },
+  "dependencies": {
+    "acorn": "^8.19.2",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@laken/oxlint-config": "workspace:*",
+    "@laken/tsconfig": "workspace:*",
+    "@types/node": "^20",
+    "oxlint": "^1.97.0",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "^5",
+    "zod": "^4.6.7"
+  }
+}

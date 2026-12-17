@@ -1,7 +1,7 @@
 import type { ChatTransport } from "ai";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
 import type { ImageAccess } from "../agent/execute.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { EngineClientApi } from "../engine/runtime/client.ts";
 import { Runs } from "./runs.ts";
 import type { BoardStorage } from "./storage.ts";
 import { BoardStore } from "./store.ts";

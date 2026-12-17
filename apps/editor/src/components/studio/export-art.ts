@@ -1,7 +1,7 @@
 import { defineReducerMachine } from "glimse/reducer";
+import type { ExportFile } from "@laken/engine/runtime/protocol";
 
 import { download } from "@/components/download";
-import type { ExportFile } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import type { NoticeValue } from "./notice";
 

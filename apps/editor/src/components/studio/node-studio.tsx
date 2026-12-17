@@ -4,6 +4,7 @@ import { useMachineReducer } from "glimse/reducer";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
+import type { AssetInfo } from "@laken/engine/runtime/protocol";
 
 import { ArrowLeft, History, PanelRight } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
@@ -12,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
-import type { AssetInfo } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio, ArtStudioSnapshot } from "@/lib/studio/art-studio";
 import { groupAssets, neighbor } from "./asset-groups";
 import { AssetPanel, Heading } from "./asset-panel";

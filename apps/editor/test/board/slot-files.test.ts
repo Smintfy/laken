@@ -6,7 +6,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { slotFiles } from "../../src/lib/board/slot-files.ts";
 import type { SlotFiles } from "../../src/lib/board/slot-files.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { art, board, id } from "./support.ts";
 
 const OFFICE = [

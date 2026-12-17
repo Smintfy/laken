@@ -1,8 +1,8 @@
-import { EngineCallError } from "../../../src/lib/engine/runtime/client.ts";
-import type { EngineClientApi } from "../../../src/lib/engine/runtime/client.ts";
-import { Engine, dispatch } from "../../../src/lib/engine/runtime/engine.ts";
-import type { EngineMethod } from "../../../src/lib/engine/runtime/protocol.ts";
-import { errInfo } from "../../../src/lib/engine/runtime/session.ts";
+import { EngineCallError } from "@laken/engine/runtime/client";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
+import { Engine, dispatch } from "@laken/engine/runtime/engine";
+import type { EngineMethod } from "@laken/engine/runtime/protocol";
+import { errInfo } from "@laken/engine/runtime/session";
 
 export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
   const engine = new Engine();

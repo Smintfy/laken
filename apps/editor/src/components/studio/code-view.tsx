@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef } from "react";
+import type { BuildState } from "@laken/engine/runtime/protocol";
 
-import type { BuildState } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import { BuildOutput } from "./build-output";
 

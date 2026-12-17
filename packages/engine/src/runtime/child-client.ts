@@ -1,13 +1,12 @@
 import { fork } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { messageOf } from "../core/errors.ts";
 import { EngineClient } from "./client.ts";
 import type { WorkerLike } from "./client.ts";
 import type { EngineReply } from "./protocol.ts";
 
 export interface ChildEngineOptions {
-  root?: string;
   timeoutMs?: number;
   heapMb?: number;
 }
@@ -22,27 +21,29 @@ const CHILD_LIFETIME_STDERR_BYTES = 16 * 1024;
 
 const envWithoutServerSecrets = () => ({ NODE_ENV: process.env.NODE_ENV });
 
-// The packages the engine imports. pnpm links each from the app's node_modules into the
+const SOURCE = dirname(import.meta.dirname);
+const PACKAGE = dirname(SOURCE);
+
+// The packages the engine imports. pnpm links each from the engine's node_modules into the
 // workspace's store: the child resolves it through the link and loads it from the store.
 const IMPORTED = ["acorn", "fflate"];
 
-function packageFolders(root: string, name: string): Array<string> {
-  const linked = join(root, "node_modules", name);
+function packageFolders(name: string): Array<string> {
+  const linked = join(PACKAGE, "node_modules", name);
   return [...new Set([linked, realpathSync(linked)])];
 }
 
 const isReady = (data: unknown): data is { ready: true; locked: boolean } =>
   typeof data === "object" && data !== null && "ready" in data && data.ready === true && "locked" in data && typeof data.locked === "boolean";
 
-function spawnChild(root: string, heapMb: number): WorkerLike {
-  const engine = join(root, "src/lib/engine");
-  const child = fork(join(engine, "runtime/child.ts"), [], {
+function spawnChild(heapMb: number): WorkerLike {
+  const child = fork(join(SOURCE, "runtime/child.ts"), [], {
     serialization: "advanced",
     env: envWithoutServerSecrets(),
     execArgv: [
       "--permission",
-      `--allow-fs-read=${engine}`,
-      ...IMPORTED.flatMap((name) => packageFolders(root, name)).map((folder) => `--allow-fs-read=${folder}`),
+      `--allow-fs-read=${SOURCE}`,
+      ...IMPORTED.flatMap((name) => packageFolders(name)).map((folder) => `--allow-fs-read=${folder}`),
       `--max-old-space-size=${heapMb}`,
       "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
       "--disable-warning=ExperimentalWarning",
@@ -111,6 +112,6 @@ function spawnChild(root: string, heapMb: number): WorkerLike {
   return worker;
 }
 
-export function createChildEngineClient({ root = process.cwd(), timeoutMs, heapMb = 1024 }: ChildEngineOptions = {}): EngineClient {
-  return new EngineClient(() => spawnChild(root, heapMb), timeoutMs);
+export function createChildEngineClient({ timeoutMs, heapMb = 1024 }: ChildEngineOptions = {}): EngineClient {
+  return new EngineClient(() => spawnChild(heapMb), timeoutMs);
 }

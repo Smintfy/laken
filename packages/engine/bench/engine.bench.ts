@@ -2,9 +2,9 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import type { EXAMPLES } from "../src/lib/engine/examples.ts";
-import type { loadSource } from "../src/lib/engine/runtime/load.ts";
-import type { Session } from "../src/lib/engine/runtime/session.ts";
+import type { EXAMPLES } from "../src/examples.ts";
+import type { loadSource } from "../src/runtime/load.ts";
+import type { Session } from "../src/runtime/session.ts";
 
 interface Engine {
   Session: typeof Session;
@@ -81,9 +81,9 @@ function sample(f: (i: number) => void): Array<number> {
 
 async function measure(): Promise<Report> {
   const engine: Engine = {
-    ...(await load("src/lib/engine/runtime/session.ts", z.object({ Session: z.custom<typeof Session>((v) => typeof v === "function") }))),
-    ...(await load("src/lib/engine/runtime/load.ts", z.object({ loadSource: z.custom<typeof loadSource>((v) => typeof v === "function") }))),
-    ...(await load("src/lib/engine/examples.ts", z.object({ EXAMPLES: z.custom<typeof EXAMPLES>((v) => Array.isArray(v)) }))),
+    ...(await load("src/runtime/session.ts", z.object({ Session: z.custom<typeof Session>((v) => typeof v === "function") }))),
+    ...(await load("src/runtime/load.ts", z.object({ loadSource: z.custom<typeof loadSource>((v) => typeof v === "function") }))),
+    ...(await load("src/examples.ts", z.object({ EXAMPLES: z.custom<typeof EXAMPLES>((v) => Array.isArray(v)) }))),
   };
   const quiet = { log() {}, info() {}, warn() {}, error() {}, debug() {} };
 

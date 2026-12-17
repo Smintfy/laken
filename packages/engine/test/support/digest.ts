@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
-import { messageOf } from "../../../src/lib/engine/core/errors.ts";
-import type { Img } from "../../../src/lib/engine/core/image.ts";
-import { loadSource } from "../../../src/lib/engine/runtime/load.ts";
-import type { EngineBuild } from "../../../src/lib/engine/runtime/protocol.ts";
-import { Session } from "../../../src/lib/engine/runtime/session.ts";
+import { messageOf } from "../../src/core/errors.ts";
+import type { Img } from "../../src/core/image.ts";
+import { loadSource } from "../../src/runtime/load.ts";
+import type { EngineBuild } from "../../src/runtime/protocol.ts";
+import { Session } from "../../src/runtime/session.ts";
 
 type Part = string | ArrayBufferView | undefined;
 

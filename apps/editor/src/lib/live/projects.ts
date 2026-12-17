@@ -1,4 +1,4 @@
-import type { EngineClientApi } from "../engine/runtime/client.ts";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import { LiveRuns, LiveStore, ask } from "./client.ts";
 import type { KeptLook, Link, ListEvent } from "./client.ts";

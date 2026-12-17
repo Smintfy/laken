@@ -1,6 +1,7 @@
 "use client";
 
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import type { AssetPayload } from "@laken/engine/runtime/protocol";
 
 import { ChevronDown, FitView, Grid, Minus, Pause, Play, Plus, StepBack, StepForward } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
@@ -16,7 +17,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import { cn } from "@/lib/utils";
 import { BarSeparator } from "./bar-separator";
 import { SPEEDS } from "./playback";

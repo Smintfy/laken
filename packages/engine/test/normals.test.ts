@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { failure, PAL } from "./helpers.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
-import { normalImage } from "../../src/lib/engine/core/normals.ts";
+import { loadSource } from "../src/runtime/load.ts";
+import { normalImage } from "../src/core/normals.ts";
 
 const load = (body: string) => loadSource(PAL + body, "t.js");
 const dir = (p: ReturnType<typeof load>, name: string, x: number, y: number) => {

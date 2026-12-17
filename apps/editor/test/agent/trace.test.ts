@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { channels } from "@laken/engine/core/color";
+import { loadSource } from "@laken/engine/runtime/load";
 import { trace, traceCode, traceReport } from "../../src/lib/agent/trace.ts";
 import type { Pixels, Traced } from "../../src/lib/agent/trace.ts";
-import { channels } from "../../src/lib/engine/core/color.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
 
 const INK: Record<string, string> = { k: "#1b1630", g: "#8ccf63", G: "#4c8a44", w: "#fff6e0", r: "#e2585e" };
 const GRAY = "#646464";

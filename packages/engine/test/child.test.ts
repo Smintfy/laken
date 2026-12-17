@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createChildEngineClient } from "../../src/lib/engine/runtime/child-client.ts";
-import { EngineCallError } from "../../src/lib/engine/runtime/client.ts";
+import { createChildEngineClient } from "../src/runtime/child-client.ts";
+import { EngineCallError } from "../src/runtime/client.ts";
 
 const A = `use("pico8")\nsprite("a", "8")`;
 

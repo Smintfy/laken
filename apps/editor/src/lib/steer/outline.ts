@@ -1,3 +1,4 @@
+import type { Definition } from "@laken/engine/runtime/protocol";
 import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
@@ -8,7 +9,6 @@ import { slotsByNode } from "../board/slots.ts";
 import { artStatus, lastPrompt } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
 import type { BoardSnapshot } from "../board/agent-board.ts";
-import type { Definition } from "../engine/runtime/protocol.ts";
 import type { Detail } from "./contract.ts";
 import type { Prints } from "./memory.ts";
 

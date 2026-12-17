@@ -1,9 +1,9 @@
 "use client";
 
+import type { AssetInfo, BuildState } from "@laken/engine/runtime/protocol";
 import { CircleAlert } from "@/components/icons";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
-import type { AssetInfo, BuildState } from "@/lib/engine/runtime/protocol";
 
 function ErrorCard({ title, message }: { title: string; message: string }) {
   return (

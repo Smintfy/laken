@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { failure, keys, PAL } from "./helpers.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
+import { loadSource } from "../src/runtime/load.ts";
 
 const strip = (glow: string) =>
   loadSource(PAL + `scene("s", { w: 20, h: 5, bg: "k" }, px(10, 2, "r"), ${glow})`, "t.js");

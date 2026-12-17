@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LiveStore } from "../../src/lib/live/client.ts";
 import { TabStudios } from "../../src/lib/live/studios.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { art, direct, ready, when, world } from "./world.ts";
 
 test("a tab's studio builds the host's art, repaints when the model writes it, and sends what the user types", async () => {

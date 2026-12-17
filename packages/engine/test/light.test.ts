@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { failure, PAL } from "./helpers.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
+import { loadSource } from "../src/runtime/load.ts";
 
 const room = (body: string, lighting = "lighting({ cell: 1 })") =>
   loadSource(PAL + `scene("s", { w: 40, h: 8, bg: "w" }, ${body}, ${lighting})`, "t.js");

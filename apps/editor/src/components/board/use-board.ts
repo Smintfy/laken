@@ -3,13 +3,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { createEngineClient } from "@laken/engine/runtime/spawn";
 
 import { pageIdSchema } from "@/lib/board/doc";
 import type { NodeId } from "@/lib/board/doc";
 import type { ProjectId } from "@/lib/board/projects";
 import type { RunState } from "@/lib/board/runs";
 import { viewportSchema } from "@/lib/board/storage";
-import { createEngineClient } from "@/lib/engine/runtime/spawn";
 import { adoptBrowserProjects } from "@/lib/live/adopt";
 import type { KeptLook, LiveSnapshot, Link } from "@/lib/live/client";
 import { LiveProjects } from "@/lib/live/projects";

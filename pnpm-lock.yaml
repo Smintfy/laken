@@ -181,6 +181,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@laken/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
@@ -193,9 +196,6 @@ importers:
       '@xyflow/react':
         specifier: ^13.1.0
         version: 13.1.0(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
-      acorn:
-        specifier: ^8.19.2
-        version: 8.19.2
       ai:
         specifier: ^7.1.4
         version: 7.1.4(zod@4.6.7)
@@ -205,9 +205,6 @@ importers:
       cn:
         specifier: ^0.5.2
         version: 0.5.2
-      fflate:
-        specifier: ^0.8.4
-        version: 0.8.4
       glimse:
         specifier: ^0.3.2
         version: 0.3.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -272,6 +269,37 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
+
+  packages/engine:
+    dependencies:
+      acorn:
+        specifier: ^8.19.2
+        version: 8.19.2
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
+    devDependencies:
+      '@laken/oxlint-config':
+        specifier: workspace:*
+        version: link:../oxlint-config
+      '@laken/tsconfig':
+        specifier: workspace:*
+        version: link:../tsconfig
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      oxlint:
+        specifier: ^1.97.0
+        version: 1.97.0
+      tsrs:
+        specifier: 7.1.0-rc.3
+        version: 7.1.0-rc.3
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/oxlint-config:
     dependencies:

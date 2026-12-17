@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { art, PAL } from "./helpers.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
+import { loadSource } from "../src/runtime/load.ts";
 
 const eq = (a: string, b: string) => assert.equal(a, b);
 

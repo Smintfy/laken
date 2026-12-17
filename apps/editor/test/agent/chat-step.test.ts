@@ -5,7 +5,7 @@ import { ChatStepError, chatStep, inProcessTransport } from "../../src/lib/agent
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { createBoard } from "../../src/lib/board/board.ts";
 import { agentBoard } from "../../src/lib/board/agent-board.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { CAT, until } from "../board/chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;

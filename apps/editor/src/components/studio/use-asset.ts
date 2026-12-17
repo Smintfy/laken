@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { AssetPayload } from "@laken/engine/runtime/protocol";
 
-import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 
 export interface LoadedAsset {

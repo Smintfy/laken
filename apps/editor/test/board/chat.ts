@@ -3,7 +3,7 @@ import type { ReferenceImage, StudioUIMessage } from "../../src/lib/agent/tools.
 import { createBoard } from "../../src/lib/board/board.ts";
 import { agentBoard } from "../../src/lib/board/agent-board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 
 export const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 export const until = async (done: () => boolean) => { for (let i = 0; !done(); i++) { if (i > 500) { throw new Error("timed out"); } await pause(2); } };

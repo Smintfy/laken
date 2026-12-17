@@ -1,8 +1,8 @@
 "use client";
 
+import type { BuildState, ErrInfo } from "@laken/engine/runtime/protocol";
 import { CircleAlert, CircleCheck, Terminal } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
-import type { BuildState, ErrInfo } from "@/lib/engine/runtime/protocol";
 
 type BuildOutputProps = {
   build: BuildState | null;

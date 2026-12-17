@@ -9,7 +9,7 @@ import type { Link } from "../../src/lib/live/client.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { WIRE } from "../../src/lib/live/wire.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { pause } from "../board/chat.ts";
 import { direct, model, ready, when, world } from "./world.ts";
 

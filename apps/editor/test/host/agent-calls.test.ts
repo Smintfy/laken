@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { AgentCalls } from "../../src/host/agent-calls.ts";
 import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { AgentStatus } from "../../src/lib/live/wire.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { direct, when, world } from "../live/world.ts";
 
 const toolCall = (name: string, meta?: object) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {}, ...(meta && { _meta: meta }) } });

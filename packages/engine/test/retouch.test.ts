@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Engine } from "../../src/lib/engine/runtime/engine.ts";
-import type { RetouchOp } from "../../src/lib/engine/runtime/protocol.ts";
+import { Engine } from "../src/runtime/engine.ts";
+import type { RetouchOp } from "../src/runtime/protocol.ts";
 
 const engine = new Engine();
 const ART = [

@@ -15,7 +15,7 @@ import { LiveProjects } from "../../src/lib/live/projects.ts";
 import type { LiveProjectsSnapshot } from "../../src/lib/live/projects.ts";
 import { pause } from "../board/chat.ts";
 import { art, componentEdge, style } from "../board/support.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { FIRST_PAGE_ID, newNodeId, toPageId } from "../../src/lib/board/doc.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
 import { AGENT, converged, direct, ready, when, world } from "./world.ts";

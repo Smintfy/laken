@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pack, toHex } from "../../src/lib/engine/core/color.ts";
-import { Img } from "../../src/lib/engine/core/image.ts";
-import { changes } from "../../src/lib/engine/core/render.ts";
-import { Engine } from "../../src/lib/engine/runtime/engine.ts";
-import type { ViewOptions } from "../../src/lib/engine/runtime/protocol.ts";
+import { pack, toHex } from "../src/core/color.ts";
+import { Img } from "../src/core/image.ts";
+import { changes } from "../src/core/render.ts";
+import { Engine } from "../src/runtime/engine.ts";
+import type { ViewOptions } from "../src/runtime/protocol.ts";
 
 const ART = [
   `use("pico8")`,

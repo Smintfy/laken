@@ -1,4 +1,4 @@
-import type { AssetInfo, BuildState } from "../engine/runtime/protocol.ts";
+import type { AssetInfo, BuildState } from "@laken/engine/runtime/protocol";
 
 type Sized = Pick<AssetInfo, "kind" | "part" | "result">;
 

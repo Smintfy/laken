@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync } from "fflate";
-import { Session } from "../../src/lib/engine/runtime/session.ts";
-import type { EngineAsset, EngineBuild } from "../../src/lib/engine/runtime/protocol.ts";
+import { Session } from "../src/runtime/session.ts";
+import type { EngineAsset, EngineBuild } from "../src/runtime/protocol.ts";
 
 const TWO_PIXELS = `use("pico8")\nsprite("a", { w: 2, h: 1 }, px(0, 0, "8"), px(1, 0, "7"))`;
 

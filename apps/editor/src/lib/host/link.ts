@@ -36,7 +36,7 @@ function start(origin: string): Started {
       ...process.env,
       LAKEN_HOST_TOKEN: token,
       LAKEN_URL: origin,
-      ...(process.env.NODE_ENV === "development" && { LAKEN_WATCH: [join(root, "src/lib"), join(root, "src/host")].join(delimiter) }),
+      ...(process.env.NODE_ENV === "development" && { LAKEN_WATCH: [join(root, "src/lib"), join(root, "src/host"), join(root, "node_modules/@laken/engine/src")].join(delimiter) }),
     },
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   });

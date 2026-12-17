@@ -1,5 +1,5 @@
-import { EngineCallError } from "../engine/runtime/client.ts";
-import type { BuildState, PreviewImage, PreviewOptions, Rect } from "../engine/runtime/protocol.ts";
+import { EngineCallError } from "@laken/engine/runtime/client";
+import type { BuildState, PreviewImage, PreviewOptions, Rect } from "@laken/engine/runtime/protocol";
 import { MAX_ASCII_CHARS, MAX_PREVIEWS, MAX_TRACE_PIXELS } from "./config.ts";
 import { base64 } from "./reference.ts";
 import { buildReport } from "./report.ts";

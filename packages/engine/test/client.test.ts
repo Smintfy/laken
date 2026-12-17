@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EngineCallError, EngineClient } from "../../src/lib/engine/runtime/client.ts";
-import type { WorkerLike } from "../../src/lib/engine/runtime/client.ts";
-import type { EngineCall, EngineMethod } from "../../src/lib/engine/runtime/protocol.ts";
-import { Engine, dispatch } from "../../src/lib/engine/runtime/engine.ts";
-import { errInfo } from "../../src/lib/engine/runtime/session.ts";
+import { EngineCallError, EngineClient } from "../src/runtime/client.ts";
+import type { WorkerLike } from "../src/runtime/client.ts";
+import type { EngineCall, EngineMethod } from "../src/runtime/protocol.ts";
+import { Engine, dispatch } from "../src/runtime/engine.ts";
+import { errInfo } from "../src/runtime/session.ts";
 
 type Fake = WorkerLike & { terminated: boolean; ran: Array<EngineMethod> };
 

@@ -1,6 +1,6 @@
-import type { EngineClientApi } from "../engine/runtime/client.ts";
-import type { OutputFile } from "../engine/runtime/outputs.ts";
-import type { BuildState, EngineBuild } from "../engine/runtime/protocol.ts";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
+import type { OutputFile } from "@laken/engine/runtime/outputs";
+import type { BuildState, EngineBuild } from "@laken/engine/runtime/protocol";
 import type { ArtFields, BoardDoc, NodeId, Slot } from "./doc.ts";
 import { findSlot, sameSlotName, slotArt } from "./slots.ts";
 

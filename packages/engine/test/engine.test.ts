@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Engine } from "../../src/lib/engine/runtime/engine.ts";
+import { Engine } from "../src/runtime/engine.ts";
 
 const RED = `use("pico8")\nsprite("a", "8")`;
 const WHITE = `use("pico8")\nsprite("a", "7")`;

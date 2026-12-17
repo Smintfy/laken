@@ -1,6 +1,6 @@
-import GUIDE from "../engine/docs/guide.md" with { type: "text" };
-import LIGHTING from "../engine/docs/lighting.md" with { type: "text" };
-import REFERENCE from "../engine/docs/reference.md" with { type: "text" };
+import GUIDE from "@laken/engine/docs/guide.md" with { type: "text" };
+import LIGHTING from "@laken/engine/docs/lighting.md" with { type: "text" };
+import REFERENCE from "@laken/engine/docs/reference.md" with { type: "text" };
 import { ART_FILE } from "./config.ts";
 
 const RUNNING = `- The file runs in strict mode with no network and no DOM. console.log output shows up in the build report.

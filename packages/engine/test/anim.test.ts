@@ -4,11 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failure, keys, PAL } from "./helpers.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
+import { loadSource } from "../src/runtime/load.ts";
 import { writeOutputs } from "./support/node.ts";
 import { encodeGif } from "./support/node.ts";
-import { Img } from "../../src/lib/engine/core/image.ts";
-import { pack, TRANSPARENT } from "../../src/lib/engine/core/color.ts";
+import { Img } from "../src/core/image.ts";
+import { pack, TRANSPARENT } from "../src/core/color.ts";
 import { z } from "zod";
 
 const BLINK = `anim("blink", { fps: 4, w: 3, h: 1 }, rect(0, 0, 3, 1, "r"),

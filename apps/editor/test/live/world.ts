@@ -18,7 +18,7 @@ import { fileProjects } from "../../src/host/projects.ts";
 import type { ProjectFolders } from "../../src/host/projects.ts";
 import type { LiveStore, Link } from "../../src/lib/live/client.ts";
 import { pause, say, writeArt } from "../board/chat.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 
 const root = await mkdtemp(join(tmpdir(), "laken-live-"));
 after(() => rm(root, { recursive: true, force: true }));

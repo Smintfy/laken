@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { AssetInfo, BuildState } from "../../src/lib/engine/runtime/protocol.ts";
+import type { AssetInfo, BuildState } from "@laken/engine/runtime/protocol";
 import { pickSelection } from "../../src/lib/studio/selection.ts";
 
 type Flags = Partial<Pick<AssetInfo, "kind" | "changed" | "edited">> & { error?: boolean; side?: number };

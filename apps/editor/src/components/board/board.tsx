@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
+import { EXAMPLES } from "@laken/engine/examples";
 
 import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
@@ -33,7 +34,6 @@ import { promptPage } from "@/lib/board/pages";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { activeNode } from "@/lib/board/view";
 import type { LiveSnapshot } from "@/lib/live/client";
-import { EXAMPLES } from "@/lib/engine/examples";
 import { cn } from "@/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";

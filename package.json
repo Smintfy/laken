@@ -8,7 +8,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "bench": "pnpm --filter @laken/editor bench"
+    "bench": "pnpm --filter @laken/engine bench"
   },
   "packageManager": "pnpm@12.11.2",
   "devDependencies": {

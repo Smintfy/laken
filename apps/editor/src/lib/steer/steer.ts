@@ -1,3 +1,6 @@
+import type { EngineClientApi } from "@laken/engine/runtime/client";
+import { CHECKS } from "@laken/engine/core/validate";
+import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "@laken/engine/runtime/protocol";
 import { ART_FILE } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
 import type { EditMiss } from "../agent/execute.ts";
@@ -17,9 +20,6 @@ import type { Run } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
 import { artStatus } from "../board/status.ts";
-import type { EngineClientApi } from "../engine/runtime/client.ts";
-import { CHECKS } from "../engine/core/validate.ts";
-import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "../engine/runtime/protocol.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";

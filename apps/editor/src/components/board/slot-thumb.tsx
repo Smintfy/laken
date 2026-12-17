@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
 
 import type { SlotArt } from "@/lib/board/slots";
-import type { EngineClientApi } from "@/lib/engine/runtime/client";
 import { cn } from "@/lib/utils";
 import { pngSize, thumbSize } from "./slot-view";
 import { getBoard } from "./use-board";

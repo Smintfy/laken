@@ -5,7 +5,7 @@ import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotFill, thumbSize } from "../../src/components/board/slot-view.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { art, board, id } from "./support.ts";
 
 const fill = (name: string, node: string, asset = name): BoardAction => ({ type: "slot/fill", name: toSlotName(name), node: id(node), asset });

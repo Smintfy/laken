@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Session } from "@laken/engine/runtime/session";
 import { buildReport } from "../../src/lib/agent/report.ts";
-import { Session } from "../../src/lib/engine/runtime/session.ts";
 import { EMPTY_BASELINE, trackChanges } from "../../src/lib/studio/changes.ts";
 import type { Baseline } from "../../src/lib/studio/changes.ts";
 

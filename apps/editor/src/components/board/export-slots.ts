@@ -1,8 +1,8 @@
 import { defineReducerMachine } from "glimse/reducer";
+import { messageOf } from "@laken/engine/core/errors";
 
 import type { SlotName } from "../../lib/board/doc.ts";
 import type { ProjectId } from "../../lib/board/projects.ts";
-import { messageOf } from "../../lib/engine/core/errors.ts";
 import { ask } from "../../lib/live/client.ts";
 import type { Link } from "../../lib/live/client.ts";
 import type { Destination } from "../../lib/live/wire.ts";

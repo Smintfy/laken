@@ -1,4 +1,4 @@
-import type { AssetInfo } from "@/lib/engine/runtime/protocol";
+import type { AssetInfo } from "@laken/engine/runtime/protocol";
 
 export type AssetGroup = { title: string; assets: Array<AssetInfo> };
 

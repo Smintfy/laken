@@ -5,7 +5,7 @@ import { noReferences } from "../agent/host.ts";
 import type { ArtData } from "../../src/lib/board/doc.ts";
 import { ArtStudio } from "../../src/lib/studio/art-studio.ts";
 import type { ArtFile, ArtStudioSnapshot } from "../../src/lib/studio/art-studio.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 
 const STARTER = `use("pico8")\nsprite("slime", "8")\nsprite("cat", "9")`;
 

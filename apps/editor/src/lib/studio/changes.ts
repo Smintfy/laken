@@ -1,4 +1,4 @@
-import type { AssetInfo, BuildState, EngineBuild } from "../engine/runtime/protocol.ts";
+import type { AssetInfo, BuildState, EngineBuild } from "@laken/engine/runtime/protocol";
 
 export interface Baseline {
   prints: ReadonlyMap<string, string>;

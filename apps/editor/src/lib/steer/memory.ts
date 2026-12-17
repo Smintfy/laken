@@ -1,6 +1,6 @@
+import type { Definition } from "@laken/engine/runtime/protocol";
 import type { AgentBoard as Board } from "../board/agent-board.ts";
 import type { NodeId } from "../board/doc.ts";
-import type { Definition } from "../engine/runtime/protocol.ts";
 
 const MAX_CURSORS = 16;
 

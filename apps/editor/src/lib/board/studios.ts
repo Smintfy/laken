@@ -1,4 +1,4 @@
-import type { EngineClientApi } from "../engine/runtime/client.ts";
+import type { EngineClientApi } from "@laken/engine/runtime/client";
 import { ArtStudio } from "../studio/art-studio.ts";
 import type { ArtFile } from "../studio/art-studio.ts";
 import type { NodeId } from "./doc.ts";

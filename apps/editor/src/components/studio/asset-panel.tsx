@@ -2,11 +2,11 @@
 
 import type { ReactNode } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
+import type { AssetPayload } from "@laken/engine/runtime/protocol";
 
 import { Search } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/pixels";
 import type { ArtStudio } from "@/lib/studio/art-studio";
 import type { AssetGroup } from "./asset-groups";

@@ -1,4 +1,4 @@
-import type { AssetInfo, BuildState } from "../engine/runtime/protocol.ts";
+import type { AssetInfo, BuildState } from "@laken/engine/runtime/protocol";
 
 const MAX_CHANGED = 40;
 const MAX_ERRORS = 20;

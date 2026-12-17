@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channels, pack } from "../../src/lib/engine/core/color.ts";
-import { Img } from "../../src/lib/engine/core/image.ts";
-import { preview, withRulers } from "../../src/lib/engine/core/render.ts";
+import { channels, pack } from "../src/core/color.ts";
+import { Img } from "../src/core/image.ts";
+import { preview, withRulers } from "../src/core/render.ts";
 
 const GREEN = pack(0x8c, 0xcf, 0x63);
 const dark = (img: Img, x: number, y: number) => channels(img.get(x, y))[0] < 0x80;

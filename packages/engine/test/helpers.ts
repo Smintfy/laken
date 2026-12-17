@@ -1,7 +1,7 @@
-import { TRANSPARENT } from "../../src/lib/engine/core/color.ts";
-import { ArtError } from "../../src/lib/engine/core/errors.ts";
-import type { Project } from "../../src/lib/engine/core/project.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
+import { TRANSPARENT } from "../src/core/color.ts";
+import { ArtError } from "../src/core/errors.ts";
+import type { Project } from "../src/core/project.ts";
+import { loadSource } from "../src/runtime/load.ts";
 
 function sharingLineOne(prefix: string): string {
   if (prefix.includes("\n")) { throw new Error("a source prefix must not add a line, or every line number a test expects moves"); }

@@ -7,7 +7,7 @@ import { createHost } from "../../src/host/host.ts";
 import { CLOSING_HEADER } from "../../src/lib/host/protocol.ts";
 import { toWire } from "../../src/lib/live/wire.ts";
 import { pause } from "../board/chat.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { AGENT, model, world } from "./world.ts";
 
 function slowPost(path: string) {

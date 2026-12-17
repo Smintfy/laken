@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { crc32, inflateSync } from "node:zlib";
-import { pack } from "../../src/lib/engine/core/color.ts";
-import { Img } from "../../src/lib/engine/core/image.ts";
+import { pack } from "../src/core/color.ts";
+import { Img } from "../src/core/image.ts";
 import { encodePng } from "./support/node.ts";
 
 function chunks(buf: Buffer): Array<{ type: string; data: Buffer; crcOk: boolean }> {

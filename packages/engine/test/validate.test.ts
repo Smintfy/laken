@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHECKS } from "../../src/lib/engine/core/validate.ts";
-import type { Check } from "../../src/lib/engine/core/validate.ts";
-import { Engine } from "../../src/lib/engine/runtime/engine.ts";
-import type { ValidateAgainst } from "../../src/lib/engine/runtime/protocol.ts";
+import { CHECKS } from "../src/core/validate.ts";
+import type { Check } from "../src/core/validate.ts";
+import { Engine } from "../src/runtime/engine.ts";
+import type { ValidateAgainst } from "../src/runtime/protocol.ts";
 
 const walker = (name: string, frames: string, opts = "w: 10, h: 12") => `anim("${name}", { ${opts} }, grid(1, 11, GROUND), ${frames})`;
 const ART = (...anims: Array<string>) => [

@@ -4,7 +4,7 @@ import type { BoardStorage } from "../../src/lib/board/storage.ts";
 import { AgentStore } from "../../src/lib/board/agent-board.ts";
 import { BoardStore } from "../../src/lib/board/store.ts";
 import { Studios } from "../../src/lib/board/studios.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { artData } from "./support.ts";
 
 const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });

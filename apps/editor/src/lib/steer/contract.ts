@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { CHECKS } from "@laken/engine/core/validate";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import { revSchema } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
-import { CHECKS } from "../engine/core/validate.ts";
 
 const MAX_WAIT_SECONDS = 240;
 const MAX_DRAW_TITLE = 200;

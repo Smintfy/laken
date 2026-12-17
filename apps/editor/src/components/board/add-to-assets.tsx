@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { messageOf } from "@laken/engine/core/errors";
 
 import { PackagePlus } from "@/components/icons";
 import {
@@ -31,7 +32,6 @@ import { Spinner } from "@/components/ui/spinner";
 import type { ArtCard } from "@/lib/board/delta";
 import type { ArtNode } from "@/lib/board/doc";
 import { exportedNames } from "@/lib/board/slot-files";
-import { messageOf } from "@/lib/engine/core/errors";
 import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion } from "./slot-view";
 import type { Fill } from "./slot-view";
 import { getBoard, useBoardSnapshot } from "./use-board";

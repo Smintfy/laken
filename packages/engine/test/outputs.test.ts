@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Img } from "../../src/lib/engine/core/image.ts";
-import { sheetLua } from "../../src/lib/engine/core/render.ts";
-import { loadSource } from "../../src/lib/engine/runtime/load.ts";
-import { buildOutputs } from "../../src/lib/engine/runtime/outputs.ts";
-import type { OutputOptions, OutputResult } from "../../src/lib/engine/runtime/outputs.ts";
+import { Img } from "../src/core/image.ts";
+import { sheetLua } from "../src/core/render.ts";
+import { loadSource } from "../src/runtime/load.ts";
+import { buildOutputs } from "../src/runtime/outputs.ts";
+import type { OutputOptions, OutputResult } from "../src/runtime/outputs.ts";
 import { PAL } from "./helpers.ts";
 
 const BLINK = `anim("blink", { fps: 4, w: 3, h: 1 }, rect(0, 0, 3, 1, "r"),

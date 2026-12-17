@@ -4,7 +4,7 @@ import { LiveProjects } from "../../src/lib/live/projects.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
 import type { TurnWatch } from "../../src/lib/live/turn.ts";
-import { inProcessClient } from "../engine/support/in-process.ts";
+import { inProcessClient } from "../support/in-process.ts";
 import { direct, ready, when, world } from "./world.ts";
 
 function counted(link: Link) {
