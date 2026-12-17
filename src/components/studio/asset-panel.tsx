@@ -1,10 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useDefaultLayout } from "react-resizable-panels";
 
 import { Search } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Separator } from "@/components/ui/separator";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/pixels";
 import type { ArtStudio } from "@/lib/studio/art-studio";
@@ -55,9 +56,12 @@ export function AssetPanel({
   const assets = groups.flatMap((g) => g.assets);
   // When every asset changed (a file was opened or rewritten), the marks say nothing.
   const showChanges = version > 1 && assets.some((a) => !a.changed);
+  const layout = useDefaultLayout({ id: "laken:assets" });
 
   return (
-    <aside className="box-content flex w-80 shrink-0 flex-col border-l border-ink bg-card slab" data-testid="asset-panel">
+    <aside className="flex size-full flex-col bg-card slab" data-testid="asset-panel">
+      <ResizablePanelGroup orientation="vertical" {...layout}>
+        <ResizablePanel id="list" minSize={160} className="flex flex-col">
       <div className="flex flex-col gap-2 px-4 py-2">
         <Heading title="Assets" aside={total} />
         <InputGroup>
@@ -82,7 +86,7 @@ export function AssetPanel({
         </InputGroup>
       </div>
 
-      <div className="min-h-24 flex-[3] overflow-y-auto px-2 pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {groups.length > 0 ? (
           <AssetList studio={studio} groups={groups} selected={selected} version={version} showChanges={showChanges} />
         ) : (
@@ -92,10 +96,14 @@ export function AssetPanel({
         )}
       </div>
 
-      <Separator />
-      <section className="flex flex-col gap-2 px-4 pt-2 pb-4">
-        <PaletteInspector palette={payload?.palette ?? {}} pic={pic} hover={hover} />
-      </section>
+        </ResizablePanel>
+        <ResizableHandle className="shadow-[0_1px_0_var(--bevel-hi)]" />
+        <ResizablePanel id="palette" defaultSize={208} minSize={88} groupResizeBehavior="preserve-pixel-size">
+          <section className="flex h-full flex-col gap-2 overflow-y-auto px-4 pt-2 pb-4">
+            <PaletteInspector palette={payload?.palette ?? {}} pic={pic} hover={hover} />
+          </section>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </aside>
   );
 }

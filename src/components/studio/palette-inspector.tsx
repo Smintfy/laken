@@ -30,7 +30,7 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
       <Heading title="Palette" aside={inside && color !== null ? <Readout at={hover} color={color} /> : count} />
       {entries.length > 0 && (
         // Each cell's ring lies in the 1px gap beside it, so neighbours share one ink line.
-        <div className="ml-px grid grid-cols-[repeat(9,31px)] gap-px" data-testid="palette">
+        <div className="ml-px grid grid-cols-[repeat(auto-fill,31px)] gap-px" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
               key={k}

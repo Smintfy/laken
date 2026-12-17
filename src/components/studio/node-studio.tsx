@@ -3,11 +3,13 @@
 import { useMachineReducer } from "glimse/reducer";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useDefaultLayout } from "react-resizable-panels";
 
 import { ArrowLeft, History, PanelRight } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useLeasedStudio, useStudioSnapshot } from "@/components/board/use-board";
 import { Button } from "@/components/ui/button";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { NodeId } from "@/lib/board/doc";
 import type { AssetInfo } from "@/lib/engine/runtime/protocol";
@@ -69,6 +71,7 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
 
   const [mode, setMode] = useState<Mode>("canvas");
   const [panelOpen, setPanelOpen] = useState(true);
+  const layout = useDefaultLayout({ id: "laken:open-node", panelIds: [...(historyOpen ? ["history"] : []), "stage", ...(panelOpen ? ["assets"] : [])] });
   const [grid, setGrid] = useState(true);
   const [filter, setFilter] = useState("");
   const [hover, setHover] = useState<Vec | null>(null);
@@ -148,16 +151,21 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
           onPanelOpenChange={setPanelOpen}
         />
       </header>
-      <div className="flex min-h-0 flex-1">
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...layout}>
         {historyOpen && (
-          <aside className="box-content flex w-80 shrink-0 flex-col border-r border-ink bg-card slab" data-testid="history-panel">
-            <div className="px-4 pt-2">
-              <Heading title="History" />
-            </div>
-            <NodeHistory id={id} className="px-4 py-2" />
-          </aside>
+          <>
+            <ResizablePanel id="history" defaultSize={320} minSize={240} maxSize={640} groupResizeBehavior="preserve-pixel-size">
+              <aside className="flex size-full flex-col bg-card slab" data-testid="history-panel">
+                <div className="px-4 pt-2">
+                  <Heading title="History" />
+                </div>
+                <NodeHistory id={id} className="px-4 py-2" />
+              </aside>
+            </ResizablePanel>
+            <ResizableHandle className="bg-ink" />
+          </>
         )}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <ResizablePanel id="stage" minSize={400} className="flex flex-col">
           <main className="relative min-h-0 flex-1 bg-dot-grid shadow-[inset_2px_2px_0_var(--ground-edge)]">
             {mode === "canvas" ? (
               <CanvasMode
@@ -200,24 +208,29 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
               onFit={fit}
             />
           )}
-        </div>
+        </ResizablePanel>
         {panelOpen && (
-          <AssetPanel
-            studio={studio}
-            groups={groups}
-            total={assets.length}
-            loadFailed={build?.status === "failed"}
-            selected={selected}
-            version={version}
-            filter={filter}
-            onFilterChange={setFilter}
-            onNavigate={navigate}
-            payload={payload}
-            pic={playback.pic}
-            hover={hover}
-          />
+          <>
+            <ResizableHandle className="bg-ink" />
+            <ResizablePanel id="assets" defaultSize={320} minSize={240} maxSize={560} groupResizeBehavior="preserve-pixel-size">
+              <AssetPanel
+                studio={studio}
+                groups={groups}
+                total={assets.length}
+                loadFailed={build?.status === "failed"}
+                selected={selected}
+                version={version}
+                filter={filter}
+                onFilterChange={setFilter}
+                onNavigate={navigate}
+                payload={payload}
+                pic={playback.pic}
+                hover={hover}
+              />
+            </ResizablePanel>
+          </>
         )}
-      </div>
+      </ResizablePanelGroup>
     </div>
   );
 }

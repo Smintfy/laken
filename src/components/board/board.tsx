@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
 
 import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@/components/icons";
@@ -19,6 +20,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -138,6 +140,8 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
     letGoOfActive();
   }
 
+  const boardLayout = useDefaultLayout({ id: "laken:board", panelIds: sidebarOpen ? ["sidebar", "board"] : ["board"] });
+
   return (
     <TooltipProvider delay={400}>
       <div className="relative flex h-dvh overflow-hidden">
@@ -152,51 +156,58 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
           />
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex min-h-0 flex-1">
+            <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...boardLayout}>
               {sidebarOpen && (
-                <Sidebar
-                  title={doc.title}
-                  projects={projects}
-                  tab={sidebarTab}
-                  onTabChange={setSidebarTab}
-                  onClose={() => setSidebarOpen(false)}
-                  onShow={show}
-                />
+                <>
+                  <ResizablePanel id="sidebar" defaultSize={300} minSize={240} maxSize={480} groupResizeBehavior="preserve-pixel-size">
+                    <Sidebar
+                      title={doc.title}
+                      projects={projects}
+                      tab={sidebarTab}
+                      onTabChange={setSidebarTab}
+                      onClose={() => setSidebarOpen(false)}
+                      onShow={show}
+                    />
+                  </ResizablePanel>
+                  <ResizableHandle className="bg-ink" />
+                </>
               )}
-              {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
-              <main className="relative min-w-0 flex-1">
-                <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} zoomSlot={zoomSlot} />
-                {!sidebarOpen && (
-                  <Island className="absolute top-4 left-4">
-                    <Hint
-                      label="Show sidebar"
-                      side="bottom"
-                      render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
-                    >
-                      <PanelLeft />
-                    </Hint>
-                    <IslandSeparator />
-                    <ProjectMenu title={doc.title} projects={projects} />
-                    <PaintingCount />
-                    <IslandSeparator />
-                    <PageMenu />
-                  </Island>
-                )}
-                {!sidebarOpen && (
-                  // Centred by layout, which lands on whole pixels where a transform would not.
-                  <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
-                    <ToolColumn tool={tool} onToolChange={setTool} floating />
+              <ResizablePanel id="board" minSize={480} className="flex">
+                {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
+                <main className="relative min-w-0 flex-1">
+                  <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} zoomSlot={zoomSlot} />
+                  {!sidebarOpen && (
+                    <Island className="absolute top-4 left-4">
+                      <Hint
+                        label="Show sidebar"
+                        side="bottom"
+                        render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                      >
+                        <PanelLeft />
+                      </Hint>
+                      <IslandSeparator />
+                      <ProjectMenu title={doc.title} projects={projects} />
+                      <PaintingCount />
+                      <IslandSeparator />
+                      <PageMenu />
+                    </Island>
+                  )}
+                  {!sidebarOpen && (
+                    // Centred by layout, which lands on whole pixels where a transform would not.
+                    <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
+                      <ToolColumn tool={tool} onToolChange={setTool} floating />
+                    </div>
+                  )}
+                  <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                    <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
                   </div>
-                )}
-                <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-                  <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-                </div>
-                {storageAlert && (
-                  // Under the islands, so a narrow window does not cover the project menu.
-                  <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
-                )}
-              </main>
-            </div>
+                  {storageAlert && (
+                    // Under the islands, so a narrow window does not cover the project menu.
+                    <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+                  )}
+                </main>
+              </ResizablePanel>
+            </ResizablePanelGroup>
             <StatusBar tool={tool} zoomSlot={setZoomSlot} />
           </div>
         )}
