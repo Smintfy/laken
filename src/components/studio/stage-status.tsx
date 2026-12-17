@@ -32,13 +32,13 @@ export function StageStatus({ build, building }: { build: BuildState | null; bui
   return (
     <>
       {building && (
-        <div data-testid="building" className="pointer-events-none absolute top-17 right-4">
+        <div data-testid="building" className="pointer-events-none absolute top-4 right-4 text-ground-foreground">
           <Spinner />
         </div>
       )}
       {build === null && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="flex items-center gap-2 text-muted-foreground">
+          <span className="flex items-center gap-2 text-ground-muted">
             <Spinner />
             Starting the engine
           </span>

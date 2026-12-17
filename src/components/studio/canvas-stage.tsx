@@ -148,15 +148,15 @@ export function CanvasStage({
           className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-2 pb-2 whitespace-nowrap"
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
-          <span className="max-w-60 truncate text-foreground">{label}</span>
-          <span className="text-faint tabular-nums">
+          <span className="max-w-60 truncate text-ground-foreground">{label}</span>
+          <span className="text-ground-muted tabular-nums">
             {pic.w} × {pic.h}
           </span>
         </div>
       )}
       {geo !== null && hover !== null && !dragging && (
         <div
-          className="pointer-events-none absolute top-0 left-0 outline outline-foreground"
+          className="pointer-events-none absolute top-0 left-0 outline outline-ground-foreground"
           style={{
             width: geo.zoom,
             height: geo.zoom,

@@ -22,11 +22,11 @@ test("the dark theme sets every token the light one does, so nothing in dark fal
 
 test("the open node's stage paints in its theme's tokens", () => {
   for (const theme of ["light", "dark"] as const) {
-    const { checkerA, checkerB, border } = STAGE_INK[theme];
+    const { checkerA, checkerB, ink, hardShadow } = STAGE_INK[theme];
     const t = THEMES[theme];
     assert.deepEqual(
-      { checkerA, checkerB, border },
-      { checkerA: t.get("--checker-a"), checkerB: t.get("--checker-b"), border: t.get("--border") },
+      { checkerA, checkerB, ink, hardShadow },
+      { checkerA: t.get("--checker-a"), checkerB: t.get("--checker-b"), ink: t.get("--ink"), hardShadow: t.get("--hard-shadow") },
       theme,
     );
   }
