@@ -30,7 +30,8 @@ const nextConfig: NextConfig = {
  * The server the `laken` package ships, which packages/laken builds with LAKEN_PACKAGE_BUILD=1. It
  * goes to its own folder and tsconfig, so the editor's .next and route types stay as they are. It
  * forks the host the package compiles, not this folder's source. Its folder sits under
- * node_modules, which may be read-only, so the route cache stays in memory.
+ * node_modules, which may be read-only, so the route cache stays in memory. Its browser source maps
+ * tell the package's notices which libraries the chunks hold, and the package leaves them out.
  */
 const packageConfig: NextConfig = {
   ...nextConfig,
@@ -38,6 +39,7 @@ const packageConfig: NextConfig = {
   output: "standalone",
   typescript: { tsconfigPath: "tsconfig.package.json", ignoreBuildErrors: true },
   experimental: { isrFlushToDisk: false },
+  productionBrowserSourceMaps: true,
   turbopack: { ...turbopack, resolveAlias: { "./host-entry.ts": "./src/lib/host/host-entry.package.ts" } },
 };
 

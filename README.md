@@ -22,6 +22,10 @@ You can start editing the page by modifying `apps/editor/src/app/page.tsx`. The 
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Run Laken from a game's folder
+
+`packages/laken` is the `laken` package, which serves Laken from a game's folder with `npx laken`. It is not published yet. `pnpm package` builds it into `packages/laken/out/`. [`packages/laken/README.md`](packages/laken/README.md) explains how to use it.
+
 ## Where your projects live
 
 Laken keeps each project in its own folder under `~/.laken`, as plain JSON files. To keep them somewhere else, set `LAKEN_DATA_DIR` to an absolute path. In a git worktree, `pnpm dev` uses `.laken-data` at the root of the worktree instead, so a worktree never changes your real projects.
@@ -124,11 +128,11 @@ If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds 
 
 ### Local access and networking
 
-Keep Laken on the loopback address (`127.0.0.1`). Both `pnpm dev` and `pnpm start` listen there, on port 3217. The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
+Keep Laken on the loopback address (`127.0.0.1`). `pnpm dev`, `pnpm start` and the `laken` command all listen there, on port 3217. The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
 
-On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken on either address, it stops and says so, whether the port is 3217 or one you named with `-p` or `PORT`.
+On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` and the `laken` command first check the port on both loopback addresses. When the port is taken on either address, it stops and says so, whether the port is 3217 or one you named with `-p` or `PORT`.
 
-Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections.
+Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections and every other origin. The worker cannot read a reply from Laken's own server, but a dynamic `import()` of a same-origin URL still sends a GET to it.
 
 ## Learn More
 

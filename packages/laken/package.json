@@ -11,7 +11,8 @@
   "files": [
     "bin",
     "dist",
-    "server"
+    "server",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=26"
