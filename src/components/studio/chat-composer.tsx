@@ -163,38 +163,34 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
             event.target.value = "";
           }}
         />
-        {/* The title bar names what the prompt starts from. */}
-        <div className="flex h-control-sm shrink-0 items-center gap-2 border-b border-ink bg-winbar px-2 whitespace-nowrap text-winbar-foreground">
-          {aim ? (
-            <>
-              <aim.Icon className="shrink-0" />
-              {aim.lead !== null && <span>{aim.lead}</span>}
-              {aim.node && <NodeThumb node={aim.node} className="size-4" />}
-              <span className="min-w-0 truncate" title={aim.title} data-testid="composer-target">
-                {aim.title}
-              </span>
-              {onClearTarget && (
-                <Hint
-                  label={aim.clear}
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={aim.clear}
-                      data-testid="clear-target"
-                      className="-mr-2 ml-auto text-winbar-foreground"
-                      onClick={onClearTarget}
-                    />
-                  }
-                >
-                  <X />
-                </Hint>
-              )}
-            </>
-          ) : (
-            <span>New art</span>
-          )}
-        </div>
+        {/* The title bar names what the prompt starts from. A prompt that starts from nothing has none. */}
+        {aim && (
+          <div className="flex h-control-sm shrink-0 items-center gap-2 border-b border-ink bg-winbar px-2 whitespace-nowrap text-winbar-foreground">
+            <aim.Icon className="shrink-0" />
+            {aim.lead !== null && <span>{aim.lead}</span>}
+            {aim.node && <NodeThumb node={aim.node} className="size-4" />}
+            <span className="min-w-0 truncate" title={aim.title} data-testid="composer-target">
+              {aim.title}
+            </span>
+            {onClearTarget && (
+              <Hint
+                label={aim.clear}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={aim.clear}
+                    data-testid="clear-target"
+                    className="-mr-2 ml-auto text-winbar-foreground"
+                    onClick={onClearTarget}
+                  />
+                }
+              >
+                <X />
+              </Hint>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-2 p-2">
           {/* The well draws the frame, and the caret shows focus: the group's own ring stays off. */}
           <InputGroup className="has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0">
