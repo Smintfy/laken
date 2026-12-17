@@ -70,7 +70,7 @@ export function AssetsPanel() {
         </Hint>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-2">
         {adding && (
           <div className="flex items-start gap-2 px-2 py-1">
             <SlotThumb art={null} asset={null} />

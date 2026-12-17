@@ -362,8 +362,10 @@
 }
 
 @layer base {
+  /* Nothing rubber-bands or hands its scroll on: a list stops at its end, as in a desktop app. The property is not inherited, so it is set on everything. */
   * {
     @apply border-border outline-ring/50;
+    overscroll-behavior: none;
   }
   body {
     @apply bg-background text-foreground;

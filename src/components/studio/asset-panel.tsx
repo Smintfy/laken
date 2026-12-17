@@ -82,7 +82,7 @@ export function AssetPanel({
         </InputGroup>
       </div>
 
-      <div className="min-h-24 flex-[3] overflow-y-auto overscroll-contain px-2 pb-2">
+      <div className="min-h-24 flex-[3] overflow-y-auto px-2 pb-2">
         {groups.length > 0 ? (
           <AssetList studio={studio} groups={groups} selected={selected} version={version} showChanges={showChanges} />
         ) : (
