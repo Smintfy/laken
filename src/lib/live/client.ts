@@ -111,8 +111,8 @@ export class LiveStore {
   private inflight: Array<Op> | null = null;
   /** The host carried out every op up to `seq`, and its board has them from revision `rev` on. */
   private acks: Array<{ seq: number; rev: number }> = [];
-  /** What this tab's commands made, to follow once the board has caught up with them. */
-  private follows: Array<{ rev: number; intent: Intent }> = [];
+  /** What this tab's commands made, to follow once the board has caught up with them, and the page each was asked on. */
+  private follows: Array<{ rev: number; intent: Intent; asked: PageId }> = [];
   private failures: Array<string> = [];
   /** Where the tab looks changed since the host last heard: it hears with the next batch, empty if need be. */
   private looked = false;
@@ -518,10 +518,10 @@ export class LiveStore {
     const due = this.follows.filter((follow) => follow.rev <= this.rev);
     this.follows = this.follows.filter((follow) => follow.rev > this.rev);
     const doc = this.overlaid();
-    for (const { intent } of due) {
+    for (const { intent, asked } of due) {
       const next = lookAfter(this.look, intent, doc);
-      // What this tab made or copied is on the page it had open when it asked. On another page by now, it stays there.
-      if ((intent.kind === "made" || intent.kind === "shown") && next.page !== this.look.page) { continue; }
+      // A tab that opened another page since it asked stays on it.
+      if (next.page !== this.look.page && asked !== this.look.page) { continue; }
       this.look = next;
     }
   }
@@ -555,9 +555,10 @@ export class LiveStore {
           // a hidden tab's once it shows, an outdated page's never.
           if ("epoch" in answer) { return; }
           this.acks.push({ seq: answer.applied, rev: answer.rev });
+          const asked = new Map(ops.flatMap((op) => (op.kind === "set" ? [] : [[op.seq, op.at.page] as const])));
           for (const result of answer.results) {
             if (!result.ok) { this.failures.push(result.error); }
-            else if (result.intent) { this.follows.push({ rev: result.rev, intent: result.intent }); }
+            else if (result.intent) { this.follows.push({ rev: result.rev, intent: result.intent, asked: asked.get(result.seq) ?? this.look.page }); }
           }
           break;
         }

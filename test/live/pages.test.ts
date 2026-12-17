@@ -316,3 +316,25 @@ test("with no tab open, an outside agent that removes the page it has open lands
   await host.close();
 });
 
+test("a tab that opens another page while its undo is on the way stays on the page it opened", async () => {
+  const { host, project } = await world();
+  const { link, hold, release } = slow(host);
+  const tab = new LiveStore(link, "a", project);
+  await ready(tab);
+  const two = tab.addPage("Two");
+  await tab.settled();
+  tab.switchPage(FIRST_PAGE_ID);
+  tab.dispatch({ type: "board/rename", title: "Garden" });
+  tab.seal();
+  await tab.settled();
+
+  hold();
+  tab.dispatch({ type: "board/rename", title: "Orchard" });
+  tab.undo();
+  tab.switchPage(two);
+  release();
+  await tab.settled();
+  assert.deepEqual([tab.getSnapshot().doc.title, tab.getSnapshot().page], ["Garden", two]);
+  await tab.close();
+  await host.close();
+});
