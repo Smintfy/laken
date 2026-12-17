@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/dev.ts",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1 -p 3217",
     "typegen": "next typegen",
     "lint": "oxlint --disable-nested-config",
     "test": "node --experimental-import-text --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
