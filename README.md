@@ -2,6 +2,8 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+Laken needs Node.js 26 or later. On an older version, `pnpm install` stops and names the version it needs.
+
 First, run the development server:
 
 ```bash
@@ -122,9 +124,11 @@ If `LAKEN_EXPORT_DIR` is not set, Laken refuses `export_slots` before it builds 
 
 ### Local access and networking
 
-Keep the development server on its default loopback address (`127.0.0.1`). The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
+Keep Laken on the loopback address (`127.0.0.1`). Both `pnpm dev` and `pnpm start` listen there, on port 3217. The MCP and browser endpoints check local request headers, but another computer can forge those headers. Binding to `0.0.0.0` can expose your board and drawing credits to anyone on the network.
 
 On `127.0.0.1` alone, Next does not see a server that another project runs on the same port, and `localhost` would then open that project. So `pnpm dev` first checks the port on both loopback addresses. When the port is taken, it moves to the next free one, as Next does. When you named the port with `-p` or `PORT`, it stops instead.
+
+Art files are code that a model writes. On the server, Laken runs them in a child process that Node's permission model keeps from writing files, opening the network or starting programs. In the browser, they run in a worker with no network, storage or messaging APIs left, under a Content-Security-Policy that blocks its connections.
 
 ## Learn More
 
@@ -134,9 +138,3 @@ To learn more about Next.js, take a look at the following resources:
 - [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
