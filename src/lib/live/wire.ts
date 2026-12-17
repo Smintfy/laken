@@ -89,8 +89,11 @@ const viewSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("focus"), node: nodeIdSchema }),
 ]);
 
-/** Where a tab looks: new nodes go on the page it has open, where it looks, and undo remembers what it looked at. */
-export const presenceSchema = z.object({ page: pageIdSchema, view: viewSchema, sight: position });
+/**
+ * Where a tab looks: new nodes go on the page it has open, where it looks, and undo remembers what
+ * it looked at. The page and where the tab left its view are kept for a browser that has not seen the project.
+ */
+export const presenceSchema = z.object({ page: pageIdSchema, view: viewSchema, sight: position, viewport: viewportSchema.nullable() });
 export type Presence = z.infer<typeof presenceSchema>;
 
 /** A field write, or a command with where the tab looked when it was asked, which may be another page by the time it is sent. */

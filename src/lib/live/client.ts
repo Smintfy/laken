@@ -579,7 +579,7 @@ export class LiveStore {
   }
 
   private presence(): Presence {
-    return { ...this.look, sight: this.sight };
+    return { ...this.look, sight: this.sight, viewport: this.viewports[this.look.page] ?? null };
   }
 
   /** Nothing more is sent: the project is gone, or the page is older than the host. */
@@ -616,7 +616,7 @@ export class LiveStore {
     if (same && this.failures.length === 0) { return; }
     // Unchanged, the snapshot stays the same object, and a page renders nothing new; a listener reads the refusals.
     if (!same) { this.snapshot = next; }
-    if (was.page !== next.page || was.view !== next.view || was.sight !== next.sight) {
+    if (was.page !== next.page || was.view !== next.view || was.sight !== next.sight || was.viewports[next.page] !== next.viewports[next.page]) {
       this.looked = true;
       this.pump();
     }

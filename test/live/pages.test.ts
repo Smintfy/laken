@@ -288,3 +288,17 @@ test("with no tab open, the next tab opens the page an outside agent went to las
   assert.equal(await opened(), FIRST_PAGE_ID);
   await host.close();
 });
+
+test("where a tab leaves the view of a page is where a browser that has not seen the project opens it", async () => {
+  const { a, host, project, both, end } = await pair();
+  const ui = a.addPage("UI");
+  await both();
+  a.setViewport(ui, { x: 40, y: -20, zoom: 2 });
+  a.setSight({ x: 300, y: 200 });
+  await both();
+  const fresh = new LiveStore(direct(host), "fresh", project);
+  await ready(fresh);
+  assert.deepEqual([fresh.getSnapshot().page, fresh.getSnapshot().viewports], [ui, { [ui]: { x: 40, y: -20, zoom: 2 } }]);
+  await fresh.close();
+  await end();
+});

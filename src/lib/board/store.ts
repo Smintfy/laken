@@ -222,8 +222,10 @@ export class BoardStore {
     this.scheduleSave();
   }
 
-  /** Keeps where `page` was last looked at. */
+  /** Keeps where `page` was last looked at. Nothing for a page that is gone. */
   setViewport(page: PageId, viewport: Viewport): void {
+    const was = this.snapshot.viewports[page];
+    if ((was && was.x === viewport.x && was.y === viewport.y && was.zoom === viewport.zoom) || !findPage(this.snapshot.doc, page)) { return; }
     this.set({ viewports: { ...this.snapshot.viewports, [page]: viewport } });
     this.scheduleSave();
   }

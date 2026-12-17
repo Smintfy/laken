@@ -60,7 +60,7 @@ test("ops that reach a host once it closes are refused for the next host, so non
   const late = slowPost("/ops");
   const answered = host.fetch(late.request);
   const closed = host.close();
-  const presence = { page: AGENT.page, view: AGENT.view, sight: AGENT.sight };
+  const presence = { page: AGENT.page, view: AGENT.view, sight: AGENT.sight, viewport: null };
   late.send({ session: "tab", project, epoch: host.epoch, presence, ops: [{ seq: 1, at: presence, kind: "addStyle", id: style }] });
   const answer = await answered;
   await closed;

@@ -109,10 +109,11 @@ export class Room {
     return () => this.streams.delete(send);
   }
 
-  /** Takes note of where a tab looks, as it says with its ops, and keeps its page for a viewer who has not seen the board. */
+  /** Takes note of where a tab looks, as it says with its ops, and keeps its page and view for a viewer who has not seen the board. */
   see(presence: Presence): void {
     this.looked = presence;
     this.board.store.keepPage(presence.page);
+    if (presence.viewport !== null) { this.board.store.setViewport(presence.page, presence.viewport); }
   }
 
   /** Where the tab that sent ops last looks, or null when none has. */
