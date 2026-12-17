@@ -36,5 +36,5 @@ export function AssetThumb({ studio, name, version }: { studio: ArtStudio; name:
     };
   }, [studio, name, version]);
 
-  return <canvas ref={canvasRef} width={SIZE} height={SIZE} className="size-8 shrink-0 border bg-checker [image-rendering:pixelated]" />;
+  return <canvas ref={canvasRef} width={SIZE} height={SIZE} className="size-8 shrink-0 bg-checker outline outline-ink [image-rendering:pixelated]" />;
 }

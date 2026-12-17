@@ -29,14 +29,15 @@ export function PaletteInspector({ palette, pic, hover }: PaletteInspectorProps)
     <>
       <Heading title="Palette" aside={inside && color !== null ? <Readout at={hover} color={color} /> : count} />
       {entries.length > 0 && (
-        <div className="grid grid-cols-9 gap-1" data-testid="palette">
+        // Each cell's ring lies in the 1px gap beside it, so neighbours share one ink line.
+        <div className="ml-px grid grid-cols-[repeat(9,31px)] gap-px" data-testid="palette">
           {entries.map(([k, hex]) => (
             <span
               key={k}
               title={`${k} · ${hex}`}
               className={cn(
-                "aspect-square shadow-[inset_0_0_0_1px_var(--border)]",
-                key === k && "ring-2 ring-ring",
+                "aspect-square shadow-[0_0_0_1px_var(--ink)]",
+                key === k && "relative z-10 ring-2 ring-ring",
               )}
               style={{ backgroundColor: hex }}
             />
@@ -53,7 +54,7 @@ function Readout({ at, color }: { at: Vec; color: number }) {
   return (
     <span className="flex items-center gap-2 text-muted-foreground" data-testid="inspector">
       {at.x}, {at.y}
-      <span className={cn("size-4 shrink-0 border", hex === null && "bg-checker")} style={hex === null ? undefined : { background: hex }} />
+      <span className={cn("size-4 shrink-0 border border-ink", hex === null && "bg-checker")} style={hex === null ? undefined : { background: hex }} />
       <span className="text-foreground">{hex ?? "transparent"}</span>
     </span>
   );

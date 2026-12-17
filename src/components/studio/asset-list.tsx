@@ -35,9 +35,9 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
     <div ref={listRef} data-testid="asset-list" className="flex flex-col">
       {groups.map((group) => (
         <section key={group.title} className="flex flex-col">
-          <h4 className="flex h-control items-center justify-between px-2 tracking-[0.06em] text-faint uppercase">
+          <h4 className="flex h-control items-center justify-between px-2 text-muted-foreground">
             {group.title}
-            <span className="tabular-nums">{group.assets.length}</span>
+            <span className="text-faint tabular-nums">{group.assets.length}</span>
           </h4>
           {group.assets.map((asset) => {
             const failed = !asset.result.ok;
@@ -47,8 +47,7 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
               <Item
                 key={asset.name}
                 size="xs"
-                variant={current ? "muted" : "default"}
-                className="gap-2 px-2 py-1 hover:bg-muted/50 aria-current:bg-muted"
+                className="gap-2 px-2 py-1 hover:bg-accent aria-current:bg-primary aria-current:text-primary-foreground"
                 title={`${asset.name} · ${detail(asset)}`}
                 data-testid="asset-row"
                 data-name={asset.name}

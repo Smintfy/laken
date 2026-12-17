@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { Search } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Separator } from "@/components/ui/separator";
 import type { AssetPayload } from "@/lib/engine/runtime/protocol";
 import type { Pic } from "@/lib/studio/pixels";
 import type { ArtStudio } from "@/lib/studio/art-studio";
@@ -56,7 +57,7 @@ export function AssetPanel({
   const showChanges = version > 1 && assets.some((a) => !a.changed);
 
   return (
-    <aside className="box-content flex w-80 shrink-0 flex-col border-l bg-popover" data-testid="asset-panel">
+    <aside className="box-content flex w-80 shrink-0 flex-col border-l border-ink bg-card slab" data-testid="asset-panel">
       <div className="flex flex-col gap-2 px-4 py-2">
         <Heading title="Assets" aside={total} />
         <InputGroup>
@@ -91,7 +92,8 @@ export function AssetPanel({
         )}
       </div>
 
-      <section className="flex flex-col gap-2 border-t px-4 py-2">
+      <Separator />
+      <section className="flex flex-col gap-2 px-4 pt-2 pb-4">
         <PaletteInspector palette={payload?.palette ?? {}} pic={pic} hover={hover} />
       </section>
     </aside>
