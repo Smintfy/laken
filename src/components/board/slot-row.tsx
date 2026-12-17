@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { Ref } from "react";
 
 import { Crosshair, Ellipsis, Eraser, PackagePlus, Pencil, Trash, Upload } from "@/components/icons";
 import { Hint } from "@/components/editor/hint";
@@ -19,11 +19,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import type { ArtCard, ViewDoc } from "@/lib/board/delta";
-import type { ArtNode, NodeId, Slot } from "@/lib/board/doc";
+import type { ArtNode, NodeId, Slot, SlotName } from "@/lib/board/doc";
 import { slotArt } from "@/lib/board/slots";
 import { NamesNote, useExportedNames } from "./add-to-assets";
+import { PaintingDots } from "./painting-dots";
 import { SlotThumb } from "./slot-thumb";
-import { checkSlotName, slotLine } from "./slot-view";
+import { SLOT_MARK, checkSlotName, slotFill } from "./slot-view";
 import type { Fill } from "./slot-view";
 import { getBoard } from "./use-board";
 
@@ -40,7 +41,13 @@ type SlotRowProps = {
   onFill: (fills: ReadonlyArray<Fill>) => void;
 };
 
-/** One slot of the Assets panel: its art and name, what fills it, Export, and a menu of the rest. A click shows its node on the board. */
+/** Row actions take no width at rest and show on hover, on focus in the row, while its menu is open, and where there is no hover. Not hidden outright, so Tab still reaches them. */
+const ACTIONS =
+  "flex w-0 shrink-0 overflow-hidden focus-within:overflow-visible group-hover/slot:w-auto group-focus-within/slot:w-auto group-has-[[data-popup-open]]/slot:w-auto [@media(hover:none)]:w-auto";
+/** The mark at the end of a row gives way to the actions. */
+const MARK = "flex shrink-0 items-center text-muted-foreground group-hover/slot:hidden group-focus-within/slot:hidden group-has-[[data-popup-open]]/slot:hidden [@media(hover:none)]:hidden";
+
+/** One slot of the Assets panel on one line: its art, its name, and a mark when its fill is unusual. Export and a menu of the rest show on hover. A click shows its node on the board. */
 export function SlotRow({ doc, slot, painting, selected, canExport, onExport, onFill }: SlotRowProps) {
   const { store } = getBoard();
   const [renaming, setRenaming] = useState(false);
@@ -51,86 +58,115 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
   const art = fill && slotArt(doc, fill);
   const node = art?.node ?? null;
   const thumb = <SlotThumb art={art} asset={fill?.asset ?? null} />;
+  const { status, from } = slotFill(doc, slot, painting);
+  const mark = SLOT_MARK[status];
 
   return (
-    <div data-testid="slot-row" data-slot={name} className="flex items-center gap-1 hover:bg-muted/50">
+    <div data-testid="slot-row" data-slot={name} className="group/slot flex items-center hover:bg-muted/50">
       {renaming ? (
-        <div className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
           {thumb}
-          <RenameField doc={doc} slot={slot} field={field} onDone={() => setRenaming(false)} />
+          <SlotNameField
+            ref={field}
+            doc={doc}
+            self={slot}
+            label={`New name for ${name}`}
+            testid="slot-rename-field"
+            onName={(to) => store.dispatch({ type: "slot/rename", name, to })}
+            onClose={() => setRenaming(false)}
+          />
         </div>
       ) : (
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-2 text-left outline-none focus-visible:bg-muted disabled:cursor-default"
+          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left outline-none focus-visible:bg-muted disabled:cursor-default"
           disabled={node === null}
-          title={node ? "Show on board" : undefined}
+          title={from ?? undefined}
           onClick={() => node && store.show([node.id])}
         >
           {thumb}
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate">{name}</span>
-            <span className="truncate text-muted-foreground" data-testid="slot-line">
-              {slotLine(doc, slot, painting)}
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+          {mark !== null && (
+            <span className={MARK} data-testid="slot-mark">
+              {status === "painting" ? (
+                <>
+                  <PaintingDots />
+                  <span className="sr-only">{mark}</span>
+                </>
+              ) : (
+                mark
+              )}
             </span>
-          </span>
+          )}
         </button>
       )}
-      <Hint
-        label={`Export ${name}`}
-        side="left"
-        render={<Button variant="ghost" size="icon" aria-label={`Export ${name}`} data-testid="slot-export" className="text-muted-foreground" disabled={!canExport || fill === null} onClick={onExport} />}
-      >
-        <Upload />
-      </Hint>
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (open) { renameNext.current = false; }
-        }}
-        onOpenChangeComplete={(open) => {
-          if (open || !renameNext.current) { return; }
-          field.current?.focus();
-          field.current?.select();
-        }}
-      >
-        <DropdownMenuTrigger aria-label={`More for ${name}`} data-testid="slot-more" render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}>
-          <Ellipsis />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52" finalFocus={() => !renameNext.current}>
-          <DropdownMenuItem disabled={node === null} onClick={() => node && store.show([node.id])}>
-            <Crosshair />
-            Show on board
-          </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger disabled={selected === null} data-testid="slot-fill">
-              <PackagePlus />
-              Fill from selection
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-52">{selected && <FillItems slot={slot} node={selected} onFill={onFill} />}</DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuItem
-            data-testid="slot-rename"
-            onClick={() => {
-              renameNext.current = true;
-              setRenaming(true);
-            }}
-          >
-            <Pencil />
-            Rename
-          </DropdownMenuItem>
-          {fill !== null && (
-            <DropdownMenuItem data-testid="slot-clear" onClick={() => store.dispatch({ type: "slot/clear", name })}>
-              <Eraser />
-              Clear
+      <div className={ACTIONS}>
+        <Hint
+          label={`Export ${name}`}
+          side="left"
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={`Export ${name}`}
+              data-testid="slot-export"
+              className="text-muted-foreground"
+              disabled={!canExport || fill === null}
+              onClick={onExport}
+            />
+          }
+        >
+          <Upload />
+        </Hint>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (open) { renameNext.current = false; }
+          }}
+          onOpenChangeComplete={(open) => {
+            if (open || !renameNext.current) { return; }
+            field.current?.focus();
+            field.current?.select();
+          }}
+        >
+          <DropdownMenuTrigger aria-label={`More for ${name}`} data-testid="slot-more" render={<Button variant="ghost" size="icon" className="text-muted-foreground" />}>
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52" finalFocus={() => !renameNext.current}>
+            <DropdownMenuItem disabled={node === null} onClick={() => node && store.show([node.id])}>
+              <Crosshair />
+              Show on board
             </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" data-testid="slot-remove" onClick={() => store.dispatch({ type: "slot/remove", name })}>
-            <Trash />
-            Remove slot
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={selected === null} data-testid="slot-fill">
+                <PackagePlus />
+                Fill from selection
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="w-52">{selected && <FillItems slot={slot} node={selected} onFill={onFill} />}</DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              data-testid="slot-rename"
+              onClick={() => {
+                renameNext.current = true;
+                setRenaming(true);
+              }}
+            >
+              <Pencil />
+              Rename
+            </DropdownMenuItem>
+            {fill !== null && (
+              <DropdownMenuItem data-testid="slot-clear" onClick={() => store.dispatch({ type: "slot/clear", name })}>
+                <Eraser />
+                Clear
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" data-testid="slot-remove" onClick={() => store.dispatch({ type: "slot/remove", name })}>
+              <Trash />
+              Remove slot
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   );
 }
@@ -150,38 +186,63 @@ function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>;
   });
 }
 
-/** The slot's name as a field. Enter or leaving it renames the slot; Escape, or leaving it with a name it cannot have, keeps the name. */
-function RenameField({ doc, slot, field, onDone }: { doc: ViewDoc; slot: Slot; field: RefObject<HTMLInputElement | null>; onDone: () => void }) {
-  const { store } = getBoard();
-  const [typed, setTyped] = useState<string>(slot.name);
-  // Leaving the field after Enter or Escape ends nothing more.
-  const ended = useRef(false);
-  const check = checkSlotName(doc, typed, slot);
+type SlotNameFieldProps = {
+  ref?: Ref<HTMLInputElement>;
+  doc: ViewDoc;
+  /** The slot being renamed. None for a new slot. */
+  self?: Slot;
+  label: string;
+  testid: string;
+  /** Focus the field as it opens. */
+  autoFocus?: boolean;
+  /** Enter clears the field for the next name instead of closing it. */
+  keepOpen?: boolean;
+  onName: (name: SlotName) => void;
+  onClose: () => void;
+};
 
-  function end(rename: boolean) {
-    if (ended.current) { return; }
-    ended.current = true;
-    if (rename && check.ok) { store.dispatch({ type: "slot/rename", name: slot.name, to: check.name }); }
-    onDone();
+/**
+ * A slot name as a field, laid out like the name in a row. Enter, or leaving the field, takes a
+ * name it can have; Escape takes none. Either closes it, but for Enter when it stays open.
+ */
+export function SlotNameField({ ref, doc, self, label, testid, autoFocus, keepOpen, onName, onClose }: SlotNameFieldProps) {
+  const [typed, setTyped] = useState<string>(self?.name ?? "");
+  // Leaving the field after Enter or Escape closed it ends nothing more.
+  const closed = useRef(false);
+  const check = checkSlotName(doc, typed, self);
+
+  function close(take: boolean) {
+    if (closed.current) { return; }
+    closed.current = true;
+    if (take && check.ok) { onName(check.name); }
+    onClose();
   }
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <InputGroup className="inset-ring-border dark:bg-transparent">
         <InputGroupInput
-          ref={field}
+          ref={ref}
+          // The field opens only when the user asks for it.
+          autoFocus={autoFocus}
           value={typed}
-          aria-label={`New name for ${slot.name}`}
+          placeholder={self ? undefined : "Slot name"}
+          aria-label={label}
           aria-invalid={!check.ok && check.why !== null}
-          data-testid="slot-rename-field"
+          data-testid={testid}
           spellCheck={false}
           autoComplete="off"
           className="px-2"
           onChange={(event) => setTyped(event.target.value)}
-          onBlur={() => end(check.ok)}
+          onBlur={() => close(true)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && check.ok) { end(true); }
-            if (event.key === "Escape") { end(false); }
+            if (event.key === "Enter" && check.ok && keepOpen) {
+              onName(check.name);
+              setTyped("");
+            } else if (event.key === "Enter" && check.ok) {
+              close(true);
+            }
+            if (event.key === "Escape") { close(false); }
           }}
         />
       </InputGroup>

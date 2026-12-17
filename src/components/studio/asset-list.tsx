@@ -3,10 +3,9 @@
 import { memo, useLayoutEffect, useRef } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
 import type { AssetInfo } from "@/lib/engine/runtime/protocol";
 import type { ArtStudio } from "@/lib/studio/art-studio";
-import { cn } from "@/lib/utils";
 import type { AssetGroup } from "./asset-groups";
 import { AssetThumb } from "./asset-thumb";
 
@@ -18,6 +17,7 @@ type AssetListProps = {
   showChanges: boolean;
 };
 
+/** An asset's size and frames, for its row's tooltip. */
 function detail(asset: AssetInfo): string {
   if (!asset.result.ok) { return "error"; }
   const { w, h, frames } = asset.result;
@@ -48,7 +48,8 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
                 key={asset.name}
                 size="xs"
                 variant={current ? "muted" : "default"}
-                className="gap-2 px-2 py-2 hover:bg-muted/50 aria-current:bg-muted"
+                className="gap-2 px-2 py-1 hover:bg-muted/50 aria-current:bg-muted"
+                title={`${asset.name} · ${detail(asset)}`}
                 data-testid="asset-row"
                 data-name={asset.name}
                 aria-current={current}
@@ -57,9 +58,8 @@ export const AssetList = memo(function AssetList({ studio, groups, selected, ver
                 <ItemMedia>
                   <AssetThumb studio={studio} name={asset.name} version={version} />
                 </ItemMedia>
-                <ItemContent className="min-w-0 gap-1">
+                <ItemContent className="min-w-0">
                   <ItemTitle>{asset.name}</ItemTitle>
-                  <ItemDescription className={cn("text-faint tabular-nums", failed && "text-destructive")}>{detail(asset)}</ItemDescription>
                 </ItemContent>
                 {(failed || changed) && (
                   <ItemActions>

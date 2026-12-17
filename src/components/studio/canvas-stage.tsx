@@ -14,7 +14,8 @@ type CanvasStageProps = {
   grid: boolean;
   geo: Geometry | null;
   stage: StageSize | null;
-  label: { name: string; kind: string; frames: number } | null;
+  /** The shown asset's name, over the art. */
+  label: string | null;
   hover: Vec | null;
   onStageChange: (stage: StageSize) => void;
   onHover: (cell: Vec | null) => void;
@@ -147,9 +148,9 @@ export function CanvasStage({
           className="pointer-events-none absolute top-0 left-0 flex -translate-y-full items-baseline gap-2 pb-2 whitespace-nowrap"
           style={{ transform: `translate(${geo.origin.x}px, ${geo.origin.y}px)` }}
         >
-          <span className="max-w-60 truncate text-foreground">{label.name}</span>
+          <span className="max-w-60 truncate text-foreground">{label}</span>
           <span className="text-faint tabular-nums">
-            {[`${pic.w} × ${pic.h}`, label.kind, label.frames > 1 ? `${label.frames} frames` : ""].filter(Boolean).join(" · ")}
+            {pic.w} × {pic.h}
           </span>
         </div>
       )}

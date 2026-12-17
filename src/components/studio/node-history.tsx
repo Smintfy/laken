@@ -64,7 +64,7 @@ export function NodeHistory({ id, className }: { id: NodeId; className?: string 
   if (!working && messages.length === 0 && (node?.kind !== "art" || node.data.digest.messages === 0)) {
     return (
       <p className={cn("text-muted-foreground", className)} data-testid="history-empty">
-        No history. A prompt makes a new node from this one.
+        No history
       </p>
     );
   }

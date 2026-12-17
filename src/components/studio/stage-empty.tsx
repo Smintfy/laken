@@ -1,7 +1,7 @@
 "use client";
 
 import { Shapes } from "@/components/icons";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 export function StageEmpty() {
   return (
@@ -12,7 +12,6 @@ export function StageEmpty() {
             <Shapes />
           </EmptyMedia>
           <EmptyTitle>Nothing on the canvas yet</EmptyTitle>
-          <EmptyDescription>Describe a sprite or a scene to Claude, or write code in the Code view.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>

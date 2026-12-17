@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 
-import { Component } from "@/components/icons";
 import type { ArtPreview, NodeId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
@@ -25,10 +24,9 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
 
   if (groups.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-8 text-center" data-testid="components-empty">
-        <Component className="text-port-component" />
-        <p className="text-balance text-muted-foreground">No components yet. Select an art node and choose Make component, then prompt from it to make new pieces.</p>
-      </div>
+      <p className="px-2 py-6 text-center text-muted-foreground" data-testid="components-empty">
+        No components yet
+      </p>
     );
   }
 
@@ -48,15 +46,13 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
                 data-testid="component-row"
                 data-node={id}
                 aria-pressed={page === open && selected.has(id)}
-                className="flex w-full items-center gap-2 px-2 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-muted"
+                title={pieces === 0 ? node.data.title : `${node.data.title} · ${plural(pieces, "piece")}`}
+                className="flex w-full items-center gap-2 px-2 py-1 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-muted"
                 onClick={() => onShow(id)}
                 onDoubleClick={() => store.focus(id)}
               >
                 <Thumb preview={node.data.preview} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate" title={node.data.title}>{node.data.title}</span>
-                  <span className="text-muted-foreground tabular-nums">{pieces === 0 ? "No pieces yet" : plural(pieces, "piece")}</span>
-                </span>
+                <span className="min-w-0 flex-1 truncate">{node.data.title}</span>
                 {painting && <PaintingDots />}
               </button>
             );

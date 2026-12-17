@@ -38,19 +38,13 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
             }}
           />
         }
-        meta="style"
         selected={selected}
         attached={data.attached}
         data-testid="style-node"
         data-title={style.title}
         data-selected={selected || undefined}
         data-attached={data.attached || undefined}
-        footer={
-          <>
-            <span>Style</span>
-            <span className="text-faint tabular-nums">{style.text.length} chars</span>
-          </>
-        }
+        footer={<span>Style</span>}
       >
         <textarea
           value={style.text}

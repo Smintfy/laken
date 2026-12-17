@@ -151,14 +151,9 @@ function OpenNode({ id, studio, historyOpen, onHistoryOpenChange, dock, alert }:
             Board
           </Button>
           <IslandSeparator />
-          <h2 className="min-w-0 truncate px-1" data-testid="node-title" title={node?.data.title}>
+          <h2 className="min-w-0 truncate pr-2 pl-1" data-testid="node-title" title={node?.data.title}>
             {node?.data.title}
           </h2>
-          {build?.status === "loaded" && (
-            <span className="shrink-0 pr-2 pl-1 text-faint tabular-nums">
-              {assets.length} asset{assets.length === 1 ? "" : "s"}
-            </span>
-          )}
         </Island>
         <OpenNodeActions
           historyOpen={historyOpen}
@@ -243,7 +238,7 @@ function CanvasMode({ playback, stageView, grid, hover, onHover, snapshot, info 
         grid={grid}
         geo={geo}
         stage={stageView.stage}
-        label={payload ? { name: payload.name, kind: payload.kind, frames: payload.anim.length } : null}
+        label={payload?.name ?? null}
         hover={hover}
         onStageChange={stageView.setStage}
         onHover={onHover}

@@ -21,15 +21,20 @@ export function checkSlotName<A extends ArtFields>(doc: BoardDoc<A>, typed: stri
   return { ok: true, name: parsed.data };
 }
 
-/** The line under a slot's name: what fills it, and whether its node is being painted. */
-export function slotLine<A extends ArtFields>(doc: BoardDoc<A>, slot: Slot, painting: (id: NodeId) => boolean): string {
+export type SlotStatus = "filled" | "painting" | "empty" | "kept" | "lost";
+
+/** The word at the end of a slot's row. A filled slot is the usual case and says nothing. */
+export const SLOT_MARK: Record<SlotStatus, string | null> = { filled: null, painting: "Painting", empty: "Empty", kept: "Kept", lost: "Lost" };
+
+/** What fills a slot: its status, and what the row's tooltip names. */
+export function slotFill<A extends ArtFields>(doc: BoardDoc<A>, slot: Slot, painting: (id: NodeId) => boolean): { status: SlotStatus; from: string | null } {
   const { fill } = slot;
-  if (fill === null) { return "Empty"; }
+  if (fill === null) { return { status: "empty", from: null }; }
   const art = slotArt(doc, fill);
-  if (art === null) { return "Lost its art"; }
-  if (art.node === null) { return `Kept from deleted “${art.title}”`; }
-  const line = fill.asset === slot.name ? art.title : `${fill.asset} · ${art.title}`;
-  return painting(art.node.id) ? `${line} · Painting` : line;
+  if (art === null) { return { status: "lost", from: null }; }
+  if (art.node === null) { return { status: "kept", from: `Kept from deleted “${art.title}”` }; }
+  const from = fill.asset === slot.name ? art.title : `${fill.asset} · ${art.title}`;
+  return { status: painting(art.node.id) ? "painting" : "filled", from };
 }
 
 /**

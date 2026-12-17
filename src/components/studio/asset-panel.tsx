@@ -92,7 +92,6 @@ export function AssetPanel({
       </div>
 
       <section className="flex flex-col gap-2 border-t px-4 py-2">
-        <Heading title="Palette" aside={payload ? Object.keys(payload.palette).length : undefined} />
         <PaletteInspector palette={payload?.palette ?? {}} pic={pic} hover={hover} />
       </section>
     </aside>

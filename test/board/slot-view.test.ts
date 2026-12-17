@@ -4,7 +4,7 @@ import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
-import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotLine, thumbSize } from "../../src/components/board/slot-view.ts";
+import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotFill, thumbSize } from "../../src/components/board/slot-view.ts";
 import { inProcessClient } from "../engine/support/in-process.ts";
 import { art, board, id } from "./support.ts";
 
@@ -12,8 +12,8 @@ const fill = (name: string, node: string, asset = name): BoardAction => ({ type:
 const office = (...actions: Array<BoardAction>): BoardDoc =>
   actions.reduce(reduce, board([art("office", { title: "Office v2" })], [art("lamp", { title: "A lamp" })]));
 const notPainting = () => false;
-/** Each slot's name and line. */
-const lines = (doc: BoardDoc, painting: (id: string) => boolean) => doc.slots.map((slot) => [slot.name, slotLine(doc, slot, painting)]);
+/** Each slot's name and fill. */
+const fills = (doc: BoardDoc, painting: (id: string) => boolean) => doc.slots.map((slot) => [slot.name, slotFill(doc, slot, painting)]);
 /** The question before node lamp's assets of the names go into the slots of those names. */
 const ask = (doc: BoardDoc, names: Array<string>) => replaceQuestion(doc, names.map((name) => ({ name: toSlotName(name), node: id("lamp"), asset: name })));
 
@@ -35,10 +35,20 @@ test("a typed slot name is trimmed, and refused in words when it is no file name
   assert.deepEqual(checkSlotName(doc, "desk", doc.slots[0]), { ok: true, name: "desk" });
 });
 
-test("a slot's line says it is empty, names the art and the asset when it differs from the slot, the copy a deleted node left, and painting", () => {
+test("a slot's fill says it is empty, names the art and the asset when it differs from the slot, the copy a deleted node left, painting, and lost art", () => {
   const doc = office(fill("desk", "office"), fill("worker_lamp", "lamp", "lamp"), { type: "slot/add", name: toSlotName("chair") });
-  assert.deepEqual(lines(doc, (n) => n === "lamp"), [["chair", "Empty"], ["desk", "Office v2"], ["worker_lamp", "lamp · A lamp · Painting"]]);
-  assert.deepEqual(lines(reduce(doc, { type: "node/remove", id: id("office") }), notPainting), [["chair", "Empty"], ["desk", "Kept from deleted “Office v2”"], ["worker_lamp", "lamp · A lamp"]]);
+  assert.deepEqual(fills(doc, (n) => n === "lamp"), [
+    ["chair", { status: "empty", from: null }],
+    ["desk", { status: "filled", from: "Office v2" }],
+    ["worker_lamp", { status: "painting", from: "lamp · A lamp" }],
+  ]);
+  assert.deepEqual(fills(reduce(doc, { type: "node/remove", id: id("office") }), notPainting), [
+    ["chair", { status: "empty", from: null }],
+    ["desk", { status: "kept", from: "Kept from deleted “Office v2”" }],
+    ["worker_lamp", { status: "filled", from: "lamp · A lamp" }],
+  ]);
+  const lost: BoardDoc = { ...doc, slots: [{ name: toSlotName("rug"), fill: { node: id("gone"), asset: "rug", kept: null } }] };
+  assert.deepEqual(fills(lost, notPainting), [["rug", { status: "lost", from: null }]]);
 });
 
 test("adding a node's assets makes new slots, fills empty ones of any case, replaces other art, and leaves out names no slot can have", () => {

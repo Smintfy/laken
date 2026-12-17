@@ -15,8 +15,6 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
   kind: NodeKind;
   /** Text, or the field that renames the node. */
   title: ReactNode;
-  /** Quiet text at the end of the label row. */
-  meta: ReactNode;
   selected: boolean;
   /** The next prompt brings this node in. */
   attached: boolean;
@@ -28,18 +26,17 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
 };
 
 /**
- * A node on the board: a label row with a square in the node's type colour, its title and `meta`,
+ * A node on the board: a label row with a square in the node's type colour and its title,
  * over a card holding `children` and `footer`. A component has its icon in place of the square, and
  * its card in the component colour, selected or not. A selected card gets square handles on its
  * corners; one the prompt brings in, a dashed outline and a flag; one behind slots, a flag naming them.
  */
-export function NodeFrame({ kind, title, meta, selected, attached, slots = [], painting = false, component = false, footer, children, className, ...rest }: NodeFrameProps) {
+export function NodeFrame({ kind, title, selected, attached, slots = [], painting = false, component = false, footer, children, className, ...rest }: NodeFrameProps) {
   return (
     <div className={cn("flex size-full flex-col", className)} {...rest}>
       <div className="flex shrink-0 items-center gap-2 pb-2 leading-none" style={{ height: LABEL_ROW }}>
         {component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
         {title}
-        <span className="ml-auto shrink-0 text-faint tabular-nums">{meta}</span>
       </div>
       <div
         className={cn(

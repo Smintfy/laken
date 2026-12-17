@@ -149,7 +149,6 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
       <NodeFrame
         kind="art"
         title={<span className="min-w-0 truncate" title={art.title}>{art.title}</span>}
-        meta={size}
         selected={selected}
         attached={data.attached}
         slots={data.slots}
