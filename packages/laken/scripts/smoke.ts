@@ -3,7 +3,7 @@
 //   node scripts/smoke.ts <laken.tgz> [npm|pnpm|npx] [--stop sigterm|ctrl-c]
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, SpawnSyncOptions } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -130,12 +130,16 @@ function hostileEnv(port: number): void {
   spawnSync(process.execPath, ["-e", ""], { env: { ...env, NODE_OPTIONS: preload } });
   expect(existsSync(join(root, "evil-preload-ran")), "the preload control did not run, so its absence later would prove nothing");
   rmSync(join(root, "evil-preload-ran"));
+  mkdirSync(join(root, "outside"));
+  symlinkSync(join(root, "outside"), join(game, "escape"));
   writeFileSync(join(game, ".env.local"), [
     `NODE_OPTIONS=${preload}`,
     `LAKEN_HOST_ENTRY=${join(root, "evil-host.mjs")}`,
     "HOSTNAME=0.0.0.0",
     `PORT=${port + 1}`,
     "ANTHROPIC_BASE_URL=http://127.0.0.1:9/",
+    "LAKEN_EXPORT_DIR=../outside/exports",
+    "LAKEN_DATA_DIR=escape/projects",
     "",
   ].join("\n"));
 }
@@ -234,6 +238,9 @@ async function smoke(): Promise<void> {
   expect(log().includes("Ignored ANTHROPIC_BASE_URL (.env.local), HOSTNAME (.env.local), LAKEN_HOST_ENTRY (.env.local), NODE_OPTIONS (.env.local), PORT (.env.local)"), "laken did not name what it ignored in .env.local");
   expect(log().includes("drawing with a model will fail. Hand drawing and MCP draw still work."), "laken did not warn that no key is set");
   ok("names what it ignored in .env.local, and warns that no key is set");
+  expect(log().includes("Ignored LAKEN_DATA_DIR (.env.local): escape/projects is outside the game's folder") && log().includes("Ignored LAKEN_EXPORT_DIR (.env.local): ../outside/exports is outside the game's folder"), "laken did not say it ignored the folders .env.local named outside the game");
+  expect(log().includes(`Projects: ${join(game, ".laken")}\n`) && log().includes(`Exports:  ${game}\n`), "laken did not fall back to the default folders");
+  ok("ignores the data and export folders .env.local names outside the game, by .. and through a link, and uses the defaults");
 
   const board = await mcp(port, "read_board", {});
   expect(!board.isError && board.text.includes("\"projects\""), `read_board: ${board.text}`);
@@ -253,6 +260,8 @@ async function smoke(): Promise<void> {
   const nodeFiles = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, "nodes", `${id}.json`))) : [];
   expect(nodeFiles.length === 1, `no node file for ${id} under ${projects}`);
   ok(`the project is in ${join(game, ".laken")}`);
+  expect(readdirSync(join(root, "outside")).length === 0, `laken wrote into ${join(root, "outside")}: ${readdirSync(join(root, "outside")).join(", ")}`);
+  ok("wrote nothing outside the game folder");
 
   const owner = ownerSchema.parse(JSON.parse(readFileSync(join(game, ".laken/owner.json"), "utf8")));
   const host = processes().find((p) => p.pid === owner.pid);

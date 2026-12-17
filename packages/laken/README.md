@@ -28,7 +28,7 @@ OPENROUTER_API_KEY=...
 
 Add `.env.local` to your `.gitignore`. `laken init` warns you when git would commit it.
 
-Laken reads `.env` and then `.env.local`, and takes only these names from them: `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `LAKEN_MODEL`, `LAKEN_EXPORT_DIR` and `LAKEN_DATA_DIR`. It ignores every other name and tells you which. A variable that is already set in your shell wins over the files.
+Laken reads `.env` and then `.env.local`, and takes only these names from them: `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `LAKEN_MODEL`, `LAKEN_EXPORT_DIR` and `LAKEN_DATA_DIR`. It ignores every other name and tells you which. A variable that is already set in your shell wins over the files. In a file, `LAKEN_DATA_DIR` and `LAKEN_EXPORT_DIR` must name a folder inside your game's folder, after links are followed, or Laken ignores them, says so, and uses the default; in your shell, they may name any folder.
 
 Without a key, drawing with a model fails. You can still draw by hand, and an agent can still draw with the MCP `draw` tool.
 

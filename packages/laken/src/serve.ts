@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { portHolder, portTaken } from "@laken/editor/port";
-import { ENV_FILES, ignoredLine, readEnvFiles, serverEnv } from "./env.ts";
+import { ENV_FILES, ignoredLine, inGame, outsideLine, readEnvFiles, serverEnv } from "./env.ts";
 import type { EnvFile } from "./env.ts";
 import { fail, say, warn } from "./say.ts";
 
@@ -65,9 +65,10 @@ async function hostGone(dataDir: string, port: number, since: number): Promise<v
 }
 
 export async function serve(game: string, port: number, chosen: boolean, layout: Layout, version: string): Promise<number> {
-  const { taken, ignored } = readEnvFiles(await envFiles(game), process.env);
+  const { taken, ignored, outside } = readEnvFiles(await envFiles(game), process.env, inGame(game));
   const ignoring = ignoredLine(ignored);
   if (ignoring !== null) { warn(ignoring); }
+  for (const folder of outside) { warn(outsideLine(folder)); }
   const holder = await portHolder(port);
   if (holder !== null) {
     fail(portTaken(port, holder, chosen));
