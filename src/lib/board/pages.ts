@@ -30,9 +30,14 @@ export function nextPageTitle(pages: ReadonlyArray<Page>): string {
   }
 }
 
-/** Whether a node differs between two boards in what undo takes back of it: its page, its place, or for a style its look. Art is never history. */
+/**
+ * Whether a node differs between two boards in what undo takes back of it: its page, its place, for
+ * a style its look, and for art whether it is a component. Art itself is never history.
+ */
 function moved(a: BoardNode, b: BoardNode): boolean {
-  return a.page !== b.page || a.position.x !== b.position.x || a.position.y !== b.position.y || (a.kind === "style" && b.kind === "style" && a.data !== b.data);
+  if (a.page !== b.page || a.position.x !== b.position.x || a.position.y !== b.position.y) { return true; }
+  if (a.kind === "style" && b.kind === "style") { return a.data !== b.data; }
+  return a.kind === "art" && b.kind === "art" && a.data.component !== b.data.component;
 }
 
 /** The pages a change between `live` and `restored` touches: a page that comes back, where a node came or went, and where one moved from and to. */

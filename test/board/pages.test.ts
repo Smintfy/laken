@@ -49,6 +49,8 @@ test("undo and redo stay on the open page when the change is on it or on no page
   assert.equal(pageToShow(restyled, doc, NPCS, NPCS), UI, "a style's new text");
   const repainted = reduce(doc, { type: "art/patch", id: id("menu"), patch: { source: "new art" } });
   assert.equal(pageToShow(repainted, doc, NPCS, NPCS), NPCS, "art is never history");
+  const marked = reduce(doc, { type: "art/component", id: id("menu"), component: true });
+  assert.equal(pageToShow(marked, doc, NPCS, NPCS), UI, "whether art is a component is");
 });
 
 test("undoing a page's removal shows it again, empty or not; undoing a page's add while on it goes back to the page open before", () => {
