@@ -12,8 +12,9 @@ import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 import { usePreviewRef } from "./use-preview-ref";
 
 /**
- * Every component of the project, under the page it is on. A click opens its page with it selected,
- * so the next prompt makes a new piece of it; a double click opens it.
+ * Every component of the project, in page order with no page headings: the Pages list above names the
+ * pages. A click opens its page with it selected, so the next prompt makes a new piece of it; a double
+ * click opens it.
  */
 export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   const { store } = getBoard();
@@ -31,10 +32,9 @@ export function ComponentsTab({ onShow }: { onShow: (id: NodeId) => void }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid="components-tab">
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2" data-testid="components-tab">
       {groups.map(({ page, components }) => (
         <section key={page} aria-label={findPage(doc, page)?.title} className="flex flex-col gap-1">
-          {doc.pages.length > 1 && <h4 className="flex h-control items-center px-2 text-muted-foreground"><span className="truncate">{findPage(doc, page)?.title}</span></h4>}
           {components.map(({ id, pieces }) => {
             const node = doc.nodes[id];
             if (node.kind !== "art") { return null; }
