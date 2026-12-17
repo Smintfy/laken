@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./tokens.css";
+
+@source "..";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-sans);
+  --font-heading: var(--font-sans);
+  /* VT323 is crisp only at 16px, so the small steps are 16px too, on the base step's line height. */
+  --text-xs: var(--text-base);
+  --text-xs--line-height: var(--text-base--line-height);
+  --text-sm: var(--text-base);
+  --text-sm--line-height: var(--text-base--line-height);
+  --spacing-control-sm: 24px;
+  --spacing-control: 32px;
+  --spacing-control-lg: 40px;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-faint: var(--faint);
+  --color-port-art: var(--port-art);
+  --color-port-style: var(--port-style);
+  --color-port-component: var(--port-component);
+  --color-dot: var(--dot);
+  --color-ground-foreground: var(--ground-foreground);
+  --color-ground-muted: var(--ground-muted);
+  --color-ink: var(--ink);
+  --color-bevel-hi: var(--bevel-hi);
+  --color-bevel-lo: var(--bevel-lo);
+  --color-raised-hover: var(--raised-hover);
+  --color-well: var(--well);
+  --color-bar: var(--bar);
+  --color-winbar: var(--winbar);
+  --color-winbar-foreground: var(--winbar-foreground);
+  --color-tip: var(--tip);
+  --color-tip-foreground: var(--tip-foreground);
+  --color-wire-art: var(--wire-art);
+  --color-wire-style: var(--wire-style);
+  --color-wire-component: var(--wire-component);
+  --color-select-ring: var(--select-ring);
+  --color-component-bar: var(--component-bar);
+  --color-online: var(--online);
+  --color-ground-edge: var(--ground-edge);
+  --shadow-island: var(--island-shadow);
+  --shadow-tip: 0 0 0 1px var(--ink), 3px 3px 0 0 var(--hard-shadow);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@theme {
+  --animate-blink: blink 1.2s steps(1) infinite;
+  --animate-sheen: sheen 2.2s linear infinite;
+  --animate-slide: slide 1.6s linear infinite;
+
+  @keyframes blink {
+    0%, 60% { opacity: 1; }
+    30% { opacity: 0.2; }
+  }
+  @keyframes sheen {
+    from { background-position: 150% 0; }
+    to { background-position: -150% 0; }
+  }
+  @keyframes slide {
+    from { left: -38%; }
+    to { left: 100%; }
+  }
+}
+
+@utility bg-checker {
+  background: repeating-conic-gradient(var(--checker-a) 0 25%, var(--checker-b) 0 50%) 0 0 / 12px 12px;
+}
+
+@utility painting-sheen {
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--port-art) 14%, transparent) 50%, transparent 70%) 0 0 / 300% 100%;
+}
+
+@utility bg-dot-grid {
+  background:
+    linear-gradient(90deg, var(--background) 15px, transparent 15px) 0 0 / 16px 16px fixed,
+    linear-gradient(var(--background) 15px, var(--dot) 15px) 0 0 / 16px 16px fixed,
+    var(--background);
+}
+
+@utility bevel {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--bevel-hi), inset -2px -3px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+@utility bevel-in {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 3px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+@utility well {
+  --tw-inset-shadow: inset 0 0 0 1px var(--frame, var(--ink)), inset 2px 2px 0 var(--well-edge);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+@utility slab {
+  --tw-inset-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+@utility frame-none {
+  --tw-inset-shadow: 0 0 #0000;
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* A browser without corner-shape rounds by 1px. */
+@utility notch {
+  border-radius: 1px;
+  corner-shape: notch;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  border-radius: 0;
+  box-shadow: 4px 4px 0 var(--hard-shadow);
+  font-family: var(--font-sans);
+}
+
+/* Toasts set their own small sizes outside any layer. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"],
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  font-size: var(--text-base);
+}
+
+@layer base {
+  /* overscroll-behavior is not inherited, so it is set on everything. */
+  * {
+    @apply border-border outline-ring/50;
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+    font-synthesis-weight: none;
+  }
+}

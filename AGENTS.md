@@ -4,6 +4,7 @@ A pnpm workspace run with Turborepo. Apps live in `apps/`, shared packages in `p
 
 - `apps/editor`: the Laken editor, a Next.js app (package `@laken/editor`).
 - `packages/engine`: the art engine (`@laken/engine`). It has no build step: its `exports` point at TypeScript source, which Turbopack compiles and Node runs with types stripped. Code outside the engine imports only the paths `exports` lists.
+- `packages/ui`: the design system (`@laken/ui`), source-only like the engine. `tokens.css` holds the light and dark theme as plain custom properties, which a static page can load. `globals.css` is the Tailwind layer an app imports: it imports `tokens.css` and adds the theme mapping, the Laken utilities and the base styles. Each app loads its own font into `--font-sans`.
 - `packages/tsconfig` and `packages/oxlint-config`: the TypeScript and oxlint config the editor and the engine share.
 
 Run these from the repo root: `pnpm dev`, `pnpm build`, `pnpm start`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm bench`.
