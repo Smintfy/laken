@@ -6,7 +6,7 @@ import { Component } from "@/components/icons";
 import type { ArtPreview, NodeId } from "@/lib/board/doc";
 import { findPage } from "@/lib/board/pages";
 import { plural } from "@/lib/steer/outline";
-import { componentRows } from "./node-tree";
+import { componentRows } from "./component-rows";
 import { PaintingDots } from "./painting-dots";
 import { thumbSize } from "./slot-view";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";

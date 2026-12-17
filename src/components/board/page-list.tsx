@@ -1,41 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { Hint } from "@/components/editor/hint";
-import { Check, ChevronDown, ChevronRight, File, Pencil, Plus, Trash } from "@/components/icons";
+import { Check, ChevronDown, File, Pencil, Plus, Trash } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { ArtCard } from "@/lib/board/delta";
-import type { BoardNode, NodeId, Page, PageId } from "@/lib/board/doc";
+import type { Page, PageId } from "@/lib/board/doc";
 import { cn } from "@/lib/utils";
-import { KindMark } from "./node-frame";
-import { basesOf, treeRows } from "./node-tree";
-import type { TreeRow } from "./node-tree";
 import { removePage } from "./page-menu";
-import { PaintingDots } from "./painting-dots";
 import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
-const NONE: ReadonlyArray<NodeId> = [];
-
-/** Rows deeper than this sit at its indent, so a long run of versions keeps room for titles. */
-const MAX_INDENT = 8;
-
-/** The project's pages, then the nodes of the open page, each version under the node it was prompted from. */
-export function NodesTab({ onSelect }: { onSelect: (ids: ReadonlyArray<NodeId>) => void }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="nodes-tab">
-      <PageList />
-      <NodeTree onSelect={onSelect} />
-    </div>
-  );
-}
-
-/** The pages of the project: a click opens one, a double click renames it, a right click opens its menu. A page spins while Claude paints on it. */
-function PageList() {
+/** The pages of the project: a click opens one, a double click renames it, a right click opens its menu. A page spins while Claude paints on it. Its own height is capped, so the tabs under it keep their room. */
+export function PageList() {
   const { store } = getBoard();
   const { doc, page: open } = useBoardSnapshot();
   const runs = useRuns();
@@ -189,132 +169,5 @@ function PageTitleInput({ ref, page, onDone }: PageTitleInputProps) {
         if (event.key === "Escape") { finish(false); }
       }}
     />
-  );
-}
-
-/**
- * The open page's nodes as a tree of versions. A click selects one, Shift adds it to the selection
- * or takes it out, and a double click opens art. A node selected on the board opens the versions
- * above it, so its row is in sight.
- */
-function NodeTree({ onSelect }: { onSelect: (ids: ReadonlyArray<NodeId>) => void }) {
-  const { store } = getBoard();
-  const { doc, view, page } = useBoardSnapshot();
-  const runs = useRuns();
-  const selected = view.mode === "board" ? view.selected : NONE;
-  const [collapsed, setCollapsed] = useState<ReadonlySet<NodeId>>(() => new Set());
-  const [seen, setSeen] = useState(selected);
-  if (seen !== selected) {
-    setSeen(selected);
-    const above = new Set(selected.flatMap((id) => basesOf(doc, id)));
-    if ([...collapsed].some((id) => above.has(id))) { setCollapsed(new Set([...collapsed].filter((id) => !above.has(id)))); }
-  }
-  const rows = useMemo(() => treeRows(doc, page, collapsed), [doc, page, collapsed]);
-  const picked = new Set(selected);
-
-  function toggle(id: NodeId) {
-    const next = new Set(collapsed);
-    if (!next.delete(id)) { next.add(id); }
-    setCollapsed(next);
-  }
-
-  function pick(id: NodeId, extend: boolean) {
-    if (!extend) { onSelect([id]); }
-    else { onSelect(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]); }
-  }
-
-  if (rows.length === 0) {
-    return (
-      <p className="px-3.5 py-6 text-center text-xs text-balance text-muted-foreground" data-testid="nodes-empty">
-        Nothing on this page yet. Each prompt makes a node here.
-      </p>
-    );
-  }
-
-  return (
-    <div role="tree" aria-label="Nodes" aria-multiselectable className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5">
-      {rows.map((row) => {
-        const node = doc.nodes[row.id];
-        return (
-          <NodeRow
-            key={row.id}
-            node={node}
-            row={row}
-            open={!collapsed.has(row.id)}
-            selected={picked.has(row.id)}
-            alone={selected.length === 1 && selected[0] === row.id}
-            painting={runs.get(row.id)?.state.status === "working"}
-            onToggle={() => toggle(row.id)}
-            onPick={(extend) => pick(row.id, extend)}
-            onOpen={() => {
-              if (node.kind === "art") { store.focus(node.id); }
-            }}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-type NodeRowProps = {
-  node: BoardNode<ArtCard>;
-  row: TreeRow;
-  open: boolean;
-  selected: boolean;
-  /** The one node selected: its row scrolls into sight. */
-  alone: boolean;
-  painting: boolean;
-  onToggle: () => void;
-  onPick: (extend: boolean) => void;
-  onOpen: () => void;
-};
-
-function NodeRow({ node, row, open, selected, alone, painting, onToggle, onPick, onOpen }: NodeRowProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (alone) { ref.current?.scrollIntoView({ block: "nearest" }); }
-  }, [alone]);
-  const component = node.kind === "art" && node.data.component;
-
-  return (
-    <div
-      ref={ref}
-      role="treeitem"
-      aria-selected={selected}
-      aria-level={row.depth + 1}
-      aria-expanded={row.parent ? open : undefined}
-      data-testid="node-row"
-      data-node={node.id}
-      className={cn("flex h-7 items-center pr-2.5 text-[13px] text-muted-foreground hover:bg-muted/50 hover:text-foreground", selected && "bg-muted text-foreground hover:bg-muted")}
-      style={{ paddingLeft: 6 + Math.min(row.depth, MAX_INDENT) * 12 }}
-    >
-      {row.parent ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={open ? "Hide versions" : "Show versions"}
-          data-testid="node-row-toggle"
-          className="grid size-5 shrink-0 place-items-center text-muted-foreground hover:text-foreground"
-          onClick={onToggle}
-        >
-          <ChevronRight className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
-        </button>
-      ) : (
-        <span className="size-5 shrink-0" />
-      )}
-      <button
-        type="button"
-        title={node.data.title}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 pl-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-        onClick={(event) => onPick(event.shiftKey)}
-        onDoubleClick={onOpen}
-      >
-        <span className="grid size-4 shrink-0 place-items-center">
-          <KindMark kind={node.kind} component={component} />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{node.data.title}</span>
-        {painting && <PaintingDots />}
-      </button>
-    </div>
   );
 }

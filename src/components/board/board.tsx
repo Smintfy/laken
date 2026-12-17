@@ -101,7 +101,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   const [tool, setTool] = useState<BoardTool>("select");
   // Held here, so the sidebar is as it was on the way back from an open node, which has no room for it.
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("nodes");
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
   const { doc, view, page, storage } = snapshot;
   const problem = snapshot.outdated ? OUTDATED : storage === "ok" ? null : STORAGE_PROBLEM[storage];
   const storageAlert = problem !== null && (
@@ -155,7 +155,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                 tab={sidebarTab}
                 onTabChange={setSidebarTab}
                 onClose={() => setSidebarOpen(false)}
-                onSelect={select}
                 onShow={show}
               />
             )}

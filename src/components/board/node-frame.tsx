@@ -9,11 +9,6 @@ import { CARD_FOOTER, LABEL_ROW } from "./flow";
 
 const KIND_SWATCH: Record<NodeKind, string> = { art: "bg-port-art", style: "bg-port-style" };
 
-/** A square in the node's type colour, or a component's icon in the component colour. */
-export function KindMark({ kind, component = false }: { kind: NodeKind; component?: boolean }) {
-  return component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />;
-}
-
 const CORNERS = ["-top-1 -left-1", "-top-1 -right-1", "-bottom-1 -left-1", "-bottom-1 -right-1"];
 
 type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
@@ -42,7 +37,7 @@ export function NodeFrame({ kind, title, meta, selected, attached, slots = [], p
   return (
     <div className={cn("flex size-full flex-col", className)} {...rest}>
       <div className="flex shrink-0 items-center gap-[7px] pb-[7px] text-[12.5px] leading-none font-medium" style={{ height: LABEL_ROW }}>
-        <KindMark kind={kind} component={component} />
+        {component ? <Component aria-label="Component" className="text-port-component" /> : <span className={cn("size-2 shrink-0", KIND_SWATCH[kind])} />}
         {title}
         <span className="ml-auto shrink-0 text-[11px] font-normal text-faint tabular-nums">{meta}</span>
       </div>

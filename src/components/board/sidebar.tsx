@@ -8,16 +8,16 @@ import type { NodeId } from "@/lib/board/doc";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
 import { AssetsPanel } from "./assets-panel";
 import { ComponentsTab } from "./components-tab";
-import { NodesTab } from "./nodes-tab";
+import { PageList } from "./page-list";
 import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
 import { useRuns } from "./use-board";
 
 type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
-const SIDEBAR_TABS = { nodes: "Nodes", components: "Components", assets: "Assets" } as const;
+const SIDEBAR_TABS = { components: "Components", assets: "Assets" } as const;
 export type SidebarTab = keyof typeof SIDEBAR_TABS;
-const TAB_IDS: ReadonlyArray<SidebarTab> = ["nodes", "components", "assets"];
+const TAB_IDS: ReadonlyArray<SidebarTab> = ["components", "assets"];
 
 type SidebarProps = {
   title: string;
@@ -25,14 +25,12 @@ type SidebarProps = {
   tab: SidebarTab;
   onTabChange: (tab: SidebarTab) => void;
   onClose: () => void;
-  /** Selects nodes on the open page, as a click on the board does. */
-  onSelect: (ids: ReadonlyArray<NodeId>) => void;
   /** Opens the page of a node and selects it there. */
   onShow: (id: NodeId) => void;
 };
 
-/** The project's title and menu over its Nodes, Components and Assets, docked on the left of the board. */
-export function Sidebar({ title, projects, tab, onTabChange, onClose, onSelect, onShow }: SidebarProps) {
+/** The project's title and menu, its pages, and its Components and Assets, docked on the left of the board. */
+export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: SidebarProps) {
   return (
     <aside className="flex w-75 shrink-0 flex-col border-r bg-popover text-popover-foreground" data-testid="sidebar">
       <div className="flex h-12 shrink-0 items-center gap-0.5 border-b px-2">
@@ -46,6 +44,7 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onSelect, 
           <PanelLeft />
         </Hint>
       </div>
+      <PageList />
       <div className="shrink-0 p-2">
         <ToggleGroup
           aria-label="Sidebar"
@@ -70,7 +69,6 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onSelect, 
           ))}
         </ToggleGroup>
       </div>
-      {tab === "nodes" && <NodesTab onSelect={onSelect} />}
       {tab === "components" && <ComponentsTab onShow={onShow} />}
       {tab === "assets" && <AssetsPanel />}
     </aside>
