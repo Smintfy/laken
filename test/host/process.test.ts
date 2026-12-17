@@ -221,11 +221,15 @@ test("a run cut off by the host's death reads as interrupted when the host start
   await later.close();
 });
 
-test("an edit under a watched folder ends the host with 75 once no run works, and the next host is a new epoch", async () => {
+test("an edit under a watched folder ends the host with 75 once no run works, its streams ended whole, and the next host is a new epoch", async () => {
   const port = await served(reloaded);
   const { project, epoch } = await firstProject(port);
   const tab = open(port, "a", project);
   await ready(tab);
+  const watching = await http(port)(`/stream?project=${project}`, {});
+  assert.ok(watching.body);
+  const events = sseData(watching.body);
+  await events.next();
   const runs = new LiveRuns(tab);
   const count = asks;
   const [made] = runs.prompt(null, { text: "a slime" });
@@ -234,6 +238,7 @@ test("an edit under a watched folder ends the host with 75 once no run works, an
   assert.equal(await Promise.race([reloaded.exited, deadline(1000).then(() => "still serving")]), "still serving", "the host waits for the run");
   runs.stop(made);
   assert.equal(await reloaded.exited, 75);
+  assert.equal(await Array.fromAsync(events).then(() => "ended", (error: unknown) => `cut: ${String(error)}`), "ended", "the stream ends before the host exits, not cut by its exit");
   await tab.close();
 
   const again = start(reloaded.data, { LAKEN_WATCH: code });

@@ -100,6 +100,8 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   const open = new Map<ProjectId, Room>();
   /** Every open stream, to tell them when the list of projects changes. */
   const streams = new Set<Send>();
+  /** Aborted once the host has closed, ending every stream: a tab's reconnect reaches the next host. */
+  const shut = new AbortController();
   /** Per tab: the last op it sent that the host carried out, and the results of its last commands. */
   const sessions = new Map<string, { applied: number; results: Map<number, OpResult> }>();
   /** The projects as the folders were last read. */
@@ -306,8 +308,8 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
   async function answer(request: Request, url: URL): Promise<Response> {
     try {
       await started;
-      if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, request.signal); }
-      if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, request.signal); }
+      if (request.method === "GET" && url.pathname === "/stream") { return await stream(url, AbortSignal.any([request.signal, shut.signal])); }
+      if (request.method === "GET" && url.pathname === "/turn") { return await turn(url, AbortSignal.any([request.signal, shut.signal])); }
       if (request.method === "POST" && url.pathname === "/ops") { return await ops(request); }
       if (request.method === "POST" && url.pathname === "/ask") { return await ask(request); }
       if (url.pathname === "/mcp") { return await mcp.fetch(request); }
@@ -424,7 +426,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         await opened.board.store.close();
         opened.close();
       }));
-      streams.clear();
+      shut.abort();
     },
   };
 }

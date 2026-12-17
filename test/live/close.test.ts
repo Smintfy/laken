@@ -1,5 +1,5 @@
 // A host that closes, as it does when the code changes: no op it acked is lost, and a reload waits
-// for every answer in flight. And a stream whose request ends before it opens ends too.
+// for every answer in flight. A stream ends when its request ends, even before it opens, and when the host closes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBoard } from "../../src/lib/board/board.ts";
@@ -37,6 +37,21 @@ async function settled(promise: Promise<unknown>): Promise<boolean> {
   void promise.then(() => { done = true; });
   await new Promise((resolve) => { setImmediate(resolve); });
   return done;
+}
+
+/** Reads a stream until `word` has come; `end` then settles once the stream ends. */
+async function joined(answer: Response, word: string): Promise<{ end: Promise<string> }> {
+  const reader = answer.body?.getReader();
+  assert.ok(reader, "a stream");
+  const decoder = new TextDecoder();
+  let text = "";
+  while (!text.includes(word)) {
+    const { done, value } = await reader.read();
+    assert.equal(done, false, `the stream ended before ${word}`);
+    text += decoder.decode(value, { stream: true });
+  }
+  const drain = async (): Promise<string> => ((await reader.read()).done ? "ended" : await drain());
+  return { end: drain() };
 }
 
 test("ops that reach a host once it closes are refused for the next host, so none it acked is lost", async () => {
@@ -88,4 +103,13 @@ test("a stream whose request ends before the stream opens ends too, for the proj
     assert.equal(await Promise.race([read, pause(1000).then(() => "still open")]), "ended", path.split("?")[0]);
   }
   await host.close();
+});
+
+test("a host that closes ends the streams still open, so each tab reconnects to the next host", async () => {
+  const { host, project } = await world();
+  const events = await joined(await host.fetch(new Request(`http://laken.test/stream?project=${project}`)), `"projects"`);
+  const turn = await joined(await host.fetch(new Request(`http://laken.test/turn?project=${project}&node=${newNodeId()}`)), `"turn"`);
+  await host.close();
+  const ends = [events.end, turn.end].map((end) => Promise.race([end, pause(1000).then(() => "still open")]));
+  assert.deepEqual(await Promise.all(ends), ["ended", "ended"]);
 });

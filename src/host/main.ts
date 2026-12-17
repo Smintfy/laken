@@ -72,7 +72,7 @@ function end(code: number): void {
   ending ??= (async () => {
     for (const watcher of watchers) { watcher.close(); }
     await host.close();
-    served.close();
+    await served.close();
     engine.dispose();
     await release();
     process.exit(code);

@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import { setTimeout as pause } from "node:timers/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 import { TOKEN_HEADER } from "../lib/host/protocol.ts";
 
@@ -47,11 +48,19 @@ async function answer(handler: (request: Request) => Promise<Response>, token: B
   Readable.fromWeb(response.body as WebStream<Uint8Array>).on("error", () => outgoing.destroy()).pipe(outgoing);
 }
 
+/** How long a closing server lets a response that still streams go on before it cuts it, such as an MCP listen that never ends. */
+const GRACE_MS = 500;
+
 /** Serves `handler` on a free port of 127.0.0.1 to requests that carry `token`. */
-export function serve(handler: (request: Request) => Promise<Response>, token: string): Promise<{ port: number; close(): void }> {
+export function serve(handler: (request: Request) => Promise<Response>, token: string): Promise<{ port: number; close(): Promise<void> }> {
   const secret = Buffer.from(token);
   let port = 0;
+  /** One per response not yet sent in full: one the handler has ended may still have its last bytes to write. */
+  const sending = new Set<Promise<void>>();
   const server = createServer((incoming, outgoing) => {
+    const sent = new Promise<void>((resolve) => { outgoing.once("close", () => resolve()); });
+    sending.add(sent);
+    void sent.then(() => sending.delete(sent));
     answer(handler, secret, port, incoming, outgoing).catch(() => outgoing.destroy());
   });
   return new Promise((resolve, reject) => {
@@ -59,7 +68,14 @@ export function serve(handler: (request: Request) => Promise<Response>, token: s
     server.listen(0, "127.0.0.1", () => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a server listening on TCP has an address with a port
       port = (server.address() as AddressInfo).port;
-      resolve({ port, close: () => { server.close(); server.closeAllConnections(); } });
+      resolve({
+        port,
+        close: async () => {
+          server.close();
+          await Promise.race([Promise.all(sending), pause(GRACE_MS, undefined, { ref: false })]);
+          server.closeAllConnections();
+        },
+      });
     });
   });
 }
