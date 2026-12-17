@@ -539,7 +539,7 @@ export class LiveStore {
   }
 
   private async post(ops: Array<Op>): Promise<void> {
-    for (let failures = 0; !this.closed && this.inflight === ops; failures++) {
+    for (let failures = 0; !this.closed && !this.ended() && this.inflight === ops; failures++) {
       const epoch = this.epoch ?? "";
       const body: OpsBody = { session: this.session, project: this.project, epoch, presence: { ...this.look, sight: this.sight }, ops };
       try {
@@ -551,11 +551,9 @@ export class LiveStore {
         if (response.ok || response.status === 409) {
           const answer = fromWire<OpsAnswer>(await response.text());
           if (this.inflight !== ops) { return; }
-          if ("epoch" in answer) {
-            // The host restarted: the stream's hello says so, and sends again what is to be sent.
-            await wait(RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
-            continue;
-          }
+          // The host restarted. The batch waits for the stream's hello, which sends again what is to be sent:
+          // a hidden tab's once it shows, an outdated page's never.
+          if ("epoch" in answer) { return; }
           this.acks.push({ seq: answer.applied, rev: answer.rev });
           for (const result of answer.results) {
             if (!result.ok) { this.failures.push(result.error); }
