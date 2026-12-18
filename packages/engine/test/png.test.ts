@@ -4,6 +4,7 @@ import { crc32, inflateSync } from "node:zlib";
 import { pack } from "../src/core/color.ts";
 import { Img } from "../src/core/image.ts";
 import { encodePng } from "./support/node.ts";
+import { decodePng } from "./support/digest.ts";
 
 function chunks(buf: Buffer): Array<{ type: string; data: Buffer; crcOk: boolean }> {
   const out = [];
@@ -37,4 +38,18 @@ test("png: RGBA when more than 256 colors", () => {
   const raw = inflateSync(c.find((x) => x.type === "IDAT")!.data);
   assert.equal(raw.length, 20 * (20 * 4 + 1));
   assert.deepEqual([...raw.subarray(0, 9)], [0, 0, 0, 7, 255, 1, 0, 7, 255]);
+});
+
+test("png: repeated scanlines and the 256th and 257th colors round-trip exactly", () => {
+  for (const w of [256, 257]) {
+    const img = new Img(w, 4);
+    for (let i = 0; i < w; i++) { img.data[i] = pack(i >> 8, i & 255, 45, 128); }
+    img.data.copyWithin(w, 0, w);
+    img.data.copyWithin(2 * w, 0, w);
+    img.data.fill(img.data[0], 3 * w);
+    const png = encodePng(img);
+    assert.equal(png[25], w === 256 ? 3 : 6);
+    assert.ok(chunks(png).every((c) => c.crcOk));
+    assert.deepEqual(decodePng(png).data, img.data);
+  }
 });

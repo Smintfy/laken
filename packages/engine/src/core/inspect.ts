@@ -1,4 +1,4 @@
-import { TRANSPARENT, toHex } from "./color.ts";
+import { Histogram, TRANSPARENT, toHex } from "./color.ts";
 import type { Color } from "./color.ts";
 import { Img } from "./image.ts";
 import type { Palette } from "./palette.ts";
@@ -23,14 +23,17 @@ export function opaqueBox(img: Img): Box {
   return b ? [b.x, b.y, b.w, b.h] : null;
 }
 
-/** How many pixels of each color `images` hold together, transparent ones left out. */
+/** Count runs of equal pixels once. Keep transparency separate from the palette. */
+export function histogram(images: ReadonlyArray<Img>): Histogram {
+  const seen = new Histogram();
+  for (const img of images) { seen.add(img.data); }
+  return seen;
+}
+
 export function colorCounts(images: ReadonlyArray<Img>): Map<Color, number> {
+  const { colors, count, size } = histogram(images);
   const counts = new Map<Color, number>();
-  for (const img of images) {
-    for (const c of img.data) {
-      if (c !== TRANSPARENT) { counts.set(c, (counts.get(c) ?? 0) + 1); }
-    }
-  }
+  for (let i = 0; i < size; i++) { counts.set(colors[i], count[i]); }
   return counts;
 }
 

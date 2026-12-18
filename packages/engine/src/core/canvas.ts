@@ -1,13 +1,12 @@
-import { ColorSet, TRANSPARENT } from "./color.ts";
+import { TRANSPARENT, colorSet } from "./color.ts";
 import type { Color } from "./color.ts";
-import { clearNormal } from "./image.ts";
-import type { Img } from "./image.ts";
+import { Img, clearNormal, copyNormal, shaped } from "./image.ts";
 import type { Palette, Resolved } from "./palette.ts";
 import { ArtError, messageOf } from "./errors.ts";
 import { glyph, lineWidth } from "./font.ts";
 import type { BumpOpts, LampOpts, PlaceOpts, ScatterOpts, TextOpts, Timeline, TilemapOpts, WireOpts } from "./model.ts";
 import { bump, dirOf, setNormal } from "./normals.ts";
-import { bayer, codePoints, colorList, gridRows, hash, inPoly, polyBounds, regionPred, rng } from "./util.ts";
+import { bayer, codePoints, colorList, gridRows, hash, inPoly, polyBounds, polygonRows, regionPred, rng } from "./util.ts";
 import type { Region } from "./util.ts";
 
 export interface Resolver {
@@ -27,7 +26,7 @@ const opaque = (c: Color) => c !== TRANSPARENT;
 const MAX_TESTS = 64;
 /**
  * Drawing surface over an image. Coordinates are relative to (ox, oy); colors are palette
- * keys, "#hex", "." (skip) or "_" (erase). All writes go through plot(), which honours clip().
+ * keys, "#hex", "." (skip) or "_" (erase). Clipped writes go through plot() so predicates see each pixel in order.
  */
 export class Canvas {
   private im: Img;
@@ -153,11 +152,7 @@ export class Canvas {
     }
     let test = cacheable ? this.tests.get(on) : undefined;
     if (!test) {
-      const set = new ColorSet();
-      for (const k of colorList(on)) {
-        const c = this.color(k);
-        if (c !== null) { set.add(c); }
-      }
+      const set = colorSet(colorList(on), (k) => this.color(k));
       test = (c) => set.has(c);
       if (cacheable) {
         if (this.tests.size >= MAX_TESTS) { this.tests.clear(); }
@@ -194,8 +189,52 @@ export class Canvas {
   }
 
   rect(x: number, y: number, w: number, h: number, c: string): void {
-    const col = this.color(c);
-    for (let yy = y; yy < y + h; yy++) { for (let xx = x; xx < x + w; xx++) { this.plot(xx, yy, col); } }
+    Canvas.fill(this, x, y, w, h, this.color(c));
+  }
+
+  /**
+   * Whether writing whole rows does what the engine's own plot() would for each of their pixels: no clip to ask,
+   * no plot() or bounds test of the art file's own, an image of the usual kind, and an offset that plot() adds
+   * to a coordinate without rounding.
+   */
+  private static plain(c: Canvas): boolean {
+    return !c.clipPred && c.plot === enginePlot && addsExactly(c.ox) && addsExactly(c.oy) && c.im.inside === engineInside && shaped(c.im);
+  }
+
+  /**
+   * rect() with its color resolved. Filled by rows where that does what a plot() for every pixel would. A size
+   * or a color that is not a number is turned into one again for every pixel, so those take the pixels' way.
+   */
+  private static fill(c: Canvas, x: number, y: number, w: number, h: number, col: Resolved): void {
+    const numbers = typeof x === "number" && typeof y === "number" && typeof w === "number" && typeof h === "number";
+    if (col === null && numbers && c.plot === enginePlot) { return; }
+    if (typeof col !== "number" || !numbers || !Number.isInteger(x) || !Number.isInteger(y) || !Canvas.plain(c)) {
+      for (let yy = y; yy < y + h; yy++) { for (let xx = x; xx < x + w; xx++) { c.plot(xx, yy, col); } }
+      return;
+    }
+    Canvas.rows(c, x, y, Math.ceil(x + w), Math.ceil(y + h), col);
+  }
+
+  /**
+   * Columns `left` up to `right` of rows `top` up to `bottom`, whole numbers all, on a plain canvas. Its offset
+   * is small, so a sum that lands on the image is exact, and one that does not is cut off at the image's edge.
+   */
+  private static rows(c: Canvas, left: number, top: number, right: number, bottom: number, col: Color): void {
+    const { data, w, h } = c.im;
+    const x0 = Math.max(0, c.ox + left), x1 = Math.min(w, c.ox + right);
+    const y0 = Math.max(0, c.oy + top), y1 = Math.min(h, c.oy + bottom);
+    if (!(x1 > x0 && y1 > y0)) { return; }
+    if (x1 - x0 === w) { data.fill(col, y0 * w, y1 * w); }
+    else { for (let row = y0 * w; row < y1 * w; row += w) { data.fill(col, row + x0, row + x1); } }
+    Canvas.mark(c, x0, y0, x1 - 1, y1 - 1);
+  }
+
+  /** Widen the area the canvas has drawn in. By comparisons, as plot() does for a pixel: they leave a mark that is no number alone. */
+  private static mark(c: Canvas, x0: number, y0: number, x1: number, y1: number): void {
+    if (x0 < c._x0) { c._x0 = x0; }
+    if (x1 > c._x1) { c._x1 = x1; }
+    if (y0 < c._y0) { c._y0 = y0; }
+    if (y1 > c._y1) { c._y1 = y1; }
   }
 
   box(x: number, y: number, w: number, h: number, c: string): void {
@@ -251,10 +290,19 @@ export class Canvas {
   /** Filled polygon [x0,y0, x1,y1, ...] with vertices on pixel corners. */
   poly(pts: Array<number>, c: string): void {
     if (!Array.isArray(pts) || pts.length < 6 || pts.length % 2) { throw new ArtError("poly needs [x0,y0, x1,y1, x2,y2, ...]"); }
-    const col = this.color(c), inside = inPoly(pts), b = polyBounds(pts);
-    for (let y = Math.floor(b.y0); y < Math.ceil(b.y1); y++) {
-      for (let x = Math.floor(b.x0); x < Math.ceil(b.x1); x++) { if (inside(x, y)) { this.plot(x, y, col); } }
+    const col = this.color(c), numbers = plainNumbers(pts);
+    if (col === null && numbers && this.plot === enginePlot) { return; }
+    // Row by row only for a list of plain numbers: anything else is asked about every pixel, as it always was,
+    // because a getter may answer differently each time and text or NaN compare in ways of their own.
+    if (typeof col !== "number" || !numbers || !Canvas.plain(this)) {
+      const inside = inPoly(pts), b = polyBounds(pts);
+      for (let y = Math.floor(b.y0); y < Math.ceil(b.y1); y++) {
+        for (let x = Math.floor(b.x0); x < Math.ceil(b.x1); x++) { if (inside(x, y)) { this.plot(x, y, col); } }
+      }
+      return;
     }
+    const top = -this.oy;
+    polygonRows(pts, top, top + this.im.h, (y, left, right) => Canvas.rows(this, left, y, right, y + 1, col));
   }
 
   /** 4-connected flood fill of the region containing (x, y). */
@@ -448,12 +496,7 @@ export class Canvas {
       const dx = Math.floor(this.ox + x), dy = Math.floor(this.oy + y);
       this.im.blit(src, dx, dy);
       const x0 = Math.max(0, dx), y0 = Math.max(0, dy), x1 = Math.min(this.im.w, dx + src.w) - 1, y1 = Math.min(this.im.h, dy + src.h) - 1;
-      if (x1 >= x0 && y1 >= y0) {
-        if (x0 < this._x0) { this._x0 = x0; }
-        if (x1 > this._x1) { this._x1 = x1; }
-        if (y0 < this._y0) { this._y0 = y0; }
-        if (y1 > this._y1) { this._y1 = y1; }
-      }
+      if (x1 >= x0 && y1 >= y0) { Canvas.mark(this, x0, y0, x1, y1); }
       return;
     }
     for (let yy = 0; yy < src.h; yy++) {
@@ -461,10 +504,7 @@ export class Canvas {
         const c = src.data[yy * src.w + xx];
         if (c === TRANSPARENT || (ok && !ok(x + xx, y + yy)) || !this.plot(x + xx, y + yy, c)) { continue; }
         const i = (this.oy + Math.floor(y) + yy) * this.im.w + this.ox + Math.floor(x) + xx, j = yy * src.w + xx;
-        if (src.norm) {
-          const n = this.im.normals();
-          n.set(src.norm.subarray(j * 3, j * 3 + 3), i * 3);
-        } else if (this.im.norm) { clearNormal(this.im.norm, i); }
+        if (src.norm) { copyNormal(this.im.normals(), i, src.norm, j); } else if (this.im.norm) { clearNormal(this.im.norm, i); }
       }
     }
   }
@@ -625,6 +665,27 @@ export class Canvas {
       ly += (5 + lead) * sc;
     }
   }
+}
+
+/** The engine's own plot() and bounds test, kept from before any art file runs: art code can put others in their place. */
+// oxlint-disable-next-line typescript/unbound-method -- kept only to tell them from a replacement, never called here
+const enginePlot = Canvas.prototype.plot, engineInside = Img.prototype.inside;
+
+/**
+ * Whether an offset is a whole number that adds to a pixel coordinate exactly. Text joins on instead, a fraction
+ * rounds, past the 32-bit range a step of one pixel can be lost, and negative zero would reach the canvas's marks.
+ */
+function addsExactly(offset: unknown): boolean {
+  return typeof offset === "number" && Object.is(offset, offset | 0);
+}
+
+/** Whether `pts` is an array whose own elements are all plain numbers, found out without reading one of them. */
+function plainNumbers(pts: Array<number>): boolean {
+  for (let i = 0; i < pts.length; i++) {
+    const value: unknown = Object.getOwnPropertyDescriptor(pts, i)?.value;
+    if (typeof value !== "number" || Number.isNaN(value)) { return false; }
+  }
+  return true;
 }
 
 /** Start time (ms) of frame `n` of a timeline. */

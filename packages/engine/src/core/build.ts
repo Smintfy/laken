@@ -3,7 +3,7 @@ import type { Resolver } from "./canvas.ts";
 import { TRANSPARENT } from "./color.ts";
 import type { Color } from "./color.ts";
 import { ArtError, wrap } from "./errors.ts";
-import { Img, clearNormal } from "./image.ts";
+import { Img, clearNormal, copyNormal } from "./image.ts";
 import type { Lamp } from "./image.ts";
 import { glowPixels } from "./glow.ts";
 import { applyLighting } from "./light.ts";
@@ -19,7 +19,8 @@ import { bayer, fmtArgs, gridRows, gridSize, isRegion, isStringArray } from "./u
 export interface BuildCtx extends Resolver {
   /** Art-file location from an error stack, if any frame points into an art file. */
   locFromStack(stack: string): string | undefined;
-  callerLoc(): string | undefined;
+  /** Where the art file called the engine: `own` engine functions stand between callerLoc and that call. */
+  callerLoc(own: number): string | undefined;
   /** Light fields shared by every lighting() pass of the project. */
   readonly lightFields?: LightFields;
 }
@@ -141,16 +142,13 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
         if (wholeChanged || !hasPrevSnap || main._directImageAccess.seen) { x0 = y0 = 0; x1 = w - 1; y1 = h - 1; }
         hasPrevSnap = true;
         if (!cur) { return trace.step(label, loc, w, h, base.data, true, x0, y0, x1, y1); }
-        compose((composite ??= new Uint32Array(w * h)), base.data, cur.img.data, w, (cur.blend ??= blendOf(cur.opts, pal)), x0, y0, x1, y1);
+        composite ??= new Uint32Array(w * h);
+        cur.blend ??= blendOf(cur.opts, pal);
+        compose(composite, base, cur.img, cur.blend, { x0, y0, x1, y1 });
         trace.step(label, loc, w, h, composite, false, x0, y0, x1, y1);
       }
     : undefined;
   if (snap && def.kind === "scene") { snap("background", def.loc); }
-
-  const hook = (c: Canvas) => {
-    if (!snap) { return; }
-    c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, trace?.dropping ? undefined : c.loc ?? ctx.callerLoc());
-  };
 
   const layers: Array<LayerOut> = [];
   let solid: Uint8Array | undefined, wall: Uint8Array | undefined, unlit: Uint8Array | undefined;
@@ -160,22 +158,16 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     c.frames = frames;
     c.inAnim = !!tl;
     c._directImageAccess = main._directImageAccess;
+    if (snap) { c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, trace?.dropping ? undefined : c.loc ?? ctx.callerLoc(2)); }
     return c;
   };
   timed(main);
-  hook(main);
   let preLight: { before: Uint32Array; after: Uint32Array } | undefined;
-  const keyed = () => {
-    if (!preLight) { return base.data; }
-    const k = base.data.slice();
-    for (let i = 0; i < k.length; i++) { if (k[i] === preLight.after[i]) { k[i] = preLight.before[i]; } }
-    return k;
-  };
   const onPass: OnPass = (name, args, loc) => {
     if (name === "glow") {
       const keys = args[0];
       if (typeof keys !== "string" && !isStringArray(keys)) { throw new ArtError('glow: keys must be colors like "abc" or ["a", "b"]', loc); }
-      glowPixels(base.data, base.w, base.h, keys, args[1] ?? {}, pal, keyed());
+      glowPixels(base.data, base.w, base.h, keys, args[1] ?? {}, pal, preLight?.before, preLight?.after);
       snap?.("glow", loc, true);
       return;
     }
@@ -183,9 +175,13 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     const lit = applyLighting(base, { solid, wall, unlit }, spendLamps(base), lo, pal, !!trace, ctx.lightFields);
     if (base.norm) { trace?.record("normal map", loc, normalImage(base)); }
     if (trace && lit.map) { trace.record("light map", loc, lit.map); }
-    const before = preLight ? keyed() : base.data.slice();
+    // The palette colors under this light: where an earlier light is still showing, what was under that one.
+    const before = base.data.slice();
+    if (preLight) {
+      for (let i = 0; i < before.length; i++) { if (before[i] === preLight.after[i]) { before[i] = preLight.before[i]; } }
+    }
     base.data.set(lit.img.data);
-    preLight = { before, after: base.data.slice() };
+    preLight = { before, after: lit.img.data };
     snap?.("lighting", loc, true);
   };
   runItems(ctx, def.items, main, def.loc, onPass, (l) => {
@@ -193,7 +189,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     let span: InclusiveRect = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
     const lc = timed(new Canvas(limg, pal, ctx, l.opts.x ?? 0, l.opts.y ?? 0, seed));
     lc.below = base;
-    hook(lc);
     cur = { c: lc, img: limg, opts: l.opts, span };
     try {
       runItems(ctx, l.items, lc, l.loc);
@@ -376,36 +371,15 @@ function blendOf(l: LayerOpts, pal: Palette): Blend {
   return { density, map, steps };
 }
 
-/** Composite a layer onto img: draw it, or (shade/light) step what's below where it's opaque. */
-export function blend(img: Img, limg: Img, l: LayerOpts, pal: Palette): void {
-  blendInto(img, limg, blendOf(l, pal), all(img));
-}
-
 function all(img: Img): InclusiveRect {
   return { x0: 0, y0: 0, x1: img.w - 1, y1: img.h - 1 };
 }
 
-function blendInto(img: Img, limg: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: InclusiveRect): void {
+function blendInto(img: Img, limg: Img, blend: Blend, span: InclusiveRect): void {
+  const { x0, y0, x1, y1 } = span;
   if (limg.lamps?.length) { (img.lamps ??= []).push(...limg.lamps); }
-  if (!map && density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
-  const w = img.w, under = img.data, over = limg.data;
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
-      const c = over[i];
-      if (c === TRANSPARENT) { continue; }
-      if (!map) {
-        if (bayer(x, y) >= density) { continue; }
-        under[i] = c;
-        if (limg.norm) { img.normals().set(limg.norm.subarray(i * 3, i * 3 + 3), i * 3); }
-        else if (img.norm) { clearNormal(img.norm, i); }
-      } else {
-        if (density < 1 && bayer(x, y) >= density) { continue; }
-        let v = under[i];
-        for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; }
-        under[i] = v;
-      }
-    }
-  }
+  if (!blend.map && blend.density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
+  compose(img.data, img, limg, blend, span);
 }
 
 function grow(r: InclusiveRect, c: Canvas): void {
@@ -415,14 +389,21 @@ function grow(r: InclusiveRect, c: Canvas): void {
   if (c._y1 > r.y1) { r.y1 = c._y1; }
 }
 
-function compose(out: Uint32Array, below: Uint32Array, over: Uint32Array, w: number, { density, map, steps }: Blend, x0: number, y0: number, x1: number, y1: number): void {
+/** Painting steps need only the composite colors. A committed layer also updates normals. */
+function compose(out: Uint32Array, base: Img, layer: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: InclusiveRect): void {
+  const { w, data: below } = base, { data: over, norm } = layer;
+  const commit = out === below;
   for (let y = y0; y <= y1; y++) {
     for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
       const c = over[i];
       let v = below[i];
       if (c !== TRANSPARENT && (density >= 1 || !(bayer(x, y) >= density))) {
-        if (!map) { v = c; }
-        else { for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; } }
+        if (map) { for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; } }
+        else {
+          v = c;
+          if (commit && norm) { copyNormal(base.normals(), i, norm, i); }
+          else if (commit && base.norm) { clearNormal(base.norm, i); }
+        }
       }
       out[i] = v;
     }

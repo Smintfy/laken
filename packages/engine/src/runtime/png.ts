@@ -1,8 +1,9 @@
+import { Histogram } from "../core/color.ts";
 import { zlibSync } from "fflate";
-import { TRANSPARENT } from "../core/color.ts";
 import type { Img } from "../core/image.ts";
 
-const ZLIB_LEVEL = 6;
+// Keep the worker standalone. In the Node child the built-in codec can work directly on the pixels.
+const zlib = typeof process === "undefined" ? undefined : process.getBuiltinModule?.("node:zlib");
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -11,6 +12,7 @@ const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
 });
 
 function crc32(bytes: Uint8Array): number {
+  if (zlib) { return zlib.crc32(bytes); }
   let c = 0xff_ff_ff_ff;
   for (let i = 0; i < bytes.length; i++) { c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8); }
   return (c ^ 0xff_ff_ff_ff) >>> 0;
@@ -33,34 +35,43 @@ function concat(parts: Array<Uint8Array>): Uint8Array {
   return out;
 }
 
-export function encodePng(img: Img): Uint8Array {
-  const { w, h, data } = img;
-  const index = new Map<number, number>();
-  for (let i = 0, last = -1; i < data.length && index.size <= 256; i++) {
-    const c = data[i];
-    if (c === last) { continue; }
-    last = c;
-    if (!index.has(c)) { index.set(c, index.size); }
-  }
-  const indexed = index.size <= 256;
+/** PNG's Up filter expresses a repeat of the previous row as all zeroes. */
+function repeated(data: Uint32Array, i: number, w: number): boolean {
+  if (!i) { return false; }
+  for (let x = 0; x < w; x++) { if (data[i + x] !== data[i + x - w]) { return false; } }
+  return true;
+}
 
-  const rowLen = indexed ? w + 1 : w * 4 + 1;
-  const raw = new Uint8Array(rowLen * h);
-  for (let y = 0, i = 0, last = -1, k = 0; y < h; y++) {
-    let o = y * rowLen + 1; // filter byte 0
-    for (let x = 0; x < w; x++, i++) {
+/** Write palette indices in first-use order. Restart in RGBA only on color 257. */
+function scanlines(img: Img, index?: Histogram): Uint8Array {
+  const { w, h, data } = img, stride = (index ? w : w * 4) + 1;
+  const raw = new Uint8Array(stride * h), view = new DataView(raw.buffer);
+  let last = -1, k = 0;
+  for (let y = 0; y < h; y++) {
+    let i = y * w, o = y * stride;
+    if (repeated(data, i, w)) { raw[o] = 2; continue; }
+    o++;
+    const end = i + w;
+    if (!index) {
+      for (; i < end; i++, o += 4) { view.setUint32(o, data[i]); }
+      continue;
+    }
+    for (; i < end; i++) {
       const c = data[i];
-      if (!indexed) { raw[o++] = c >>> 24; raw[o++] = (c >>> 16) & 255; raw[o++] = (c >>> 8) & 255; raw[o++] = c & 255; }
-      else {
-        if (c !== last) {
-          last = c;
-          k = index.get(c) ?? 0;
-        }
-        raw[o++] = k;
+      if (c !== last) {
+        last = c;
+        k = index.at(c);
+        if (k === 256) { return scanlines(img); }
       }
+      raw[o++] = k;
     }
   }
+  return raw;
+}
 
+export function encodePng(img: Img): Uint8Array {
+  const { w, h } = img, index = new Histogram();
+  const raw = scanlines(img, index), indexed = index.size <= 256;
   const ihdr = new Uint8Array(13);
   const view = new DataView(ihdr.buffer);
   view.setUint32(0, w);
@@ -69,17 +80,17 @@ export function encodePng(img: Img): Uint8Array {
   ihdr[9] = indexed ? 3 : 6;
   const parts = [Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), chunk("IHDR", ihdr)];
   if (indexed) {
-    const colors = [...index.keys()];
+    const colors = index.colors.subarray(0, index.size);
     const plte = new Uint8Array(colors.length * 3), trns = new Uint8Array(colors.length);
     let lastAlpha = -1;
     colors.forEach((c, i) => {
       plte[i * 3] = c >>> 24; plte[i * 3 + 1] = (c >>> 16) & 255; plte[i * 3 + 2] = (c >>> 8) & 255;
-      trns[i] = c === TRANSPARENT ? 0 : c & 255;
+      trns[i] = c & 255;
       if (trns[i] !== 255) { lastAlpha = i; }
     });
     parts.push(chunk("PLTE", plte));
     if (lastAlpha >= 0) { parts.push(chunk("tRNS", trns.subarray(0, lastAlpha + 1))); }
   }
-  parts.push(chunk("IDAT", zlibSync(raw, { level: ZLIB_LEVEL })), chunk("IEND", new Uint8Array(0)));
+  parts.push(chunk("IDAT", (zlib?.deflateSync ?? zlibSync)(raw, { level: 6 })), chunk("IEND", new Uint8Array(0)));
   return concat(parts);
 }

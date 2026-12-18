@@ -199,3 +199,8 @@ test("a scene that places an anim animates: its preview is a strip of frames, an
   assert.equal(s.ascii("room", 1), "frame 1 (100ms)\n    01\n  0 17");
   assert.equal(s.ascii("room").split("\n\n").length, 3);
 });
+
+test("ascii zoom counts palette keys by pixel even when a key takes two UTF-16 units", () => {
+  const session = new Session('pal({ "🌙": "#112233" }); sprite("sky", "🌙8🌙7")');
+  assert.equal(session.ascii("sky", 0, [1, 0, 2, 1]), "region x 1..2, y 0..0\n    12\n  0 8🌙");
+});

@@ -30,17 +30,18 @@ export function preview(img: Img, scale = previewScale(img), pitch = Infinity, [
     const top = sy * s * ow, body = top + ow;
     for (let sx = 0; sx < w; sx++) {
       let c: Color = data[sy * w + sx];
-      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
+      if ((c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
       const x = sx * s;
       if (!grid) {
-        out.fill(c, top + x, top + x + s);
+        for (let i = top + x, end = i + s; i < end; i++) { out[i] = c; }
         continue;
       }
       const eighthRow = (sy + oy) % 8 === 0, eighthCol = ((sx % pitch) + ox) % 8 === 0;
-      out.fill(darken(c, eighthRow ? 0.45 : 0.18), top + x, top + x + s);
-      out[top + x] = darken(c, eighthRow || eighthCol ? 0.45 : 0.18);
+      const minor = darken(c, 0.18), major = eighthRow || eighthCol ? darken(c, 0.45) : minor;
+      out.fill(eighthRow ? major : minor, top + x, top + x + s);
+      out[top + x] = major;
       out.fill(c, body + x, body + x + s);
-      out[body + x] = darken(c, eighthCol ? 0.45 : 0.18);
+      out[body + x] = eighthCol ? major : minor;
     }
     const first = grid ? body : top;
     for (let row = first + ow, end = top + s * ow; row < end; row += ow) { out.copyWithin(row, first, first + ow); }
@@ -160,7 +161,7 @@ export interface Tile {
 }
 
 export interface TileOptions {
-  layout: "strip" | "grid" | "rows";
+  layout: "auto" | "strip" | "grid" | "rows";
   rulers: boolean;
   /** The finest step between ruler numbers. */
   minStep: number;
@@ -201,14 +202,15 @@ function sheetSize(rows: ReadonlyArray<ReadonlyArray<Tile>>, scale: number, rule
  * grow largest. Null when even 1x is too large.
  */
 export function renderTiles(tiles: ReadonlyArray<Tile>, { layout, rulers, minStep, most, maxSide }: TileOptions): { img: Img; scale: number } | null {
-  const columns = layout === "grid" ? Array.from({ length: tiles.length }, (_, i) => i + 1) : [tiles.length];
+  const columns = layout === "grid" || layout === "auto" ? Array.from({ length: tiles.length }, (_, i) => i + 1) : [tiles.length];
   let best: { rows: Array<Array<Tile>>; scale: number; side: number } | null = null;
   for (const cols of columns) {
     const rows = lines(tiles, layout, cols);
     for (let scale = most; scale >= 1 && (!best || scale >= best.scale); scale--) {
       const side = Math.max(...sheetSize(rows, scale, rulers));
       if (side > maxSide) { continue; }
-      if (!best || scale > best.scale || side < best.side) { best = { rows, scale, side }; }
+      // Auto prefers a single strip on equal scale. Decide before allocating any pixels.
+      if (!best || scale > best.scale || side < best.side || (layout === "auto" && cols === tiles.length)) { best = { rows, scale, side }; }
       break;
     }
   }
@@ -239,7 +241,7 @@ function previewAnyScale(img: Img, s: number, o: Img, [ox, oy]: Point): Img {
     for (let x = 0; x < o.w; x++) {
       const sx = Math.floor(x / s);
       let c: Color = img.data[sy * img.w + sx];
-      if (c === TRANSPARENT || (c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
+      if ((c & 255) === 0) { c = (sx + ox + sy + oy) % 2 === 0 ? LIGHT : DARK; }
       if (s >= 6 && (x % s === 0 || y % s === 0)) {
         const major = (x % s === 0 && (sx + ox) % 8 === 0) || (y % s === 0 && (sy + oy) % 8 === 0);
         c = darken(c, major ? 0.45 : 0.18);
@@ -251,14 +253,20 @@ function previewAnyScale(img: Img, s: number, o: Img, [ox, oy]: Point): Img {
 }
 
 /** Text dump with x/y rulers; colors shown as palette keys ("." transparent, "?" unknown). */
-export function ascii(img: Img, pal: Palette): string {
+export function ascii(img: Img, pal: Palette, region?: [number, number, number, number]): string {
+  const [x0, y0, w, h] = region ?? [0, 0, img.w, img.h];
   const rev = pal.reverse();
-  const tens = "    " + Array.from({ length: img.w }, (_, x) => (x % 10 === 0 ? String(Math.floor(x / 10) % 10) : " ")).join("");
-  const ones = "    " + Array.from({ length: img.w }, (_, x) => String(x % 10)).join("");
-  const lines = img.w > 10 ? [tens, ones] : [ones];
-  for (let y = 0; y < img.h; y++) {
+  const lines = region ? [`region x ${x0}..${x0 + w - 1}, y ${y0}..${y0 + h - 1}`] : [];
+  let tens = "    ", ones = "    ";
+  for (let x = x0; x < x0 + w; x++) {
+    tens += x % 10 === 0 ? String(Math.floor(x / 10) % 10) : " ";
+    ones += String(x % 10);
+  }
+  if (img.w > 10) { lines.push(tens); }
+  lines.push(ones);
+  for (let y = y0; y < y0 + h; y++) {
     let row = String(y).padStart(3) + " ";
-    for (let x = 0; x < img.w; x++) {
+    for (let x = x0; x < x0 + w; x++) {
       const c = img.data[y * img.w + x];
       row += c === TRANSPARENT ? "." : rev.get(c) ?? "?";
     }

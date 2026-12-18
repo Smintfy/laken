@@ -1,3 +1,4 @@
+import { Histogram } from "../core/color.ts";
 import type { Img } from "../core/image.ts";
 
 export interface GifFrame {
@@ -27,59 +28,19 @@ class Bytes {
   }
 }
 
-class Colors {
-  rgb = new Uint32Array(256);
-  count = new Float64Array(256);
-  size = 0;
-  private slots = new Int32Array(1024);
-
-  at(rgb: number): number {
-    let mask = this.slots.length - 1, i = (Math.imul(rgb, 0x9e_37_79_b1) >>> 12) & mask;
-    for (let s = this.slots[i]; s !== 0; s = this.slots[(i = (i + 1) & mask)]) { if (this.rgb[s - 1] === rgb) { return s - 1; } }
-    if (this.size === this.rgb.length) {
-      const rgbs = new Uint32Array(this.size * 2), counts = new Float64Array(this.size * 2);
-      rgbs.set(this.rgb);
-      counts.set(this.count);
-      this.rgb = rgbs;
-      this.count = counts;
-    }
-    this.rgb[this.size] = rgb;
-    this.slots[i] = ++this.size;
-    if (this.size * 2 > this.slots.length) {
-      this.slots = new Int32Array(this.slots.length * 2);
-      mask = this.slots.length - 1;
-      for (let k = 0; k < this.size; k++) {
-        let j = (Math.imul(this.rgb[k], 0x9e_37_79_b1) >>> 12) & mask;
-        while (this.slots[j] !== 0) { j = (j + 1) & mask; }
-        this.slots[j] = k + 1;
-      }
-    }
-    return this.size - 1;
-  }
-}
-
 export function encodeGif(frames: Array<GifFrame>): Uint8Array {
   if (!frames.length) { throw new Error("gif needs at least one frame"); }
   const w = Math.max(...frames.map((f) => f.img.w)), h = Math.max(...frames.map((f) => f.img.h));
   const merged = mergeRepeats(frames);
 
-  const seen = new Colors();
+  const seen = new Histogram();
   let transparent = false;
   for (const { img } of merged) {
     if (img.w < w || img.h < h) { transparent = true; }
-    const data = img.data;
-    for (let i = 0, last = -1, at = 0; i < data.length; i++) {
-      const c = data[i];
-      if ((c & 255) === 0) { transparent = true; continue; }
-      if (c !== last) {
-        last = c;
-        at = seen.at(c >>> 8);
-      }
-      seen.count[at]++;
-    }
+    if (seen.add(img.data, true)) { transparent = true; }
   }
   const room = transparent ? 255 : 256;
-  const pal = seen.size <= room ? Array.from(seen.rgb.subarray(0, seen.size)) : medianCut(seen, room);
+  const pal = seen.size <= room ? Array.from(seen.colors.subarray(0, seen.size)) : medianCut(seen, room);
   const colors = (transparent ? [0] : []).concat(pal);
   const base = transparent ? 1 : 0;
   let bits = 1;
@@ -88,7 +49,7 @@ export function encodeGif(frames: Array<GifFrame>): Uint8Array {
   pal.forEach((c, i) => exact.set(c, i + base));
   const nearest = seen.size > pal.length ? nearestIn(pal) : undefined;
   const indexOf = new Uint8Array(seen.size);
-  for (let k = 0; k < seen.size; k++) { indexOf[k] = exact.get(seen.rgb[k]) ?? (nearest?.(seen.rgb[k]) ?? 0) + base; }
+  for (let k = 0; k < seen.size; k++) { indexOf[k] = exact.get(seen.colors[k]) ?? (nearest?.(seen.colors[k]) ?? 0) + base; }
 
   const out = new Bytes();
   out.push(...ascii("GIF89a"));
@@ -216,53 +177,52 @@ function lzw(out: Bytes, index: Uint8Array, minSize: number): void {
 interface Box {
   at: Int32Array;
   score: number;
+  pixels: number;
   axis: number;
 }
 
-function medianCut(seen: Colors, n: number): Array<number> {
-  const { rgb, count } = seen;
+function medianCut(seen: Histogram, n: number): Array<number> {
+  const { colors: rgb, count } = seen;
   const box = (at: Int32Array): Box => {
-    if (at.length < 2) { return { at, score: 0, axis: 0 }; }
-    let best = 0, axis = 0, pixels = 0;
-    for (let k = 0; k < 3; k++) {
-      const down = 16 - 8 * k;
-      let lo = 255, hi = 0;
-      for (let i = 0; i < at.length; i++) {
-        const v = (rgb[at[i]] >> down) & 255;
-        if (v < lo) { lo = v; }
-        if (v > hi) { hi = v; }
-      }
-      if (hi - lo > best) { best = hi - lo; axis = k; }
+    if (at.length < 2) { return { at, score: 0, axis: 0, pixels: count[at[0]] }; }
+    let r0 = 255, g0 = 255, b0 = 255, r1 = 0, g1 = 0, b1 = 0, pixels = 0;
+    for (let i = 0; i < at.length; i++) {
+      const c = rgb[at[i]], r = c >>> 16, g = (c >>> 8) & 255, b = c & 255;
+      r0 = Math.min(r0, r); r1 = Math.max(r1, r);
+      g0 = Math.min(g0, g); g1 = Math.max(g1, g);
+      b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+      pixels += count[at[i]];
     }
-    for (let i = 0; i < at.length; i++) { pixels += count[at[i]]; }
-    return { at, score: best * Math.sqrt(pixels), axis };
+    const best = Math.max(r1 - r0, g1 - g0, b1 - b0);
+    return { at, score: best * Math.sqrt(pixels), axis: best === r1 - r0 ? 0 : best === g1 - g0 ? 1 : 2, pixels };
   };
 
-  const boxes = [box(Int32Array.from({ length: seen.size }, (_, i) => i))];
+  const indices = new Int32Array(seen.size), sorted = new Int32Array(seen.size);
+  for (let i = 0; i < indices.length; i++) { indices[i] = i; }
+  const boxes = [box(indices)];
   const starts = new Int32Array(257);
   while (boxes.length < n) {
     let pick = -1, score = 0;
     for (let i = 0; i < boxes.length; i++) { if (boxes[i].score > score) { score = boxes[i].score; pick = i; } }
     if (pick < 0) { break; }
-    const { at, axis } = boxes[pick], down = 16 - 8 * axis, sorted = new Int32Array(at.length);
+    const { at, axis, pixels } = boxes[pick], down = 16 - 8 * axis;
     starts.fill(0);
     for (let i = 0; i < at.length; i++) { starts[((rgb[at[i]] >> down) & 255) + 1]++; }
     for (let v = 0; v < 256; v++) { starts[v + 1] += starts[v]; }
     for (let i = 0; i < at.length; i++) { sorted[starts[(rgb[at[i]] >> down) & 255]++] = at[i]; }
-    let total = 0;
-    for (let i = 0; i < sorted.length; i++) { total += count[sorted[i]]; }
+    at.set(sorted.subarray(0, at.length));
     let acc = 0, cut = 1;
-    for (let i = 0; i < sorted.length - 1; i++) {
+    for (let i = 0; i < at.length - 1; i++) {
       acc += count[sorted[i]];
-      if (acc >= total / 2) { cut = i + 1; break; }
+      if (acc >= pixels / 2) { cut = i + 1; break; }
     }
-    boxes.splice(pick, 1, box(sorted.slice(0, cut)), box(sorted.slice(cut)));
+    boxes.splice(pick, 1, box(at.subarray(0, cut)), box(at.subarray(cut)));
   }
-  return boxes.map(({ at }) => {
-    let r = 0, g = 0, b = 0, pixels = 0;
+  return boxes.map(({ at, pixels }) => {
+    let r = 0, g = 0, b = 0;
     for (let i = 0; i < at.length; i++) {
       const c = rgb[at[i]], wt = count[at[i]];
-      r += ((c >> 16) & 255) * wt; g += ((c >> 8) & 255) * wt; b += (c & 255) * wt; pixels += wt;
+      r += ((c >> 16) & 255) * wt; g += ((c >> 8) & 255) * wt; b += (c & 255) * wt;
     }
     return (Math.round(r / pixels) << 16) | (Math.round(g / pixels) << 8) | Math.round(b / pixels);
   });
