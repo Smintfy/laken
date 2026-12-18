@@ -12,7 +12,7 @@ import { artStatus } from "@/lib/board/status";
 import type { ArtStatus } from "@/lib/board/status";
 import { cn } from "@laken/ui/lib/utils";
 import { CARD_BODY } from "./flow";
-import type { ArtFlowNode } from "./flow";
+import type { ArtFlowNode, PaletteMark } from "./flow";
 import { NodeFrame } from "./node-frame";
 import { PaintingDots } from "./painting-dots";
 import { PortHandles } from "./port-handles";
@@ -104,6 +104,66 @@ function Status({ art, status }: { art: ArtCard; status: ArtStatus }) {
   return plural(art.built.assets, "asset");
 }
 
+const SHOWN_OFF = 8;
+
+function MarkSquare({ faint = false }: { faint?: boolean }) {
+  return <span className={cn("size-2 shrink-0 bg-port-palette ring-1 ring-ink", faint && "opacity-40")} />;
+}
+
+function PaletteMarkView({ mark }: { mark: PaletteMark }) {
+  const { check, title } = mark;
+  switch (check.kind) {
+    case "unlinked":
+    case "unreadable":
+      return null;
+    case "counting":
+      return (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex size-control-sm items-center justify-center" data-testid="node-palette" data-check="counting" />}>
+            <MarkSquare faint />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Counting colors</TooltipContent>
+        </Tooltip>
+      );
+    case "checked":
+      break;
+  }
+  const { off, inside, more, made } = check;
+  if (off.length === 0) {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className="flex size-control-sm items-center justify-center" data-testid="node-palette" data-check="inside" />}>
+          <MarkSquare />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" data-testid="node-palette-detail">
+          {inside === 0 ? `No colors to check against ${title}` : inside === 1 ? `Its one color is in ${title}` : `All ${inside} colors are in ${title}`}
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Badge variant="secondary" data-testid="node-palette" data-check="off" />}>
+        <MarkSquare />
+        <span className="tabular-nums">{off.length}</span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="flex max-w-64 flex-col items-start gap-0" data-testid="node-palette-detail">
+        <span>{plural(off.length, "color")} outside {title}</span>
+        {off.slice(0, SHOWN_OFF).map((color) => (
+          <span key={color.hex} className="flex items-center gap-2 tabular-nums" data-testid="node-palette-off">
+            <span className="size-3 shrink-0 ring-1 ring-ink" style={{ backgroundColor: color.hex }} />
+            {color.hex}
+            <span className="opacity-70">{plural(color.pixels, "pixel")}</span>
+          </span>
+        ))}
+        {off.length > SHOWN_OFF && <span className="opacity-70">and {off.length - SHOWN_OFF} more</span>}
+        {made > 0 && <span className="opacity-70">{plural(made, "color")} from lighting, glow, blending or transparency are not checked</span>}
+        {more > 0 && <span className="opacity-70">{plural(more, "more color")} past the limit of 256 are not checked</span>}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function Preview({ art, painting }: { art: ArtCard; painting: boolean }) {
   const { preview } = art;
   const previewRef = usePreviewRef(preview?.png ?? null);
@@ -158,7 +218,10 @@ export const ArtNodeCard = memo(function ArtNodeCard({ id: flowId, data, selecte
             <span className="flex min-w-0 items-center" data-testid="node-status">
               <Status art={art} status={status} />
             </span>
-            {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-faint tabular-nums">{size}</span>}
+            <span className="flex shrink-0 items-center gap-2">
+              <PaletteMarkView mark={data.mark} />
+              {status.kind === "working" ? <Elapsed since={status.since} /> : <span className="text-faint tabular-nums">{size}</span>}
+            </span>
           </>
         }
       >
