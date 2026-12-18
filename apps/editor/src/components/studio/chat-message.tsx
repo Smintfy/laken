@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, ListTree, Palette, Shapes } from "@laken/ui/components/icons";
+import { Component, ListTree, Palette, Shapes, Swatches } from "@laken/ui/components/icons";
 import { Badge } from "@laken/ui/components/ui/badge";
 import { Bubble, BubbleContent } from "@laken/ui/components/ui/bubble";
 import { Message, MessageContent } from "@laken/ui/components/ui/message";
@@ -68,17 +68,24 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
     const text = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     const references = message.parts.flatMap((part) => (part.type === "data-reference" ? [part.data] : []));
     const [style] = message.parts.flatMap((part) => (part.type === "data-style" ? [part.data] : []));
+    const [palette] = message.parts.flatMap((part) => (part.type === "data-palette" ? [part.data] : []));
     const component = message.parts.find((part) => part.type === "data-component")?.data.title;
     const arts = message.parts.flatMap((part) => (part.type === "data-art" ? [part.data.title] : []));
     return (
       <Message align="end" data-testid="user-message">
         <MessageContent>
-          {(style || component !== undefined || arts.length > 0) && (
+          {(style || palette || component !== undefined || arts.length > 0) && (
             <div className="flex flex-wrap justify-end gap-1">
               {style && (
                 <Badge variant="secondary" title={style.text} className="max-w-full" data-testid="user-style">
                   <Palette data-icon="inline-start" />
                   <span className="truncate">{style.title}</span>
+                </Badge>
+              )}
+              {palette && (
+                <Badge variant="secondary" title={palette.colors.length === 1 ? "1 color" : `${palette.colors.length} colors`} className="max-w-full" data-testid="user-palette">
+                  <Swatches data-icon="inline-start" />
+                  <span className="truncate">{palette.title}</span>
                 </Badge>
               )}
               {component !== undefined && (

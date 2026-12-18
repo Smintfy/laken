@@ -41,7 +41,7 @@ export type PromptDraft = { text: string; references: Array<DraftReference>; att
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
-type ShownNode = { kind: NodeKind | "component"; title: string; png: Uint8Array | null };
+type ShownNode = { kind: NodeKind | "component"; title: string; png: Uint8Array | null; colors: ReadonlyArray<string> };
 
 type Target = ShownNode | { kind: "selection"; count: number };
 
@@ -59,9 +59,14 @@ const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", componen
 
 function NodeThumb({ node, className }: { node: ShownNode; className?: string }) {
   const previewRef = usePreviewRef(node.png);
+  const flat = node.kind === "style" || node.kind === "palette";
   return (
-    <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", node.kind === "style" || node.kind === "palette" ? "bg-card" : "bg-checker", className)}>
-      {node.kind === "style" || node.kind === "palette" ? (
+    <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", flat ? "bg-card" : "bg-checker", className)}>
+      {node.kind === "palette" && node.colors.length > 0 ? (
+        <span className="grid size-full grid-cols-2 grid-rows-2" data-testid="palette-thumb">
+          {Array.from({ length: 4 }, (_, i) => <span key={i} style={{ backgroundColor: node.colors[i] }} />)}
+        </span>
+      ) : flat ? (
         <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : "bg-port-palette")} />
       ) : (
         node.png && (
