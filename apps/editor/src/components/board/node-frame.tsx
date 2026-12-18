@@ -17,10 +17,9 @@ type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
   slots?: ReadonlyArray<string>;
   component?: boolean;
   footer: ReactNode;
-  tag?: ReactNode;
 };
 
-export function NodeFrame({ kind, title, selected, attached, slots = [], component = false, footer, tag, children, className, ...rest }: NodeFrameProps) {
+export function NodeFrame({ kind, title, selected, attached, slots = [], component = false, footer, children, className, ...rest }: NodeFrameProps) {
   return (
     <div
       className={cn(
@@ -71,7 +70,6 @@ export function NodeFrame({ kind, title, selected, attached, slots = [], compone
       >
         {footer}
       </div>
-      {tag !== undefined && <div className="absolute top-full left-0 mt-2">{tag}</div>}
     </div>
   );
 }

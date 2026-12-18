@@ -38,7 +38,7 @@ import { cn } from "@laken/ui/lib/utils";
 import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
-import { PaintingCount, Sidebar } from "./sidebar";
+import { Sidebar } from "./sidebar";
 import type { SidebarTab } from "./sidebar";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
@@ -176,7 +176,6 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
                       </Hint>
                       <IslandSeparator />
                       <ProjectMenu title={doc.title} projects={projects} />
-                      <PaintingCount />
                       <IslandSeparator />
                       <PageMenu />
                     </Island>

@@ -14,9 +14,7 @@ import { cn } from "@laken/ui/lib/utils";
 import { AssetsPanel } from "./assets-panel";
 import { ComponentsTab } from "./components-tab";
 import { PageList } from "./page-list";
-import { PaintingDots } from "./painting-dots";
 import { ProjectMenu } from "./project-menu";
-import { useRuns } from "./use-board";
 
 type OpenProjects = Extract<LiveProjectsSnapshot, { status: "open" }>;
 
@@ -50,7 +48,6 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: 
     <aside className="flex size-full flex-col bg-popover slab text-popover-foreground" data-testid="sidebar">
       <div className="box-content flex h-12 shrink-0 items-center gap-1 border-b px-2">
         <ProjectMenu title={title} projects={projects} />
-        <PaintingCount />
         <Hint
           label="Hide sidebar"
           side="bottom"
@@ -95,16 +92,5 @@ export function Sidebar({ title, projects, tab, onTabChange, onClose, onShow }: 
         </ResizablePanel>
       </ResizablePanelGroup>
     </aside>
-  );
-}
-
-export function PaintingCount() {
-  const count = [...useRuns().values()].filter((run) => run.state.status === "working").length;
-  if (count === 0) { return null; }
-  return (
-    <span className="flex h-control-sm shrink-0 items-center gap-2 px-2 whitespace-nowrap text-muted-foreground tabular-nums" data-testid="painting-count">
-      <PaintingDots />
-      {count} painting
-    </span>
   );
 }

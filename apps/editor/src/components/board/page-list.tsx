@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import type { Ref } from "react";
 
 import { Hint } from "@/components/editor/hint";
-import { Check, ChevronDown, File, Pencil, Plus, Trash } from "@laken/ui/components/icons";
+import { ChevronDown, File, Pencil, Plus, Trash } from "@laken/ui/components/icons";
 import { Button } from "@laken/ui/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@laken/ui/components/ui/context-menu";
 import { Input } from "@laken/ui/components/ui/input";
@@ -107,7 +107,6 @@ function PageRow({ page, active, working, only, renaming, onRenamingChange }: Pa
           <File />
           <span className="min-w-0 flex-1 truncate text-left">{page.title}</span>
           {working && <Spinner aria-label={`Painting on ${page.title}`} data-testid="page-working" />}
-          {active && <Check />}
         </ContextMenuTrigger>
       )}
       <ContextMenuContent className="w-40">

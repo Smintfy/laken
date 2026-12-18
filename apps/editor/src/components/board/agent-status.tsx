@@ -45,7 +45,7 @@ export function AgentStatus() {
           <DropdownMenuTrigger
             render={<Button variant="ghost" data-testid="agent-status" data-agent={working ? "working" : "idle"} className="gap-2 text-muted-foreground" />}
           >
-            {working ? <PaintingDots /> : <span className="size-2 bg-online ring-1 ring-ink" aria-hidden />}
+            {working ? <PaintingDots /> : <span className="size-2 bg-online" aria-hidden />}
             MCP connected
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72">
