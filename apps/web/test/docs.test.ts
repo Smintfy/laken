@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import type { Root, RootContent, Table } from "mdast";
+import type { Image, Root, RootContent, Table } from "mdast";
 import { toString } from "mdast-util-to-string";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { visit } from "unist-util-visit";
 import { GUIDE_TOOL, STEER_TOOL_NAMES } from "@laken/editor/steer/contract";
 import { OPTIONS, PORT_VARIABLE } from "laken/args";
 import { FILE_NAMES } from "laken/env";
+import { docImage } from "../src/lib/doc-images.ts";
 
 function read(file: string): Root {
   return unified().use(remarkParse).use(remarkGfm).parse(readFileSync(new URL(`../content/${file}`, import.meta.url), "utf8"));
@@ -40,4 +42,39 @@ test("the variable table in configuration.md lists every variable the launcher r
 test("the option table in configuration.md lists every option of the laken command, and only those", () => {
   const options = Object.entries(OPTIONS).flatMap(([name, { short }]) => [`--${name}`, `-${short}`]);
   assert.deepEqual(sorted(firstColumn("configuration.md", "Options")), sorted(options));
+});
+
+/** The article column of a docs page, `max-w-170`. A wider picture is scaled down, which blurs a screenshot of pixel type. */
+const COLUMN = 680;
+
+function pictures(): Array<{ file: string; image: Image }> {
+  const files = readdirSync(new URL("../content/", import.meta.url)).filter((name) => name.endsWith(".md"));
+  return files.flatMap((file) => {
+    const found: Array<{ file: string; image: Image }> = [];
+    visit(read(file), "image", (image) => { found.push({ file, image }); });
+    return found;
+  });
+}
+
+test("every picture in the docs is a file the site serves, says what it shows, and fits the column at whole pixels", () => {
+  const shown = pictures();
+  assert.notEqual(shown.length, 0, "the docs show no picture, so this test checks nothing");
+  for (const { file, image } of shown) {
+    const { src, width, height } = docImage(image.url, file);
+    assert.notEqual((image.alt ?? "").trim(), "", `${file} shows ${src} with no alt text`);
+    assert.ok(Number.isInteger(width) && Number.isInteger(height), `${src} is ${width}×${height} CSS pixels: an @2x file needs even sides`);
+    assert.ok(width <= COLUMN, `${src} is ${width} CSS pixels wide, more than the ${COLUMN} of the column`);
+  }
+});
+
+test("a picture outside public/ fails, as the site cannot serve it", () => {
+  assert.throws(() => docImage("shots/first-node-prompt@2x.png", "getting-started.md"), /getting-started\.md shows shots\/first-node-prompt@2x\.png, which is not under \.\.\/public\//);
+});
+
+test("a file that is not a PNG fails, as its size cannot be read", () => {
+  assert.throws(() => docImage("../public/art/coin_spin.json", "getting-started.md"), /getting-started\.md shows \.\.\/public\/art\/coin_spin\.json, which is not a PNG/);
+});
+
+test("an @2x picture is shown at half its pixels", () => {
+  assert.deepEqual(docImage("../public/shots/first-node-prompt@2x.png", "getting-started.md"), { src: "/shots/first-node-prompt@2x.png", width: 680, height: 480 });
 });

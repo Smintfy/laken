@@ -1,6 +1,6 @@
 # Getting started
 
-Set up Laken in your game's folder, add an API key and open the editor in your browser.
+Set up Laken in your game's folder, add an API key, open the editor in your browser and make your first node.
 
 Laken needs Node.js 26 or later. It is tested on macOS only so far.
 
@@ -61,6 +61,35 @@ When Laken starts, it prints four lines:
 To stop Laken, press Ctrl-C in its terminal.
 
 If another server holds port 3217, Laken stops and says so. To use another port, see [Configuration](configuration.md#use-another-port).
+
+## Make your first node
+
+Each prompt makes a node on the board, and the node holds the art. These steps make a treasure chest that opens.
+
+1. Click the composer, the text box at the bottom of the board.
+2. Type what you want to draw:
+
+   ```text
+   A treasure chest with a gold lock, 16x16, that opens in four frames
+   ```
+
+   ![An empty board with three suggested prompts. The composer below them holds the prompt for the chest.](../public/shots/first-node-prompt@2x.png)
+
+3. Press Enter. Laken adds a node to the board, and the model starts to draw. While the model draws, the node says **Painting** and counts the time.
+
+   ![The new node on the board. Its preview is empty, and it says Painting at 11 seconds.](../public/shots/first-node-painting@2x.png)
+
+   When the model is done, the node shows the art, the number of assets and the size of the art. The four frames of the chest are one asset. This chest took 47 seconds with Claude Opus 5.5 at medium reasoning.
+
+   ![The same node with the finished chest. It says 1 asset and 16×16.](../public/shots/first-node-done@2x.png)
+
+4. Double-click the node to open it in its studio. The bar at the bottom plays the four frames, and the chest opens.
+
+   ![The studio of the node. The chest is on its last frame, with the lid up and gold inside.](../public/shots/first-node-open@2x.png)
+
+5. To go back to the board, click **Board**.
+
+The model draws a new piece for each prompt, so your chest looks different from this one. To change your chest, select its node and send another prompt. Laken draws the change in a new node, and the first node stays as it was.
 
 ## What Laken writes in your game's folder
 

@@ -5,6 +5,7 @@ import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { Components } from "hast-util-to-jsx-runtime";
 import type { Nodes as MdastNodes } from "mdast";
 import { toHast } from "mdast-util-to-hast";
+import Image from "next/image";
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -12,6 +13,10 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
+
+import { CodeBlock } from "@/components/code-block";
+
+import { docImage } from "./doc-images";
 
 /** The docs pages in reading order, each a Markdown file in content/ that also reads on GitHub. */
 export const PAGES = ["getting-started", "palettes", "connect-an-agent", "export-art", "configuration", "security"] as const;
@@ -64,10 +69,11 @@ const COMPONENTS: Partial<Components> = {
   p: (props) => <p className="my-4 leading-6" {...props} />,
   ul: (props) => <ul className="my-4 list-disc pl-6 leading-6" {...props} />,
   ol: (props) => <ol className="my-4 list-decimal pl-6 leading-6" {...props} />,
-  li: (props) => <li className="my-1 [&>p]:my-2 [&>pre]:my-2" {...props} />,
+  li: (props) => <li className="my-1 [&>p]:my-2 [&_img]:-ml-6 [&_img]:max-w-[calc(100%+1.5rem)]" {...props} />,
   a: Anchor,
-  code: (props) => <code className="bg-well px-1 text-ink" {...props} />,
-  pre: (props) => <pre className="my-4 overflow-x-auto bg-well px-3 py-2 leading-5 text-ink well [&>code]:bg-transparent [&>code]:p-0" {...props} />,
+  img: ({ src, alt, width, height }) => <Image className="block h-auto max-w-full shadow-island" src={String(src)} alt={alt ?? ""} width={Number(width)} height={Number(height)} />,
+  code: (props) => <code className="bg-well px-1 text-foreground" {...props} />,
+  pre: CodeBlock,
   table: (props) => (
     <div className="my-4 overflow-x-auto">
       <table className="w-full border-collapse bg-card text-left leading-6 text-card-foreground shadow-island" {...props} />
@@ -88,6 +94,11 @@ export async function readDoc(slug: Slug | null): Promise<Doc> {
   visit(tree, (node) => {
     if (node.type === "heading") { node.data = { ...node.data, hProperties: { id: slugger.slug(textOf(node)) } }; }
     if (node.type === "link") { node.url = siteHref(node.url, file); }
+    if (node.type === "image") {
+      const { src, width, height } = docImage(node.url, file);
+      node.url = src;
+      node.data = { ...node.data, hProperties: { width, height } };
+    }
   });
 
   const heading = tree.children.find((node) => node.type === "heading" && node.depth === 1);

@@ -5,7 +5,7 @@
 - `/` is the landing page, drawn with `@laken/ui` in the editor's light theme.
 - `/docs` is the user documentation. Each page is a Markdown file in [`content/`](content/), and the build renders every page to static HTML.
 
-The site ships none of the editor's code. Its pages import the design system only. The art script below runs the engine, and one test reads the editor's and the launcher's code.
+The site ships none of the editor's code. Its pages import the design system only. The art script below runs the engine, the screenshot script runs the packaged editor, and one test reads the editor's and the launcher's code.
 
 ## Run it
 
@@ -43,8 +43,12 @@ The art is a made-up game, "Lantern Road", drawn in Laken. `public/art/` holds t
 | Sprite | `name.png` |
 | Animation | `name.png`, a strip of its frames, and `name.json`, which holds the frame durations |
 | The village scene | `village_square.gif`, and `village_square.png`, its first frame, for visitors who ask for less motion |
+| The footer town in light mode | `market_street_day.png` over `town_horizon_morning.png`. The lamplighter uses `hero_a_day`, `hero_walk_left_day` and `hero_walk_right_day` with the lantern off. |
+| The footer town in dark mode | `market_street_lit.png` over `town_horizon.png` with the original lit lamplighter. |
 
 The landing page reads each `.json` and plays the strip with those durations, as a game does.
+
+Both themes share a camera and animation clock. Keep the road at row 98 on both 768 × 120 streets. The 512 × 120 skylines move at a quarter of the street's speed. The side walks move two pixels per 75 ms pose, and the camera slows near each end. Visitors who prefer reduced motion see the market square at rest.
 
 `scripts/export-art.ts` writes the files again from the project's folder. An art file is code, so run the script under Node's permission model. The script can then read the repository and the project, and it can write only to `public/art`. Run it from `apps/web`:
 
@@ -59,6 +63,27 @@ node --permission \
 To write somewhere else, pass that folder as a second argument and grant it with `--allow-fs-write` in place of `public/art`.
 
 The script stops with an error if the project lacks an asset that the page uses. The list of those assets is at the top of `export-art.ts`.
+
+## Retake the docs' screenshots
+
+The pictures in the docs are screenshots of the editor. They are in `public/shots/`, and `scripts/capture-shots.ts` takes them. When the editor's look changes, take them again from the repository root:
+
+```bash
+pnpm --filter @laken/web shots
+```
+
+The script needs Google Chrome. A run takes about 30 seconds, spends no credits and needs no API key. It does these steps:
+
+1. It runs `pnpm package`, so the pictures show the editor as it is in your checkout.
+2. It starts that package in an empty temporary folder, on a free port.
+3. It answers for Anthropic from a local stand-in. The stand-in sends `scripts/shots/chest.art.txt`, the art file that Claude Opus 5.5 wrote for the prompt in `content/getting-started.md`.
+4. It drives Chrome through the steps of "Make your first node" and saves a picture at each one.
+
+Each picture is 680 CSS pixels wide, the width of the text on a docs page, and is saved at twice that size as `name@2x.png`. The page then shows the editor at its own size. At any other scale the pixel type blurs.
+
+A page names a picture by its path from `content/`, such as `../public/shots/first-node-done@2x.png`, so GitHub shows the picture too. `test/docs.test.ts` fails when a picture is missing, is not a PNG, is wider than 680 CSS pixels or has no alt text.
+
+If you change the prompt in `getting-started.md`, change `PROMPT` in the script and the art file with it.
 
 ## Deploy on Vercel
 

@@ -1,0 +1,37 @@
+pal({ k: "#1d1424", d: "#5a2e22", b: "#8f4f2c", B: "#c07a3e", o: "#a8621c", y: "#f2b630", Y: "#fff09a", i: "#2a1620" })
+ramps("kidbB", "oyY")
+
+anim("chest", { w: 14, h: 14, frames: 4, fps: 6, loop: false, outline: "k" }, (c) => {
+  const f = c.frame
+  // lid
+  if (f === 0) {
+    c.hline(1, 2, 12, "B"); c.rect(0, 3, 14, 3, "b"); c.hline(0, 6, 14, "d")
+    c.vline(1, 2, 5, "y"); c.vline(12, 2, 5, "y"); c.px(1, 2, "Y"); c.px(12, 2, "Y")
+    c.rect(6, 5, 2, 3, "y"); c.px(6, 5, "Y")
+  } else if (f === 1) {
+    c.hline(0, 6, 14, "i"); c.px(4, 6, "y"); c.px(9, 6, "Y"); c.px(10, 6, "y")
+    c.hline(1, 1, 12, "B"); c.rect(0, 2, 14, 3, "b"); c.hline(0, 5, 14, "d")
+    c.vline(1, 1, 5, "y"); c.vline(12, 1, 5, "y"); c.px(1, 1, "Y"); c.px(12, 1, "Y")
+    c.rect(6, 4, 2, 2, "y"); c.px(6, 4, "Y")
+  } else if (f === 2) {
+    c.hline(1, 0, 12, "B"); c.rect(0, 1, 14, 2, "b"); c.hline(0, 3, 14, "d")
+    c.vline(1, 0, 4, "y"); c.vline(12, 0, 4, "y"); c.px(1, 0, "Y"); c.px(12, 0, "Y")
+    c.rect(6, 3, 2, 1, "y")
+    c.hline(0, 4, 14, "i"); c.rect(0, 5, 14, 2, "o"); c.hline(1, 5, 12, "y")
+    c.px(3, 5, "Y"); c.px(7, 5, "Y"); c.px(10, 6, "y")
+  } else {
+    // lid swung back: underside
+    c.rect(0, 0, 14, 5, "b"); c.rect(2, 1, 10, 3, "i"); c.hline(2, 4, 10, "d")
+    c.vline(1, 0, 5, "y"); c.vline(12, 0, 5, "y"); c.px(1, 0, "Y"); c.px(12, 0, "Y")
+    // heap of gold
+    c.rect(0, 5, 14, 2, "o"); c.rect(2, 4, 10, 2, "y"); c.hline(4, 3, 6, "y")
+    c.px(5, 3, "Y"); c.px(4, 4, "Y"); c.px(9, 4, "Y"); c.px(3, 5, "Y"); c.px(10, 5, "Y"); c.px(7, 4, "Y")
+    c.hline(1, 6, 12, "y")
+  }
+  // body
+  c.rect(0, 7, 14, 7, "b"); c.hline(0, 7, 14, "B"); c.hline(0, 10, 14, "d"); c.hline(0, 13, 14, "d")
+  c.vline(1, 7, 7, "y"); c.vline(12, 7, 7, "y"); c.px(1, 7, "Y"); c.px(12, 7, "Y")
+  // gold lock
+  c.rect(5, 8, 4, 4, "y"); c.hline(5, 8, 4, "Y"); c.hline(5, 11, 4, "o")
+  c.px(6, 9, "k"); c.px(7, 9, "k"); c.px(7, 10, "k")
+})
