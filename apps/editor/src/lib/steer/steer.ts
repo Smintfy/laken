@@ -1,17 +1,19 @@
 import type { EngineClientApi } from "@laken/engine/runtime/client";
 import { CHECKS } from "@laken/engine/core/validate";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "@laken/engine/runtime/protocol";
-import { ART_FILE } from "../agent/config.ts";
+import { ART_FILE, MAX_PALETTE_COLORS } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
 import type { EditMiss } from "../agent/execute.ts";
 import { base64 } from "../agent/reference.ts";
 import { buildReport } from "../agent/report.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
-import { attachedProblem } from "../board/attach.ts";
+import { paletteCode } from "../agent/palette-note.ts";
+import { attachedProblem, promptPalette } from "../board/attach.ts";
 import type { AgentBoard as Board, AgentRuns as Runs, AgentStore as BoardStore, BoardSnapshot } from "../board/agent-board.ts";
 import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotName } from "../board/doc.ts";
 import { findPage, promptPage } from "../board/pages.ts";
+import { NO_COLORS, hexSchema, hexesIn, linkedArt, linkedPalette, mostUsed, rewritten, startsFromPalette, withColors } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
@@ -24,7 +26,7 @@ import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
-import { artHeader, fillText, named, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
+import { artHeader, checkLine, fillText, named, plural, paletteLines, readBoard, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -84,6 +86,15 @@ function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promi
   });
 }
 
+const LOOK_COUNT_SECONDS = 5;
+const LINK_COUNT_SECONDS = 30;
+
+function counted(board: Board, ids: ReadonlyArray<NodeId>, seconds: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, seconds * 1000); });
+  return Promise.race([board.colorCounts.settled(ids), late]).finally(() => clearTimeout(timer));
+}
+
 async function withBuild<T>(board: Board, id: NodeId, work: (studio: ArtStudio, build: BuildState | null) => Promise<T>): Promise<T> {
   const lease = board.studios.acquire(id);
   const { studio } = lease;
@@ -125,13 +136,20 @@ async function artReport(board: Board, node: ArtNode, want: Want, label: string 
       : await showAssets(board.client, built, names, want);
     return {
       blocks: [
-        text([header, `rev ${revOf(source)}`, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...shown.notes]),
+        text([header, `rev ${revOf(source)}`, ...(status.kind === "done" ? [`${status.model}: ${status.reply}`] : []), ...buildLines(build), ...checked(board, node.id), ...shown.notes]),
         ...shown.blocks,
         ...(want.source === false ? [] : [text(await sourceLines(board, node.id, source, want.source))]),
       ],
       parts: shown.parts,
     };
   });
+}
+
+function checked(board: Board, id: NodeId): Array<string> {
+  const { doc } = board.store.getSnapshot();
+  const node = doc.nodes[id];
+  const line = node?.kind === "art" ? checkLine(doc, node) : null;
+  return line === null ? [] : [line];
 }
 
 async function sourceLines(board: Board, id: NodeId, source: string, want: Exclude<Want["source"], false>): Promise<Array<string>> {
@@ -192,12 +210,15 @@ async function stats(client: EngineClientApi, source: string, names: ReadonlyArr
 
 async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Promise<Content> {
   const unique = [...new Set(ids)];
+  const { doc } = board.store.getSnapshot();
+  const runs = board.runs.getSnapshot();
+  await counted(board, unique.filter((id) => linkedPalette(doc, id) !== null && !working(runs, id)), LOOK_COUNT_SECONDS);
   const sheet = want.as === "image" && want.view.layout === "sheet";
   const each = await Promise.all(unique.map(async (id): Promise<Shown> => {
     const node = board.store.getSnapshot().doc.nodes[id];
     if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
     if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
-    if (node.kind === "palette") { return { blocks: [text([named(node)])], parts: [] }; }
+    if (node.kind === "palette") { return { blocks: [text(paletteLines(board.store.getSnapshot().doc, node))], parts: [] }; }
     return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
   const parts = each.flatMap((r) => r.parts);
@@ -326,7 +347,9 @@ async function draw(board: Board, input: SteerInput<"draw">): Promise<SteerResul
     const problem = start === null ? "this draw starts from no art, so there is no rev to check. Leave rev out." : stale(start, input.rev);
     if (problem !== null) { return refuse(`Nothing was drawn: ${problem}`); }
   }
-  const base = start?.data.source ?? "";
+  const begun = start?.data.source ?? "";
+  const seeded = canvas.kind === "new" ? promptPalette(doc, canvas.from?.id ?? null, canvas.attached, canvas.page) : null;
+  const base = seeded !== null && startsFromPalette(begun, seeded) ? paletteCode(seeded.data.colors) : begun;
   const next = await drawnSource(board, base, input);
   if ("problem" in next) { return refuse(`Nothing was drawn: ${next.problem}`); }
   if (input.dry_run === true) { return dryRun(board, canvas, base, next.source, input.assets); }
@@ -481,11 +504,9 @@ async function differences(board: Board, inA: Pick<Side, "source" | "names">, in
   return { compared: names.length, differ, same, onlyA, onlyB, lines, image, unshown: image === null ? 0 : differ - shown };
 }
 
-const hexColors = (text: string) => [...new Set((text.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) ?? []).map((c) => c.toLowerCase()))];
-
 async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst | string> {
   if (node.kind === "style") {
-    const colors = hexColors(node.data.text);
+    const colors = hexesIn(node.data.text);
     return colors.length > 0 ? { colors, what: `the colors of ${named(node)}` } : `${named(node)} names no hex colors to check against. Give a style whose text lists its colors as #rrggbb, or an art node.`;
   }
   if (node.kind === "palette") {
@@ -542,6 +563,75 @@ async function exportArt(board: Board, input: SteerInput<"export">): Promise<Ste
       files: out.files,
     };
   });
+}
+
+const asHex = (given: string) => hexSchema.parse(`#${given.replace(/^#/, "").toLowerCase()}`);
+
+function notArt(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Array<BoardNode> {
+  return [...new Set(ids)].flatMap((id) => (doc.nodes[id].kind === "art" ? [] : [doc.nodes[id]]));
+}
+
+async function writePalette(board: Board, { id, page, title, colors, from_art: fromArt = [] }: SteerInput<"write_palette">): Promise<SteerResult> {
+  const { store } = board;
+  const { doc } = store.getSnapshot();
+  if (id !== undefined && page !== undefined) { return refuse("page places a new palette. To put this palette on another page, use move_to_page."); }
+  const refused = missing(doc, [...(id === undefined ? [] : [id]), ...fromArt]) ?? missingPage(doc, page);
+  if (refused) { return refused; }
+  const target = id === undefined ? null : doc.nodes[id];
+  if (target !== null && target.kind !== "palette") { return refuse(`${named(target)} is not a palette. Give the id of a palette, or leave id out to make one.`); }
+  const others = notArt(doc, fromArt);
+  if (others.length > 0) { return refuse(`Nothing was written: from_art takes art nodes, and ${others.map(named).join(", ")} ${others.length === 1 ? "is" : "are"} not.`); }
+  const was = target?.data.colors ?? NO_COLORS;
+  const listed = colors === undefined ? was : rewritten(was, colors.map((c) => (typeof c === "string" ? { hex: asHex(c) } : { hex: asHex(c.hex), name: c.name })));
+  const counts = await board.colorCounts.of(fromArt);
+  const unread = [...new Set(fromArt)].filter((_, i) => counts[i] === null);
+  const { colors: next, left } = withColors(listed, mostUsed(counts.filter((c) => c !== null)));
+  const retitled = title === undefined ? {} : { title };
+  let made = target?.id;
+  if (made === undefined) { made = store.addPalette({ page, ...retitled, colors: next }); } else { store.dispatch({ type: "palette/patch", id: made, patch: { ...retitled, colors: next } }); }
+  await store.flush();
+  const after = store.getSnapshot().doc;
+  const node = after.nodes[made];
+  if (node?.kind !== "palette") { return refuse(`Laken could not do this: palette ${made} is gone.`); }
+  const linked = linkedArt(after, made).length;
+  return answer(
+    `${target === null ? "Made" : "Changed"} ${named(node)}${target === null ? onPageText(after, node.page) : ""}: ${node.data.colors.length === 0 ? "no colors yet" : plural(node.data.colors.length, "color")}.`,
+    ...(left > 0 ? [`${plural(left, "color")} from the art did not fit: a palette holds ${MAX_PALETTE_COLORS}.`] : []),
+    ...unread.map((art) => `${named(after.nodes[art])} was not read: its ${ART_FILE} does not load.`),
+    ...(target !== null && linked > 0 ? [`The ${plural(linked, "art node")} linked to it keep their colors; read_board or look gives their check now.`] : []),
+    ...(node.data.colors.length > 0 ? [paletteCode(node.data.colors)] : []),
+  );
+}
+
+async function linkPalette(board: Board, { nodes, palette }: SteerInput<"link_palette">): Promise<SteerResult> {
+  const { store } = board;
+  const { doc } = store.getSnapshot();
+  const refused = missing(doc, palette === null ? nodes : [...nodes, palette]);
+  if (refused) { return refused; }
+  const others = notArt(doc, nodes);
+  if (others.length > 0) { return refuse(`Nothing was linked: only art nodes link to a palette, and ${others.map(named).join(", ")} ${others.length === 1 ? "is" : "are"} not art.`); }
+  const target = palette === null ? null : doc.nodes[palette];
+  if (target !== null && target.kind !== "palette") { return refuse(`Nothing was linked: ${named(target)} is not a palette. Give a palette, or null to unlink.`); }
+  const arts = [...new Set(nodes)];
+  const away = target === null ? [] : arts.filter((art) => doc.nodes[art].page !== target.page);
+  if (target !== null && away.length > 0) {
+    return refuse(`Nothing was linked: ${named(target)} is on ${pageNamed(doc, target.page)}, and a palette links only art of its own page. ${away.join(", ")} ${away.length === 1 ? "is" : "are"} not. Move them with move_to_page, or copy the palette there with duplicate and move_to_page.`);
+  }
+  if (target === null) {
+    const had = arts.filter((art) => linkedPalette(doc, art) !== null);
+    store.linkPalette(arts, null);
+    await store.flush();
+    return answer(had.length === 0 ? "None of them was linked to a palette, so nothing changed." : `Unlinked ${plural(had.length, "node")} from their palette: ${had.join(", ")}.`);
+  }
+  store.linkPalette(arts, target.id);
+  await counted(board, arts, LINK_COUNT_SECONDS);
+  await store.flush();
+  const after = store.getSnapshot().doc;
+  return answer(...arts.flatMap((art) => {
+    const node = after.nodes[art];
+    const line = node?.kind === "art" ? checkLine(after, node) : null;
+    return line === null ? [`Node ${art} is no longer on the board.`] : [line];
+  }));
 }
 
 const distinct = (names: ReadonlyArray<SlotName>) => names.filter((name, i) => names.findIndex((other) => sameSlotName(other, name)) === i);
@@ -677,6 +767,12 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       return answer(`Changed ${named(store.getSnapshot().doc.nodes[id])}.`);
     }
 
+    case "write_palette":
+      return writePalette(board, call.input);
+
+    case "link_palette":
+      return linkPalette(board, call.input);
+
     case "duplicate": {
       const { nodes } = call.input;
       const refused = missing(doc, nodes);
@@ -703,7 +799,7 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       if (refused) { return refused; }
       if (open) {
         const node = doc.nodes[nodes[0]];
-        if (nodes.length > 1 || node.kind !== "art") { return refuse("open takes a single art node. Leave open out to select styles or several nodes."); }
+        if (nodes.length > 1 || node.kind !== "art") { return refuse("open takes a single art node. Leave open out to select styles, palettes or several nodes."); }
         store.focus(node.id);
         return answer(`Opened ${named(node)} for the user.`);
       }

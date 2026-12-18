@@ -64,8 +64,10 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `prompt` | Asks Laken's drawing model for 1 to 4 new art nodes. It never changes an existing node. Each node spends credits with the model's provider. |
 | `look` | Shows nodes as previews, as rows of palette keys, or as stats, with build errors and optionally the art file's source. |
 | `compare` | Counts the pixels that differ between two nodes, assets, frames or versions, and shows the changes in magenta. |
-| `validate` | Checks sizes across directions, colors outside the palette, figures that leave their baseline, loops that jump, and heads that move apart from the body. |
+| `validate` | Checks sizes across directions, colors outside the palette or a palette node, figures that leave their baseline, loops that jump, and heads that move apart from the body. |
 | `write_style` | Makes a style node or changes one. |
+| `write_palette` | Makes a palette node or changes one, from hex colors or from the colors of art nodes. |
+| `link_palette` | Links art nodes to a palette, or unlinks them, and reports each node's colors that are outside the palette. |
 | `duplicate` | Copies nodes with their art, history and conversation. |
 | `remove` | Deletes the nodes named, and only those. |
 | `show` | Selects nodes in the editor and brings them into sight, or opens one art node in its studio. |

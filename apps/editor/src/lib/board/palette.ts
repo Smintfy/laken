@@ -110,13 +110,28 @@ export function countedFrom(file: FileColors): Counted | null {
   return countedSchema.parse({ written: file.written.map(({ color, count }) => ({ hex: color, pixels: count })), more: file.more, made: file.made });
 }
 
-export function collected(counts: ReadonlyArray<Counted>): { colors: PaletteColors; left: number } {
+export function mostUsed(counts: ReadonlyArray<Counted>): Array<Hex> {
   const pixels = new Map<Hex, number>();
   for (const { written } of counts) {
     for (const { hex, pixels: n } of written) { pixels.set(hex, (pixels.get(hex) ?? 0) + n); }
   }
-  const order = [...pixels].toSorted((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([hex]) => hex);
-  return withColors(NO_COLORS, order);
+  return [...pixels].toSorted((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([hex]) => hex);
+}
+
+export function collected(counts: ReadonlyArray<Counted>): { colors: PaletteColors; left: number } {
+  return withColors(NO_COLORS, mostUsed(counts));
+}
+
+export function rewritten(colors: PaletteColors, list: ReadonlyArray<{ hex: Hex; name?: string }>): PaletteColors {
+  const given = list.filter((c, i) => list.findIndex((other) => other.hex === c.hex) === i);
+  const kept = new Map(colors.filter((c) => given.some((g) => g.hex === c.hex)).map((c) => [c.hex, c]));
+  const free = PALETTE_KEYS.split("").filter((key) => ![...kept.values()].some((c) => c.key === key));
+  return palette(given.map(({ hex, name }) => {
+    const was = kept.get(hex);
+    const key = was?.key ?? free.shift();
+    if (key === undefined) { throw new Error(`a palette holds ${MAX_PALETTE_COLORS} colors`); }
+    return { key, hex, name: name === undefined ? (was?.name ?? "") : colorName(name) };
+  }));
 }
 
 export function linkedPalette<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): PaletteNode | null {
