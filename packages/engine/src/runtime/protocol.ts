@@ -151,6 +151,10 @@ export interface ViewPart {
   label: string;
 }
 
+export type FileColors =
+  | { status: "failed"; error: ErrInfo }
+  | { status: "read"; written: Array<{ color: string; count: number }>; more: number; made: number };
+
 export interface ViewOptions {
   /** Frames of each animated asset to show (0-based). Without, every frame that fits, or the key frames of a longer anim. */
   frames?: Array<number>;
@@ -278,6 +282,12 @@ export interface EngineApi {
   preview(source: string, name: string, options?: PreviewOptions): PreviewImage;
   /** What `name` is made of: size, colors with counts, opaque bounds, transparency, layers and frames. */
   stats(source: string, name: string, frames?: Array<number>): AssetStats;
+  /**
+   * The opaque colors the file's exported assets draw that the file wrote itself, by a palette key or a
+   * "#hex" in its text, most used first; `made` counts the other drawn colors: lighting, glow without a
+   * ramp, blending and partly transparent pixels.
+   */
+  colors(source: string): FileColors;
   /** Previews of `parts` for an outside agent: frames as tiles with rulers and labels, one image per part or one sheet of all. */
   view(parts: Array<ViewPart>, options: ViewOptions): ViewResult;
   /** How each pair's b differs from its a: counts, the box around the change and colors gained or lost, and one image of those that differ. */

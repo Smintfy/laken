@@ -10,7 +10,7 @@ import { parse } from "acorn";
 import { loadSource } from "./load.ts";
 import { encodePng } from "./png.ts";
 import { retouchSource } from "./retouch.ts";
-import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, PairDiff, PreviewOptions, Rect, RetouchOp, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
+import type { AssetStats, ComparePair, CompareResult, CompareSide, Definition, EngineApi, EngineBuild, EngineCall, EngineMethod, FileColors, PairDiff, PreviewOptions, Rect, RetouchOp, ValidateAgainst, ValidatePart, ValidateResult, ViewImage, ViewOptions, ViewPart, ViewResult } from "./protocol.ts";
 import { PREVIEW_TARGET_SIDE, Session, ZOOM_MAX_SCALE, clip, errInfo } from "./session.ts";
 
 const CACHED_FILES = 4;
@@ -68,6 +68,10 @@ export class Engine implements EngineApi {
 
   stats(source: string, name: string, frames?: Array<number>): AssetStats {
     return this.session(source).stats(name, frames);
+  }
+
+  colors(source: string): FileColors {
+    return this.session(source).colors(source);
   }
 
   view(parts: Array<ViewPart>, options: ViewOptions): ViewResult {

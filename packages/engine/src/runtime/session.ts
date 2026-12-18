@@ -4,7 +4,7 @@ import { ArtError, wrap } from "../core/errors.ts";
 import type { Img } from "../core/image.ts";
 import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
-import { TRANSPARENT } from "../core/color.ts";
+import { TRANSPARENT, parseHex, toHex } from "../core/color.ts";
 import { change, colorUses, histogram, keyFrames, opaqueBox, union } from "../core/inspect.ts";
 import type { Pictures } from "../core/inspect.ts";
 import type { Part } from "../core/validate.ts";
@@ -16,7 +16,7 @@ import { loadSource } from "./load.ts";
 import type { ArtConsole } from "./load.ts";
 import { buildOutputs } from "./outputs.ts";
 import { encodePng } from "./png.ts";
-import type { AssetPayload, AssetResult, AssetStats, EngineAsset, EngineBuild, ErrInfo, ExportFile, FrameStats, GameFiles, PreviewImage, PreviewOptions, Rect, SheetInfo, ViewOptions } from "./protocol.ts";
+import type { AssetPayload, AssetResult, AssetStats, EngineAsset, EngineBuild, ErrInfo, ExportFile, FileColors, FrameStats, GameFiles, PreviewImage, PreviewOptions, Rect, SheetInfo, ViewOptions } from "./protocol.ts";
 
 const MAX_LOG_LINES = 200;
 const MAX_LOG_CHARS = 500;
@@ -29,6 +29,10 @@ export const ZOOM_MAX_SCALE = 32;
 const MAX_STATS_COLORS = 48;
 const MAX_STATS_FRAMES = 64;
 const KEY_FRAMES = 16;
+const MAX_FILE_COLORS = 256;
+const HEX_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-f])/gi;
+
+const isOpaque = (c: Color) => (c & 255) === 255;
 
 export function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
   const x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y));
@@ -236,6 +240,38 @@ export class Session {
     const pickedHow = asked ? "asked" : picked.length < n ? "key frames" : undefined;
     stats.anim = { frames: n, loopMs: frames.reduce((sum, f) => sum + f.ms, 0), durations, each, ...(pickedHow && { picked: pickedHow }) };
     return stats;
+  }
+
+  colors(source: string): FileColors {
+    if (this.build.status === "failed") { return { status: "failed", error: this.build.error }; }
+    const project = this.loaded();
+    const wrote = new Set<Color>();
+    for (const pal of [project.pal, ...[...project.assets.values()].map((def) => def.pal)]) {
+      for (const c of pal.keys.values()) { wrote.add(c); }
+    }
+    for (const hex of source.match(HEX_LITERAL) ?? []) {
+      const c = parseHex(hex);
+      if (c !== undefined) { wrote.add(c); }
+    }
+    const images = this.build.assets.filter((a) => a.result.ok && !a.part).flatMap(({ name }) => {
+      const { b, frames } = this.loop(name);
+      return frames.length > 0 ? frames.map((f) => f.img) : [b.img];
+    });
+    const { colors, count, size } = histogram(images);
+    const written: Array<[Color, number]> = [];
+    let made = 0;
+    for (let i = 0; i < size; i++) {
+      const c = colors[i];
+      if ((c & 255) === 0) { continue; }
+      if (isOpaque(c) && wrote.has(c)) { written.push([c, count[i]]); } else { made++; }
+    }
+    written.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    return {
+      status: "read",
+      written: written.slice(0, MAX_FILE_COLORS).map(([c, n]) => ({ color: toHex(c), count: n })),
+      more: Math.max(0, written.length - MAX_FILE_COLORS),
+      made,
+    };
   }
 
   pictures(name: string, frame?: number): Pictures {
