@@ -1,0 +1,38 @@
+.door-stage {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.door-layer {
+  pointer-events: auto;
+}
+
+/*
+ * A sticky box pinned by its bottom edge, placed after the spacer, sits at the top of the track until
+ * its bottom reaches the window's, then stays for the spacer's height. The negative margin lets the
+ * rest of the page rise under it at the end of that, and stop a gap below the window's top.
+ */
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .door-track::before {
+    content: "";
+    display: block;
+    height: 250lvh;
+  }
+
+  .door-track {
+    margin-bottom: calc(6rem - 100lvh);
+  }
+
+  .door-stage {
+    min-height: 100lvh;
+  }
+
+  .door-layer {
+    padding-bottom: 5rem;
+  }
+}

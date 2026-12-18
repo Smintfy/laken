@@ -7,6 +7,7 @@ import { packSheet, sheetJson } from "@laken/engine/core/render";
 import { encodeGif } from "@laken/engine/runtime/gif";
 import { loadSource } from "@laken/engine/runtime/load";
 import { encodePng } from "@laken/engine/runtime/png";
+import { DOOR } from "../src/lib/door.ts";
 
 /** Sprites, each written as one PNG. */
 const STILLS = [
@@ -21,6 +22,8 @@ const TAKE_WALKS = ["b", "c"].flatMap((take) => ["down", "left", "right", "up"].
 const STRIPS = [...WALKS, ...TAKE_WALKS, "hero_walk_left_day", "hero_walk_right_day", "tile_water", "lamp_lit", "slime_hop", "moth_fly", "coin_spin"];
 /** The scene, written as a GIF and as a PNG of its first frame for visitors who ask for less motion. */
 const SCENE = "village_square";
+/** The ink that outlines the cottage door, on both sides of every row of the opening. The open doorway is filled with it. */
+const INK = 0x24_1b_2f_ff;
 
 /** The art file of a node on disk, or undefined when the file is not an art node. */
 function sourceOf(file: string): string | undefined {
@@ -76,3 +79,19 @@ for (const [name, animation] of walk.assets) {
 const frames = scene.frames(SCENE);
 write(`${SCENE}.gif`, encodeGif(frames));
 write(`${SCENE}.png`, encodePng(frames[0].img));
+
+const still = frames[0].img;
+DOOR.rows.forEach(([first, last], row) => {
+  const y = DOOR.top + row;
+  if (still.get(DOOR.left + first - 1, y) !== INK || still.get(DOOR.left + last + 1, y) !== INK) {
+    throw new Error(`the cottage door moved: row ${row} of the opening is not framed in ink. Make DOOR in src/lib/door.ts follow it.`);
+  }
+});
+const door = DOOR.leaf.map((leaf, frame) => {
+  const img = still.sub(DOOR.left - DOOR.rim, DOOR.top - DOOR.rim, DOOR.width + 2 * DOOR.rim, DOOR.height + 2 * DOOR.rim);
+  DOOR.rows.forEach(([first, last], y) => {
+    for (let x = first; x <= last; x++) { img.set(x + DOOR.rim, y + DOOR.rim, x < leaf.length ? still.get(DOOR.left + leaf[x], DOOR.top + y) : INK); }
+  });
+  return { name: `cottage_door_${frame}`, img };
+});
+write("cottage_door.png", encodePng(packSheet(door, door.length).sheet));

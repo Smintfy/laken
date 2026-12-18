@@ -1,15 +1,17 @@
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Island } from "@laken/ui/components/island";
 import { buttonVariants } from "@laken/ui/components/ui/button";
 import { cn } from "@laken/ui/lib/utils";
 import { Anim, Cells, Checker, Node, Port, Px, Strip, Turn, Wires } from "@/components/board";
 import { CopyCommand } from "@/components/copy-command";
+import { DoorReveal } from "@/components/door-reveal";
 import { StripPlayer } from "@/components/strip-player";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Town } from "@/components/town";
+import { DOOR } from "@/lib/door";
 import { REPOSITORY, SETUP_COMMAND } from "@/lib/site";
 
 const WIDE_ROW = "min-[1180px]:grid min-[1180px]:grid-cols-[minmax(0,1fr)_664px] min-[1180px]:items-start min-[1180px]:gap-14";
@@ -64,20 +66,35 @@ const MUTED_LINK = "underline focus-visible:outline-2 focus-visible:outline-offs
 
 const HERO_LABEL = "A Laken board. Three small nodes, Lamplighter, Ground tiles and Cottage, are wired into one large node that plays a village square at dusk.";
 
-/** The village square, playing, at a whole multiple of its 160x112 size. */
+/**
+ * The village square, playing, at a whole multiple of its 160x112 size. Over its cottage door lies the
+ * door's own strip, which the door reveal opens as the visitor scrolls. Its first frame is the scene's pixels.
+ */
 function VillageSquare({ scale }: { scale: number }) {
+  const door = {
+    left: (DOOR.left - DOOR.rim) * scale,
+    top: (DOOR.top - DOOR.rim) * scale,
+    "--w": DOOR.width + 2 * DOOR.rim,
+    "--h": DOOR.height + 2 * DOOR.rim,
+    "--s": scale,
+    "--f": "var(--door, 0)",
+    backgroundImage: "url(/art/cottage_door.png)",
+  } as CSSProperties;
   return (
-    <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcSet="/art/village_square.png" />
-      <Image
-        className="block [image-rendering:pixelated]"
-        src="/art/village_square.gif"
-        width={160 * scale}
-        height={112 * scale}
-        alt="A village square at dusk: the lamplighter walks past lit lamp posts, a cottage, a well and a slime"
-        loading="eager"
-      />
-    </picture>
+    <div className="relative">
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcSet="/art/village_square.png" />
+        <Image
+          className="block [image-rendering:pixelated]"
+          src="/art/village_square.gif"
+          width={160 * scale}
+          height={112 * scale}
+          alt="A village square at dusk: the lamplighter walks past lit lamp posts, a cottage, a well and a slime"
+          loading="eager"
+        />
+      </picture>
+      <span data-door aria-hidden className="anim absolute" style={door} />
+    </div>
   );
 }
 
@@ -153,147 +170,153 @@ function WideHeroBoard() {
 
 export default function Home() {
   return (
-    <main className="mx-auto max-w-178 px-6 pt-6 leading-4 min-[1180px]:max-w-290 min-[1180px]:px-8 min-[1180px]:pt-8">
-      <nav className="flex justify-end gap-2">
-        <ThemeToggle />
-        <Link className={buttonVariants({ variant: "secondary", size: "lg" })} href="/docs">Docs</Link>
-        <a className={buttonVariants({ variant: "secondary", size: "lg" })} href={REPOSITORY}>GitHub</a>
-      </nav>
+    <main className="leading-4">
+      <DoorReveal>
+        <div className="mx-auto max-w-178 px-6 pt-6 min-[1180px]:max-w-290 min-[1180px]:px-8 min-[1180px]:pt-8">
+          <nav className="flex justify-end gap-2">
+            <ThemeToggle />
+            <Link className={buttonVariants({ variant: "secondary", size: "lg" })} href="/docs">Docs</Link>
+            <a className={buttonVariants({ variant: "secondary", size: "lg" })} href={REPOSITORY}>GitHub</a>
+          </nav>
 
-      <header className="min-[1180px]:mt-2">
-        <h1 className="text-[96px] leading-[72px]">Laken</h1>
-        <p className="mt-4 max-w-150 text-[32px] leading-8">A pixel-art studio that runs on your machine, next to your game.</p>
-        <CopyCommand command={SETUP_COMMAND} />
-      </header>
-      <HeroBoard />
-      <WideHeroBoard />
+          <header className="min-[1180px]:mt-2">
+            <h1 className="text-[96px] leading-[72px]">Laken</h1>
+            <p className="mt-4 max-w-150 text-[32px] leading-8">A pixel-art studio that runs on your machine, next to your game.</p>
+            <CopyCommand command={SETUP_COMMAND} />
+          </header>
+          <HeroBoard />
+          <WideHeroBoard />
+        </div>
+      </DoorReveal>
 
-      <Row>
-        <Say>Every prompt makes a node. Ask for up to four takes, then prompt from the one you keep.</Say>
-        <Strip height={248} cycle={TAKE_TURNS} label="Three takes on a lamplighter, each in its own node, selected one after the other. The selected take is wired into a node that shows it walking in four directions.">
-          {TAKES.map(({ title, left }, step) => (
-            <Turn key={title} step={step}>
-              <Wires height={248} tint="art" paths={[`M${left + 56},224 V244 H392 V124 H416`]} />
+      <div className="mx-auto max-w-178 px-6 min-[1180px]:max-w-290 min-[1180px]:px-8">
+        <Row>
+          <Say>Every prompt makes a node. Ask for up to four takes, then prompt from the one you keep.</Say>
+          <Strip height={248} cycle={TAKE_TURNS} label="Three takes on a lamplighter, each in its own node, selected one after the other. The selected take is wired into a node that shows it walking in four directions.">
+            {TAKES.map(({ title, left }, step) => (
+              <Turn key={title} step={step}>
+                <Wires height={248} tint="art" paths={[`M${left + 56},224 V244 H392 V124 H416`]} />
+              </Turn>
+            ))}
+            {TAKES.map(({ title, look, left, still }, step) => (
+              <Node key={title} title={title} left={left} top={40} width={112} selectedAt={step} ports={<Turn step={step}><Port left={51} bottom={-5} /></Turn>}>
+                <Checker height={144}><Px name={still} width={96} height={128} alt={`${title}: the lamplighter in ${look}`} /></Checker>
+              </Node>
+            ))}
+            <Node title="Walk in four directions" left={416} top={0} width={248} ports={<Port left={-5} top={119} />}>
+              <Checker height={208}>
+                {TAKES.map(({ title, walk }, step) => (
+                  <Turn key={title} step={step}>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                      {WAYS.map((way) => <Anim key={way} name={`${walk}_${way}`} w={24} h={32} scale={3} alt={`${title} walking ${way}`} />)}
+                    </div>
+                  </Turn>
+                ))}
+              </Checker>
+            </Node>
+          </Strip>
+        </Row>
+
+        <Row>
+          <Say>Write a look once, as a style node. Wire it into every node that should share it.</Say>
+          <Strip height={264} label="A style node named Lantern Road, wired into three art nodes: a cottage, a lit lamp post and a tree.">
+            <Wires height={264} tint="style" paths={["M168,102 H180 V256 H588 V237", "M284,256 V237", "M444,256 V237"]} />
+            <Node title="Lantern Road" left={0} top={32} width={168} text ports={<Port tint="style" right={-5} top={65} />}>
+              A village at dusk, seen from above. One pixel of ink outline. Three tones per material. Cool light from the top left, warm light from the lamps.
+            </Node>
+            <Node title="Cottage" left={192} top={0} width={184} ports={<Port tint="style" left={87} bottom={-5} />}>
+              <Checker height={192}><Px name="cottage" width={168} height={180} alt="A cottage with a red roof" /></Checker>
+            </Node>
+            <Node title="Lamp post" left={388} top={0} width={112} ports={<Port tint="style" left={51} bottom={-5} />}>
+              <Checker height={192}><Anim name="lamp_lit" w={32} h={48} scale={3} alt="A lit lamp post, its flame flickering" /></Checker>
+            </Node>
+            <Node title="Village props" left={512} top={0} width={152} ports={<Port tint="style" left={71} bottom={-5} />}>
+              <Checker height={192}><Px name="tree" width={120} height={156} alt="A leafy tree" /></Checker>
+            </Node>
+          </Strip>
+        </Row>
+
+        <Row>
+          <Say>An animation is frames with their own durations. Export writes one PNG strip, with the timings in .lua and .json.</Say>
+          <Strip height={208} cycle={PLAY_TURNS} label="A node plays a six-frame hop of a moss slime and is wired to its exported strip of six frames. It takes turns with a node that plays a lantern moth, wired to the four-frame strip below.">
+            <Turn step={0}>
+              <Wires height={208} tint="art" paths={["M216,100 H240 V28 H264"]} />
+              <Node title="Moss slime" left={0} top={0} width={216} ports={<Port right={-5} top={95} />}>
+                <Checker height={136}><Anim name="slime_hop" w={24} h={20} scale={5} alt="The moss slime hopping" /></Checker>
+                <Cells name="slime_hop" frames={6} />
+              </Node>
             </Turn>
-          ))}
-          {TAKES.map(({ title, look, left, still }, step) => (
-            <Node key={title} title={title} left={left} top={40} width={112} selectedAt={step} ports={<Turn step={step}><Port left={51} bottom={-5} /></Turn>}>
-              <Checker height={144}><Px name={still} width={96} height={128} alt={`${title}: the lamplighter in ${look}`} /></Checker>
-            </Node>
-          ))}
-          <Node title="Walk in four directions" left={416} top={0} width={248} ports={<Port left={-5} top={119} />}>
-            <Checker height={208}>
-              {TAKES.map(({ title, walk }, step) => (
-                <Turn key={title} step={step}>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                    {WAYS.map((way) => <Anim key={way} name={`${walk}_${way}`} w={24} h={32} scale={3} alt={`${title} walking ${way}`} />)}
-                  </div>
-                </Turn>
-              ))}
+            <Turn step={1}>
+              <Wires height={208} tint="art" paths={["M216,100 H240 V140 H264"]} />
+              <Node title="Lantern moth" left={0} top={0} width={216} ports={<Port right={-5} top={95} />}>
+                <Checker height={136}><Anim name="moth_fly" w={24} h={20} scale={5} alt="The lantern moth beating its wings" /></Checker>
+                <Cells name="moth_fly" frames={4} />
+              </Node>
+            </Turn>
+            <Checker height={56} className="absolute" style={{ left: 264, top: 0, width: 304 }}>
+              <Px name="slime_hop" width={288} height={40} alt="The moss slime's exported strip: six frames side by side" />
             </Checker>
-          </Node>
-        </Strip>
-      </Row>
+            <p className="absolute whitespace-pre text-ground-muted" style={{ left: 264, top: 68 }}>slime_hop.png   slime_hop.lua   slime_hop.json</p>
+            <Checker height={56} className="absolute" style={{ left: 264, top: 112, width: 208 }}>
+              <Px name="moth_fly" width={192} height={40} alt="The lantern moth's exported strip: four frames side by side" />
+            </Checker>
+            <p className="absolute whitespace-pre text-ground-muted" style={{ left: 264, top: 180 }}>moth_fly.png   moth_fly.lua   moth_fly.json</p>
+          </Strip>
+        </Row>
 
-      <Row>
-        <Say>Write a look once, as a style node. Wire it into every node that should share it.</Say>
-        <Strip height={264} label="A style node named Lantern Road, wired into three art nodes: a cottage, a lit lamp post and a tree.">
-          <Wires height={264} tint="style" paths={["M168,102 H180 V256 H588 V237", "M284,256 V237", "M444,256 V237"]} />
-          <Node title="Lantern Road" left={0} top={32} width={168} text ports={<Port tint="style" right={-5} top={65} />}>
-            A village at dusk, seen from above. One pixel of ink outline. Three tones per material. Cool light from the top left, warm light from the lamps.
-          </Node>
-          <Node title="Cottage" left={192} top={0} width={184} ports={<Port tint="style" left={87} bottom={-5} />}>
-            <Checker height={192}><Px name="cottage" width={168} height={180} alt="A cottage with a red roof" /></Checker>
-          </Node>
-          <Node title="Lamp post" left={388} top={0} width={112} ports={<Port tint="style" left={51} bottom={-5} />}>
-            <Checker height={192}><Anim name="lamp_lit" w={32} h={48} scale={3} alt="A lit lamp post, its flame flickering" /></Checker>
-          </Node>
-          <Node title="Village props" left={512} top={0} width={152} ports={<Port tint="style" left={71} bottom={-5} />}>
-            <Checker height={192}><Px name="tree" width={120} height={156} alt="A leafy tree" /></Checker>
-          </Node>
-        </Strip>
-      </Row>
-
-      <Row>
-        <Say>An animation is frames with their own durations. Export writes one PNG strip, with the timings in .lua and .json.</Say>
-        <Strip height={208} cycle={PLAY_TURNS} label="A node plays a six-frame hop of a moss slime and is wired to its exported strip of six frames. It takes turns with a node that plays a lantern moth, wired to the four-frame strip below.">
-          <Turn step={0}>
-            <Wires height={208} tint="art" paths={["M216,100 H240 V28 H264"]} />
-            <Node title="Moss slime" left={0} top={0} width={216} ports={<Port right={-5} top={95} />}>
-              <Checker height={136}><Anim name="slime_hop" w={24} h={20} scale={5} alt="The moss slime hopping" /></Checker>
-              <Cells name="slime_hop" frames={6} />
-            </Node>
-          </Turn>
-          <Turn step={1}>
-            <Wires height={208} tint="art" paths={["M216,100 H240 V140 H264"]} />
-            <Node title="Lantern moth" left={0} top={0} width={216} ports={<Port right={-5} top={95} />}>
-              <Checker height={136}><Anim name="moth_fly" w={24} h={20} scale={5} alt="The lantern moth beating its wings" /></Checker>
-              <Cells name="moth_fly" frames={4} />
-            </Node>
-          </Turn>
-          <Checker height={56} className="absolute" style={{ left: 264, top: 0, width: 304 }}>
-            <Px name="slime_hop" width={288} height={40} alt="The moss slime's exported strip: six frames side by side" />
-          </Checker>
-          <p className="absolute whitespace-pre text-ground-muted" style={{ left: 264, top: 68 }}>slime_hop.png   slime_hop.lua   slime_hop.json</p>
-          <Checker height={56} className="absolute" style={{ left: 264, top: 112, width: 208 }}>
-            <Px name="moth_fly" width={192} height={40} alt="The lantern moth's exported strip: four frames side by side" />
-          </Checker>
-          <p className="absolute whitespace-pre text-ground-muted" style={{ left: 264, top: 180 }}>moth_fly.png   moth_fly.lua   moth_fly.json</p>
-        </Strip>
-      </Row>
-
-      <Row>
-        <Say>Name a slot for each file your game loads. Export writes them into the game&apos;s folder.</Say>
-        <Strip height={296}>
-          <Wires height={296} tint="art" paths={["M288,52 H344"]} />
-          <div className="absolute bg-card p-2 text-card-foreground shadow-island" style={{ left: 0, top: 0, width: 288 }}>
-            <div className="flex h-control items-center justify-between pl-2">
-              Assets
-              <span className={cn(buttonVariants({ variant: "secondary" }), "cursor-default")}>Export</span>
-            </div>
-            {SLOTS.map(({ name, size, art }) => (
-              <div key={name} className="mt-1 flex h-[36px] items-center gap-2 bg-accent px-2">
-                <span className="grid size-8 place-items-center overflow-hidden bg-checker inset-ring inset-ring-ink">{art}</span>
-                {name}
-                <span className="ml-auto text-muted-foreground">{size}</span>
+        <Row>
+          <Say>Name a slot for each file your game loads. Export writes them into the game&apos;s folder.</Say>
+          <Strip height={296}>
+            <Wires height={296} tint="art" paths={["M288,52 H344"]} />
+            <div className="absolute bg-card p-2 text-card-foreground shadow-island" style={{ left: 0, top: 0, width: 288 }}>
+              <div className="flex h-control items-center justify-between pl-2">
+                Assets
+                <span className={cn(buttonVariants({ variant: "secondary" }), "cursor-default")}>Export</span>
               </div>
-            ))}
-          </div>
-          <pre className="absolute bg-well px-3 py-2 leading-5 text-foreground well" style={{ left: 344, top: 0, width: 320 }}>
-            <span className="text-faint">my-game/assets/sprites/</span>
-            {FILES.map((file) => `\n  ${file}`)}
-            {"\n  oil_flask.png\n  matchbox.png\n  key.png"}
-          </pre>
-        </Strip>
-      </Row>
+              {SLOTS.map(({ name, size, art }) => (
+                <div key={name} className="mt-1 flex h-[36px] items-center gap-2 bg-accent px-2">
+                  <span className="grid size-8 place-items-center overflow-hidden bg-checker inset-ring inset-ring-ink">{art}</span>
+                  {name}
+                  <span className="ml-auto text-muted-foreground">{size}</span>
+                </div>
+              ))}
+            </div>
+            <pre className="absolute bg-well px-3 py-2 leading-5 text-foreground well" style={{ left: 344, top: 0, width: 320 }}>
+              <span className="text-faint">my-game/assets/sprites/</span>
+              {FILES.map((file) => `\n  ${file}`)}
+              {"\n  oil_flask.png\n  matchbox.png\n  key.png"}
+            </pre>
+          </Strip>
+        </Row>
 
-      <Row>
-        <Say>A coding agent can run the board over MCP, with no browser tab open.</Say>
-        <Strip height={112}>
-          <Island className="absolute top-0 left-0 h-control gap-2 px-3 py-0">
-            <span className="size-2 bg-online" />
-            MCP connected
-          </Island>
-          <pre className="absolute bg-well px-3 py-2 leading-6 text-foreground well" style={{ left: 184, top: 0, width: 480 }}>
-            {CALLS.map(([tool, said], i) => (
-              <span key={tool}>
-                {i > 0 && "\n"}
-                {tool.padEnd(15)}
-                <span className="text-faint">{said}</span>
-              </span>
-            ))}
-          </pre>
-        </Strip>
-      </Row>
+        <Row>
+          <Say>A coding agent can run the board over MCP, with no browser tab open.</Say>
+          <Strip height={112}>
+            <Island className="absolute top-0 left-0 h-control gap-2 px-3 py-0">
+              <span className="size-2 bg-online" />
+              MCP connected
+            </Island>
+            <pre className="absolute bg-well px-3 py-2 leading-6 text-foreground well" style={{ left: 184, top: 0, width: 480 }}>
+              {CALLS.map(([tool, said], i) => (
+                <span key={tool}>
+                  {i > 0 && "\n"}
+                  {tool.padEnd(15)}
+                  <span className="text-faint">{said}</span>
+                </span>
+              ))}
+            </pre>
+          </Strip>
+        </Row>
 
-      <footer className="mt-22 min-[1180px]:mt-26">
-        <CopyCommand command={SETUP_COMMAND} />
-        <nav className="mt-10 flex gap-6 text-[32px] leading-8 text-ground-muted">
-          <Link className={MUTED_LINK} href="/docs">Docs</Link>
-          <a className={MUTED_LINK} href={REPOSITORY}>GitHub</a>
-        </nav>
-        <Town />
-      </footer>
+        <footer className="mt-22 min-[1180px]:mt-26">
+          <CopyCommand command={SETUP_COMMAND} />
+          <nav className="mt-10 flex gap-6 text-[32px] leading-8 text-ground-muted">
+            <Link className={MUTED_LINK} href="/docs">Docs</Link>
+            <a className={MUTED_LINK} href={REPOSITORY}>GitHub</a>
+          </nav>
+          <Town />
+        </footer>
+      </div>
       <StripPlayer />
     </main>
   );
