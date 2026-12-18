@@ -1,6 +1,7 @@
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, toEdgeId, toNodeId } from "../../src/lib/board/doc.ts";
-import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
+import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, PaletteData, PaletteNode, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
+import { NO_COLORS } from "../../src/lib/board/palette.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { parseBoard } from "../../src/lib/board/storage.ts";
 import type { BoardStorage } from "../../src/lib/board/storage.ts";
@@ -8,11 +9,19 @@ import type { BoardStorage } from "../../src/lib/board/storage.ts";
 export const id = toNodeId;
 
 export function art(name: string, data: Partial<ArtData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): ArtNode {
-  return { id: id(name), kind: "art", page, position, data: { title: name, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, ...data } };
+  return { id: id(name), kind: "art", page, position, data: { title: name, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null, ...data } };
 }
 
 export function style(name: string, data: Partial<StyleData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): StyleNode {
   return { id: id(name), kind: "style", page, position, data: { title: name, text: "", ...data } };
+}
+
+export function palette(name: string, data: Partial<PaletteData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): PaletteNode {
+  return { id: id(name), kind: "palette", page, position, data: { title: name, colors: NO_COLORS, ...data } };
+}
+
+export function paletteEdge(from: string, to: string): Edge {
+  return { id: toEdgeId(`${from}=>${to}`), from: { node: id(from), port: "palette" }, to: { node: id(to), port: "palette" } };
 }
 
 export function artData(doc: BoardDoc, nid: NodeId): ArtData {

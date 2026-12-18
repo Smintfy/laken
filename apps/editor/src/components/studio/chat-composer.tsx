@@ -49,19 +49,20 @@ const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; pl
   art: { Icon: CornerDownRight, lead: "From", placeholder: "Describe a change…", clear: "Start a new piece instead" },
   component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
+  palette: { Icon: CornerDownRight, lead: "Palette", placeholder: "Describe a piece in this palette…", clear: "Draw without this palette" },
   selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
 const NO_FOCUS_GLOW = "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0";
 
-const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style" };
+const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style", palette: "palette" };
 
 function NodeThumb({ node, className }: { node: ShownNode; className?: string }) {
   const previewRef = usePreviewRef(node.png);
   return (
-    <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", node.kind === "style" ? "bg-card" : "bg-checker", className)}>
-      {node.kind === "style" ? (
-        <span className="size-2 bg-port-style ring-1 ring-ink" />
+    <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", node.kind === "style" || node.kind === "palette" ? "bg-card" : "bg-checker", className)}>
+      {node.kind === "style" || node.kind === "palette" ? (
+        <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : "bg-port-palette")} />
       ) : (
         node.png && (
           // oxlint-disable-next-line nextjs/no-img-element

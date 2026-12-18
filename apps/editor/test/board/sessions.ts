@@ -2,7 +2,9 @@ import { EMPTY_BOARD, toEdgeId, toPageId, toSlotName } from "../../src/lib/board
 import type { BoardDoc, NodeId, PageId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
-import { art, baseEdge, id, say, style, talk } from "./support.ts";
+import { hexSchema, withColors, NO_COLORS } from "../../src/lib/board/palette.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
+import { art, baseEdge, id, palette, say, style, talk } from "./support.ts";
 
 export function random(seed: number): () => number {
   let s = seed >>> 0;
@@ -24,7 +26,7 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const name = toSlotName(pick(["hero", "Hero", "tiles", "door"]));
   const somePage = (): PageId => pick(doc.pages).id;
   const later = doc.pages.slice(1);
-  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component"])) {
+  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component", "palette", "link", "colors", "counted"])) {
     case "add": return { type: "node/add", node: art(`a${n}`, {}, undefined, somePage()) };
     case "child": {
       const parent = someArt();
@@ -46,6 +48,19 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
       const styles = ids.filter((nid) => doc.nodes[nid].kind === "style");
       return { type: "style/patch", id: styles.length > 0 ? pick(styles) : id("none"), patch: { text: `look ${n}` } };
     }
+    case "palette": return { type: "node/add", node: palette(`p${n}`, {}, undefined, somePage()) };
+    case "link": {
+      const palettes = ids.filter((nid) => doc.nodes[nid].kind === "palette");
+      const from = palettes.length > 0 ? pick(palettes) : id("none");
+      const near = arts.filter((nid) => doc.nodes[nid].page === doc.nodes[from]?.page);
+      return { type: "edge/add", edge: { id: toEdgeId(`l${n}`), from: { node: from, port: "palette" }, to: { node: near.length > 0 ? pick(near) : id("none"), port: "palette" } } };
+    }
+    case "colors": {
+      const palettes = ids.filter((nid) => doc.nodes[nid].kind === "palette");
+      const hex = hexSchema.parse(`#${(n * 2_654_435).toString(16).padStart(6, "0").slice(-6)}`);
+      return { type: "palette/patch", id: palettes.length > 0 ? pick(palettes) : id("none"), patch: { colors: withColors(NO_COLORS, [hex]).colors, title: `colors ${n}` } };
+    }
+    case "counted": return { type: "art/patch", id: someArt(), patch: { colors: { of: revOf(`art ${n}`), counted: next() < 0.3 ? null : { written: [{ hex: hexSchema.parse("#1b1630"), pixels: n }], more: 0, made: n % 3 } } } };
     case "remove": return { type: "node/remove", id: some() };
     case "edge": return { type: "edge/add", edge: { id: toEdgeId(`e${n}`), from: { node: someArt(), port: "art" }, to: { node: someArt(), port: "uses" } } };
     case "unedge": return { type: "edge/remove", id: doc.edges.length > 0 ? pick(doc.edges).id : toEdgeId("none") };

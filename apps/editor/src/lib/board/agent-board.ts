@@ -3,6 +3,7 @@ import type { Clip } from "./clip.ts";
 import { FIRST_PAGE_ID, newNodeId } from "./doc.ts";
 import type { NodeId, PageId, Position, SlotName, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
+import type { PaletteColors } from "./palette.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import type { Prompt, Run, Runs } from "./runs.ts";
 import type { Actor, Asker, BoardStore, Committed, StoreSnapshot } from "./store.ts";
@@ -160,6 +161,14 @@ export class AgentStore {
 
   addStyle(page?: PageId): NodeId {
     return this.made(this.follow(() => this.store.addStyle(this.asker(), undefined, page)));
+  }
+
+  addPalette(seed: { page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): NodeId {
+    return this.made(this.follow(() => this.store.addPalette(this.asker(), seed)));
+  }
+
+  linkPalette(arts: ReadonlyArray<NodeId>, palette: NodeId | null): void {
+    this.follow(() => this.store.linkPalette(arts, palette, this.asker()));
   }
 
   branch(from: NodeId | null, title: string, count: number, attached: ReadonlyArray<NodeId> = [], page?: PageId): Array<NodeId> {

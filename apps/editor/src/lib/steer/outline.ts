@@ -122,9 +122,20 @@ interface StyleRecord {
   at?: [number, number];
 }
 
+interface PaletteRecord {
+  id: NodeId;
+  kind: "palette";
+  page?: PageId;
+  title: string;
+  colors: number;
+  list?: Array<string>;
+  at?: [number, number];
+}
+
 interface Records {
   art: ArtRecord;
   style: StyleRecord;
+  palette: PaletteRecord;
 }
 
 export type NodeRecord = Records[NodeKind];
@@ -194,6 +205,15 @@ const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: S
     const compact = detail === "compact" ? COMPACT : undefined;
     const { x, y } = node.position;
     return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  },
+  palette: (_doc, node, _sources, detail) => {
+    const { x, y } = node.position;
+    const { title, colors } = node.data;
+    return {
+      id: node.id, kind: "palette", page: node.page, title: cut(title, detail === "compact" ? COMPACT.title : undefined), colors: colors.length,
+      ...(detail !== "compact" && { list: colors.map((c) => (c.name === "" ? c.hex : `${c.hex} ${c.name}`)) }),
+      ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }),
+    };
   },
 };
 

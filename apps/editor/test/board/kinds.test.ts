@@ -10,7 +10,9 @@ import { parseBoard, storedBoard, writesFor } from "../../src/lib/board/storage.
 import { BOARD_VIEW, FIRST_SIGHT } from "../../src/lib/board/view.ts";
 import { fromWire, liveEventSchema, toWire } from "../../src/lib/live/wire.ts";
 import { readBoard } from "../../src/lib/steer/outline.ts";
-import { art, say, style } from "./support.ts";
+import { hexSchema, paletteColorsSchema } from "../../src/lib/board/palette.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
+import { art, palette, say, style } from "./support.ts";
 
 const png = (byte: number) => ({ asset: "sofa", w: 2, h: 1, png: new Uint8Array([byte, 2, 3]) });
 
@@ -19,13 +21,18 @@ const NODE_FIXTURES: { [K in NodeKind]: [NodeOfKind<K>, NodeOfKind<K>] } = {
     art("piece", {
       title: "a sofa", source: `sprite("sofa", "8")`, turn: [say("user", "draw a sofa")], inherited: [say("user", "a room")], component: false, unseen: true,
       preview: png(1), built: { assets: 1, errors: 0 }, lastRun: { outcome: "done", started: 1, ended: 2 }, versions: [{ source: "old", by: "model", at: 1 }], wrote: { by: "model", at: 2 },
+      colors: { of: revOf(`sprite("sofa", "8")`), counted: { written: [{ hex: hexSchema.parse("#1b1630"), pixels: 12 }], more: 0, made: 3 } },
     }),
     art("piece", {
       title: "a red sofa", source: `sprite("sofa", "16")`, turn: [say("user", "draw a red sofa")], inherited: [], component: true, unseen: false,
-      preview: png(9), built: { assets: 2, errors: 1 }, lastRun: { outcome: "failed", started: 3, ended: 4, error: "no" }, versions: [], wrote: { by: "user", at: 5 },
+      preview: png(9), built: { assets: 2, errors: 1 }, lastRun: { outcome: "failed", started: 3, ended: 4, error: "no" }, versions: [], wrote: { by: "user", at: 5 }, colors: { of: revOf("broken"), counted: null },
     }, { x: 40, y: 8 }),
   ],
   style: [style("piece", { title: "Kairosoft", text: "16x16" }), style("piece", { title: "Gameboy", text: "four greens" }, { x: 40, y: 8 })],
+  palette: [
+    palette("piece", { title: "Lantern Road", colors: paletteColorsSchema.parse([{ key: "0", hex: "#1b1630", name: "outline" }, { key: "1", hex: "#8ccf63", name: "" }]) }),
+    palette("piece", { title: "Dusk", colors: paletteColorsSchema.parse([{ key: "2", hex: "#4c8a44", name: "oak dark" }]) }, { x: 40, y: 8 }),
+  ],
 };
 
 const fixtures: Array<[BoardNode, BoardNode]> = Object.values(NODE_FIXTURES);

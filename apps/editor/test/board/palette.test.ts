@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NO_COLORS, PALETTE_KEYS, collected, countedFrom, hexSchema, hexesIn, paletteColorsSchema, renamed, repainted, sameColors, withColors, withPasted, without } from "../../src/lib/board/palette.ts";
+import { NO_COLORS, PALETTE_KEYS, collected, paletteCheck, startsFromPalette, countedFrom, hexSchema, hexesIn, paletteColorsSchema, renamed, repainted, sameColors, withColors, withPasted, without } from "../../src/lib/board/palette.ts";
 import type { Counted } from "../../src/lib/board/palette.ts";
+import { EMPTY_BOARD } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, BoardNode, Edge } from "../../src/lib/board/doc.ts";
+import { reduce } from "../../src/lib/board/reduce.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
+import { art, id, palette, paletteEdge } from "./support.ts";
 
 const hexes = (...list: Array<string>) => list.map((h) => hexSchema.parse(h));
 const plain = (colors: ReadonlyArray<{ key: string; hex: string; name: string }>) => colors.map(({ key, hex, name }) => [key, hex, name]);
@@ -72,4 +77,36 @@ test("countedFrom takes the engine's colors, reads a file that did not load as n
   assert.deepEqual(countedFrom({ status: "read", written: [{ color: "#1b1630", count: 4 }], more: 2, made: 3 }), { written: [{ hex: "#1b1630", pixels: 4 }], more: 2, made: 3 });
   assert.equal(countedFrom({ status: "failed", error: { message: "art.js:1:1: no" } }), null);
   assert.throws(() => countedFrom({ status: "read", written: [{ color: "#ff000080", count: 1 }], more: 0, made: 0 }));
+});
+
+const boardWith = (nodes: ReadonlyArray<BoardNode>, edges: ReadonlyArray<Edge>): BoardDoc =>
+  edges.reduce((doc, edge) => reduce(doc, { type: "edge/add", edge }), nodes.reduce((doc, node) => reduce(doc, { type: "node/add", node }), EMPTY_BOARD));
+
+const road = palette("road", { colors: paletteColorsSchema.parse([color("0", "#1b1630", "outline"), color("1", "#8ccf63")]) });
+
+test("paletteCheck says unlinked for art with no palette, and counting until the art's colors are counted from the source it has", () => {
+  const fresh = art("lamp", { source: "lamp v2", colors: null });
+  const stale = art("post", { source: "post v2", colors: { of: revOf("post v1"), counted: counted([["#ff0000", 4]]) } });
+  const doc = boardWith([road, fresh, stale, art("loose", { source: "x" })], [paletteEdge("road", "lamp"), paletteEdge("road", "post")]);
+  assert.deepEqual(
+    [paletteCheck(doc, id("loose")), paletteCheck(doc, id("lamp")), paletteCheck(doc, id("post")), paletteCheck(doc, id("road"))],
+    [{ kind: "unlinked" }, { kind: "counting", palette: "road" }, { kind: "counting", palette: "road" }, { kind: "unlinked" }],
+  );
+});
+
+test("paletteCheck says unreadable for art whose file did not load", () => {
+  const broken = art("lamp", { source: "oops(", colors: { of: revOf("oops("), counted: null } });
+  assert.deepEqual(paletteCheck(boardWith([road, broken], [paletteEdge("road", "lamp")]), id("lamp")), { kind: "unreadable", palette: "road" });
+});
+
+test("paletteCheck lists the written colors outside the palette as it is now, most used first, and counts the rest", () => {
+  const lamp = art("lamp", { source: "lamp", colors: { of: revOf("lamp"), counted: { written: counted([["#ff0000", 9], ["#1b1630", 5], ["#00ff00", 2]]).written, more: 1, made: 7 } } });
+  const doc = boardWith([road, lamp], [paletteEdge("road", "lamp")]);
+  assert.deepEqual(paletteCheck(doc, id("lamp")), { kind: "checked", palette: "road", off: [{ hex: "#ff0000", pixels: 9 }, { hex: "#00ff00", pixels: 2 }], inside: 1, more: 1, made: 7 });
+  const edited = reduce(doc, { type: "palette/patch", id: id("road"), patch: { colors: withColors(road.data.colors, hexes("#ff0000")).colors } });
+  assert.deepEqual(paletteCheck(edited, id("lamp")), { kind: "checked", palette: "road", off: [{ hex: "#00ff00", pixels: 2 }], inside: 2, more: 1, made: 7 });
+});
+
+test("a new piece starts from its palette only when it has colors and no art to start from", () => {
+  assert.deepEqual([startsFromPalette("", road), startsFromPalette("sprite()", road), startsFromPalette("", palette("empty")), startsFromPalette("", null)], [true, false, false, false]);
 });

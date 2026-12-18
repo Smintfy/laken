@@ -2,7 +2,7 @@ import { MAX_ATTACHED_NODES } from "../agent/config.ts";
 import type { ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, PageId } from "./doc.ts";
 import { findPage } from "./pages.ts";
 
-const ONE_PER_PROMPT: Record<NodeKind, boolean> = { art: false, style: true };
+const ONE_PER_PROMPT: Record<NodeKind, boolean> = { art: false, style: true, palette: true };
 
 const sentFromKind = <A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, kind: NodeKind) => ONE_PER_PROMPT[kind] && from !== null && doc.nodes[from]?.kind === kind;
 

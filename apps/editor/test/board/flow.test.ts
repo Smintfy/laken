@@ -20,10 +20,11 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     height: 264,
     measured: { width: 240, height: 264 },
     handles: [
-      { id: "base", type: "target", position: "left", x: -4, y: 68, width: 8, height: 8 },
-      { id: "component", type: "target", position: "left", x: -4, y: 116, width: 8, height: 8 },
-      { id: "style", type: "target", position: "left", x: -4, y: 164, width: 8, height: 8 },
-      { id: "uses", type: "target", position: "left", x: -4, y: 212, width: 8, height: 8 },
+      { id: "base", type: "target", position: "left", x: -4, y: 60, width: 8, height: 8 },
+      { id: "component", type: "target", position: "left", x: -4, y: 100, width: 8, height: 8 },
+      { id: "style", type: "target", position: "left", x: -4, y: 140, width: 8, height: 8 },
+      { id: "palette", type: "target", position: "left", x: -4, y: 180, width: 8, height: 8 },
+      { id: "uses", type: "target", position: "left", x: -4, y: 220, width: 8, height: 8 },
       { id: "art", type: "source", position: "right", x: 236, y: 140, width: 8, height: 8 },
     ],
     selected: true,
@@ -71,7 +72,7 @@ test("a new piece's wire from its component is in the component colour, solid an
     ["c#>knight", "component", { tint: "component", label: "component", dashed: false }],
   ]);
   assert.deepEqual(mapping.nodes(lightDoc(piece), [], []).map((n) => [n.id, n.data.wired]), [["a", ["art"]], ["b", ["base"]], ["c", ["art"]], ["knight", ["component"]]]);
-  assert.deepEqual(KINDS.art.inputs.map((input) => [input.id, tintOf(input)]), [["base", "art"], ["component", "component"], ["style", "style"], ["uses", "art"]]);
+  assert.deepEqual(KINDS.art.inputs.map((input) => [input.id, tintOf(input)]), [["base", "art"], ["component", "component"], ["style", "style"], ["palette", "palette"], ["uses", "art"]]);
 });
 
 test("an unchanged board maps to the same flow nodes and edges", () => {

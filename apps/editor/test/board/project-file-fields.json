@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "fields": [
     "edges[].from.node: string",
     "edges[].from.port: string",
@@ -11,6 +11,15 @@
     "nodes[].data.built.assets: number",
     "nodes[].data.built.errors: number",
     "nodes[].data.built: null",
+    "nodes[].data.colors.counted.made: number",
+    "nodes[].data.colors.counted.more: number",
+    "nodes[].data.colors.counted.written[].hex: string",
+    "nodes[].data.colors.counted.written[].pixels: number",
+    "nodes[].data.colors.of: string",
+    "nodes[].data.colors: null",
+    "nodes[].data.colors[].hex: string",
+    "nodes[].data.colors[].key: string",
+    "nodes[].data.colors[].name: string",
     "nodes[].data.component: boolean",
     "nodes[].data.lastRun.ended: number",
     "nodes[].data.lastRun.error: string",

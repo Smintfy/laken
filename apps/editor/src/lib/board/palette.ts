@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { FileColors } from "@laken/engine/runtime/protocol";
 import { MAX_COLOR_NAME, MAX_PALETTE_COLORS } from "../agent/config.ts";
-import { revSchema } from "./revision.ts";
+import type { ArtFields, ArtNode, BoardDoc, NodeId, PaletteNode } from "./doc.ts";
+import { revOf, revSchema } from "./revision.ts";
+import type { Rev } from "./revision.ts";
 
 export const PALETTE_KEYS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -115,4 +117,51 @@ export function collected(counts: ReadonlyArray<Counted>): { colors: PaletteColo
   }
   const order = [...pixels].toSorted((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([hex]) => hex);
   return withColors(NO_COLORS, order);
+}
+
+export function linkedPalette<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): PaletteNode | null {
+  const edge = doc.edges.find((e) => e.to.node === id && e.to.port === "palette");
+  const node = edge && doc.nodes[edge.from.node];
+  return node?.kind === "palette" ? node : null;
+}
+
+export function linkedArt<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Array<ArtNode<A>> {
+  return doc.edges.flatMap((e) => {
+    const node = e.from.node === id && e.to.port === "palette" ? doc.nodes[e.to.node] : undefined;
+    return node?.kind === "art" ? [node] : [];
+  });
+}
+
+export type PaletteCheck =
+  | { kind: "unlinked" }
+  | { kind: "counting"; palette: NodeId }
+  | { kind: "unreadable"; palette: NodeId }
+  | { kind: "checked"; palette: NodeId; off: ReadonlyArray<ColorCount>; inside: number; more: number; made: number };
+
+const revs = new WeakMap<ArtFields, Rev>();
+
+export function sourceRev(data: ArtFields): Rev {
+  let rev = revs.get(data);
+  if (rev === undefined) {
+    rev = revOf(data.source);
+    revs.set(data, rev);
+  }
+  return rev;
+}
+
+export function paletteCheck<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): PaletteCheck {
+  const art = doc.nodes[id];
+  const palette = art?.kind === "art" ? linkedPalette(doc, id) : null;
+  if (art?.kind !== "art" || palette === null) { return { kind: "unlinked" }; }
+  const { colors } = art.data;
+  if (colors === null || colors.of !== sourceRev(art.data)) { return { kind: "counting", palette: palette.id }; }
+  if (colors.counted === null) { return { kind: "unreadable", palette: palette.id }; }
+  const has = new Set<string>(palette.data.colors.map((c) => c.hex));
+  const { written, more, made } = colors.counted;
+  const off = written.filter((c) => !has.has(c.hex));
+  return { kind: "checked", palette: palette.id, off, inside: written.length - off.length, more, made };
+}
+
+export function startsFromPalette(startSource: string, palette: PaletteNode | null): boolean {
+  return palette !== null && palette.data.colors.length > 0 && startSource === "";
 }

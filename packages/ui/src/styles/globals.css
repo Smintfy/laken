@@ -54,6 +54,7 @@
   --color-port-art: var(--port-art);
   --color-port-style: var(--port-style);
   --color-port-component: var(--port-component);
+  --color-port-palette: var(--port-palette);
   --color-dot: var(--dot);
   --color-ground-foreground: var(--ground-foreground);
   --color-ground-muted: var(--ground-muted);
@@ -70,6 +71,7 @@
   --color-wire-art: var(--wire-art);
   --color-wire-style: var(--wire-style);
   --color-wire-component: var(--wire-component);
+  --color-wire-palette: var(--wire-palette);
   --color-select-ring: var(--select-ring);
   --color-component-bar: var(--component-bar);
   --color-online: var(--online);

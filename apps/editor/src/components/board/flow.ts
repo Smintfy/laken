@@ -6,7 +6,7 @@ import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/rea
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
 import type { ArtCard, ViewDoc } from "../../lib/board/delta.ts";
-import type { BoardNode, Edge, InputSpec, NodeId, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { slotsByNode } from "../../lib/board/slots.ts";
 
@@ -16,7 +16,8 @@ const NO_SLOTS: ReadonlyArray<SlotName> = [];
 
 export type ArtFlowNode = FlowNode<{ art: ArtCard } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
-export type BoardFlowNode = ArtFlowNode | StyleFlowNode;
+export type PaletteFlowNode = FlowNode<{ palette: PaletteData } & CardData, "palette">;
+export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode;
 
 export type Tint = PortType | "component";
 
@@ -67,6 +68,8 @@ function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData)
       return { ...shared, type: "art", data: { art: node.data, ...card } };
     case "style":
       return { ...shared, type: "style", data: { style: node.data, ...card } };
+    case "palette":
+      return { ...shared, type: "palette", data: { palette: node.data, ...card } };
   }
 }
 

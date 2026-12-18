@@ -21,6 +21,7 @@ import { createFlowMapping } from "./flow";
 import type { BoardFlowNode, WireFlowEdge } from "./flow";
 import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
+import { PaletteNodeCard } from "./palette-node";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
 import { boardToolForKey } from "./tools";
@@ -28,7 +29,7 @@ import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
 import { WireEdge } from "./wire-edge";
 
-const nodeTypes: { [K in NodeKind]: ComponentType<NodeProps<Extract<BoardFlowNode, { type: K }>>> } = { art: ArtNodeCard, style: StyleNodeCard };
+const nodeTypes: { [K in NodeKind]: ComponentType<NodeProps<Extract<BoardFlowNode, { type: K }>>> } = { art: ArtNodeCard, style: StyleNodeCard, palette: PaletteNodeCard };
 const edgeTypes = { wire: WireEdge };
 
 const FIT = { maxZoom: 1 };

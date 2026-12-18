@@ -105,8 +105,8 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
 }
 
 export function cardOf(art: ArtData): ArtCard {
-  const { title, source, component, unseen, preview, built, lastRun, wrote, turn } = art;
-  return { title, source, component, unseen, preview, built, lastRun, wrote, digest: turnDigest(turn) };
+  const { title, source, component, unseen, preview, built, lastRun, wrote, colors, turn } = art;
+  return { title, source, component, unseen, preview, built, lastRun, wrote, colors, digest: turnDigest(turn) };
 }
 
 const cards = new WeakMap<BoardNode, BoardNode<ArtCard>>();

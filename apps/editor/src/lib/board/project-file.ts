@@ -7,7 +7,7 @@ import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
-const VERSION = 2;
+const VERSION = 3;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
@@ -55,7 +55,7 @@ const board = {
 };
 const fileSchema = z.discriminatedUnion("version", [
   z.object({ ...board, version: z.literal(1), viewport: viewportSchema.nullable() }),
-  z.object({ ...board, version: z.literal(VERSION), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
+  z.object({ ...board, version: z.union([z.literal(2), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
 ]);
 
 const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;
@@ -81,7 +81,7 @@ const ids = (records: ReadonlyArray<{ id: string }>): ReadonlySet<string> => new
 function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   const art = new Set(board.nodes.flatMap((n) => (n.kind === "art" ? [n.id] : [])));
   const slots = new Map(board.slots.map((slot) => [slot.name, slot]));
-  if (file.version === VERSION) {
+  if (file.version !== 1) {
     const pages = ids(board.pages);
     const page = firstLost(file.pages, (p) => p.id, pages);
     if (page !== -1) { return `pages[${page}]`; }

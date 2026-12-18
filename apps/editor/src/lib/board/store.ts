@@ -1,14 +1,16 @@
 import { promptAttachments } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PortRef, Position, SlotName, Viewport } from "./doc.ts";
-import { placeChildren, placeCopies, placeInSight, placeShape, placeShapeInSight, tidied } from "./graph.ts";
+import { DEFAULT_PALETTE_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, Viewport } from "./doc.ts";
+import { placeChildren, placeCopies, placeInSight, placeLeftOf, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { addingTo, findPage, nextPageTitle, onPage, pageToShow, promptPage } from "./pages.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
+import { NO_COLORS } from "./palette.ts";
+import type { PaletteColors } from "./palette.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
 import type { BoardState, BoardStorage } from "./storage.ts";
@@ -59,6 +61,8 @@ function entryOf(action: BoardAction, by: Actor): Entry {
       return join("move");
     case "style/patch":
       return join(`style:${action.id}`);
+    case "palette/patch":
+      return join(`palette:${action.id}`);
     case "art/patch":
       return "none";
     case "export/folder":
@@ -99,28 +103,46 @@ function broughtIn(node: BoardNode): Link {
       return { from: { node: node.id, port: "art" }, input: "uses" };
     case "style":
       return { from: { node: node.id, port: "style" }, input: "style" };
+    case "palette":
+      return { from: { node: node.id, port: "palette" }, input: "palette" };
   }
 }
 
 type Seed = { data: ArtData; link: Link | null };
 
 function instanceSeed(component: ArtNode, empty: ArtData): Seed {
-  const { source, preview, built } = component.data;
-  return { data: { ...empty, source, preview, built }, link: { from: { node: component.id, port: "art" }, input: "component" } };
+  const { source, preview, built, colors } = component.data;
+  return { data: { ...empty, source, preview, built, colors }, link: { from: { node: component.id, port: "art" }, input: "component" } };
 }
 
 function seed(parent: BoardNode | null, title: string): Seed {
-  const empty: ArtData = { title, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null };
+  const empty: ArtData = { title, source: "", turn: [], inherited: [], component: false, unseen: false, preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null };
   if (parent === null) { return { data: empty, link: null }; }
   switch (parent.kind) {
     case "art": {
       if (parent.data.component) { return instanceSeed(parent, empty); }
-      const { source, preview, built, unseen } = parent.data;
-      return { data: { ...empty, source, preview, built, unseen }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
+      const { source, preview, built, unseen, colors } = parent.data;
+      return { data: { ...empty, source, preview, built, unseen, colors }, link: { from: { node: parent.id, port: "art" }, input: "base" } };
     }
     case "style":
       return { data: empty, link: broughtIn(parent) };
+    case "palette":
+      return { data: empty, link: null };
   }
+}
+
+function paletteLinks(doc: BoardDoc, arts: ReadonlyArray<NodeId>, palette: Pick<PaletteNode, "id" | "page"> | null): Array<BoardAction> {
+  const actions: Array<BoardAction> = [];
+  for (const id of new Set(arts)) {
+    const art = doc.nodes[id];
+    if (art?.kind !== "art") { throw new Error(`node ${id} is not an art node on the board`); }
+    if (palette !== null && art.page !== palette.page) { throw new Error(`art ${id} is on page ${art.page} and palette ${palette.id} on page ${palette.page}: a palette links only art of its own page`); }
+    const has = doc.edges.find((e) => e.to.node === id && e.to.port === "palette");
+    if ((has?.from.node ?? null) === (palette?.id ?? null)) { continue; }
+    if (has) { actions.push({ type: "edge/remove", id: has.id }); }
+    if (palette !== null) { actions.push({ type: "edge/add", edge: { id: newEdgeId(), from: { node: palette.id, port: "palette" }, to: { node: id, port: "palette" } } }); }
+  }
+  return actions;
 }
 
 const SAVE_DELAY_MS = 300;
@@ -193,7 +215,7 @@ export class BoardStore {
   addArt(seed: { title: string; source: string }, asker: Asker, id: NodeId = newNodeId()): Committed<NodeId> {
     const { doc } = this.snapshot;
     const page = addingTo(doc, asker.page);
-    const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null };
+    const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null };
     this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1)[0], data } }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "art" } };
   }
@@ -203,6 +225,24 @@ export class BoardStore {
     const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
+  }
+
+  addPalette(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): Committed<NodeId> {
+    const { doc } = this.snapshot;
+    const { id = newNodeId(), title = DEFAULT_PALETTE_TITLE, colors = NO_COLORS, link = [] } = seed;
+    const on = addingTo(doc, seed.page ?? asker.page);
+    const room = onPage(doc, on);
+    const position = placeLeftOf(room, link) ?? placeInSight(room, asker.sight, 1)[0];
+    const node: PaletteNode = { id, kind: "palette", page: on, position, data: { title, colors } };
+    this.commit([{ type: "node/add", node }, ...paletteLinks(doc, link, node)], "step", asker);
+    return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "palette" } };
+  }
+
+  linkPalette(arts: ReadonlyArray<NodeId>, palette: NodeId | null, asker: Asker): void {
+    const { doc } = this.snapshot;
+    const target = palette === null ? null : doc.nodes[palette];
+    if (target === undefined || (target !== null && target.kind !== "palette")) { throw new Error(`node ${palette} is not a palette on the board`); }
+    this.commit(paletteLinks(doc, arts, target), "step", asker);
   }
 
   branch(from: NodeId | null, title: string, ids: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>, asker: Asker, page?: PageId): Committed<Array<NodeId>> {

@@ -10,7 +10,8 @@ import { boardState, diffBoards, storedBoard, writesFor } from "../../src/lib/bo
 import type { BoardState, BoardStorage, StoredBoard } from "../../src/lib/board/storage.ts";
 import { commit, fileBoardStorage, stage } from "../../src/host/disk.ts";
 import { random, session } from "../board/sessions.ts";
-import { art, baseEdge, id, keptStorage, say, style, talk } from "../board/support.ts";
+import { paletteColorsSchema } from "../../src/lib/board/palette.ts";
+import { art, baseEdge, id, keptStorage, palette, paletteEdge, say, style, talk } from "../board/support.ts";
 
 const root = await mkdtemp(join(tmpdir(), "laken-disk-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -122,7 +123,7 @@ test("an id that could leave the folder is refused before it names a file", asyn
 
 test("a folder saved by a newer Laken is not read", async () => {
   const dir = await folder();
-  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 3, title: "Later" }));
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 4, title: "Later" }));
   await assert.rejects(fileBoardStorage(dir).load(), /saved by a newer version of Laken/);
 });
 
@@ -155,7 +156,7 @@ test("a folder saved before pages loads with every node on the first page, at th
     [again.pages, again.page, again.nodes.map((node) => [node.id, node.page, node.kind === "art" && node.data.component]), again.edges],
     [[FIRST_PAGE, ui], "ui", [["cat", "page-1", true], ["kid", "ui", false]], []],
   );
-  assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 2);
+  assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 3);
 });
 
 test("a folder saved before pages says it is of this version from the first save that writes into it what that version cannot read", async () => {
@@ -168,7 +169,28 @@ test("a folder saved before pages says it is of this version from the first save
   const state = boardState(await storage.load() ?? assert.fail("no board"));
   await storage.write(diffBoards(state, { ...state, doc: reduce(state.doc, { type: "art/component", id: id("cat"), component: true }) }) ?? assert.fail("nothing to write"));
   const { version, pages } = JSON.parse(await readFile(join(dir, "project.json"), "utf8"));
-  assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [2, [FIRST_PAGE], true]);
+  assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [3, [FIRST_PAGE], true]);
+});
+
+test("a folder of version 2 is stamped 3 by the save that adds a palette, and reads back the palette and its link", async () => {
+  const dir = await folder();
+  await mkdir(join(dir, "nodes"));
+  const { data: { colors: _colors, ...data }, ...cat } = art("cat", { source: "c1" });
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 2, title: "Cats", exportFolder: "", pages: [FIRST_PAGE], edges: [] }));
+  await writeFile(join(dir, "nodes", "cat.json"), JSON.stringify({ ...cat, data }));
+  const storage = fileBoardStorage(dir);
+  const state = boardState(await storage.load() ?? assert.fail("no board"));
+  const colors = paletteColorsSchema.parse([{ key: "0", hex: "#1b1630", name: "outline" }]);
+  const linked = [
+    (doc: BoardDoc) => reduce(doc, { type: "node/add", node: palette("road", { title: "Road", colors }) }),
+    (doc: BoardDoc) => reduce(doc, { type: "edge/add", edge: paletteEdge("road", "cat") }),
+  ].reduce((doc, step) => step(doc), state.doc);
+  await storage.write(diffBoards(state, { ...state, doc: linked }) ?? assert.fail("nothing to write"));
+  const again = await fileBoardStorage(dir).load() ?? assert.fail("no board");
+  assert.deepEqual(
+    [JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, again.nodes.map((n) => [n.id, n.kind === "palette" ? n.data : n.kind === "art" ? n.data.colors : n.kind]), again.edges],
+    [3, [["cat", null], ["road", { title: "Road", colors }]], [paletteEdge("road", "cat")]],
+  );
 });
 
 test("a folder saved before pages that cannot be written still opens", async (t) => {

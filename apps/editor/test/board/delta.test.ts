@@ -61,5 +61,5 @@ test("a tab is sent a page that was added or renamed with all the pages, a node'
   assert.deepEqual(sent(paged, moved), { added: [], patched: [{ id: id("a"), kind: "art", page: "ui" }], removed: [], slots: [], unslot: [] });
   const marked = reduce(moved, { type: "art/component", id: id("a"), component: true });
   assert.deepEqual(sent(moved, marked)?.patched, [{ id: id("a"), kind: "art", data: { component: true } }]);
-  assert.deepEqual(lightDoc(marked).nodes[id("a")], { id: id("a"), kind: "art", page: "ui", position: { x: 0, y: 0 }, data: { title: "a", source: "big art", component: true, unseen: false, preview: null, built: null, lastRun: null, wrote: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } } });
+  assert.deepEqual(lightDoc(marked).nodes[id("a")], { id: id("a"), kind: "art", page: "ui", position: { x: 0, y: 0 }, data: { title: "a", source: "big art", component: true, unseen: false, preview: null, built: null, lastRun: null, wrote: null, colors: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } } });
 });

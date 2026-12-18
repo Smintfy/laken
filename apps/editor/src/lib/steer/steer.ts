@@ -197,6 +197,7 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
     const node = board.store.getSnapshot().doc.nodes[id];
     if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
     if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
+    if (node.kind === "palette") { return { blocks: [text([named(node)])], parts: [] }; }
     return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
   const parts = each.flatMap((r) => r.parts);
@@ -231,7 +232,7 @@ function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input
   if (node !== undefined) {
     const { id } = node;
     if (input.from !== undefined || input.attached !== undefined || input.page !== undefined) { return "with node, draw changes that node in place, so leave from, attached and page out."; }
-    if (node.kind === "style") { return `${named(node)} is a style; write_style changes a style. To draw a new piece in it, give from: ${id}.`; }
+    if (node.kind !== "art") { return `${named(node)} is a ${node.kind}; write_${node.kind} changes a ${node.kind}. To draw a new piece in it, give from: ${id}.`; }
     if (working(runs, id)) { return `${named(node)} is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${id}.`; }
     if (node.data.turn.length > 0) { return `${named(node)} was made by a prompt, and draw never changes a node a prompt made. Draw from it with from: ${id} instead.`; }
     return { kind: "in place", node, title };
@@ -377,7 +378,7 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
   const refused = missing(doc, [id]);
   if (refused) { return refused; }
   const node = doc.nodes[id];
-  if (node.kind === "style") { return refuse(`${named(node)} is a style, which keeps no versions. Give an art node.`); }
+  if (node.kind !== "art") { return refuse(`${named(node)} is a ${node.kind}, which keeps no versions. Give an art node.`); }
   const { source, versions, wrote } = node.data;
   if (restore === undefined) {
     const now = { source, by: wrote?.by ?? null, at: wrote?.at ?? null };
@@ -434,7 +435,7 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   if (refused) { return refused; }
   const art = (id: NodeId): ArtNode | string => {
     const node = doc.nodes[id];
-    if (node.kind === "style") { return `${named(node)} is a style, which has no art. Compare art nodes.`; }
+    if (node.kind !== "art") { return `${named(node)} is a ${node.kind}, which has no art. Compare art nodes.`; }
     return working(board.runs.getSnapshot(), id) ? `${named(node)} is still working. Call look with wait_seconds to wait for it.` : node;
   };
   const nodeA = art(a.node), nodeB = art(b.node);
@@ -487,6 +488,9 @@ async function paletteOf(board: Board, node: BoardNode): Promise<ValidateAgainst
     const colors = hexColors(node.data.text);
     return colors.length > 0 ? { colors, what: `the colors of ${named(node)}` } : `${named(node)} names no hex colors to check against. Give a style whose text lists its colors as #rrggbb, or an art node.`;
   }
+  if (node.kind === "palette") {
+    return node.data.colors.length > 0 ? { colors: node.data.colors.map((c) => c.hex), what: `the colors of ${named(node)}` } : `${named(node)} has no colors to check against.`;
+  }
   const source = await withBuild(board, node.id, async (studio) => studio.builtSource());
   return source === null ? `${named(node)} has not built, so it has no palette to check against.` : { source, what: `the palettes of ${named(node)}` };
 }
@@ -500,7 +504,7 @@ async function validateArt(board: Board, { nodes, assets, palette, checks = [...
   const problems: Array<string> = [];
   const each = await Promise.all([...new Set(nodes)].map(async (id) => {
     const node = doc.nodes[id];
-    if (node.kind === "style") { problems.push(JSON.stringify({ node: id, error: "A style has no art to check." })); return []; }
+    if (node.kind !== "art") { problems.push(JSON.stringify({ node: id, error: `A ${node.kind} has no art to check.` })); return []; }
     if (working(board.runs.getSnapshot(), id)) { problems.push(JSON.stringify({ node: id, error: "Still working. Call look with wait_seconds to wait for it." })); return []; }
     return withBuild(board, id, async (studio, build) => {
       const source = studio.builtSource();
@@ -528,7 +532,7 @@ async function exportArt(board: Board, input: SteerInput<"export">): Promise<Ste
   const refused = missing(doc, [input.node]);
   if (refused) { return refused; }
   const node = doc.nodes[input.node];
-  if (node.kind === "style") { return refuse(`Nothing was exported: ${named(node)} is a style, which has no art. Export an art node.`); }
+  if (node.kind !== "art") { return refuse(`Nothing was exported: ${named(node)} is a ${node.kind}, which has no art. Export an art node.`); }
   if (working(board.runs.getSnapshot(), node.id)) { return refuse(`Nothing was exported: ${named(node)} is still working. Call look with wait_seconds to wait for it, then export it.`); }
   return withBuild(board, node.id, async (studio, build): Promise<SteerAnswer> => {
     if (build?.status !== "loaded") { return refuse(`Nothing was exported: ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`); }
@@ -561,7 +565,7 @@ async function fillSlot(board: Board, input: SteerInput<"fill_slot">): Promise<S
   const refused = missing(doc, [input.node]);
   if (refused) { return refused; }
   const node = doc.nodes[input.node];
-  if (node.kind === "style") { return refuse(`Nothing was filled: ${named(node)} is a style, which has no art. Fill the slot from an art node.`); }
+  if (node.kind !== "art") { return refuse(`Nothing was filled: ${named(node)} is a ${node.kind}, which has no art. Fill the slot from an art node.`); }
   if (working(runs.getSnapshot(), node.id)) { return refuse(`Nothing was filled: ${named(node)} is still working. Call look with wait_seconds to wait for it, then fill the slot.`); }
   const slot = findSlot(doc, input.name);
   const name = slot?.name ?? input.name;
