@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="32" height="32" viewBox="0 0 32 32">
+  <title>Laken</title>
+  <style>
+    #pearl { display: none }
+    @media (prefers-color-scheme: dark) {
+      #charcoal { display: none }
+      #pearl { display: inline }
+    }
+  </style>
+  <image id="charcoal" width="32" height="32" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAApElEQVR42u2WUQ4AERBDHcGfaziIizm1DYlk1xp0sPZjmvSvad8Xo5RIJJqQ1jpEHxt2ziV/BlIOl94G0hveBoIOLwOZHWaDrB6GQHYO10Be49ba4L1PHi3i5o0xT4gMkN0rvheh+ewmAAVSK0LzEEBZXCtC8yyAaKoIzf8TYARiJUDzLaBAqCJOfvhFpArLIjQP/wm5sFeE5rddPscuJZFIxNEFU5l+TYkaLhMAAAAASUVORK5CYII="/>
+  <image id="pearl" width="32" height="32" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAoklEQVR42u2W0Q2AIAxE3X8GpmEQVmAEDCZNtFLgCogfvaR/l3fvSzkOi8UykBBCyrdtOMZ43WcifJjfMpHW8DIRdHiayOiwWmT2MCSycrgk8hr33idKL0jbd849JUiArgW+g9A+XVVAEimB0D4kwMElENpXCeSTQGj/nwI9EjMFqt8CSUQCafrdX0QJyEFoH/4nELAFQvvLXj7bXkoWi0WTE2VoWTBVoPy6AAAAAElFTkSuQmCC"/>
+</svg>
