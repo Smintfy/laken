@@ -1,5 +1,6 @@
 import type { Board } from "./board.ts";
 import type { Clip } from "./clip.ts";
+import type { ColorCounts } from "./color-counts.ts";
 import { FIRST_PAGE_ID, newNodeId } from "./doc.ts";
 import type { NodeId, PageId, Position, SlotName, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
@@ -269,10 +270,11 @@ export interface AgentBoard {
   store: AgentStore;
   runs: AgentRuns;
   studios: Studios;
+  colorCounts: Pick<ColorCounts, "settled" | "of">;
   client: Board["client"];
 }
 
 export function agentBoard(board: Board): AgentBoard {
   const store = new AgentStore(board.store);
-  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, client: board.client };
+  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, colorCounts: board.colorCounts, client: board.client };
 }
