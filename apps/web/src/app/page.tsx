@@ -6,6 +6,7 @@ import { Island } from "@laken/ui/components/island";
 import { buttonVariants } from "@laken/ui/components/ui/button";
 import { cn } from "@laken/ui/lib/utils";
 import { Anim, Cells, Checker, Node, Port, Px, Strip, Turn, Wires } from "@/components/board";
+import { CaveLoop } from "@/components/cave-loop";
 import { CopyCommand } from "@/components/copy-command";
 import { DoorReveal } from "@/components/door-reveal";
 import { StripPlayer } from "@/components/strip-player";
@@ -317,6 +318,7 @@ export default function Home() {
           <Town />
         </footer>
       </div>
+      <CaveLoop />
       <StripPlayer />
     </main>
   );

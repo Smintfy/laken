@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { townAt } from "../src/lib/town.ts";
+import { UNDERGROUND, townAt } from "../src/lib/town.ts";
 
 test("the exported layers and sprite strips fit the town's camera and animation timing", () => {
   for (const [name, width, height, count, ms] of [
@@ -9,6 +9,7 @@ test("the exported layers and sprite strips fit the town's camera and animation 
     ["market_street_lit", 768, 120, 1, 0],
     ["town_horizon", 512, 120, 1, 0],
     ["town_horizon_morning", 512, 120, 1, 0],
+    ["under_soil", 768, 480, 1, 0],
     ["hero_a", 24, 32, 1, 0],
     ["hero_a_day", 24, 32, 1, 0],
     ["hero_walk_left", 24, 32, 8, 75],
@@ -26,6 +27,18 @@ test("the exported layers and sprite strips fit the town's camera and animation 
     const frames = Object.values<{ duration: number }>(sheet.frames);
     assert.deepEqual(frames.map((frame) => frame.duration), Array(count).fill(ms), name);
   }
+});
+
+test("the dungeon's frames are stacked down one street-wide strip, each shown for 140 ms", () => {
+  const art = new URL("../public/art/", import.meta.url);
+  const png = readFileSync(new URL("under_dungeon.png", art));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [768, 8 * 320]);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [UNDERGROUND.width, UNDERGROUND.frames * UNDERGROUND.dungeon]);
+  const soil = readFileSync(new URL("under_soil.png", art));
+  assert.deepEqual([soil.readUInt32BE(16), soil.readUInt32BE(20)], [UNDERGROUND.width, UNDERGROUND.soil]);
+  const sheet = JSON.parse(readFileSync(new URL("under_dungeon.json", art), "utf8"));
+  const frames = Object.values<{ duration: number; frame: { x: number; y: number } }>(sheet.frames);
+  assert.deepEqual(frames.map(({ duration, frame }) => [duration, frame.x, frame.y]), [0, 1, 2, 3, 4, 5, 6, 7].map((at) => [140, 0, at * 320]));
 });
 
 test("the street and horizon always cover the viewport as the lamplighter turns back", () => {

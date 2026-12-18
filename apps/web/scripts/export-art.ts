@@ -8,18 +8,19 @@ import { encodeGif } from "@laken/engine/runtime/gif";
 import { loadSource } from "@laken/engine/runtime/load";
 import { encodePng } from "@laken/engine/runtime/png";
 import { DOOR } from "../src/lib/door.ts";
+import { STACKED } from "../src/lib/town.ts";
 
 /** Sprites, each written as one PNG. */
 const STILLS = [
   "hero_a", "hero_b", "hero_c", "tile_grass", "tile_path", "tile_cobble", "cottage", "tree", "oil_flask", "matchbox", "key",
-  "town_horizon", "town_horizon_morning", "market_street_lit", "market_street_day", "hero_a_day",
+  "town_horizon", "town_horizon_morning", "market_street_lit", "market_street_day", "hero_a_day", "under_soil",
 ];
 const WALKS = ["hero_walk_down", "hero_walk_left", "hero_walk_right", "hero_walk_up"];
 const WALK_FRAMES = 8;
 /** The walks of takes B and C, which the page shows while their take is selected. */
 const TAKE_WALKS = ["b", "c"].flatMap((take) => ["down", "left", "right", "up"].map((way) => `hero_${take}_walk_${way}`));
-/** Animations, each written as a PNG strip of its frames and a .json of their durations. */
-const STRIPS = [...WALKS, ...TAKE_WALKS, "hero_walk_left_day", "hero_walk_right_day", "tile_water", "lamp_lit", "slime_hop", "moth_fly", "coin_spin"];
+/** Animations, each written as a PNG strip of its frames and a .json of their durations. The strip is a row, or a column for the names in `STACKED`. */
+const STRIPS = [...WALKS, ...TAKE_WALKS, "hero_walk_left_day", "hero_walk_right_day", "tile_water", "lamp_lit", "slime_hop", "moth_fly", "coin_spin", "under_dungeon"];
 /** The scene, written as a GIF and as a PNG of its first frame for visitors who ask for less motion. */
 const SCENE = "village_square";
 /** The ink that outlines the cottage door, on both sides of every row of the opening. The open doorway is filled with it. */
@@ -58,7 +59,7 @@ for (const file of readdirSync(path.join(project, "nodes"))) {
       continue;
     }
     const frames = art.frames(name);
-    const { sheet, frames: placed } = packSheet(frames.map((f, i) => ({ name: `${name}_${i}`, img: f.img, ms: f.ms })), frames.length);
+    const { sheet, frames: placed } = packSheet(frames.map((f, i) => ({ name: `${name}_${i}`, img: f.img, ms: f.ms })), STACKED.includes(name) ? 1 : frames.length);
     write(`${name}.png`, encodePng(sheet));
     write(`${name}.json`, sheetJson(`${name}.png`, sheet, placed, [{ name, from: 0, to: placed.length - 1 }]));
   }

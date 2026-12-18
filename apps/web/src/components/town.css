@@ -1,10 +1,13 @@
-.town {
+.town-world {
   --pixel: 2px;
-  --walk-right: url(/art/hero_walk_right_day.png);
-  --walk-left: url(/art/hero_walk_left_day.png);
-  --stand: url(/art/hero_a_day.png);
+}
+
+@media (min-width: 1180px) {
+  .town-world { --pixel: 3px; }
+}
+
+.town, .town-ground {
   position: relative;
-  height: calc(120 * var(--pixel));
   overflow: hidden;
   isolation: isolate;
   image-rendering: pixelated;
@@ -14,14 +17,17 @@
   mask-repeat: repeat-y, repeat-y, no-repeat;
 }
 
+.town {
+  --walk-right: url(/art/hero_walk_right_day.png);
+  --walk-left: url(/art/hero_walk_left_day.png);
+  --stand: url(/art/hero_a_day.png);
+  height: calc(120 * var(--pixel));
+}
+
 .dark .town {
   --walk-right: url(/art/hero_walk_right.png);
   --walk-left: url(/art/hero_walk_left.png);
   --stand: url(/art/hero_a.png);
-}
-
-@media (min-width: 1180px) {
-  .town { --pixel: 3px; }
 }
 
 .town-horizon, .town-street, .town-walker {
@@ -51,8 +57,43 @@
   transform: translateX(calc(-50% + var(--horizon, 0px)));
 }
 
-.town-street {
+.town-street, .town-soil, .town-dungeon {
   transform: translateX(calc(-50% + var(--street, 0px)));
+}
+
+.town-ground {
+  height: calc((var(--soil) + var(--dungeon)) * var(--pixel));
+}
+
+/* Where the page loops, more than a window's height of dark hangs under the cave mouth, so the dungeon is seen whole before the window dims. */
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .town-ground {
+    height: calc((var(--soil) + var(--dungeon)) * var(--pixel) + 120lvh);
+    background: #241b2f;
+  }
+}
+
+.town-soil, .town-dungeon {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.town-soil {
+  top: 0;
+  width: auto;
+  max-width: none;
+  height: calc(var(--soil) * var(--pixel));
+}
+
+/* Until the strip player sets --f here, show the first frame rather than the walker's, which this element would inherit. */
+.town-dungeon {
+  --f: 0;
+  top: calc(var(--soil) * var(--pixel));
+  width: calc(var(--ground-width) * var(--pixel));
+  height: calc(var(--dungeon) * var(--pixel));
+  background: url(/art/under_dungeon.png) 0 calc(-1 * var(--f) * var(--dungeon) * var(--pixel)) / 100% auto no-repeat;
 }
 
 /* Anchor each facing by the boots. The hand lantern projects past the body. */

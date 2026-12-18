@@ -1,0 +1,190 @@
+{
+ "frames": {
+  "under_dungeon_0": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_1": {
+   "frame": {
+    "x": 0,
+    "y": 320,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_2": {
+   "frame": {
+    "x": 0,
+    "y": 640,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_3": {
+   "frame": {
+    "x": 0,
+    "y": 960,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_4": {
+   "frame": {
+    "x": 0,
+    "y": 1280,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_5": {
+   "frame": {
+    "x": 0,
+    "y": 1600,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_6": {
+   "frame": {
+    "x": 0,
+    "y": 1920,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  },
+  "under_dungeon_7": {
+   "frame": {
+    "x": 0,
+    "y": 2240,
+    "w": 768,
+    "h": 320
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 768,
+    "h": 320
+   },
+   "sourceSize": {
+    "w": 768,
+    "h": 320
+   },
+   "duration": 140
+  }
+ },
+ "meta": {
+  "app": "laken",
+  "image": "under_dungeon.png",
+  "format": "RGBA8888",
+  "size": {
+   "w": 768,
+   "h": 2560
+  },
+  "scale": "1",
+  "frameTags": [
+   {
+    "name": "under_dungeon",
+    "from": 0,
+    "to": 7,
+    "direction": "forward"
+   }
+  ]
+ }
+}

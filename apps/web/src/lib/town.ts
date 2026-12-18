@@ -1,3 +1,9 @@
+/** The ground under the street, in art pixels: a still of earth over a dungeon animated in `frames` frames, each as wide as the street. */
+export const UNDERGROUND = { width: 768, soil: 480, dungeon: 320, frames: 8 } as const;
+
+/** Strips exported with their frames stacked top to bottom, because a row of them would be too wide for one image. */
+export const STACKED: ReadonlyArray<string> = ["under_dungeon"];
+
 // Distances are in art pixels. The side walk moves a planted boot back two pixels per pose.
 const STEP_MS = 75;
 const STEP_PX = 2;
