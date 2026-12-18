@@ -7,12 +7,6 @@ import type { LightingOpts } from "./model.ts";
 import type { Palette } from "./palette.ts";
 import { colorList } from "./util.ts";
 
-export interface LightResult {
-  img: Img;
-  /** Light per pixel as an image (for the viewer / debugging), when asked for. */
-  map?: Img;
-}
-
 /** Per-pixel masks (1 = set): solid blocks light, wall stops sky light, unlit ignores lighting. */
 export interface LightMasks {
   solid?: Uint8Array;
@@ -90,10 +84,9 @@ type Source = LightFrom & {
 };
 
 /**
- * Light `img`; lamps are in image pixel coordinates. `withMap` false skips the light map.
- * `kept` carries light fields over from earlier calls.
+ * `img` lit, as a new image; lamps are in image pixel coordinates. `kept` carries light fields over from earlier calls.
  */
-export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o: LightingOpts, pal: Palette, withMap = true, kept?: LightFields): LightResult {
+export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o: LightingOpts, pal: Palette, kept?: LightFields): Img {
   const { unlit } = masks;
   const { w, h } = img;
   const cell = Math.max(1, Math.floor(o.cell ?? 4));
@@ -198,8 +191,8 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
     }
   }
 
-  const out = new Img(w, h), map = withMap ? new Img(w, h) : undefined;
-  const data = img.data, od = out.data, md = map?.data;
+  const out = new Img(w, h);
+  const data = img.data, od = out.data;
   const nm = relief ? img.norm : undefined;
   const near: Array<Source> = [];
   for (let y = 0; y < h; y++) {
@@ -218,10 +211,9 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
 
     for (let x = 0, i = y * w; x < w; x++, i++) {
       const c = data[i];
-      const asIs = c === TRANSPARENT || emit.has(c) || (unlit !== undefined && !!unlit[i]);
-      if (asIs) {
+      if (c === TRANSPARENT || emit.has(c) || (unlit !== undefined && !!unlit[i])) {
         od[i] = c;
-        if (!md) { continue; }
+        continue;
       }
 
       const xa = colA[x];
@@ -277,11 +269,10 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
         lb = (L[a + 2] * ux + L[b + 2] * tx) * uy + (L[p + 2] * ux + L[q + 2] * tx) * ty;
       }
 
-      if (md) { md[i] = pack(byte(lr * 255), byte(lg * 255), byte(lb * 255)); }
-      if (!asIs) { od[i] = pack(byte((c >>> 24) * lr), byte(((c >>> 16) & 255) * lg), byte(((c >>> 8) & 255) * lb), c & 255); }
+      od[i] = pack(byte((c >>> 24) * lr), byte(((c >>> 16) & 255) * lg), byte(((c >>> 8) & 255) * lb), c & 255);
     }
   }
-  return { img: out, map };
+  return out;
 }
 
 function majority(mask: Uint8Array | undefined, w: number, h: number, cell: number, gw: number, gh: number): Uint8Array {

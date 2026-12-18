@@ -139,16 +139,3 @@ export function globRe(pattern: string): RegExp {
   return new RegExp("^" + pattern.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll("*", ".*") + "$");
 }
 
-export function fmtArgs(args: Array<unknown>): string {
-  const f = (v: unknown, depth: number): string => {
-    if (typeof v === "string") { return v.includes("\n") ? "`" + v.trim().split("\n")[0].trim() + "…`" : JSON.stringify(v); }
-    if (typeof v === "function") { return "fn"; }
-    if (Array.isArray(v)) { return depth > 1 ? "[…]" : "[" + v.slice(0, 8).map((x) => f(x, depth + 1)).join(",") + (v.length > 8 ? ",…" : "") + "]"; }
-    if (v && typeof v === "object") {
-      if (depth > 1) { return "{…}"; }
-      return "{" + Object.entries(v).filter(([k]) => !k.startsWith("__")).map(([k, x]) => k + ":" + f(x, depth + 1)).join(",") + "}";
-    }
-    return String(v);
-  };
-  return args.map((a) => f(a, 0)).join(", ");
-}

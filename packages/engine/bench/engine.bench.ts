@@ -19,14 +19,14 @@ const ABOUT: Record<Work, string> = {
   build: "build of the file",
   edit: "build after one small sprite is added or removed",
   load: "running the file, before anything is drawn",
-  payload: "pixels, frames and painting steps of every asset",
+  payload: "pixels and frames of every asset",
   preview: "the upscaled PNGs Claude looks at (up to 4 assets)",
   export: "zip of every output file",
 };
 
 const LEAF = '\nsprite("bench_leaf", { w: 2, h: 2 }, rect(0, 0, 2, 2, "#f0f"))\n';
 
-const countsSchema = z.object({ assets: z.number(), errors: z.number(), frames: z.number(), steps: z.number(), pixels: z.number() });
+const countsSchema = z.object({ assets: z.number(), errors: z.number(), frames: z.number(), pixels: z.number() });
 type Counts = z.infer<typeof countsSchema>;
 
 const resultSchema = z.object({
@@ -105,7 +105,6 @@ async function measure(): Promise<Report> {
       assets: state.assets.length,
       errors: state.assets.length - ok.length + state.sheets.filter((s) => !s.result.ok).length,
       frames: sum(ok.map((a) => a.frames)),
-      steps: sum(ok.map((a) => a.steps)),
       pixels: sum(ok.map((a) => a.w * a.h * Math.max(1, a.frames))),
     };
     const shown = ok.filter((a) => !a.part).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 4);
@@ -113,7 +112,7 @@ async function measure(): Promise<Report> {
     const run: Record<Work, () => Array<number>> = {
       build: () => sample(() => built(source)),
       edit: () => sample((i) => built(i % 2 ? source : source + LEAF)),
-      load: () => sample(() => engine.loadSource(source, "art.js", { trace: true, console: quiet })),
+      load: () => sample(() => engine.loadSource(source, "art.js", { console: quiet })),
       payload: () => sample(() => { for (const a of ok) { if (!session.asset(a.name, true)) { throw new Error(`no payload for ${a.name}`); } } }),
       preview: () => sample(() => { for (const a of shown) { if (!session.preview(a.name).png.length) { throw new Error(`empty preview of ${a.name}`); } } }),
       export: () => sample(() => { if (session.exportAll().errors.length) { throw new Error(`${name} exported with errors`); } }),
@@ -128,11 +127,11 @@ async function measure(): Promise<Report> {
 const cell = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)).padStart(8);
 
 function table(report: Report): string {
-  const lines = [`${"".padEnd(17)}assets frames  steps${work.map((w) => w.padStart(8)).join("")}`];
+  const lines = [`${"".padEnd(17)}assets frames${work.map((w) => w.padStart(8)).join("")}`];
   for (const r of report.results) {
-    lines.push(`${r.name.padEnd(17)}${String(r.counts.assets).padStart(6)} ${String(r.counts.frames).padStart(6)} ${String(r.counts.steps).padStart(6)}${work.map((w) => cell(median(r.ms[w]))).join("")}`);
+    lines.push(`${r.name.padEnd(17)}${String(r.counts.assets).padStart(6)} ${String(r.counts.frames).padStart(6)}${work.map((w) => cell(median(r.ms[w]))).join("")}`);
   }
-  lines.push(`${"total".padEnd(38)}${work.map((w) => cell(sum(report.results.map((r) => median(r.ms[w]))))).join("")}`);
+  lines.push(`${"total".padEnd(31)}${work.map((w) => cell(sum(report.results.map((r) => median(r.ms[w]))))).join("")}`);
   const errors = sum(report.results.map((r) => r.counts.errors)), pixels = sum(report.results.map((r) => r.counts.pixels));
   lines.push("", `${report.results.length} files, ${errors} errors, ${pixels} pixels drawn per build, first builds in a new process ${sum(report.results.map((r) => r.first)).toFixed(0)} ms in all`);
   return lines.join("\n");

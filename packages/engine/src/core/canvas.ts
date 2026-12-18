@@ -49,14 +49,9 @@ export class Canvas {
   _x1 = -1;
   _y1 = -1;
   _directImageAccess = { seen: false };
-  /** Called after each top-level (non-nested) op call; used for tracing. */
-  onOp?: (name: string, args: Array<unknown>) => void;
-  /** Art-file location of the op item currently running (set by the builder). */
-  loc?: string;
   private clipPred?: Pred;
   private tests = new Map<string, (c: Color) => boolean>();
   private testsPal?: Palette;
-  _depth = 0;
   private rev?: Map<Color, string>;
 
   constructor(img: Img, pal: Palette, res: Resolver, ox = 0, oy = 0, seed = 0) {
@@ -86,11 +81,6 @@ export class Canvas {
     return this.under;
   }
   set below(img: Img | undefined) { this.under = img; }
-
-  _clean(): void {
-    this._x0 = this._y0 = Infinity;
-    this._x1 = this._y1 = -1;
-  }
 
   get w(): number { return this.im.w; }
   get h(): number { return this.im.h; }
@@ -697,7 +687,7 @@ export function frameStart(tl: Timeline, n: number): number {
   return t;
 }
 
-/** Ops callable from art files; each top-level call can be traced as one painting step. */
+/** Ops callable from art files. */
 export const OPS = [
   "px", "rect", "box", "line", "hline", "vline", "ellipse", "circ", "ring", "poly", "fill",
   "dither", "grad", "noise", "recolor", "shade", "light", "move", "copy", "flip",
@@ -707,29 +697,13 @@ export type OpName = (typeof OPS)[number];
 
 export type OpArgs<N extends OpName> = Parameters<Canvas[N]>;
 
-const ops: { [N in OpName]: (this: Canvas, ...args: OpArgs<N>) => void } = Canvas.prototype;
-function traceOp<N extends OpName>(name: N): void {
-  const op = ops[name];
-  const traced = function (this: Canvas, ...args: OpArgs<N>) {
-    this._depth++;
-    let ok = false;
-    try {
-      op.call(this, ...args);
-      ok = true;
-    } finally {
-      this._depth--;
-      if (ok && this._depth === 0 && this.onOp) { this.onOp(name, args); }
-    }
-  };
-  Object.defineProperty(Canvas.prototype, name, { value: traced });
-}
-for (const name of OPS) { traceOp(name); }
-
 const OP_NAMES = new Set<string>(OPS);
 
 export function isOpName(name: string): name is OpName {
   return OP_NAMES.has(name);
 }
+
+const ops: { [N in OpName]: (this: Canvas, ...args: OpArgs<N>) => void } = Canvas.prototype;
 
 export function runOp<N extends OpName>(c: Canvas, name: N, args: OpArgs<N>): void {
   ops[name].call(c, ...args);

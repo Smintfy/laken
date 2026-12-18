@@ -1,6 +1,5 @@
-// Art at the edges of the engine's fast paths: each case is one where a faster engine drew
-// something else than the engine before it, or sits right beside such a case. The record of this
-// file was made with the engine as it was before those paths existed.
+// Art at the edges of the engine's fast paths: each case is one where a faster engine once drew
+// something else than the engine before it, or sits right beside such a case.
 use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, y: 10, A: "#000300", B: "#009c70" }); ramps("015d67", "128ef", "kAB")
 sprite("_ball", { w: 5, h: 5 }, circ(2, 2, 2, "8"), bump("dome"), lamp(2, 2, { r: 9 }))
 sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"), bump("bevel", { w: 1 }))
@@ -58,20 +57,6 @@ sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"),
   scene("slot_emit", { w: 16, h: 8 }, ...shared, lamp(8, 4, { r: 12, power: 0.6 }), lighting({ cell: 1, emit: "AB8", ambient: 0.1 }), glow("BA", { r: 2 }))
   sprite("slot_is", { w: 16, h: 8 }, ...shared, (c) => { for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) { if (c.is(x, y, "AB")) c.px(x, y, "9"); else if (c.is(x, y, "B_8")) c.px(x, y, "a") } }, noise(0, 0, 16, 8, "c", 0.5, 2, "9a"), bump("dome", { on: "9a" }))
   sprite("clear_key", { w: 8, h: 4 }, rect(1, 1, 3, 2, "8"), (c) => { for (let x = 0; x < c.w; x++) if (c.is(x, 0, "_8") && c.is(x, 1, "_")) c.px(x, 3, "9") }, scatter("_ball", 0, 0, 8, 4, 5, { on: "_8", seed: 2 }))
-}
-
-// Ops reached through more calls than a direct one: the place each painting step names.
-{
-  const far = (...args) => Reflect.apply(rect, null, args)
-  sprite("far_items", { w: 6, h: 6 }, far(0, 0, 2, 2, "8"), [1].map(() => px(3, 3, "9"))[0], eval('hline(0, 5, 6, "a")'))
-  sprite("far_calls", { w: 6, h: 6 }, (c) => {
-    [0].forEach(() => Reflect.apply(c.px, c, [1, 1, "8"]))
-    c.px.call(c, 2, 2, "9")
-    const bound = c.rect.bind(c)
-    bound(0, 4, 2, 2, "a")
-    eval('c.px(5, 5, "b")')
-    ;[[3, 0], [4, 0]].forEach(([x, y]) => [0].map(() => [0].forEach(() => Reflect.apply(c.px, c, [x, y, "c"]))))
-  })
 }
 
 // Many lamps over normal-mapped ground: in reach and out, on the edge, under it, level with it, and light that has to go round a wall.
@@ -147,23 +132,11 @@ sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"),
   sprite("bands_endless", { w: 6, h: 3 }, rect(0, 0, 6, 3, "1"), px(1, 1, "8"), glow("8", { r: 2, bands: Infinity }), glow("8", { r: 2, bands: NaN }), glow("8", { r: 1, bands: 2.5 }))
 }
 
-// Painting steps: a layer drawn into behind the engine's back, and more steps than are kept.
+// A layer drawn into behind the engine's back, and one whose marks the art file wipes.
 {
   let main
   sprite("layer_behind", { w: 6, h: 6 }, rect(0, 0, 6, 6, "1"), (c) => { main = c }, layer("l", px(0, 0, "8"), (c) => { c.im.data[5 * 6 + 5] = c.color("9"); main.px(5, 5, "7") }))
-  sprite("layer_cleaned", { w: 6, h: 6 }, rect(0, 0, 6, 6, "1"), layer("l", { hidden: true }, px(0, 0, "8"), (c) => { c.plot(4, 4, c.color("9")); c._clean() }), layer("m", { shade: true }, rect(1, 1, 2, 2, "k")))
-  sprite("steps_dropped", { w: 8, h: 8 }, (c) => { for (let i = 0; i < 4100; i++) c.px(i % 8, 0, "7") }, (c) => console.log("marked", c._x0, c._x1), rect(2, 2, 2, 2, "8"), (c) => console.log("marked", c._x0, c._x1))
-  sprite("steps_dropped_then_swapped", { w: 8, h: 8 }, (c) => { for (let i = 0; i < 4100; i++) c.px(i % 8, 0, i % 2 ? "7" : "8") }, (c) => { const d = c.img.data.slice(); d[9] = c.color("9"); c.img.data = d })
-  sprite("steps_dropped_in_layer", { w: 8, h: 8 }, layer("l", { density: 0.5 }, (c) => { for (let i = 0; i < 4100; i++) c.px(i % 8, i % 5, i % 2 ? "7" : "8") }), px(7, 7, "9"))
-}
-
-// Code made by eval or the Function constructor calls an op: which place its painting step names.
-{
-  const named = eval("({ 'art.js:9:9'(c) { c.px(0, 0, '7') } })")["art.js:9:9"]
-  const made = new Function("c", "c.px(1, 0, '8')")
-  const later = eval("(c) => c.px(2, 0, '9')")
-  const nested = eval("(c) => { const inner = (c) => c.px(3, 0, 'a'); inner(c) }")
-  sprite("made_code", { w: 4, h: 4 }, (c) => named(c), (c) => made(c), (c) => later(c), (c) => nested(c), (c) => [1].forEach(() => made(c)), (c) => eval("eval(\"c.px(2, 2, 'b')\")"), eval("rect(0, 3, 2, 1, 'c')"), [0].map(() => eval("px(3, 3, 'd')"))[0])
+  sprite("layer_cleaned", { w: 6, h: 6 }, rect(0, 0, 6, 6, "1"), layer("l", { hidden: true }, px(0, 0, "8"), (c) => { c.plot(4, 4, c.color("9")); c._x0 = c._y0 = Infinity; c._x1 = c._y1 = -1 }), layer("m", { shade: true }, rect(1, 1, 2, 2, "k")))
 }
 
 // Offsets, sizes, colors and marks of the wrong kind, as a slip in a layer's options or a canvas the art file
@@ -177,21 +150,20 @@ sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"),
   sprite("offset_past_exact_down", { w: 4, h: 12 }, (c) => { c.oy = 2 ** 53 + 2; c.rect(0, -(2 ** 53) - 2, 2, 10, "8") })
   sprite("offset_past_halves", { w: 10, h: 10 }, layer("l", { x: -(2 ** 52), y: -(2 ** 52) }, poly([2 ** 52 + 1, 2 ** 52 + 1, 2 ** 52 + 6, 2 ** 52 + 1, 2 ** 52 + 6, 2 ** 52 + 6, 2 ** 52 + 1, 2 ** 52 + 6], "8")))
   sprite("offset_negative_zero", { w: 4, h: 4 }, layer("l", { x: -0, y: -0 }, (c) => {
-    c.onOp = () => console.log("zero marks", Object.is(c._x0, -0), Object.is(c._y0, -0), Object.is(c._x1, -0), Object.is(c._y1, -0))
-    c.rect(-0, -0, 1, 1, "8"); c.poly([-0, -0, 3, -0, 3, 3, -0, 3], "9")
+    const zeros = () => console.log("zero marks", Object.is(c._x0, -0), Object.is(c._y0, -0), Object.is(c._x1, -0), Object.is(c._y1, -0))
+    c.rect(-0, -0, 1, 1, "8"); zeros(); c.poly([-0, -0, 3, -0, 3, 3, -0, 3], "9"); zeros()
   }))
   sprite("height_of_its_own", { w: 16, h: 16 }, (c) => { Object.defineProperty(c, "h", { value: 3 }); c.poly([0, 0, 10, 0, 10, 10, 0, 10], "8") })
   sprite("size_lost_in_rounding", { w: 8, h: 4 }, (c) => { c.ox = -1073741824; c.rect(1073741824, 0, 2.0000000001, 2, "8"); c.rect(1073741827, 1, 2.5, 2, "9") })
   sprite("color_object", { w: 8, h: 8 }, (c) => { c.color = () => ({ valueOf: () => 0xff0000ff }); c.rect(0, 0, 3, 3, "8"); c.poly([4, 4, 8, 4, 8, 8], "9"); console.log("object colors", String(c.is(0, 0, "8")), String(c.is(7, 0, "8"))) })
   sprite("color_odd", { w: 8, h: 2 }, (c) => { const own = c.color.bind(c); c.color = (k) => String(own(k)); c.rect(0, 0, 2, 2, "8"); c.color = (k) => own(k) + 0.5; c.rect(2, 0, 2, 2, "9"); c.color = () => NaN; c.rect(4, 0, 2, 2, "a"); c.color = (k) => own(k) + 4294967296; c.rect(6, 0, 2, 2, "b") })
   sprite("marks_odd", { w: 8, h: 8 }, (c) => {
-    const d = Object.create(c); d.onOp = undefined
-    d._x0 = undefined; d._y0 = null; d._x1 = "7"; d._y1 = undefined
-    d.rect(1, 1, 2, 2, "8")
-    console.log("marks", String(d._x0), String(d._y0), typeof d._x1, String(d._x1), String(d._y1))
-    d._x0 = null; d._x1 = undefined
-    d.stamp("_two", 3, 3)
-    console.log("marks", String(d._x0), String(d._y0), String(d._x1), String(d._y1))
+    c._x0 = undefined; c._y0 = null; c._x1 = "7"; c._y1 = undefined
+    c.rect(1, 1, 2, 2, "8")
+    console.log("marks", String(c._x0), String(c._y0), typeof c._x1, String(c._x1), String(c._y1))
+    c._x0 = null; c._x1 = undefined
+    c.stamp("_two", 3, 3)
+    console.log("marks", String(c._x0), String(c._y0), String(c._x1), String(c._y1))
   })
 }
 
@@ -199,7 +171,7 @@ sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"),
 // size no whole number. rect, poly and blit then go pixel by pixel, as they did before they had a faster way.
 {
   sprite("data_plain_list", { w: 4, h: 4 }, (c) => { const im = c.img; im.data = []; c.rect(0, 0, 2, 2, "8"); console.log("list", JSON.stringify(im.data)); im.data = new Uint32Array(16) })
-  sprite("data_object", { w: 4, h: 4 }, (c) => { const im = c.img, keep = im.data, d = Object.create(c); d.onOp = undefined; im.data = {}; d.rect(0, 0, 2, 2, "8"); d.poly([2, 2, 4, 2, 4, 4], "9"); console.log("object", JSON.stringify(im.data)); im.data = keep })
+  sprite("data_object", { w: 4, h: 4 }, (c) => { const im = c.img, keep = im.data; im.data = {}; c.rect(0, 0, 2, 2, "8"); c.poly([2, 2, 4, 2, 4, 4], "9"); console.log("object", JSON.stringify(im.data)); im.data = keep })
   sprite("data_own_class", { w: 6, h: 4 }, (c) => { const im = c.img, keep = im.data; im.data = new (class extends Uint32Array { fill() { return this } })(24); c.rect(0, 0, 3, 2, "8"); c.poly([3, 0, 6, 0, 6, 4], "9"); keep.set(im.data); im.data = keep })
   sprite("width_fraction", { w: 8, h: 4 }, (c) => { const im = c.img; im.w = 4.5; c.rect(1, 0, 6, 2, "8"); im.w = 8 })
   sprite("height_fraction", { w: 4, h: 4 }, (c) => { const im = c.img; im.h = 2.5; c.rect(0, 0, 4, 4, "8"); c.poly([0, 0, 4, 0, 4, 4], "9"); im.h = 4 })

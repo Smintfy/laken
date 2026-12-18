@@ -18,7 +18,6 @@ export type AssetResult =
       h: number;
       /** Changes whenever any pixel of any frame does. */
       hash: string;
-      steps: number;
       /** Animation frames in one loop; 0 for a still asset. */
       frames: number;
       loopMs: number;
@@ -61,19 +60,6 @@ export type EngineBuild = BuildOf<EngineAsset>;
 
 export type BuildState = BuildOf<AssetInfo>;
 
-/**
- * One painting step: either a whole image (first step, or the size changed) or the pixels that
- * changed since the previous step as a flat [index, color, index, color, ...] list.
- */
-export interface PaintStep {
-  label: string;
-  loc?: string;
-  w: number;
-  h: number;
-  full?: Uint32Array;
-  changes?: Uint32Array;
-}
-
 /** Pixels are packed 0xRRGGBBAA, row by row. */
 export interface AssetPayload {
   name: string;
@@ -87,8 +73,6 @@ export interface AssetPayload {
   image: Uint32Array;
   /** One loop of frames; empty for a still asset, and when only the image was asked for. */
   anim: Array<{ ms: number; image: Uint32Array }>;
-  /** Painting steps; empty when only the image was asked for. */
-  steps: Array<PaintStep>;
 }
 
 export interface PreviewOptions {
@@ -280,8 +264,8 @@ export interface EngineApi {
   /** What `source` defines, without building it: cheap enough to ask of every node on a board. Throws when the file does not load. */
   definitions(source: string): Array<Definition>;
   /**
-   * One asset of `source`. `full` adds its animation frames and painting steps, which can run to
-   * megabytes; without it only the image is sent (thumbnails).
+   * One asset of `source`. `full` adds its animation frames, which can run to megabytes; without
+   * it only the image is sent (thumbnails).
    */
   asset(source: string, name: string, full: boolean): AssetPayload | null;
   /** Palette-key dump with x/y rulers. An anim prints every frame unless `frame` picks one. */

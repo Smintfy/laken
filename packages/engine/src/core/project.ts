@@ -7,7 +7,6 @@ import { LightFields } from "./light.ts";
 import { isFrameOpts, isItem, isLayer, isOp } from "./model.ts";
 import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, RetouchDef, SheetDef, SheetOpts, Timeline } from "./model.ts";
 import { Palette } from "./palette.ts";
-import { Trace } from "./trace.ts";
 import { checkArgs } from "./signatures.ts";
 import { globRe, rng } from "./util.ts";
 
@@ -67,8 +66,6 @@ function checkItems(where: string, items: Array<unknown>, loc?: string): Array<I
 }
 
 export interface ProjectOptions {
-  /** Record painting traces for seed-0 builds (live viewer). */
-  trace?: boolean;
   /** A studio session only exports layers from the default build. */
   firstFrameLayersOnly?: boolean;
 }
@@ -110,7 +107,7 @@ export class Project implements BuildCtx {
   private readonly options: ProjectOptions;
 
   constructor(opts: ProjectOptions = {}) {
-    this.options = { trace: opts.trace, firstFrameLayersOnly: opts.firstFrameLayersOnly };
+    this.options = { firstFrameLayersOnly: opts.firstFrameLayersOnly };
   }
 
   addFile(file: string): void {
@@ -351,7 +348,7 @@ export class Project implements BuildCtx {
     const edits = this.retouches.get(name);
     try {
       const retouching = edits && { edits, frame: this.frameIndex(name, seed, t) };
-      const out = buildAsset(this, def, seed, this.options.trace && seed === 0 && t === 0 ? new Trace() : undefined, t, retouching);
+      const out = buildAsset(this, def, seed, t, retouching);
       if (!out.anim && acc.loop) { out.anim = { loop: acc.loop, step: acc.step }; }
       if (edits && t === 0) { checkFrames(name, edits, out.anim); }
       if (this.options.firstFrameLayersOnly && (seed !== 0 || t !== 0)) { out.layers = []; }

@@ -8,7 +8,7 @@ const build = (assets: Record<string, Flags>): BuildState => ({
   status: "loaded", ms: 0, logs: [], groups: [], sheets: [],
   assets: Object.entries(assets).map(([name, f]) => ({
     name, kind: f.kind ?? "sprite", part: name.startsWith("_"), changed: f.changed ?? false, edited: f.edited ?? false,
-    result: f.error ? { ok: false, error: { message: "boom" } } : { ok: true, w: f.side ?? 1, h: f.side ?? 1, hash: "h", steps: 1, frames: 0, loopMs: 0 },
+    result: f.error ? { ok: false, error: { message: "boom" } } : { ok: true, w: f.side ?? 1, h: f.side ?? 1, hash: "h", frames: 0, loopMs: 0 },
   })),
 });
 

@@ -17,19 +17,17 @@ function pngSize(png: Uint8Array): [number, number] {
   return [view.getUint32(16), view.getUint32(20)];
 }
 
-test("build: one entry per asset with its size and painting steps", () => {
+test("build: one entry per asset with its size, and its pixels and palette on request", () => {
   const s = new Session(TWO_PIXELS);
   const [a] = assets(s.build);
   assert.deepEqual({ ...a, print: "", result: { ...a.result, hash: "" } }, {
     name: "a", kind: "sprite", part: false, loc: "art.js:2:1", print: "",
-    result: { ok: true, w: 2, h: 1, hash: "", steps: 2, frames: 0, loopMs: 0 },
+    result: { ok: true, w: 2, h: 1, hash: "", frames: 0, loopMs: 0 },
   });
   const payload = s.asset("a", true)!;
-  assert.deepEqual(payload.steps.map((f) => f.label), ['px(0, 0, "8")', 'px(1, 0, "7")']);
-  assert.equal(payload.steps[1].loc, "art.js:2:44");
   assert.deepEqual([...payload.image], [0xff_00_4d_ff, 0xff_f1_e8_ff]);
   assert.equal(payload.palette["8"], "#ff004d");
-  assert.deepEqual(s.asset("a", false)!.steps, []);
+  assert.deepEqual([...s.asset("a", false)!.image], [...payload.image]);
   assert.equal(s.asset("nope", true), null);
 });
 

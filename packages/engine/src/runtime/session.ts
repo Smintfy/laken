@@ -82,7 +82,7 @@ export class Session {
 
     let project: Project;
     try {
-      project = loadSource(source, this.file, { trace: true, firstFrameLayersOnly: true, console: artConsole });
+      project = loadSource(source, this.file, { firstFrameLayersOnly: true, console: artConsole });
     } catch (error) {
       this.build = { status: "failed", ms: done(), logs, error: errInfo(error) };
       return;
@@ -119,7 +119,7 @@ export class Session {
       const b = project.build(name);
       const frames = b.anim ? project.frames(name) : [];
       const hash = frames.length ? frames.map((f) => f.img.hash() + f.ms).join("|") : b.img.hash();
-      return { ok: true, w: b.img.w, h: b.img.h, hash, steps: b.trace?.frames.length ?? 0, frames: frames.length, loopMs: b.anim?.loop ?? 0 };
+      return { ok: true, w: b.img.w, h: b.img.h, hash, frames: frames.length, loopMs: b.anim?.loop ?? 0 };
     } catch (error) {
       return { ok: false, error: errInfo(error) };
     }
@@ -142,7 +142,6 @@ export class Session {
       layers: b.layers.map((l) => l.name),
       image: b.img.data,
       anim: full && b.anim ? project.frames(name, 0, MAX_ANIM_FRAMES).map((f) => ({ ms: f.ms, image: f.img.data })) : [],
-      steps: full ? b.trace?.frames ?? [] : [],
     };
   }
 

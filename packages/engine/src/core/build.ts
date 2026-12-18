@@ -8,19 +8,15 @@ import type { Lamp } from "./image.ts";
 import { glowPixels } from "./glow.ts";
 import { applyLighting } from "./light.ts";
 import type { LightFields } from "./light.ts";
-import { normalImage } from "./normals.ts";
 import { isFrameOpts, isItem, isLayer, isOp } from "./model.ts";
 import type { AnimTimeline, AssetDef, FrameOpts, Item, Layer, LayerOpts, LightingOpts, Op, RetouchDef, Timeline } from "./model.ts";
 import type { Palette } from "./palette.ts";
-import type { Trace } from "./trace.ts";
 import { checkArgs } from "./signatures.ts";
-import { bayer, fmtArgs, gridRows, gridSize, isRegion, isStringArray } from "./util.ts";
+import { bayer, gridRows, gridSize, isRegion, isStringArray } from "./util.ts";
 
 export interface BuildCtx extends Resolver {
   /** Art-file location from an error stack, if any frame points into an art file. */
   locFromStack(stack: string): string | undefined;
-  /** Where the art file called the engine: `own` engine functions stand between callerLoc and that call. */
-  callerLoc(own: number): string | undefined;
   /** Light fields shared by every lighting() pass of the project. */
   readonly lightFields?: LightFields;
 }
@@ -46,7 +42,6 @@ export interface Retouching {
 export interface BuildOut {
   img: Img;
   layers: Array<LayerOut>;
-  trace?: Trace;
   /** Set when the asset is animated (an anim, or places one). */
   anim?: Timeline;
 }
@@ -97,7 +92,7 @@ function frameItems(args: Array<unknown>): Array<Item> {
   return (isFrameOpts(args[0]) ? args.slice(1) : args).filter(isItem);
 }
 
-export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: Trace, t = 0, retouching?: Retouching): BuildOut {
+export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, t = 0, retouching?: Retouching): BuildOut {
   const { opts, pal } = def;
   const tl = def.kind === "anim" ? animTimeline(def) : undefined;
   const frame = tl ? frameAt(tl, t) : 0, frames = tl ? tl.durations.length : 1;
@@ -125,31 +120,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
   }
 
   const main = new Canvas(base, pal, ctx, 0, 0, seed);
-  let cur: { c: Canvas; img: Img; opts: LayerOpts; blend?: Blend; span: InclusiveRect } | undefined;
-  let hasPrevSnap = false;
-  let composite: Uint32Array | undefined;
-  const snap = trace
-    ? (label: string, loc?: string, wholeChanged = false) => {
-        const { w, h } = base;
-        let x0 = main._x0, y0 = main._y0, x1 = main._x1, y1 = main._y1;
-        main._clean();
-        if (cur) {
-          const lc = cur.c;
-          grow(cur.span, lc);
-          x0 = Math.min(x0, lc._x0); y0 = Math.min(y0, lc._y0); x1 = Math.max(x1, lc._x1); y1 = Math.max(y1, lc._y1);
-          lc._clean();
-        }
-        if (wholeChanged || !hasPrevSnap || main._directImageAccess.seen) { x0 = y0 = 0; x1 = w - 1; y1 = h - 1; }
-        hasPrevSnap = true;
-        if (!cur) { return trace.step(label, loc, w, h, base.data, true, x0, y0, x1, y1); }
-        composite ??= new Uint32Array(w * h);
-        cur.blend ??= blendOf(cur.opts, pal);
-        compose(composite, base, cur.img, cur.blend, { x0, y0, x1, y1 });
-        trace.step(label, loc, w, h, composite, false, x0, y0, x1, y1);
-      }
-    : undefined;
-  if (snap && def.kind === "scene") { snap("background", def.loc); }
-
   const layers: Array<LayerOut> = [];
   let solid: Uint8Array | undefined, wall: Uint8Array | undefined, unlit: Uint8Array | undefined;
   const timed = (c: Canvas) => {
@@ -158,7 +128,6 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
     c.frames = frames;
     c.inAnim = !!tl;
     c._directImageAccess = main._directImageAccess;
-    if (snap) { c.onOp = (name, args) => snap(`${name}(${fmtArgs(args)})`, trace?.dropping ? undefined : c.loc ?? ctx.callerLoc(2)); }
     return c;
   };
   timed(main);
@@ -168,58 +137,49 @@ export function buildAsset(ctx: BuildCtx, def: AssetDef, seed: number, trace?: T
       const keys = args[0];
       if (typeof keys !== "string" && !isStringArray(keys)) { throw new ArtError('glow: keys must be colors like "abc" or ["a", "b"]', loc); }
       glowPixels(base.data, base.w, base.h, keys, args[1] ?? {}, pal, preLight?.before, preLight?.after);
-      snap?.("glow", loc, true);
       return;
     }
     const lo = (args[0] ?? {}) as LightingOpts;
-    const lit = applyLighting(base, { solid, wall, unlit }, spendLamps(base), lo, pal, !!trace, ctx.lightFields);
-    if (base.norm) { trace?.record("normal map", loc, normalImage(base)); }
-    if (trace && lit.map) { trace.record("light map", loc, lit.map); }
+    const lit = applyLighting(base, { solid, wall, unlit }, spendLamps(base), lo, pal, ctx.lightFields).data;
     // The palette colors under this light: where an earlier light is still showing, what was under that one.
     const before = base.data.slice();
     if (preLight) {
       for (let i = 0; i < before.length; i++) { if (before[i] === preLight.after[i]) { before[i] = preLight.before[i]; } }
     }
-    base.data.set(lit.img.data);
-    preLight = { before, after: lit.img.data };
-    snap?.("lighting", loc, true);
+    base.data.set(lit);
+    preLight = { before, after: lit };
   };
   runItems(ctx, def.items, main, def.loc, onPass, (l) => {
     const limg = new Img(base.w, base.h);
     let span: InclusiveRect = { x0: Infinity, y0: Infinity, x1: -1, y1: -1 };
     const lc = timed(new Canvas(limg, pal, ctx, l.opts.x ?? 0, l.opts.y ?? 0, seed));
     lc.below = base;
-    cur = { c: lc, img: limg, opts: l.opts, span };
     try {
       runItems(ctx, l.items, lc, l.loc);
+      grow(span, lc);
+      if (lc._directImageAccess.seen) { span = all(limg); }
+      if (!l.opts.hidden) {
+        const { x0, y0, x1, y1 } = span, w = base.w, over = limg.data;
+        blendInto(base, limg, blendOf(l.opts, pal), span);
+        if (l.opts.solid || l.opts.wall) {
+          const m = l.opts.solid ? (solid ??= new Uint8Array(base.data.length)) : (wall ??= new Uint8Array(base.data.length));
+          for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { m[i] = 1; } } }
+        }
+        if (l.opts.unlit || unlit) {
+          unlit ??= new Uint8Array(base.data.length);
+          const v = l.opts.unlit ? 1 : 0;
+          for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { unlit[i] = v; } } }
+        }
+      }
     } catch (error) {
       throw wrap(error, (st) => ctx.locFromStack(st)).within(`layer '${l.name}'`, l.loc);
-    } finally {
-      cur = undefined;
-    }
-    grow(span, lc);
-    if (lc._directImageAccess.seen) { span = all(limg); }
-    if (!l.opts.hidden) {
-      const { x0, y0, x1, y1 } = span, w = base.w, over = limg.data;
-      blendInto(base, limg, blendOf(l.opts, pal), span);
-      if (l.opts.solid || l.opts.wall) {
-        const m = l.opts.solid ? (solid ??= new Uint8Array(base.data.length)) : (wall ??= new Uint8Array(base.data.length));
-        for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { m[i] = 1; } } }
-      }
-      if (l.opts.unlit || unlit) {
-        unlit ??= new Uint8Array(base.data.length);
-        const v = l.opts.unlit ? 1 : 0;
-        for (let y = y0; y <= y1; y++) { for (let i = y * w + x0, end = y * w + x1; i <= end; i++) { if (over[i] !== TRANSPARENT) { unlit[i] = v; } } }
-      }
     }
     layers.push({ name: l.name, img: limg });
-    snap?.(`layer '${l.name}'${l.opts.hidden ? " (hidden)" : ""}`, l.loc, true);
   });
 
-  const img = finish(base, def, pal, trace);
-  if (retouching) { retouch(ctx, img, def, retouching, seed, t, trace); }
-  trace?.finish(img);
-  return { img, layers, trace, anim: tl };
+  const img = finish(base, def, pal);
+  if (retouching) { retouch(ctx, img, def, retouching, seed, t); }
+  return { img, layers, anim: tl };
 }
 
 function spendLamps(img: Img): Array<Lamp> {
@@ -228,7 +188,7 @@ function spendLamps(img: Img): Array<Lamp> {
   return lamps;
 }
 
-function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retouching, seed: number, t: number, trace?: Trace): void {
+function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retouching, seed: number, t: number): void {
   for (const r of edits) {
     if (r.frames && !r.frames.includes(frame)) { continue; }
     const c = new Canvas(img, def.pal, ctx, 0, 0, seed);
@@ -239,7 +199,6 @@ function retouch(ctx: BuildCtx, img: Img, def: AssetDef, { edits, frame }: Retou
     } catch (error) {
       throw wrap(error, (st) => ctx.locFromStack(st)).within("retouch", r.loc);
     }
-    trace?.record(`retouch '${def.name}'${r.frames ? ` frames ${r.frames.join(", ")}` : ""}`, r.loc, img);
   }
 }
 
@@ -253,10 +212,8 @@ function runItems(
   items.forEach((item, i) => {
     if (inFrame && isOp(item) && item.name === "frame") { throw new ArtError("frame() can't be nested in another frame()", item.loc); }
     if (typeof item === "string") {
-      c.loc = ownerLoc;
       try { c.grid(0, 0, item); } catch (error) { throw wrap(error).within(`grid #${i + 1}`, ownerLoc); }
     } else if (isOp(item)) {
-      c.loc = item.loc;
       try {
         if (item.name === "frame") {
           if (!c.inAnim) { throw new ArtError("frame() only goes inside an anim (directly or in its layers)"); }
@@ -280,7 +237,6 @@ function runItems(
         throw wrap(error, (st) => ctx.locFromStack(st)).within(item.name, item.loc);
       }
     } else if (typeof item === "function") {
-      c.loc = undefined;
       try { item(c); } catch (error) { throw wrap(error, (st) => ctx.locFromStack(st)).within("function", ownerLoc); }
     } else if (isLayer(item)) {
       if (!onLayer) { throw new ArtError(`layer '${item.name}' can't be nested inside another layer`, item.loc); }
@@ -312,32 +268,24 @@ function inferSize(items: Array<Item>): { w: number; h: number } {
   return { w, h };
 }
 
-function finish(img: Img, def: AssetDef, pal: Palette, trace?: Trace): Img {
+function finish(img: Img, def: AssetDef, pal: Palette): Img {
   const o = def.opts;
-  const step = (label: string, f: () => Img | void) => {
-    const r = f();
-    if (r) { img = r; }
-    trace?.record(label, def.loc, img);
-  };
-  if (o.mx) { step("mirror x", () => img.mirror("x")); }
-  if (o.my) { step("mirror y", () => img.mirror("y")); }
+  if (o.mx) { img.mirror("x"); }
+  if (o.my) { img.mirror("y"); }
   if (o.swap) {
-    const sw = o.swap;
-    step(`swap ${fmtArgs([sw])}`, () => {
-      const m = new Map<Color, Color>();
-      for (const k of Object.keys(sw)) {
-        const a = pal.resolve(k), b = pal.resolve(sw[k]);
-        if (a !== null && b !== null) { m.set(a, b); }
-      }
-      return img.remap(m);
-    });
+    const sw = o.swap, m = new Map<Color, Color>();
+    for (const k of Object.keys(sw)) {
+      const a = pal.resolve(k), b = pal.resolve(sw[k]);
+      if (a !== null && b !== null) { m.set(a, b); }
+    }
+    img = img.remap(m);
   }
   const { flip, rot, outline, outline8 } = o;
-  if (flip) { step(`flip ${flip}`, () => img.flip(flip)); }
-  if (rot) { step(`rot ${rot}`, () => img.rot(rot)); }
-  if (outline) { step(`outline ${outline}`, () => img.outline(solid(pal, outline), false)); }
-  if (outline8) { step(`outline8 ${outline8}`, () => img.outline(solid(pal, outline8), true)); }
-  if (o.crop) { step("crop", () => img.crop()); }
+  if (flip) { img = img.flip(flip); }
+  if (rot) { img = img.rot(rot); }
+  if (outline) { img = img.outline(solid(pal, outline), false); }
+  if (outline8) { img = img.outline(solid(pal, outline8), true); }
+  if (o.crop) { img = img.crop(); }
   return img;
 }
 
@@ -375,11 +323,25 @@ function all(img: Img): InclusiveRect {
   return { x0: 0, y0: 0, x1: img.w - 1, y1: img.h - 1 };
 }
 
-function blendInto(img: Img, limg: Img, blend: Blend, span: InclusiveRect): void {
-  const { x0, y0, x1, y1 } = span;
+function blendInto(img: Img, limg: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: InclusiveRect): void {
   if (limg.lamps?.length) { (img.lamps ??= []).push(...limg.lamps); }
-  if (!blend.map && blend.density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
-  compose(img.data, img, limg, blend, span);
+  if (!map && density >= 1) { return img.blit(limg, 0, 0, x0, y0, x1 + 1, y1 + 1); }
+  const { w, data } = img, { data: over, norm } = limg;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
+      const c = over[i];
+      if (c === TRANSPARENT || !(density >= 1 || !(bayer(x, y) >= density))) { continue; }
+      if (map) {
+        let v = data[i];
+        for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; }
+        data[i] = v;
+      } else {
+        data[i] = c;
+        if (norm) { copyNormal(img.normals(), i, norm, i); }
+        else if (img.norm) { clearNormal(img.norm, i); }
+      }
+    }
+  }
 }
 
 function grow(r: InclusiveRect, c: Canvas): void {
@@ -389,23 +351,3 @@ function grow(r: InclusiveRect, c: Canvas): void {
   if (c._y1 > r.y1) { r.y1 = c._y1; }
 }
 
-/** Painting steps need only the composite colors. A committed layer also updates normals. */
-function compose(out: Uint32Array, base: Img, layer: Img, { density, map, steps }: Blend, { x0, y0, x1, y1 }: InclusiveRect): void {
-  const { w, data: below } = base, { data: over, norm } = layer;
-  const commit = out === below;
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0, i = y * w + x0; x <= x1; x++, i++) {
-      const c = over[i];
-      let v = below[i];
-      if (c !== TRANSPARENT && (density >= 1 || !(bayer(x, y) >= density))) {
-        if (map) { for (let s = 0; s < steps; s++) { v = map.get(v) ?? v; } }
-        else {
-          v = c;
-          if (commit && norm) { copyNormal(base.normals(), i, norm, i); }
-          else if (commit && base.norm) { clearNormal(base.norm, i); }
-        }
-      }
-      out[i] = v;
-    }
-  }
-}
