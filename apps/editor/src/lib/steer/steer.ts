@@ -583,8 +583,9 @@ async function writePalette(board: Board, { id, page, title, colors, from_art: f
   if (others.length > 0) { return refuse(`Nothing was written: from_art takes art nodes, and ${others.map(named).join(", ")} ${others.length === 1 ? "is" : "are"} not.`); }
   const was = target?.data.colors ?? NO_COLORS;
   const listed = colors === undefined ? was : rewritten(was, colors.map((c) => (typeof c === "string" ? { hex: asHex(c) } : { hex: asHex(c.hex), name: c.name })));
-  const counts = await board.colorCounts.of(fromArt);
-  const unread = [...new Set(fromArt)].filter((_, i) => counts[i] === null);
+  const arts = [...new Set(fromArt)];
+  const counts = await board.colorCounts.of(arts);
+  const unread = arts.filter((_, i) => counts[i] === null);
   const { colors: next, left } = withColors(listed, mostUsed(counts.filter((c) => c !== null)));
   const retitled = title === undefined ? {} : { title };
   let made = target?.id;
