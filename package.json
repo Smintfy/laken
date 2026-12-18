@@ -6,6 +6,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @laken/editor dev",
+    "dev:web": "pnpm --filter @laken/web dev",
     "build": "turbo run build",
     "start": "pnpm --filter @laken/editor start",
     "lint": "turbo run lint",

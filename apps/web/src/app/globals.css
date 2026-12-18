@@ -1,0 +1,23 @@
+@import "@laken/ui/globals.css";
+
+/* The board's ground: a 2px dot every 16px, as the editor's board draws it. */
+@utility bg-board {
+  background:
+    linear-gradient(90deg, transparent 2px, var(--background) 2px) 0 0 / 16px 16px,
+    linear-gradient(var(--dot) 2px, var(--background) 2px) 0 0 / 16px 16px,
+    var(--background);
+}
+
+/*
+ * An animation, shown from its exported strip: --w and --h are one frame, --n the frame count and
+ * --s the scale. The strip player sets --f, the frame on show.
+ */
+@utility anim {
+  display: block;
+  width: calc(var(--w) * var(--s) * 1px);
+  height: calc(var(--h) * var(--s) * 1px);
+  background-repeat: no-repeat;
+  background-size: calc(var(--w) * var(--n) * var(--s) * 1px) 100%;
+  background-position: calc(var(--f, 0) * var(--w) * var(--s) * -1px) 0;
+  image-rendering: pixelated;
+}

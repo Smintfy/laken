@@ -1,0 +1,33 @@
+{
+  "name": "@laken/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3218",
+    "build": "next build",
+    "start": "next start -p 3218",
+    "typegen": "next typegen",
+    "lint": "oxlint --disable-nested-config",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@laken/ui": "workspace:*",
+    "next": "16.4.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@laken/oxlint-config": "workspace:*",
+    "@laken/tsconfig": "workspace:*",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "oxlint": "^1.97.0",
+    "tailwindcss": "4.3.3",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "^5"
+  }
+}
