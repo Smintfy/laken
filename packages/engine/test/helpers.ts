@@ -10,9 +10,8 @@ function sharingLineOne(prefix: string): string {
 
 export const PAL = sharingLineOne('use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11 }); ');
 
-export function art(src: string, name: string, trace = false): string {
-  const p = loadSource(src, "t.js", { trace });
-  return keys(p, name);
+export function art(src: string, name: string): string {
+  return keys(loadSource(src, "t.js"), name);
 }
 
 export function keys(p: Project, name: string, img = p.image(name)): string {

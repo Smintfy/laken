@@ -1,0 +1,206 @@
+// Art at the edges of the engine's fast paths: each case is one where a faster engine once drew
+// something else than the engine before it, or sits right beside such a case.
+use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, y: 10, A: "#000300", B: "#009c70" }); ramps("015d67", "128ef", "kAB")
+sprite("_ball", { w: 5, h: 5 }, circ(2, 2, 2, "8"), bump("dome"), lamp(2, 2, { r: 9 }))
+sprite("_wide", { w: 48, h: 3 }, rect(0, 0, 48, 3, "9"), rect(20, 1, 3, 1, "_"), bump("bevel", { w: 1 }))
+
+// A layer whose offset is not a whole pixel stamps normal-mapped parts through a mask.
+{
+  sprite("half_x", { w: 24, h: 12 }, rect(0, 0, 24, 12, "1"), layer("l", { x: 0.5 }, rect(0, 0, 22, 10, "2"), scatter("_ball", 0, 0, 20, 8, 6, { on: "2", clip: true, seed: 3 })), lighting({ cell: 1 }))
+  sprite("half_y", { w: 24, h: 12 }, rect(0, 0, 24, 12, "1"), layer("l", { y: 0.5 }, rect(0, 0, 22, 10, "2"), scatter("_ball", 0, 0, 20, 8, 6, { on: "2", clip: true, seed: 4 })))
+  sprite("half_clip", { w: 12, h: 8 }, layer("l", { x: 1.5, y: 0.5 }, clip([0, 0, 8, 6], stamp("_ball", 1, 1), stamp("_ball", 5, 2, { flip: "x" }))))
+}
+
+// Long opaque rows with normals: stamped whole, past the edges, through a window, onto the image
+// they come from, and at an offset that is not a number.
+{
+  sprite("wide_rows", { w: 60, h: 14 }, stamp("_wide", 2, 1), stamp("_wide", 20, 5), stamp("_wide", -30, 9), (c) => {
+    c.img.blit(c.img, 3, 0)
+    c.img.blit(c.img, -2, 1, 4, 0, 50, 9)
+    c.img.blit(c.asset("_wide"), 1, 11, 4, 0, 40, 3)
+    c.img.blit(c.asset("_wide"), 5, 12, 40, 1, 60, 6)
+  })
+  sprite("wide_flat", { w: 60, h: 6 }, rect(0, 0, 60, 6, "3"), bump("luma"), (c) => { c.img.blit(c.asset("_wide").remap(new Map()), 6, 2); c.img.norm = undefined }, stamp("_wide", 3, 0))
+  sprite("nan_window", { w: 8, h: 4 }, (c) => { c.img.blit(c.asset("_wide"), NaN, 0, 21, 1, 22, 2) }, px(0, 0, "8"))
+  sprite("nan_rows", { w: 8, h: 4 }, (c) => { c.img.blit(c.asset("_wide"), 2, NaN) }, px(0, 0, "8"))
+  scene("layered_rows", { w: 64, h: 16, bg: "1" }, layer("back", rect(0, 0, 64, 16, "2"), bump("bevel", { w: 2 })), layer("mid", { x: 3 }, stamp("_wide", 0, 4), stamp("_wide", 30, 9)),
+    layer("shade", { shade: true, density: 0.5 }, rect(10, 2, 40, 10, "k")), layer("flat", rect(4, 12, 50, 2, "a")), lamp(20, 8, { r: 30 }), lighting({ cell: 2, smooth: true }))
+}
+
+// Glow after lighting, where art code draws while the glow reads its options or asks about its region.
+{
+  let saved, held
+  const draws = (x, y) => { if (x === 3 && y === 2) { saved.px(4, 4, "1"); saved.px(12, 8, "a"); saved.rect(9, 2, 2, 1, "8") } return true }
+  scene("glow_getter", { w: 16, h: 12, bg: "1" }, (c) => { saved = c }, rect(2, 2, 3, 3, "8"), lamp(8, 6, { r: 20 }), lighting({ cell: 1 }),
+    glow("8a", { get r() { if (saved) { saved.px(10, 6, "a"); saved.px(3, 3, "1") } return 3 } }))
+  scene("glow_region", { w: 16, h: 12, bg: "1" }, (c) => { saved = c }, rect(2, 2, 3, 3, "8"), rect(8, 2, 4, 1, "a"), lamp(8, 6, { r: 20 }), lighting({ cell: 1 }), glow("8a", { r: 3, where: draws }))
+  scene("glow_region_unlit", { w: 16, h: 12, bg: "1" }, (c) => { saved = c }, rect(2, 2, 3, 3, "8"), rect(8, 2, 4, 1, "a"), glow("8a", { r: 3, where: draws }))
+  scene("glow_held", { w: 16, h: 12, bg: "1" }, (c) => { held = c.img }, rect(2, 2, 3, 3, "8"), rect(8, 2, 4, 1, "a"), lamp(8, 6, { r: 20 }), lighting({ cell: 1 }),
+    glow("8a", { r: 3, where: (x, y) => { if (x === 3 && y === 2) { held.data[4 * 16 + 4] = 0x1d2b53ff; held.data[8 * 16 + 12] = held.data[2 * 16 + 8] } return true } }))
+  scene("glow_held_getter", { w: 16, h: 12, bg: "1" }, (c) => { held = c.img }, rect(2, 2, 3, 3, "8"), rect(8, 2, 4, 1, "a"), lamp(8, 6, { r: 20 }), lighting({ cell: 1 }),
+    glow("8a", { get strength() { if (held) { held.data[8 * 16 + 12] = 0xffec27ff; held.data[2 * 16 + 2] = 5 } return 0.9 }, r: 4 }))
+}
+
+// Glowing pixels side by side: in one color and in several, tinted, banded, by ramp, cut by a region, drawn over after lighting.
+{
+  const lit = [rect(2, 2, 9, 2, "8"), rect(11, 2, 5, 2, "a"), hline(3, 8, 14, "a"), px(20, 8, "8"), vline(22, 1, 9, "8"), lamp(8, 6, { r: 30 }), lighting({ cell: 2, smooth: true })]
+  scene("glow_runs", { w: 24, h: 12, bg: "1" }, ...lit, glow("8a", { r: 4.5 }), glow("8a", { r: 3, color: "c", bands: 3 }), glow("a8", { r: 5, ramp: 2 }))
+  scene("glow_cut", { w: 24, h: 12, bg: "1" }, ...lit, glow("8a", { r: 3, where: [5, 0, 9, 12] }), glow("a", { r: 2, where: [10, 8, 4] }), glow("8", { where: [0, 0, 24, 0, 12, 12] }))
+  scene("glow_drawn_over", { w: 24, h: 12, bg: "1" }, ...lit, rect(4, 2, 3, 1, "a"), px(12, 3, "1"), hline(6, 8, 4, "8"), glow("8a", { r: 4 }), rect(0, 0, 3, 3, "8"), glow("8", { r: 2, strength: 1.5 }))
+  sprite("glow_clear", { w: 12, h: 6 }, hline(1, 2, 4, "8"), hline(7, 2, 4, "8"), px(5, 4, "9"), glow("8", { r: 2 }), glow("89", { r: 1, ramp: 1 }))
+}
+
+// Two colors that share a slot in the table the engine tests colors with, and a key list that holds transparent.
+{
+  const shared = [rect(0, 0, 16, 8, "1"), rect(2, 2, 3, 2, "A"), rect(9, 3, 3, 2, "B"), px(14, 6, "8")]
+  scene("slot_glow", { w: 16, h: 8 }, ...shared, glow("AB", { r: 3 }), glow("B8", { r: 2, color: "a" }))
+  scene("slot_emit", { w: 16, h: 8 }, ...shared, lamp(8, 4, { r: 12, power: 0.6 }), lighting({ cell: 1, emit: "AB8", ambient: 0.1 }), glow("BA", { r: 2 }))
+  sprite("slot_is", { w: 16, h: 8 }, ...shared, (c) => { for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) { if (c.is(x, y, "AB")) c.px(x, y, "9"); else if (c.is(x, y, "B_8")) c.px(x, y, "a") } }, noise(0, 0, 16, 8, "c", 0.5, 2, "9a"), bump("dome", { on: "9a" }))
+  sprite("clear_key", { w: 8, h: 4 }, rect(1, 1, 3, 2, "8"), (c) => { for (let x = 0; x < c.w; x++) if (c.is(x, 0, "_8") && c.is(x, 1, "_")) c.px(x, 3, "9") }, scatter("_ball", 0, 0, 8, 4, 5, { on: "_8", seed: 2 }))
+}
+
+// Many lamps over normal-mapped ground: in reach and out, on the edge, under it, level with it, and light that has to go round a wall.
+{
+  const ground = [rect(0, 0, 48, 24, "5"), layer("stones", scatter("_ball", 0, 0, 48, 24, 30, { seed: 9, rflip: "xy" })), layer("walls", { solid: true }, rect(20, 4, 2, 14, "4"), rect(30, 10, 12, 2, "4")), bump("luma", { depth: 0.5 })]
+  const lamps = [lamp(4, 4, { r: 14, color: "9" }), lamp(40, 20, { r: 20, color: "c", power: 1.4 }), lamp(-3, 12, { r: 16 }), lamp(47, 0, { r: 9, z: 0 }), lamp(24, 12, { r: 30, z: -4, color: "e" }), lamp(26, 6, { r: 6, power: 0.3 }), lamp(10, 20, { r: 12, z: 30 })]
+  scene("lamps_smooth", { w: 48, h: 24 }, ...ground, ...lamps, lighting({ cell: 2, smooth: true, ambient: 0.05, emit: "8", block: 0.8 }))
+  scene("lamps_blocky", { w: 48, h: 24 }, ...ground, ...lamps, lighting({ cell: 3, shape: "diamond", relief: 2, sky: 0.5, skyDir: [0.6, -1], skyReach: 12 }))
+  scene("lamps_cell1", { w: 48, h: 24 }, ...ground, layer("sky", { unlit: true }, rect(0, 0, 48, 3, "1")), ...lamps, lighting({ cell: 1, relief: 0.5, sky: 0.8, block: 0.2 }), glow("9c", { r: 3 }))
+  anim("lamps_move", { w: 48, h: 24, frames: 4, fps: 8 }, ...ground, lamps[1], (c) => { c.lamp(8 + 8 * c.frame, 12, { r: 10 + 2 * c.frame, power: 0.5 + 0.25 * c.frame }) }, lighting({ cell: 2, smooth: true }))
+}
+
+// Arguments and canvases that are not what the reference describes: text and NaN among a polygon's
+// points, a point that answers through a getter, sizes that are objects or text, a plot() or bounds
+// test of the art file's own, names the art file keeps on a canvas or an image, odd axes.
+{
+  sprite("poly_text", { w: 10, h: 7 }, poly(["2.5", 6, -1, 1, 2, 7.75, 4, 0], "7"))
+  sprite("poly_nan", { w: 6, h: 6 }, poly([0, 0, 5, 0, 5, 5, NaN, 2, 0, 5], "7"), poly([0, 0, 5, 0, NaN, 3], "8"))
+  let reads = 0
+  const answering = [0, 0, 6, 0, 0, 6]
+  Object.defineProperty(answering, 2, { get() { reads++; return reads < 20 ? 6 : 3 } })
+  sprite("poly_getter", { w: 8, h: 8 }, poly(answering, "7"), (c) => console.log("point reads", reads))
+  sprite("poly_holes", { w: 8, h: 8 }, (c) => { const pts = [0, 0, 6, 0, 0, 6]; delete pts[2]; c.poly(pts, "7"); pts.length = 8; c.poly(pts, "8") })
+  sprite("plot_on_class", { w: 4, h: 4 }, (c) => {
+    const proto = Object.getPrototypeOf(c), plot = proto.plot
+    proto.plot = function (x, y, col) { return plot.call(this, x, y, x % 2 ? 8 : col) }
+    c.rect(0, 0, 4, 2, "7"); c.poly([0, 2, 4, 2, 4, 4, 0, 4], "9")
+    proto.plot = plot
+  })
+  sprite("plot_own", { w: 4, h: 4 }, (c) => {
+    let calls = 0
+    const plot = c.plot
+    c.plot = function (x, y, col) { calls++; return plot.call(this, x, y, col ?? 8) }
+    c.rect(0, 0, 2, 2, "."); c.poly([0, 0, 3, 0, 0, 3], "."); c.hline(0, 3, 4, "9")
+    console.log("plot calls", calls)
+  })
+  let asked = 0
+  const wide = { valueOf() { asked++; return asked < 4 ? 3 : 1 } }
+  sprite("size_object", { w: 4, h: 4 }, (c) => { c.rect(0, 0, wide, 2, "7"); c.rect(0, 2, wide, 1, "."); c.vline(3, 0, wide, "8"); console.log("size asked", asked) })
+  sprite("size_text", { w: 16, h: 2 }, (c) => { c.rect(1, 0, "3", 1, "7"); c.hline("2", 1, 3, "8") })
+  sprite("inside_own", { w: 4, h: 4 }, (c) => { c.img.inside = (x, y) => x < 2 }, rect(0, 0, 4, 4, "7"), poly([0, 0, 4, 0, 4, 4], "8"))
+  sprite("kept_names", { w: 4, h: 4 }, (c) => {
+    Object.assign(c, { mark: [1, 2], paintRect: 3, plain: "x", lastOn: "8", lastTest: 0 })
+    Object.assign(c.img, { transform: "scale(2)", turned: 3, copyNormal: null })
+  }, rect(0, 0, 4, 4, "7"), px(1, 1, "8"), (c) => { c.is(1, 1, "8"); c.put(c.img.flip("x").rot(90), 0, 0); c.img.mirror("y") })
+  sprite("_two", { w: 3, h: 2 }, px(0, 0, "8"), px(2, 1, "7"), lamp(0, 0))
+  sprite("flip_number", { w: 6, h: 6 }, stamp("_two", 0, 0, { flip: 90 }))
+  sprite("flip_number_own", { w: 3, h: 2, flip: 270 }, px(0, 0, "8"), px(2, 1, "7"))
+  sprite("mirror_axes", { w: 4, h: 4 }, px(0, 0, "8"), px(1, 1, "7"), lamp(0, 0), lamp(1, 3), bump("dome"), (c) => { c.img.mirror("xy"); c.img.mirror("Y") })
+}
+
+// Arrays that are shorter than the image they belong to, colors that are not packed colors, a
+// region made of objects, and a falloff that is no number.
+{
+  sprite("short_pixels", { w: 40, h: 2 }, rect(0, 0, 40, 2, "1"), bump("dome", {}), (c) => {
+    const im = c.img, s = new im.constructor(40, 1)
+    s.data = new Uint32Array(10).fill(c.color("8"))
+    im.blit(s, 0, 0)
+  })
+  sprite("short_normals", { w: 4, h: 4 }, rect(0, 0, 4, 4, "1"), bump("dome", {}), layer("l", { density: 0.99 }, rect(0, 0, 4, 4, "8"), (c) => { c.img.norm = Int8Array.of(10, 20, 30) }))
+  sprite("odd_colors", { w: 4, h: 1 }, rect(0, 0, 4, 1, "8"), (c) => {
+    const col = c.get(0, 0), color = c.color
+    c.color = function (k) { return k === "z" ? (col | 0) : k === "q" ? col + 0.5 : k === "u" ? undefined : color.call(this, k) }
+    console.log("odd colors", c.is(0, 0, "z"), c.is(0, 0, "q"), c.is(0, 0, "u8"), c.is(0, 0, "zq"))
+  })
+  sprite("odd_glow_key", { w: 4, h: 1 }, rect(0, 0, 4, 1, "8"), (c) => {
+    const col = c.get(0, 0), resolve = c.pal.resolve
+    c.pal.resolve = function (k) { return k === "z" ? (col | 0) : resolve.call(this, k) }
+  }, glow("z", { r: 1 }), lamp(1, 0), lighting({ cell: 1, emit: "z" }), (c) => { delete c.pal.resolve })
+  let saved, calls = 0
+  const width = { valueOf() { calls++; if (calls === 2) saved.px(0, 2, "c"); return 8 } }
+  sprite("region_object", { w: 8, h: 5 }, rect(0, 0, 8, 5, "1"), rect(0, 2, 3, 1, "8"), (c) => { saved = c }, glow("8c", { r: 3, where: [0, 0, width, 8] }))
+  sprite("bands_endless", { w: 6, h: 3 }, rect(0, 0, 6, 3, "1"), px(1, 1, "8"), glow("8", { r: 2, bands: Infinity }), glow("8", { r: 2, bands: NaN }), glow("8", { r: 1, bands: 2.5 }))
+}
+
+// A layer drawn into behind the engine's back, and one whose marks the art file wipes.
+{
+  let main
+  sprite("layer_behind", { w: 6, h: 6 }, rect(0, 0, 6, 6, "1"), (c) => { main = c }, layer("l", px(0, 0, "8"), (c) => { c.im.data[5 * 6 + 5] = c.color("9"); main.px(5, 5, "7") }))
+  sprite("layer_cleaned", { w: 6, h: 6 }, rect(0, 0, 6, 6, "1"), layer("l", { hidden: true }, px(0, 0, "8"), (c) => { c.plot(4, 4, c.color("9")); c._x0 = c._y0 = Infinity; c._x1 = c._y1 = -1 }), layer("m", { shade: true }, rect(1, 1, 2, 2, "k")))
+}
+
+// Offsets, sizes, colors and marks of the wrong kind, as a slip in a layer's options or a canvas the art file
+// has changed gives them. An offset that is text joins on to a coordinate instead of adding to it.
+{
+  sprite("offset_text", { w: 16, h: 4 }, layer("l", { x: "1" }, rect(0, 0, 2, 2, "8"), poly([0, 0, 3, 0, 3, 3], "9")))
+  sprite("offset_text_canvas", { w: 16, h: 8 }, (c) => { c.ox = "1"; c.rect(0, 0, 2, 2, "8"); c.oy = "1"; c.poly([0, 0, 4, 0, 4, 4, 0, 4], "9") })
+  sprite("offset_fraction", { w: 12, h: 6 }, layer("l", { x: 0.5, y: -0.5 }, rect(1, 1, 4, 3, "8"), poly([5, 0, 11, 0, 8, 5], "9")), layer("m", { x: 1.9999999999999998 }, rect(0, 4, 3, 2, "a")), layer("n", { x: -1e-17 }, rect(6, 4, 3, 2, "b")))
+  sprite("offset_odd", { w: 8, h: 4 }, layer("a", { x: NaN }, rect(0, 0, 2, 2, "8")), layer("b", { y: null }, rect(2, 0, 2, 2, "9")), layer("c", { x: true }, rect(4, 2, 2, 2, "a")), layer("d", { x: [1], y: { valueOf: () => 1 } }, rect(0, 2, 2, 2, "b"), poly([3, 0, 7, 0, 7, 2], "c")))
+  sprite("offset_past_exact", { w: 12, h: 4 }, layer("l", { x: 2 ** 53 + 2 }, rect(-(2 ** 53) - 2, 0, 10, 2, "8")), (c) => { const b = -(2 ** 53) - 2; c.ox = 2 ** 53 + 2; c.poly([b, 2, b + 10, 2, b + 10, 4, b, 4], "9") })
+  sprite("offset_past_exact_down", { w: 4, h: 12 }, (c) => { c.oy = 2 ** 53 + 2; c.rect(0, -(2 ** 53) - 2, 2, 10, "8") })
+  sprite("offset_past_halves", { w: 10, h: 10 }, layer("l", { x: -(2 ** 52), y: -(2 ** 52) }, poly([2 ** 52 + 1, 2 ** 52 + 1, 2 ** 52 + 6, 2 ** 52 + 1, 2 ** 52 + 6, 2 ** 52 + 6, 2 ** 52 + 1, 2 ** 52 + 6], "8")))
+  sprite("offset_negative_zero", { w: 4, h: 4 }, layer("l", { x: -0, y: -0 }, (c) => {
+    const zeros = () => console.log("zero marks", Object.is(c._x0, -0), Object.is(c._y0, -0), Object.is(c._x1, -0), Object.is(c._y1, -0))
+    c.rect(-0, -0, 1, 1, "8"); zeros(); c.poly([-0, -0, 3, -0, 3, 3, -0, 3], "9"); zeros()
+  }))
+  sprite("height_of_its_own", { w: 16, h: 16 }, (c) => { Object.defineProperty(c, "h", { value: 3 }); c.poly([0, 0, 10, 0, 10, 10, 0, 10], "8") })
+  sprite("size_lost_in_rounding", { w: 8, h: 4 }, (c) => { c.ox = -1073741824; c.rect(1073741824, 0, 2.0000000001, 2, "8"); c.rect(1073741827, 1, 2.5, 2, "9") })
+  sprite("color_object", { w: 8, h: 8 }, (c) => { c.color = () => ({ valueOf: () => 0xff0000ff }); c.rect(0, 0, 3, 3, "8"); c.poly([4, 4, 8, 4, 8, 8], "9"); console.log("object colors", String(c.is(0, 0, "8")), String(c.is(7, 0, "8"))) })
+  sprite("color_odd", { w: 8, h: 2 }, (c) => { const own = c.color.bind(c); c.color = (k) => String(own(k)); c.rect(0, 0, 2, 2, "8"); c.color = (k) => own(k) + 0.5; c.rect(2, 0, 2, 2, "9"); c.color = () => NaN; c.rect(4, 0, 2, 2, "a"); c.color = (k) => own(k) + 4294967296; c.rect(6, 0, 2, 2, "b") })
+  sprite("marks_odd", { w: 8, h: 8 }, (c) => {
+    c._x0 = undefined; c._y0 = null; c._x1 = "7"; c._y1 = undefined
+    c.rect(1, 1, 2, 2, "8")
+    console.log("marks", String(c._x0), String(c._y0), typeof c._x1, String(c._x1), String(c._y1))
+    c._x0 = null; c._x1 = undefined
+    c.stamp("_two", 3, 3)
+    console.log("marks", String(c._x0), String(c._y0), String(c._x1), String(c._y1))
+  })
+}
+
+// An image the art file has changed under the engine: its arrays swapped for another kind or sharing memory, its
+// size no whole number. rect, poly and blit then go pixel by pixel, as they did before they had a faster way.
+{
+  sprite("data_plain_list", { w: 4, h: 4 }, (c) => { const im = c.img; im.data = []; c.rect(0, 0, 2, 2, "8"); console.log("list", JSON.stringify(im.data)); im.data = new Uint32Array(16) })
+  sprite("data_object", { w: 4, h: 4 }, (c) => { const im = c.img, keep = im.data; im.data = {}; c.rect(0, 0, 2, 2, "8"); c.poly([2, 2, 4, 2, 4, 4], "9"); console.log("object", JSON.stringify(im.data)); im.data = keep })
+  sprite("data_own_class", { w: 6, h: 4 }, (c) => { const im = c.img, keep = im.data; im.data = new (class extends Uint32Array { fill() { return this } })(24); c.rect(0, 0, 3, 2, "8"); c.poly([3, 0, 6, 0, 6, 4], "9"); keep.set(im.data); im.data = keep })
+  sprite("width_fraction", { w: 8, h: 4 }, (c) => { const im = c.img; im.w = 4.5; c.rect(1, 0, 6, 2, "8"); im.w = 8 })
+  sprite("height_fraction", { w: 4, h: 4 }, (c) => { const im = c.img; im.h = 2.5; c.rect(0, 0, 4, 4, "8"); c.poly([0, 0, 4, 0, 4, 4], "9"); im.h = 4 })
+  sprite("size_swapped", { w: 8, h: 4 }, (c) => { const im = c.img; im.w = 6.4; im.h = 5; c.rect(0, 0, 8, 5, "8"); im.w = 8; im.h = 4 })
+  sprite("blit_from_list", { w: 40, h: 2 }, (c) => {
+    const I = c.img.constructor, s = new I(40, 1)
+    s.data = new Array(40).fill(0xff0000ff); s.norm = new Int8Array(120).fill(9)
+    c.img.normals(); c.img.blit(s, 0, 0)
+  })
+  sprite("blit_shared_memory", { w: 8, h: 2 }, (c) => {
+    const I = c.img.constructor
+    const s = new I(4, 1); s.data.set([0xff0000ff, 0xff0000ff, 0x01000000, 0xff0000ff]); s.norm = new Int8Array(12)
+    const d = new I(8, 1); d.data.fill(0x00ff00ff); d.norm = new Int8Array(s.data.buffer)
+    d.blit(s, 2, 0)
+    console.log("shared", Array.from(d.data).join(","), Array.from(s.data).join(","))
+  })
+  sprite("blit_long_shared_memory", { w: 4, h: 4 }, (c) => {
+    const I = c.img.constructor
+    const s = new I(48, 1); s.data.fill(0x01020304); s.norm = new Int8Array(144).fill(7)
+    const d = new I(48, 2); d.norm = new Int8Array(s.data.buffer, 0, 144).fill(3)
+    d.blit(s, 0, 0); d.blit(s, 0, 1)
+    console.log("long", Array.from(s.data.subarray(0, 40)).join(","), Array.from(d.data.subarray(40, 56)).join(","))
+  })
+  sprite("_dome", { w: 4, h: 4 }, rect(0, 0, 4, 4, "8"), bump("dome"))
+  sprite("normals_overlapping", { w: 4, h: 4 }, stamp("_dome", 0, 0), layer("l", { density: 0.99 }, stamp("_dome", 0, 0), (c) => {
+    const base = c.below, n = c.img.norm, buf = new ArrayBuffer(n.length + 1)
+    new Int8Array(buf, 0, n.length).set(n)
+    c.img.norm = new Int8Array(buf, 0, n.length)
+    base.norm = new Int8Array(buf, 1, n.length)
+  }), (c) => console.log("overlap", Array.from(c.img.norm).join(",")))
+  sprite("normals_list", { w: 3, h: 3 }, rect(0, 0, 3, 3, "8"), (c) => { c.img.norm = new Array(27).fill(5) }, bump("luma"), (c) => { const n = c.img.norm; console.log("zero", n.map((v) => (Object.is(v, -0) ? "-0" : String(v))).join(",")); c.img.norm = Int8Array.from(n) })
+}

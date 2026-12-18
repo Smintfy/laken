@@ -5,7 +5,7 @@ import type { Img } from "../core/image.ts";
 import type { AssetDef } from "../core/model.ts";
 import type { Project } from "../core/project.ts";
 import { TRANSPARENT } from "../core/color.ts";
-import { change, colorCounts, colorUses, keyFrames, opaqueBox, union } from "../core/inspect.ts";
+import { change, colorUses, histogram, keyFrames, opaqueBox, union } from "../core/inspect.ts";
 import type { Pictures } from "../core/inspect.ts";
 import type { Part } from "../core/validate.ts";
 import type { Color } from "../core/color.ts";
@@ -35,15 +35,6 @@ export function clip([x, y, w, h]: Rect, iw: number, ih: number): Rect {
   const x1 = Math.min(iw, x0 + Math.max(0, Math.floor(w))), y1 = Math.min(ih, y0 + Math.max(0, Math.floor(h)));
   if (x1 <= x0 || y1 <= y0) { throw new ArtError(`region [${x}, ${y}, ${w}, ${h}] is outside the ${iw}x${ih} image`); }
   return [x0, y0, x1 - x0, y1 - y0];
-}
-
-function cropAscii(text: string, img: Img, region: Rect): string {
-  const [x0, y0, w, h] = clip(region, img.w, img.h), x1 = x0 + w, y1 = y0 + h;
-  const lines = text.split("\n");
-  const rulers = lines.length - img.h;
-  const cut = (line: string, margin: number) => line.slice(0, margin) + line.slice(margin + x0, margin + x1);
-  const rows = lines.slice(rulers + y0, rulers + y1).map((line, i) => cut(line, String(y0 + i).padStart(3).length + 1));
-  return [`region x ${x0}..${x1 - 1}, y ${y0}..${y1 - 1}`, ...lines.slice(0, rulers).map((line) => cut(line, 4)), ...rows].join("\n");
 }
 
 function frameCheck(name: string, n: number, frame: number): void {
@@ -91,7 +82,7 @@ export class Session {
 
     let project: Project;
     try {
-      project = loadSource(source, this.file, { trace: true, console: artConsole });
+      project = loadSource(source, this.file, { firstFrameLayersOnly: true, console: artConsole });
     } catch (error) {
       this.build = { status: "failed", ms: done(), logs, error: errInfo(error) };
       return;
@@ -117,6 +108,8 @@ export class Session {
       }
     });
 
+    // All frame pixels are now cached. Lamp fields are only useful while rendering them.
+    project.lightFields = undefined;
     const groups = [...project.groups.values()].map((g) => ({ name: g.name, members: g.members }));
     this.build = { status: "loaded", ms: done(), logs, assets, groups, sheets };
   }
@@ -126,7 +119,7 @@ export class Session {
       const b = project.build(name);
       const frames = b.anim ? project.frames(name) : [];
       const hash = frames.length ? frames.map((f) => f.img.hash() + f.ms).join("|") : b.img.hash();
-      return { ok: true, w: b.img.w, h: b.img.h, hash, steps: b.trace?.frames.length ?? 0, frames: frames.length, loopMs: b.anim?.loop ?? 0 };
+      return { ok: true, w: b.img.w, h: b.img.h, hash, frames: frames.length, loopMs: b.anim?.loop ?? 0 };
     } catch (error) {
       return { ok: false, error: errInfo(error) };
     }
@@ -149,7 +142,6 @@ export class Session {
       layers: b.layers.map((l) => l.name),
       image: b.img.data,
       anim: full && b.anim ? project.frames(name, 0, MAX_ANIM_FRAMES).map((f) => ({ ms: f.ms, image: f.img.data })) : [],
-      steps: full ? b.trace?.frames ?? [] : [],
     };
   }
 
@@ -157,7 +149,7 @@ export class Session {
     const project = this.loaded();
     const def = project.assets.get(name);
     const pal = def?.pal ?? project.pal;
-    const dump = (img: Img) => (region ? cropAscii(ascii(img, pal), img, region) : ascii(img, pal));
+    const dump = (img: Img) => ascii(img, pal, region && clip(region, img.w, img.h));
     const frames = def ? project.frames(name) : [];
     if (!frames.length) {
       if (frame && def) { throw new ArtError(`'${name}' is not animated, so it has no frame ${frame}`); }
@@ -179,9 +171,7 @@ export class Session {
       throw new ArtError(`${cut ? `the region of '${name}'` : `'${name}'`} is ${cw}x${ch}, too large to show as one image (the limit is ${PREVIEW_MAX_SIDE} pixels a side)`);
     }
     const loop = b.anim ? project.frames(name) : [];
-    if (frame !== undefined && frame >= Math.max(1, loop.length)) {
-      throw new ArtError(loop.length > 0 ? `'${name}' has frames 0 to ${loop.length - 1}, not ${frame}` : `'${name}' is not animated, so it has no frame ${frame}`);
-    }
+    if (frame !== undefined && frame >= Math.max(1, loop.length)) { frameCheck(name, loop.length, frame); }
     const room = Math.floor((PREVIEW_TARGET_SIDE + 1) / (cw + 1));
     const count = frame === undefined && loop.length > 0 ? Math.max(1, Math.min(loop.length, PREVIEW_MAX_FRAMES, room)) : 1;
     const picked = frame === undefined
@@ -209,13 +199,26 @@ export class Session {
   stats(name: string, asked?: Array<number>): AssetStats {
     const { b, def, frames } = this.loop(name);
     const images = frames.length > 0 ? frames.map((f) => f.img) : [b.img];
-    const palette = colorUses(colorCounts(images), def.pal);
-    let semi = 0;
-    for (const img of images) { for (const c of img.data) { const a = c & 255; if (a > 0 && a < 255) { semi++; } } }
+    const { count, colors, size } = histogram(images);
+    // Keep just the most frequent colors, breaking ties by RGBA as in colorUses.
+    const top: Array<number> = [];
+    let semi = 0, transparent = 0;
+    for (let i = 0; i < size; i++) {
+      const a = colors[i] & 255;
+      if (a > 0 && a < 255) { semi += count[i]; }
+      let j = top.length;
+      while (j && (count[i] > count[top[j - 1]] || (count[i] === count[top[j - 1]] && colors[i] < colors[top[j - 1]]))) { j--; }
+      if (j === MAX_STATS_COLORS) { continue; }
+      top.splice(j, 0, i);
+      if (top.length > MAX_STATS_COLORS) { top.pop(); }
+    }
+    const palette = colorUses(new Map(top.map((i) => [colors[i], count[i]])), def.pal);
+    for (let i = 0; i < b.img.data.length; i++) { if (b.img.data[i] === TRANSPARENT) { transparent++; } }
+    const boxes = images.map(opaqueBox);
     const stats: AssetStats = {
       name, kind: def.kind, size: [b.img.w, b.img.h], layers: b.layers.map((l) => l.name),
-      bbox: union(images.map(opaqueBox)), transparent: b.img.data.filter((c) => c === TRANSPARENT).length, semi,
-      palette: palette.slice(0, MAX_STATS_COLORS), ...(palette.length > MAX_STATS_COLORS && { morePalette: palette.length - MAX_STATS_COLORS }),
+      bbox: union(boxes), transparent, semi,
+      palette, ...(size > MAX_STATS_COLORS && { morePalette: size - MAX_STATS_COLORS }),
     };
     if (frames.length === 0) { return stats; }
     const n = frames.length;
@@ -228,7 +231,7 @@ export class Session {
     }
     const each = picked.map((i): FrameStats => {
       const { count, box } = change(images[(i - 1 + n) % n], images[i]);
-      return { frame: i, ms: frames[i].ms, bbox: opaqueBox(images[i]), changed: count, changedBox: box };
+      return { frame: i, ms: frames[i].ms, bbox: boxes[i], changed: count, changedBox: box };
     });
     const pickedHow = asked ? "asked" : picked.length < n ? "key frames" : undefined;
     stats.anim = { frames: n, loopMs: frames.reduce((sum, f) => sum + f.ms, 0), durations, each, ...(pickedHow && { picked: pickedHow }) };

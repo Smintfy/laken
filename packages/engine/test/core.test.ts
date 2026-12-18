@@ -116,11 +116,15 @@ test("sheets expand globs (exported only) and groups", () => {
   assert.deepEqual(p.sheetNames(p.sheets[0]), ["s1", "s2", "_x"]);
 });
 
-test("trace records each top-level op, layer and post step", () => {
-  const p = loadSource(PAL + 'sprite("a", { w: 3, h: 1, outline: "k" },\n  rect(0, 0, 3, 1, "r"),\n  (c) => { c.px(0, 0, "w"); c.px(2, 0, "w") })', "t.js", { trace: true });
-  const frames = p.build("a").trace!.frames;
-  assert.deepEqual(frames.map((f) => f.label), ['rect(0, 0, 3, 1, "r")', 'px(0, 0, "w")', 'px(2, 0, "w")', "outline k"]);
-  assert.equal(frames[0].loc, "t.js:2:3");
-  assert.equal(frames[1].loc, "t.js:3:14");
-  assert.equal(frames[3].w, 5);
+test("scanline polygons match the even-odd clip for fractional, crossed and off-canvas edges", () => {
+  for (const points of [
+    [-3, 2, 7, -1, 5, 8, 4, 3, 0, 4],
+    [0.5, 0.5, 6.5, 5.5, 0.5, 5.5, 6.5, 0.5],
+    [1, 0, 5, 0, 5, 0, 5, 5, 2, 2, 1, 5],
+  ]) {
+    const p = loadSource(`const pts = ${JSON.stringify(points)}
+      sprite("poly", { w: 8, h: 6 }, layer("l", { x: 1, y: -1 }, poly(pts, "8")))
+      sprite("ref", { w: 8, h: 6 }, layer("l", { x: 1, y: -1 }, clip(pts, rect(-1, 1, 8, 6, "8"))))`);
+    assert.deepEqual(p.image("poly").data, p.image("ref").data);
+  }
 });

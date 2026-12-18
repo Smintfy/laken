@@ -38,15 +38,21 @@ export const SIGNATURES: Record<string, string> = {
   glow: "keys:S ?opts:o",
 };
 
+const parameters = Object.fromEntries(Object.entries(SIGNATURES).map(([name, sig]) => {
+  let optional = false;
+  return [name, sig.split(" ").map((part) => {
+    if (part.startsWith("?")) { optional = true; part = part.slice(1); }
+    const [pname, type] = part.split(":");
+    return { pname, type, optional };
+  })];
+}));
+
 export function checkArgs<N extends OpName>(name: N, args: Array<unknown>): asserts args is OpArgs<N>;
 export function checkArgs(name: string, args: Array<unknown>): void;
 export function checkArgs(name: string, args: Array<unknown>): void {
   const sig = SIGNATURES[name];
   if (!sig) { return; }
-  let optional = false;
-  sig.split(" ").forEach((part, i) => {
-    if (part.startsWith("?")) { optional = true; part = part.slice(1); }
-    const [pname, type] = part.split(":");
+  parameters[name].forEach(({ pname, type, optional }, i) => {
     if (pname.startsWith("...")) { return; }
     const v = args[i];
     if (v === undefined) {

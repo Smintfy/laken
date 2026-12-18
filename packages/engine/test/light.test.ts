@@ -69,3 +69,13 @@ test("lighting: a cell size that is not a finite number is an error", () => {
   assert.match(cellFailure("Infinity"), /scene 's' > lighting: lighting: cell must be a number of pixels, got Infinity$/);
   assert.equal(loadSource(PAL + 'scene("s", { w: 8, h: 8, bg: "w" }, lamp(2, 2), lighting({ cell: "2" }))', "t.js").image("s").get(2, 2), 0xff_f1_e8_ff);
 });
+
+test("lighting takes a brighter detour around a wall, including in later frames", () => {
+  const p = loadSource(PAL + `anim("detour", { w: 12, h: 5, frames: 2 },
+    rect(0, 0, 12, 5, "w"), layer("bar", { solid: true }, rect(3, 2, 4, 1, "k")),
+    lamp(1, 2, { r: 20 }), lighting({ cell: 1, shape: "diamond", block: 0.99 }))`);
+  for (const { img } of p.frames("detour")) {
+    // Nine open steps to (8,2), then the engine's quadratic falloff.
+    assert.equal(img.get(8, 2) >>> 24, Math.round(255 * (1 - (9 / 20) ** 2)));
+  }
+});

@@ -102,7 +102,7 @@ export function digest(source: string): Digest {
     return out;
   }
   out.listing = JSON.stringify({ groups: state.groups, sheets: state.sheets });
-  const project = loadSource(source, session.file, { trace: true, console: silent });
+  const project = loadSource(source, session.file, { console: silent });
 
   for (const a of state.assets) {
     const d: Record<string, string> = (out.assets[a.name] = {});
@@ -112,7 +112,7 @@ export function digest(source: string): Digest {
       continue;
     }
     const r = a.result;
-    d.result = `${r.w}x${r.h} ${r.steps} steps, ${r.frames} frames, ${r.loopMs}ms, hash ${r.hash}`;
+    d.result = `${r.w}x${r.h}, ${r.frames} frames, ${r.loopMs}ms, hash ${r.hash}`;
 
     const b = project.build(a.name);
     d.image = imgHash(b.img);
@@ -132,7 +132,6 @@ export function digest(source: string): Digest {
     const p = session.asset(a.name, true), thumb = session.asset(a.name, false);
     assert.ok(p && thumb, `no payload for ${a.name}`);
     d.payload = sha(JSON.stringify([p.name, p.kind, p.w, p.h, p.loc, p.palette, p.layers]), p.image, ...p.anim.flatMap((f) => [String(f.ms), f.image]));
-    d.steps = counted(p.steps.map((s) => sha(s.label, s.loc, `${s.w}x${s.h}`, s.full, s.changes)));
     d.thumb = sha(thumb.image);
     d.ascii = attempt(() => sha(session.ascii(a.name)));
     d.preview = attempt(() => {

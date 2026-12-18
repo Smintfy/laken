@@ -7,7 +7,6 @@ import { LightFields } from "./light.ts";
 import { isFrameOpts, isItem, isLayer, isOp } from "./model.ts";
 import type { AssetDef, AssetKind, AssetOpts, GroupDef, Item, Layer, LayerOpts, Op, RetouchDef, SheetDef, SheetOpts, Timeline } from "./model.ts";
 import { Palette } from "./palette.ts";
-import { Trace } from "./trace.ts";
 import { checkArgs } from "./signatures.ts";
 import { globRe, rng } from "./util.ts";
 
@@ -67,8 +66,8 @@ function checkItems(where: string, items: Array<unknown>, loc?: string): Array<I
 }
 
 export interface ProjectOptions {
-  /** Record painting traces for seed-0 builds (live viewer). */
-  trace?: boolean;
+  /** A studio session only exports layers from the default build. */
+  firstFrameLayersOnly?: boolean;
 }
 
 /** A stack frame as V8 hands it to Error.prepareStackTrace. */
@@ -99,16 +98,16 @@ export class Project implements BuildCtx {
   /** Set by a loader that wraps the source: how far right line 1 starts inside the wrapper. */
   shift = 0;
 
-  readonly lightFields = new LightFields();
+  lightFields: LightFields | undefined = new LightFields();
   private cache = new Map<string, BuildOut>();
   private collect: Array<Pick<Timeline, "loop" | "step">> = [];
   private building = new Set<string>();
   private cands = new Map<string, Array<string>>();
   private failed = new Map<string, ArtError>();
-  private tracing: boolean;
+  private readonly options: ProjectOptions;
 
   constructor(opts: ProjectOptions = {}) {
-    this.tracing = !!opts.trace;
+    this.options = { firstFrameLayersOnly: opts.firstFrameLayersOnly };
   }
 
   addFile(file: string): void {
@@ -137,24 +136,36 @@ export class Project implements BuildCtx {
     return undefined;
   }
 
-  callerLoc(): string | undefined {
-    return this.locInFrames(NEAR_FRAMES) ?? this.locInFrames(FAR_FRAMES);
+  /**
+   * Where the art file made the call that the asking DSL function is answering. `own` says how many of
+   * the engine's functions stand between this one and that call: the first look goes no further up.
+   */
+  callerLoc(own: number): string | undefined {
+    const engine = own + 2;
+    return this.locInFrames(engine + 1, engine) ?? this.locInFrames(NEAR_FRAMES, engine) ?? this.locInFrames(FAR_FRAMES, engine);
   }
 
-  private locInFrames(depth: number): string | undefined {
+  /** The nearest of `depth` frames that is in an art file or names one. The first `engine` are this engine's own. */
+  private locInFrames(depth: number, engine: number): string | undefined {
     // oxlint-disable-next-line typescript/unbound-method -- kept only to be put back as it was, never called here
     const limit = Error.stackTraceLimit, prepare = Error.prepareStackTrace;
     Error.stackTraceLimit = depth;
     // V8 hands over the frames themselves, which saves writing them all out as text and
     // searching it. Other engines ignore this and give the text.
     Error.prepareStackTrace = callSites;
-    const stack: unknown = new Error().stack;
-    Error.prepareStackTrace = prepare;
-    Error.stackTraceLimit = limit;
+    let stack: unknown;
+    try { stack = new Error().stack; } finally {
+      Error.prepareStackTrace = prepare;
+      Error.stackTraceLimit = limit;
+    }
     if (!isCallSites(stack)) { return this.locFromStack(typeof stack === "string" ? stack : ""); }
-    for (const site of stack) {
-      const file = site.getScriptNameOrSourceURL(), line = site.getLineNumber(), col = site.getColumnNumber();
-      const loc = file && line !== null && col !== null && this.files.includes(file) ? this.at(file, String(line), String(col)) : this.locInLine(site.toString());
+    for (const [depthOfSite, site] of stack.entries()) {
+      const file = site.getScriptNameOrSourceURL(), ours = !!file && this.files.includes(file);
+      const line = ours ? site.getLineNumber() : null, col = ours ? site.getColumnNumber() : null;
+      // A frame that is not in an art file can still name one, as code made by eval does. The engine's own
+      // frames never do, and writing a frame out to search it costs more than all the rest of this.
+      const loc = file && line !== null && col !== null ? this.at(file, String(line), String(col))
+        : ours || depthOfSite >= engine ? this.locInLine(site.toString()) : undefined;
       if (loc) { return loc; }
     }
     return undefined;
@@ -164,7 +175,7 @@ export class Project implements BuildCtx {
   env(): Record<string, DslBinding> {
     const env: Record<string, DslBinding> = {};
     const define = (kind: AssetKind, name: unknown, rest: Array<unknown>) => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(2);
       if (typeof name !== "string" || !name) { throw new ArtError(`${kind} needs a name string first`, loc); }
       const prev = this.assets.get(name) ?? this.groups.get(name);
       if (prev) { throw new ArtError(`'${name}' is already defined at ${prev.loc}`, loc); }
@@ -177,22 +188,22 @@ export class Project implements BuildCtx {
 
     env.use = (p: unknown) => {
       if (Array.isArray(p)) {
-        if (!p.every((c): c is string | number => typeof c === "string" || typeof c === "number")) { throw new ArtError('use(["#hex", ...]): palette colors are "#rrggbb" strings or numbers', this.callerLoc()); }
+        if (!p.every((c): c is string | number => typeof c === "string" || typeof c === "number")) { throw new ArtError('use(["#hex", ...]): palette colors are "#rrggbb" strings or numbers', this.callerLoc(1)); }
         this.pal = Palette.fromColors(p);
       }
       else if (typeof p === "string") { this.pal = Palette.builtin(p); }
-      else { throw new ArtError('use("pico8") or use(["#000", "#fff", ...])', this.callerLoc()); }
+      else { throw new ArtError('use("pico8") or use(["#000", "#fff", ...])', this.callerLoc(1)); }
     };
     env.pal = (aliases: Record<string, string | number>) => {
-      try { this.pal = this.pal.extend(aliases); } catch (error) { throw wrap(error).within("pal", this.callerLoc()); }
+      try { this.pal = this.pal.extend(aliases); } catch (error) { throw wrap(error).within("pal", this.callerLoc(1)); }
     };
     env.ramps = (...ramps: Array<string>) => {
-      try { this.pal = this.pal.withRamps(ramps); } catch (error) { throw wrap(error).within("ramps", this.callerLoc()); }
+      try { this.pal = this.pal.withRamps(ramps); } catch (error) { throw wrap(error).within("ramps", this.callerLoc(1)); }
     };
     env.sprite = (name: unknown, ...rest: Array<unknown>) => define("sprite", name, rest);
     env.anim = (name: unknown, ...rest: Array<unknown>) => define("anim", name, rest);
     env.frame = (...args: Array<unknown>): Op => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(1);
       const first = args[0];
       if (isPlainObject(first)) {
         checkKeys("frame", first, FRAME_OPTS, loc);
@@ -203,14 +214,14 @@ export class Project implements BuildCtx {
     };
     env.scene = (name: unknown, ...rest: Array<unknown>) => define("scene", name, rest);
     env.layer = (name: unknown, ...rest: Array<unknown>): Layer => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(1);
       if (typeof name !== "string") { throw new ArtError("layer needs a name string first", loc); }
       const opts = optsFirst(rest);
       checkOpts<LayerOpts>(`layer '${name}'`, opts, LAYER_OPTS, loc);
       return { __layer: true, name, opts, items: checkItems(`layer '${name}'`, rest, loc), loc };
     };
     env.group = (name: unknown, members: unknown) => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(1);
       if (typeof name !== "string" || !Array.isArray(members) || !members.every((m) => typeof m === "string")) {
         throw new ArtError('group("name", ["a", "b*", ...])', loc);
       }
@@ -219,7 +230,7 @@ export class Project implements BuildCtx {
       this.groups.set(name, { name, members, loc });
     };
     env.sheet = (name: unknown, entries: unknown, opts: SheetOpts = {}) => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(1);
       if (typeof name !== "string" || !Array.isArray(entries) || !entries.every((e): e is string => typeof e === "string")) {
         throw new ArtError('sheet("name", ["a", "b*"], { cols, pad })', loc);
       }
@@ -227,7 +238,7 @@ export class Project implements BuildCtx {
       this.sheets.push({ name, entries, opts, loc });
     };
     env.retouch = (name: unknown, ...rest: Array<unknown>) => {
-      const loc = this.callerLoc();
+      const loc = this.callerLoc(1);
       if (typeof name !== "string" || !name) { throw new ArtError("retouch needs an asset name first", loc); }
       const opts = optsFirst(rest);
       checkKeys(`retouch '${name}'`, opts, RETOUCH_OPTS, loc);
@@ -244,15 +255,15 @@ export class Project implements BuildCtx {
       this.retouches.set(name, list);
     };
     env.include = (path: unknown) => {
-      if (typeof path !== "string") { throw new ArtError('include("other.js")', this.callerLoc()); }
-      if (!this.includeHook) { throw new ArtError("include() is not available here", this.callerLoc()); }
+      if (typeof path !== "string") { throw new ArtError('include("other.js")', this.callerLoc(1)); }
+      if (!this.includeHook) { throw new ArtError("include() is not available here", this.callerLoc(1)); }
       this.includeHook(path);
     };
     env.rng = (seed?: number) => rng(seed);
 
     for (const name of [...OPS, "clip", "lighting", "glow"]) {
       env[name] = (...args: Array<unknown>): Op => {
-        const loc = this.callerLoc();
+        const loc = this.callerLoc(1);
         try {
           checkArgs(name, args);
           const o = args.at(-1);
@@ -337,9 +348,10 @@ export class Project implements BuildCtx {
     const edits = this.retouches.get(name);
     try {
       const retouching = edits && { edits, frame: this.frameIndex(name, seed, t) };
-      const out = buildAsset(this, def, seed, this.tracing && seed === 0 && t === 0 ? new Trace() : undefined, t, retouching);
+      const out = buildAsset(this, def, seed, t, retouching);
       if (!out.anim && acc.loop) { out.anim = { loop: acc.loop, step: acc.step }; }
       if (edits && t === 0) { checkFrames(name, edits, out.anim); }
+      if (this.options.firstFrameLayersOnly && (seed !== 0 || t !== 0)) { out.layers = []; }
       this.cache.set(key, out);
       return out;
     } catch (error) {
@@ -382,16 +394,15 @@ export class Project implements BuildCtx {
 
   /** Expand a sheet's entries: globs match exported names, groups expand to members. */
   sheetNames(s: SheetDef): Array<string> {
-    const out: Array<string> = [];
-    const add = (n: string) => { if (!out.includes(n)) { out.push(n); } };
+    const out = new Set<string>();
     for (const e of s.entries) {
       if (e.includes("*")) {
         const re = globRe(e);
-        this.exported().filter((n) => re.test(n)).forEach(add);
-      } else if (this.groups.has(e)) { this.candidates(e).forEach(add); }
-      else { add(e); }
+        for (const name of this.order) { if (!name.startsWith("_") && re.test(name)) { out.add(name); } }
+      } else if (this.groups.has(e)) { for (const name of this.candidates(e)) { out.add(name); } }
+      else { out.add(e); }
     }
-    return out;
+    return [...out];
   }
 }
 

@@ -1,4 +1,4 @@
-import { ColorSet, TRANSPARENT, pack } from "./color.ts";
+import { TRANSPARENT, colorSet, pack } from "./color.ts";
 import type { Color } from "./color.ts";
 import { ArtError } from "./errors.ts";
 import { Img, hasNormal } from "./image.ts";
@@ -6,12 +6,6 @@ import type { Lamp } from "./image.ts";
 import type { LightingOpts } from "./model.ts";
 import type { Palette } from "./palette.ts";
 import { colorList } from "./util.ts";
-
-export interface LightResult {
-  img: Img;
-  /** Light per pixel as an image (for the viewer / debugging), when asked for. */
-  map?: Img;
-}
 
 /** Per-pixel masks (1 = set): solid blocks light, wall stops sky light, unlit ignores lighting. */
 export interface LightMasks {
@@ -49,8 +43,13 @@ export class LightFields {
 
   /** A number for this exact grid of cells, or -1 when too many different grids have come by. */
   grid(cells: Uint8Array): number {
-    const id = this.grids.findIndex((g) => g.length === cells.length && g.every((v, i) => v === cells[i]));
-    if (id >= 0 || this.grids.length >= MAX_GRIDS || !this.take(cells.byteLength)) { return id; }
+    outer: for (let id = 0; id < this.grids.length; id++) {
+      const g = this.grids[id];
+      if (g.length !== cells.length) { continue; }
+      for (let i = 0; i < g.length; i++) { if (g[i] !== cells[i]) { continue outer; } }
+      return id;
+    }
+    if (this.grids.length >= MAX_GRIDS || !this.take(cells.byteLength)) { return -1; }
     return this.grids.push(cells) - 1;
   }
 
@@ -73,6 +72,8 @@ type LightFrom = { from: "lamp"; x: number; y: number; z: number } | { from: "sk
 
 type Source = LightFrom & {
   f: Float32Array;
+  stride: number;
+  offset: number;
   cx0: number;
   cy0: number;
   cx1: number;
@@ -83,10 +84,9 @@ type Source = LightFrom & {
 };
 
 /**
- * Light `img`; lamps are in image pixel coordinates. `withMap` false skips the light map.
- * `kept` carries light fields over from earlier calls.
+ * `img` lit, as a new image; lamps are in image pixel coordinates. `kept` carries light fields over from earlier calls.
  */
-export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o: LightingOpts, pal: Palette, withMap = true, kept?: LightFields): LightResult {
+export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o: LightingOpts, pal: Palette, kept?: LightFields): Img {
   const { unlit } = masks;
   const { w, h } = img;
   const cell = Math.max(1, Math.floor(o.cell ?? 4));
@@ -95,7 +95,7 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
   const keep = (1 - Math.min(0.999, clamp01(o.block ?? 0.4))) ** (cell / 8);
   const diag = (o.shape ?? "round") === "round";
 
-  const solidCell = majority(masks.solid, w, h, cell, gw, gh), wallCell = majority(masks.wall, w, h, cell, gw, gh);
+  const solidCell = majority(masks.solid, w, h, cell, gw, gh);
 
   const L = new Float32Array(n * 3);
   const relief = img.norm ? Math.max(0, o.relief ?? 1) : 0;
@@ -110,14 +110,20 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
       L[i * 3 + 1] = Math.max(L[i * 3 + 1], v * g);
       L[i * 3 + 2] = Math.max(L[i * 3 + 2], v * b);
     }
-    if (!relief) { return; }
+    if (!relief || !cells.length) { return; }
+    // Only normals need per-lamp samples. Keep one dark cell around the lit area for interpolation.
+    const { cx0, cy0, cx1, cy1 } = field;
+    const stride = cx1 - cx0 + 3, offset = (1 - cy0) * stride + 1 - cx0;
     let f = field.grid;
     if (!f) {
-      f = new Float32Array(n);
-      for (let q = 0; q < cells.length; q++) { f[cells[q]] = light[q]; }
+      f = new Float32Array(stride * (cy1 - cy0 + 3));
+      for (let q = 0; q < cells.length; q++) {
+        const i = cells[q];
+        f[offset + Math.floor(i / gw) * stride + i % gw] = light[q];
+      }
       if (field.kept && kept?.take(f.byteLength)) { field.grid = f; }
     }
-    sources.push({ ...at, f, cx0: field.cx0, cy0: field.cy0, cx1: field.cx1, cy1: field.cy1, r, g, b });
+    sources.push({ ...at, f, stride, offset, cx0, cy0, cx1, cy1, r, g, b });
   };
   const color = (spec: string | undefined, what: string): Color => {
     const c = pal.resolve(spec ?? "#fff");
@@ -136,6 +142,7 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
 
   const sky = o.sky ?? 0;
   if (sky > 0) {
+    const wallCell = majority(masks.wall, w, h, cell, gw, gh);
     const open: Array<number> = [];
     for (let cx = 0; cx < gw; cx++) {
       for (let cy = 0; cy < gh; cy++) {
@@ -169,11 +176,7 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
     }
   }
 
-  const emit = new ColorSet();
-  for (const k of colorList(o.emit ?? "")) {
-    const c = pal.resolve(k);
-    if (c !== null) { emit.add(c); }
-  }
+  const emit = colorSet(colorList(o.emit ?? ""), (k) => pal.resolve(k));
 
   const smooth = !!o.smooth;
   const colA = new Int32Array(w), colB = new Int32Array(w), colT = new Float64Array(w), colU = new Float64Array(w);
@@ -188,8 +191,8 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
     }
   }
 
-  const out = new Img(w, h), map = withMap ? new Img(w, h) : undefined;
-  const data = img.data, od = out.data, md = map?.data;
+  const out = new Img(w, h);
+  const data = img.data, od = out.data;
   const nm = relief ? img.norm : undefined;
   const near: Array<Source> = [];
   for (let y = 0; y < h; y++) {
@@ -208,10 +211,9 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
 
     for (let x = 0, i = y * w; x < w; x++, i++) {
       const c = data[i];
-      const asIs = c === TRANSPARENT || emit.has(c) || (unlit !== undefined && !!unlit[i]);
-      if (asIs) {
+      if (c === TRANSPARENT || emit.has(c) || (unlit !== undefined && !!unlit[i])) {
         od[i] = c;
-        if (!md) { continue; }
+        continue;
       }
 
       const xa = colA[x];
@@ -226,12 +228,13 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
           let v: number;
           if (!smooth) {
             if (xa < s.cx0 || xa > s.cx1) { continue; }
-            v = f[ra + xa];
+            v = f[s.offset + rowA * s.stride + xa];
           } else {
             const xb = colB[x];
             if (xb < s.cx0 || xa > s.cx1) { continue; }
             const tx = colT[x], ux = colU[x];
-            v = (f[ra + xa] * ux + f[ra + xb] * tx) * uy + (f[rb + xa] * ux + f[rb + xb] * tx) * ty;
+            const a = s.offset + rowA * s.stride, b = s.offset + rowB * s.stride;
+            v = (f[a + xa] * ux + f[a + xb] * tx) * uy + (f[b + xa] * ux + f[b + xb] * tx) * ty;
           }
           if (v <= 0) { continue; }
           let dx: number, dy: number, dz: number;
@@ -266,11 +269,10 @@ export function applyLighting(img: Img, masks: LightMasks, lamps: Array<Lamp>, o
         lb = (L[a + 2] * ux + L[b + 2] * tx) * uy + (L[p + 2] * ux + L[q + 2] * tx) * ty;
       }
 
-      if (md) { md[i] = pack(byte(lr * 255), byte(lg * 255), byte(lb * 255)); }
-      if (!asIs) { od[i] = pack(byte((c >>> 24) * lr), byte(((c >>> 16) & 255) * lg), byte(((c >>> 8) & 255) * lb), c & 255); }
+      od[i] = pack(byte((c >>> 24) * lr), byte(((c >>> 16) & 255) * lg), byte(((c >>> 8) & 255) * lb), c & 255);
     }
   }
-  return { img: out, map };
+  return out;
 }
 
 function majority(mask: Uint8Array | undefined, w: number, h: number, cell: number, gw: number, gh: number): Uint8Array {
@@ -288,93 +290,62 @@ function majority(mask: Uint8Array | undefined, w: number, h: number, cell: numb
   return out;
 }
 
-let scratchBest = new Float64Array(0), scratchCells = new Int32Array(0), scratchInUse = false;
-const SCRATCH_KEEP = 1 << 18;
 const MIN_SPREAD_LIGHT = 0.02;
-let heapCell = new Int32Array(256), heapLight = new Float64Array(256), heapSize = 0;
-
-function heapPush(cell: number, v: number): void {
-  if (heapSize === heapCell.length) {
-    const c = new Int32Array(heapSize * 2), l = new Float64Array(heapSize * 2);
-    c.set(heapCell);
-    l.set(heapLight);
-    heapCell = c;
-    heapLight = l;
-  }
-  let i = heapSize++;
-  while (i > 0) {
-    const p = (i - 1) >> 1;
-    if (heapLight[p] >= v) { break; }
-    heapCell[i] = heapCell[p];
-    heapLight[i] = heapLight[p];
-    i = p;
-  }
-  heapCell[i] = cell;
-  heapLight[i] = v;
-}
-
-function heapDrop(): void {
-  const cell = heapCell[--heapSize], v = heapLight[heapSize];
-  let i = 0;
-  for (;;) {
-    const l = 2 * i + 1, r = l + 1;
-    let m = i, mv = v;
-    if (l < heapSize && heapLight[l] > mv) { m = l; mv = heapLight[l]; }
-    if (r < heapSize && heapLight[r] > mv) { m = r; }
-    if (m === i) { break; }
-    heapCell[i] = heapCell[m];
-    heapLight[i] = heapLight[m];
-    i = m;
-  }
-  heapCell[i] = cell;
-  heapLight[i] = v;
-}
+const SCRATCH_KEEP = 1 << 18;
+let best = new Float64Array(0), reached = new Int32Array(0), spreading = false;
 
 const STEP_X = [1, -1, 0, 0, 1, 1, -1, -1], STEP_Y = [0, 0, 1, -1, 1, -1, 1, -1];
 
 function spread(gw: number, gh: number, solid: Uint8Array, sources: Array<number>, start: number, air: number, keep: number, diag: boolean): Field {
   const n = gw * gh;
-  if (scratchBest.length < n) {
-    scratchBest = new Float64Array(n);
-    scratchCells = new Int32Array(2 * n);
-  } else if (scratchInUse) { scratchBest.fill(0); }
-  scratchInUse = true;
-  let reached = 0;
-  heapSize = 0;
-  for (const s of sources) {
-    scratchBest[s] = start;
-    scratchCells[reached++] = s;
-    heapPush(s, start);
+  if (best.length < n) {
+    best = new Float64Array(n);
+    reached = new Int32Array(n);
+  } else if (spreading) { best.fill(0); }
+  spreading = true;
+  // Group similar intensities so strong paths propagate before weak ones. Buckets
+  // only decide visit order. The light and all comparisons retain full precision.
+  const scale = Number.isFinite(start) && start > MIN_SPREAD_LIGHT && air >= 0 ? Math.min(1 / air, 512 / start) : 0;
+  const level = (v: number) => Math.floor(v * scale) || 0;
+  const queue: Array<Array<number>> = [];
+  let count = 0;
+  for (const i of sources) {
+    best[i] = start;
+    reached[count++] = i;
   }
   const steps = diag ? 8 : 4, airDiag = air * Math.SQRT2, keepDiag = keep ** Math.SQRT2;
-  while (heapSize) {
-    const i = heapCell[0], v = heapLight[0];
-    heapDrop();
-    if (v < scratchBest[i]) { continue; }
-    const x = i % gw, y = (i - x) / gw;
-    for (let d = 0; d < steps; d++) {
-      const nx = x + STEP_X[d], ny = y + STEP_Y[d];
-      if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) { continue; }
-      const j = ny * gw + nx;
-      let nv: number;
-      if (d < 4) { nv = solid[j] ? Math.min(v * keep, v - air) : v - air; }
-      else {
-        if (solid[y * gw + nx] && solid[ny * gw + x]) { continue; }
-        nv = solid[j] ? Math.min(v * keepDiag, v - airDiag) : v - airDiag;
-      }
-      if (nv > scratchBest[j] && nv > MIN_SPREAD_LIGHT) {
-        if (scratchBest[j] === 0) { scratchCells[reached++] = j; }
-        scratchBest[j] = nv;
-        heapPush(j, nv);
+  queue[level(start)] = sources;
+  for (let k = queue.length - 1; k >= 0; k--) {
+    const pending = queue[k];
+    if (!pending) { continue; }
+    for (let p = 0; p < pending.length; p++) {
+      const i = pending[p], v = best[i];
+      if (level(v) !== k) { continue; }
+      const x = i % gw, y = (i - x) / gw;
+      for (let d = 0; d < steps; d++) {
+        const nx = x + STEP_X[d], ny = y + STEP_Y[d];
+        if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) { continue; }
+        const j = ny * gw + nx;
+        let nv: number;
+        if (d < 4) { nv = solid[j] ? Math.min(v * keep, v - air) : v - air; }
+        else {
+          if (solid[y * gw + nx] && solid[ny * gw + x]) { continue; }
+          nv = solid[j] ? Math.min(v * keepDiag, v - airDiag) : v - airDiag;
+        }
+        if (nv > best[j] && nv > MIN_SPREAD_LIGHT) {
+          if (best[j] === 0) { reached[count++] = j; }
+          best[j] = nv;
+          (queue[level(nv)] ??= []).push(j);
+        }
       }
     }
   }
 
-  const field: Field = { cells: new Int32Array(reached), light: new Float64Array(reached), cx0: gw, cy0: gh, cx1: -1, cy1: -1 };
+  const field: Field = { cells: new Int32Array(count), light: new Float64Array(count), cx0: gw, cy0: gh, cx1: -1, cy1: -1 };
   let lit = 0;
-  for (let q = 0; q < reached; q++) {
-    const i = scratchCells[q], v = scratchBest[i];
-    scratchBest[i] = 0;
+  for (let q = 0; q < count; q++) {
+    const i = reached[q], v = best[i];
+    best[i] = 0;
     if (v <= 0) { continue; }
     field.cells[lit] = i;
     field.light[lit++] = v >= 1 ? v : 1 - (1 - v) ** 2;
@@ -384,12 +355,14 @@ function spread(gw: number, gh: number, solid: Uint8Array, sources: Array<number
     if (cy < field.cy0) { field.cy0 = cy; }
     if (cy > field.cy1) { field.cy1 = cy; }
   }
-  field.cells = field.cells.slice(0, lit);
-  field.light = field.light.slice(0, lit);
-  scratchInUse = false;
-  if (scratchBest.length > SCRATCH_KEEP) {
-    scratchBest = new Float64Array(0);
-    scratchCells = new Int32Array(0);
+  if (lit < count) {
+    field.cells = field.cells.subarray(0, lit);
+    field.light = field.light.subarray(0, lit);
+  }
+  spreading = false;
+  if (best.length > SCRATCH_KEEP) {
+    best = new Float64Array(0);
+    reached = new Int32Array(0);
   }
   return field;
 }

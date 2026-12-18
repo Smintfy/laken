@@ -110,6 +110,25 @@ export function polyBounds(pts: Array<number>): { x0: number; y0: number; x1: nu
   return { x0, y0, x1, y1 };
 }
 
+/** Intersect each scanline once. The even-odd rule includes left edges and excludes right edges. */
+export function polygonRows(pts: Array<number>, top: number, bottom: number, draw: (y: number, left: number, right: number) => void): void {
+  let min = Infinity, max = -Infinity;
+  for (let i = 1; i < pts.length; i += 2) { min = Math.min(min, pts[i]); max = Math.max(max, pts[i]); }
+  const cuts: Array<number> = [];
+  for (let y = Math.max(top, Math.ceil(min - 0.5)); y < Math.min(bottom, max - 0.5); y++) {
+    cuts.length = 0;
+    for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+      const yi = pts[i + 1], yj = pts[j + 1];
+      if (yi > y + 0.5 !== yj > y + 0.5) {
+        const x = ((pts[j] - pts[i]) * (y + 0.5 - yi)) / (yj - yi) + pts[i];
+        cuts.push(Math.ceil(x - 0.5));
+      }
+    }
+    cuts.sort((a, b) => a - b);
+    for (let i = 0; i < cuts.length; i += 2) { draw(y, cuts[i], cuts[i + 1]); }
+  }
+}
+
 /** "abc" or ["a", "b", "c"] -> list of color specs. */
 export function colorList(cols: string | Array<string>): Array<string> {
   return Array.isArray(cols) ? [...cols] : codePoints(cols);
@@ -120,16 +139,3 @@ export function globRe(pattern: string): RegExp {
   return new RegExp("^" + pattern.replaceAll(/[.+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll("*", ".*") + "$");
 }
 
-export function fmtArgs(args: Array<unknown>): string {
-  const f = (v: unknown, depth: number): string => {
-    if (typeof v === "string") { return v.includes("\n") ? "`" + v.trim().split("\n")[0].trim() + "…`" : JSON.stringify(v); }
-    if (typeof v === "function") { return "fn"; }
-    if (Array.isArray(v)) { return depth > 1 ? "[…]" : "[" + v.slice(0, 8).map((x) => f(x, depth + 1)).join(",") + (v.length > 8 ? ",…" : "") + "]"; }
-    if (v && typeof v === "object") {
-      if (depth > 1) { return "{…}"; }
-      return "{" + Object.entries(v).filter(([k]) => !k.startsWith("__")).map(([k, x]) => k + ":" + f(x, depth + 1)).join(",") + "}";
-    }
-    return String(v);
-  };
-  return args.map((a) => f(a, 0)).join(", ");
-}

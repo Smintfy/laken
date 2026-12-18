@@ -1,4 +1,4 @@
-// Function items: canvas helpers, writes that bypass ops, raw image access, the step limit.
+// Function items: canvas helpers, writes that bypass ops, raw image access, thousands of calls.
 use("pico8"); pal({ k: 0, r: 8, w: 7, g: 11, b: 12, y: 10 })
 ramps("kbw")
 const N = 6

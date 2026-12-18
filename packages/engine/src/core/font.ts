@@ -45,7 +45,3 @@ export function lineWidth(line: string, opts: FontOpts = {}): number {
   for (const ch of line) { w += (glyph(ch)[0].length + gap) * sc; }
   return line.length ? w - gap * sc : 0;
 }
-
-export function textWidth(s: string, opts: FontOpts = {}): number {
-  return Math.max(0, ...String(s).split("\n").map((l) => lineWidth(l, opts)));
-}

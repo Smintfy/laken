@@ -140,8 +140,6 @@ sprite("_blade", "g\ng\n3")
   anim("own_pal", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { fr = c.frame; inner = c.pal }, layer("l", (c) => { c.pal = base }, rect(0, 0, 4, 1, "8")))
   const only = (x) => x !== fr
   anim("own_clip", { w: 4, h: 1, frames: 4, fps: 8 }, (c) => { fr = c.frame }, layer("l", (c) => { c.clipPred = only }, rect(0, 0, 4, 1, "8")))
-  const told = (name) => console.log("op", name)
-  anim("own_hook", { w: 4, h: 1, frames: 4, fps: 8 }, layer("l", (c) => { c.onOp = told }, rect(0, 0, 4, 1, "8")))
   let kept
   anim("kept_normals", { w: 4, h: 1, frames: 4, fps: 8 }, layer("l", rect(0, 0, 4, 1, "8"), (c) => { kept = c.img.normals() }, normals(0, 0, "8888"), (c) => { kept[c.frame * 3] = 50 }))
   let lit

@@ -145,3 +145,15 @@ test("the change tile marks each pixel that differs in magenta, fades the rest o
   assert.deepEqual([tile.w, tile.h], [3, 1]);
   assert.deepEqual([0, 1, 2].map((x) => toHex(tile.get(x, 0))), ["#b2b2b2", "#ff00ff", "#ff00ff"]);
 });
+
+test("stats keeps frequency and RGBA tie order across a histogram resize and the 48-color cutoff", () => {
+  const source = `sprite("many", { w: 515, h: 1 }, c => {
+    for (let i = 0; i < 512; i++) c.plot(i, 0, ((512 - i) << 8) | 128)
+    c.plot(512, 0, (512 << 8) | 128)
+    c.plot(513, 0, (256 << 8) | 128)
+  })`;
+  const { palette, morePalette, transparent, semi } = engine.stats(source, "many");
+  assert.deepEqual([morePalette, transparent, semi], [464, 1, 514]);
+  assert.deepEqual(palette.slice(0, 2), [{ color: "#00010080", count: 2 }, { color: "#00020080", count: 2 }]);
+  assert.deepEqual(palette.slice(2).map((c) => c.color), Array.from({ length: 46 }, (_, i) => toHex(pack(0, 0, i + 1, 128))));
+});

@@ -6,6 +6,12 @@ import { codePoints } from "./util.ts";
 
 /** Write normal (nx, ny, nz) (any length, ny pointing down) for pixel i; nz is kept >= ~0. */
 export function setNormal(n: Int8Array, i: number, nx: number, ny: number, nz: number): void {
+  if (nx === 0 && ny === 0 && nz === 1) {
+    n[i * 3] = nx;
+    n[i * 3 + 1] = ny;
+    n[i * 3 + 2] = 127;
+    return;
+  }
   const len = Math.hypot(nx, ny, nz) || 1;
   n[i * 3] = Math.round((nx / len) * 127);
   n[i * 3 + 1] = Math.round((ny / len) * 127);
@@ -48,10 +54,10 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
       ht[i] = (0.3 * (c >>> 24) + 0.59 * ((c >>> 16) & 255) + 0.11 * ((c >>> 8) & 255)) / 255 * 4;
     }
   } else if (shape === "bevel" || shape === "dome") {
-    const d = distance(mask, w, h);
+    distance(ht, mask, w, h);
     if (shape === "bevel") {
       const bw = Math.max(1, o.w ?? 2);
-      for (let i = 0; i < n; i++) { ht[i] = Math.min(d[i], bw); }
+      for (let i = 0; i < n; i++) { ht[i] = Math.min(ht[i], bw); }
     } else {
       const blob = new Int32Array(n).fill(-1), peak: Array<number> = [];
       for (let s = 0; s < n; s++) {
@@ -61,7 +67,7 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
         blob[s] = id;
         for (let i = stack.pop(); i !== undefined; i = stack.pop()) {
           const x = i % w;
-          top = Math.max(top, d[i]);
+          top = Math.max(top, ht[i]);
           for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
             if (j >= 0 && j < n && mask[j] && blob[j] < 0) { blob[j] = id; stack.push(j); }
           }
@@ -70,7 +76,7 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
       }
       for (let i = 0; i < n; i++) {
         if (!mask[i]) { continue; }
-        const R = peak[blob[i]], t = 1 - d[i] / (R + 0.5);
+        const R = peak[blob[i]], t = 1 - ht[i] / (R + 0.5);
         ht[i] = (R + 0.5) * Math.sqrt(Math.max(0, 1 - t * t));
       }
     }
@@ -92,23 +98,19 @@ export function bump(img: Img, mask: Uint8Array, o: BumpOpts): void {
   }
 }
 
-function distance(mask: Uint8Array, w: number, h: number): Float32Array {
-  const d = new Float32Array(w * h), D = Math.SQRT2;
-  const get = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : d[y * w + x]);
-  for (let i = 0; i < d.length; i++) { d[i] = mask[i] ? 1e9 : 0; }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (d[i]) { d[i] = Math.min(d[i], get(x - 1, y) + 1, get(x, y - 1) + 1, get(x - 1, y - 1) + D, get(x + 1, y - 1) + D); }
+/** Chamfer distance. A masked border pixel is always one step from the outside. */
+function distance(d: Float32Array, mask: Uint8Array, w: number, h: number): void {
+  const D = Math.SQRT2;
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i++) {
+      if (!mask[i]) { continue; }
+      d[i] = x === 0 || x === w - 1 || y === 0 || y === h - 1 ? 1
+        : Math.min(d[i - 1] + 1, d[i - w] + 1, d[i - w - 1] + D, d[i - w + 1] + D);
     }
   }
-  for (let y = h - 1; y >= 0; y--) {
-    for (let x = w - 1; x >= 0; x--) {
-      const i = y * w + x;
-      if (d[i]) { d[i] = Math.min(d[i], get(x + 1, y) + 1, get(x, y + 1) + 1, get(x + 1, y + 1) + D, get(x - 1, y + 1) + D); }
-    }
+  for (let i = d.length - w - 1; i >= w; i--) {
+    if (d[i] > 1) { d[i] = Math.min(d[i], d[i + 1] + 1, d[i + w] + 1, d[i + w + 1] + D, d[i + w - 1] + D); }
   }
-  return d;
 }
 
 function axisByte(v: number): number {

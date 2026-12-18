@@ -82,11 +82,10 @@ export class Engine implements EngineApi {
         }
       }
       if (shown.length === 0) { return null; }
-      const layouts = options.layout === "sheet" ? ["rows" as const] : options.layout === "auto" ? ["strip" as const, "grid" as const] : [options.layout];
+      const layout = options.layout === "sheet" ? "rows" : options.layout;
       const most = Math.max(...shown.map((s) => s.scale));
       const tiles = shown.flatMap((s) => s.tiles);
-      const drawn = layouts.map((layout) => renderTiles(tiles, { layout, rulers: options.rulers, minStep: options.region ? 1 : 8, most, maxSide: PREVIEW_TARGET_SIDE }))
-        .reduce((best, next) => (next && (!best || next.scale > best.scale) ? next : best), null);
+      const drawn = renderTiles(tiles, { layout, rulers: options.rulers, minStep: options.region ? 1 : 8, most, maxSide: PREVIEW_TARGET_SIDE });
       if (!drawn) {
         if (options.frames === undefined && frames > 1) { return draw(group, Math.floor(frames / 2)); }
         notes.push(`${group.map((p) => `'${p.name}'`).join(", ")} ${group.length === 1 ? "is" : "are"} too large to show at once, even at 1x. Ask for fewer frames, or a region.`);

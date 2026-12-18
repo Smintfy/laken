@@ -102,8 +102,7 @@ directions with a gentler tilt. `0` clears a normal and `.` skips.
 
 The export also includes `<name>_n.png` for every sprite or scene that has normals. It uses the
 usual engine encoding (RGB = normal × 0.5 + 0.5, green pointing up, flat = `#8080ff`), so Godot,
-Unity and similar engines can light the sprite with it. The painting steps include a **normal
-map** frame before the light map.
+Unity and similar engines can light the sprite with it.
 
 ## Glow on top of the light
 
@@ -121,8 +120,7 @@ glow("L", { r: 5, strength: 0.7 })                          // candle flames
 
 ## Tips
 
-- Check the result with view_assets. The painting steps include a **light map** frame right
-  before the lit result.
+- Check the result with view_assets.
 - Doors, windows and holes in floors are just gaps in the `solid` layer. Light flows through them.
 - Too dark? Raise the lamp's `r` before `power`. Light reaching too far into the ground? Raise `block`
   (0.5–0.6). Not far enough? Lower it (0.25–0.3).
