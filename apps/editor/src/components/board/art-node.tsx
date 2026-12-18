@@ -118,7 +118,7 @@ function PaletteMarkView({ mark }: { mark: PaletteMark }) {
       return null;
     case "counting":
       return (
-        <Tooltip>
+        <Tooltip key="counting">
           <TooltipTrigger render={<span className="flex size-control-sm items-center justify-center" data-testid="node-palette" data-check="counting" />}>
             <MarkSquare faint />
           </TooltipTrigger>
@@ -131,7 +131,7 @@ function PaletteMarkView({ mark }: { mark: PaletteMark }) {
   const { off, inside, more, made } = check;
   if (off.length === 0) {
     return (
-      <Tooltip>
+      <Tooltip key="inside">
         <TooltipTrigger render={<span className="flex size-control-sm items-center justify-center" data-testid="node-palette" data-check="inside" />}>
           <MarkSquare />
         </TooltipTrigger>
@@ -142,7 +142,7 @@ function PaletteMarkView({ mark }: { mark: PaletteMark }) {
     );
   }
   return (
-    <Tooltip>
+    <Tooltip key="off">
       <TooltipTrigger render={<Badge variant="secondary" data-testid="node-palette" data-check="off" />}>
         <MarkSquare />
         <span className="tabular-nums">{off.length}</span>
@@ -157,8 +157,8 @@ function PaletteMarkView({ mark }: { mark: PaletteMark }) {
           </span>
         ))}
         {off.length > SHOWN_OFF && <span className="opacity-70">and {off.length - SHOWN_OFF} more</span>}
-        {made > 0 && <span className="opacity-70">{plural(made, "color")} from lighting, glow, blending or transparency are not checked</span>}
-        {more > 0 && <span className="opacity-70">{plural(more, "more color")} past the limit of 256 are not checked</span>}
+        {made > 0 && <span className="opacity-70">{plural(made, "color")} from lighting, glow, blending or transparency {made === 1 ? "is" : "are"} not checked</span>}
+        {more > 0 && <span className="opacity-70">{plural(more, "more color")} past the limit of 256 {more === 1 ? "is" : "are"} not checked</span>}
       </TooltipContent>
     </Tooltip>
   );
