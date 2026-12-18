@@ -14,15 +14,24 @@
   },
   "dependencies": {
     "@laken/ui": "workspace:*",
+    "github-slugger": "2.0.0",
+    "hast-util-to-jsx-runtime": "2.3.7",
+    "mdast-util-to-hast": "13.2.2",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0"
   },
   "devDependencies": {
     "@laken/engine": "workspace:*",
     "@laken/oxlint-config": "workspace:*",
     "@laken/tsconfig": "workspace:*",
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

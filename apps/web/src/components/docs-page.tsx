@@ -1,0 +1,46 @@
+import Link from "next/link";
+
+import { buttonVariants } from "@laken/ui/components/ui/button";
+import { cn } from "@laken/ui/lib/utils";
+import { PAGES, hrefOf, neighbours, readDoc, titleOf } from "@/lib/docs";
+import type { Slug } from "@/lib/docs";
+import { REPOSITORY } from "@/lib/site";
+
+const ROW = "flex min-h-control items-center px-2 py-1 leading-6 outline-none hover:bg-accent focus-visible:bg-accent";
+
+/** A docs page with the list of pages beside it and a way back to the landing page. */
+export async function DocsPage({ slug }: { slug: Slug | null }) {
+  const [doc, titles] = await Promise.all([readDoc(slug), Promise.all([null, ...PAGES].map(async (page) => ({ page, title: await titleOf(page) })))]);
+  const { previous, next } = neighbours(slug);
+  const titleFor = (page: Slug | null) => titles.find((t) => t.page === page)?.title ?? "";
+
+  return (
+    <div className="mx-auto max-w-290 px-6 pt-6 pb-18 min-[1180px]:px-8 min-[1180px]:pt-8 min-[1180px]:pb-24">
+      <header className="flex items-center justify-between gap-2">
+        <Link className="text-[32px] leading-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-select-ring" href="/">Laken</Link>
+        <a className={buttonVariants({ variant: "secondary" })} href={REPOSITORY}>GitHub</a>
+      </header>
+      <div className="mt-10 md:grid md:grid-cols-[232px_minmax(0,1fr)] md:items-start md:gap-14">
+        <nav aria-label="Docs" className="flex flex-col bg-card p-1 text-card-foreground shadow-island">
+          {titles.map(({ page, title }) => (
+            <Link
+              key={page ?? "index"}
+              href={hrefOf(page)}
+              aria-current={page === slug ? "page" : undefined}
+              className={cn(ROW, page === slug && "bg-primary text-primary-foreground hover:bg-primary focus-visible:bg-primary")}
+            >
+              {title}
+            </Link>
+          ))}
+        </nav>
+        <article className="mt-10 max-w-170 md:mt-0">
+          {doc.body}
+          <nav aria-label="Pages" className="mt-12 flex flex-wrap justify-between gap-2">
+            {previous !== undefined ? <Link className={buttonVariants({ variant: "secondary" })} href={hrefOf(previous)}>Previous: {titleFor(previous)}</Link> : <span />}
+            {next !== undefined && <Link className={buttonVariants({ variant: "secondary" })} href={hrefOf(next)}>Next: {titleFor(next)}</Link>}
+          </nav>
+        </article>
+      </div>
+    </div>
+  );
+}
