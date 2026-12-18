@@ -180,17 +180,17 @@ function offPalette(check: PaletteCheck): Pick<ArtRecord, "palette" | "offPalett
 
 const SHOWN_OFF = 16;
 
-/** How an art node's colors sit against its palette, as one line. Null when it is linked to none. */
-export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+/** How an art node's colors sit against its palette, as a sentence or a few. Null when it is linked to none. */
+export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
   const check = paletteCheck(doc, node.id);
   const palette = linkedPalette(doc, node.id);
   if (check.kind === "unlinked" || palette === null) { return null; }
   const of = named(palette);
   switch (check.kind) {
     case "counting":
-      return `${named(node)}: linked to ${of}, still counting its colors.`;
+      return `Linked to ${of}, still counting its colors.`;
     case "unreadable":
-      return `${named(node)}: linked to ${of}, but its ${ART_FILE} does not load, so its colors are not checked.`;
+      return `Linked to ${of}, but its ${ART_FILE} does not load, so its colors are not checked.`;
     case "checked":
       break;
   }
@@ -198,14 +198,19 @@ export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A
   const written = off.length + inside;
   const shown = off.slice(0, SHOWN_OFF).map((c) => `${c.hex} (${plural(c.pixels, "pixel")})`);
   const head = off.length > 0 ? `${off.length} of the ${plural(written, "color")} it writes ${off.length === 1 ? "is" : "are"} outside ${of}: ${shown.join(", ")}${off.length > SHOWN_OFF ? ` and ${off.length - SHOWN_OFF} more` : ""}.`
-    : written === 0 ? `linked to ${of}, and it writes no colors to check.`
-    : written === 1 ? `its one color is in ${of}.`
-    : `all ${written} colors it writes are in ${of}.`;
+    : written === 0 ? `Linked to ${of}, and it writes no colors to check.`
+    : written === 1 ? `Its one color is in ${of}.`
+    : `All ${written} colors it writes are in ${of}.`;
   const unchecked = [
     ...(made > 0 ? [`${plural(made, "color")} from lighting, glow, blending or transparency ${made === 1 ? "is" : "are"} not checked.`] : []),
     ...(more > 0 ? [`${plural(more, "more color")} past the limit of 256 ${more === 1 ? "is" : "are"} not checked.`] : []),
   ];
-  return [`${named(node)}: ${head}`, ...unchecked].join(" ");
+  return [head, ...unchecked].join(" ");
+}
+
+export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+  const text = paletteCheckText(doc, node);
+  return text === null ? null : `${named(node)}: ${text}`;
 }
 
 /** A palette node for look: its size, the art linked to it, and the two statements a file drawn with it starts with. */

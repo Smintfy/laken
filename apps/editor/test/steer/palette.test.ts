@@ -101,7 +101,7 @@ test("link_palette checks each node against its palette, relinks, unlinks, and r
   });
   assert.deepEqual(read(await call(board, "link_palette", { nodes: [slime], palette: both })), {
     error: false,
-    content: [`art ${slime} "slime": all 2 colors it writes are in palette ${both} "Both".`],
+    content: [`art ${slime} "slime": All 2 colors it writes are in palette ${both} "Both".`],
   });
   const edges = board.store.getSnapshot().doc.edges.length;
   assert.equal(edges, 1);
@@ -154,10 +154,25 @@ test("look gives a palette's links and code, and linked art its check", async ()
     error: false,
     content: [
       `palette ${red} "Red": 1 color, 1 art node linked.\nA file drawn with it starts with:\nuse([]);\npal({\n  "0": "#ff004d",\n});`,
-      `art ${slime} "slime": made without a prompt. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nAssets: sprite slime 2x2.\nart ${slime} "slime": 1 of the 2 colors it writes is outside palette ${red} "Red": #00e436 (2 pixels).`,
+      `art ${slime} "slime": made without a prompt. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nAssets: sprite slime 2x2.\n1 of the 2 colors it writes is outside palette ${red} "Red": #00e436 (2 pixels).`,
       '{"name":"slime","kind":"sprite","size":[2,2],"layers":[],"bbox":[0,0,2,2],"transparent":0,"semi":0,"palette":[{"color":"#00e436","key":"b","count":2},{"color":"#ff004d","key":"8","count":2}]}',
     ],
   });
+});
+
+test("changing a palette leaves linked art as it is and answers with each node's check against it now", async () => {
+  const board = await setup();
+  const slime = await art(board, "slime", SLIME);
+  const red = await palette(board, { title: "Red", colors: ["#ff004d"] });
+  await call(board, "link_palette", { nodes: [slime], palette: red });
+  assert.deepEqual(lines(await call(board, "write_palette", { id: red, colors: ["#ff004d", "#00e436"] })), [
+    `Changed palette ${red} "Red": 2 colors.`,
+    "Art linked to it keeps its colors. How it checks now:",
+    `art ${slime} "slime": All 2 colors it writes are in palette ${red} "Red".`,
+    "use([]);", "pal({", '  "0": "#ff004d",', '  "1": "#00e436",', "});",
+  ]);
+  const node = board.store.getSnapshot().doc.nodes[slime];
+  assert.equal(node.kind === "art" ? node.data.source : null, SLIME);
 });
 
 test("draw from a palette applies edits to the file the palette starts, and links the new node", async () => {

@@ -26,7 +26,7 @@ import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
-import { artHeader, checkLine, fillText, named, plural, paletteLines, readBoard, slotsOutline, styleLine } from "./outline.ts";
+import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -148,7 +148,7 @@ async function artReport(board: Board, node: ArtNode, want: Want, label: string 
 function checked(board: Board, id: NodeId): Array<string> {
   const { doc } = board.store.getSnapshot();
   const node = doc.nodes[id];
-  const line = node?.kind === "art" ? checkLine(doc, node) : null;
+  const line = node?.kind === "art" ? paletteCheckText(doc, node) : null;
   return line === null ? [] : [line];
 }
 
@@ -593,12 +593,12 @@ async function writePalette(board: Board, { id, page, title, colors, from_art: f
   const after = store.getSnapshot().doc;
   const node = after.nodes[made];
   if (node?.kind !== "palette") { return refuse(`Laken could not do this: palette ${made} is gone.`); }
-  const linked = linkedArt(after, made).length;
+  const linked = target === null ? [] : linkedArt(after, made).flatMap((art) => checkLine(after, art) ?? []);
   return answer(
     `${target === null ? "Made" : "Changed"} ${named(node)}${target === null ? onPageText(after, node.page) : ""}: ${node.data.colors.length === 0 ? "no colors yet" : plural(node.data.colors.length, "color")}.`,
     ...(left > 0 ? [`${plural(left, "color")} from the art did not fit: a palette holds ${MAX_PALETTE_COLORS}.`] : []),
     ...unread.map((art) => `${named(after.nodes[art])} was not read: its ${ART_FILE} does not load.`),
-    ...(target !== null && linked > 0 ? [`The ${plural(linked, "art node")} linked to it keep their colors; read_board or look gives their check now.`] : []),
+    ...(linked.length > 0 ? ["Art linked to it keeps its colors. How it checks now:", ...linked] : []),
     ...(node.data.colors.length > 0 ? [paletteCode(node.data.colors)] : []),
   );
 }
