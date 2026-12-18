@@ -19,6 +19,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@laken/engine": "workspace:*",
     "@laken/oxlint-config": "workspace:*",
     "@laken/tsconfig": "workspace:*",
     "@tailwindcss/turbopack": "4.3.3",

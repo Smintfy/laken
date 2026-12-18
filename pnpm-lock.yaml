@@ -270,6 +270,9 @@ importers:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
     devDependencies:
+      '@laken/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@laken/oxlint-config':
         specifier: workspace:*
         version: link:../../packages/oxlint-config
