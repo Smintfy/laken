@@ -7,6 +7,7 @@ import { MAX_STYLE_TEXT, MAX_STYLE_TITLE } from "@/lib/agent/config";
 import { DEFAULT_STYLE_TITLE, toNodeId } from "@/lib/board/doc";
 import type { StyleFlowNode } from "./flow";
 import { NodeFrame } from "./node-frame";
+import { NodeTitleField } from "./node-title-field";
 import { PortHandles } from "./port-handles";
 import { getBoard } from "./use-board";
 
@@ -20,20 +21,13 @@ export const StyleNodeCard = memo(function StyleNodeCard({ id: flowId, data, sel
       <NodeFrame
         kind="style"
         title={
-          <input
+          <NodeTitleField
             value={style.title}
-            aria-label="Style name"
-            data-testid="style-title"
-            placeholder={DEFAULT_STYLE_TITLE}
+            fallback={DEFAULT_STYLE_TITLE}
             maxLength={MAX_STYLE_TITLE}
-            spellCheck={false}
-            autoComplete="off"
-            className="nodrag -mx-1 h-4 min-w-0 flex-1 truncate bg-transparent px-1 outline-none placeholder:text-muted-foreground hover:bg-well hover:text-foreground focus:bg-well focus:text-foreground"
-            onChange={(event) => store.dispatch({ type: "style/patch", id, patch: { title: event.target.value } })}
-            onBlur={() => {
-              if (style.title.trim() === "") { store.dispatch({ type: "style/patch", id, patch: { title: DEFAULT_STYLE_TITLE } }); }
-              store.seal();
-            }}
+            label="Style name"
+            testId="style-title"
+            onTitle={(title) => store.dispatch({ type: "style/patch", id, patch: { title } })}
           />
         }
         selected={selected}

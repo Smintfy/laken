@@ -5,7 +5,7 @@ import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
 import { EXAMPLES } from "@laken/engine/examples";
 
-import { Library, Palette, PanelLeft, SquarePlus, TriangleAlert } from "@laken/ui/components/icons";
+import { Library, Palette, PanelLeft, SquarePlus, Swatches, TriangleAlert } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@laken/ui/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";
@@ -246,6 +246,9 @@ function ToolColumn({ tool, onToolChange, floating = false }: { tool: BoardTool;
       </Hint>
       <Hint label="Style" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a style" data-testid="add-style" className="text-muted-foreground" onClick={() => store.addStyle()} />}>
         <Palette />
+      </Hint>
+      <Hint label="Palette" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a palette" data-testid="add-palette" className="text-muted-foreground" onClick={() => store.addPalette()} />}>
+        <Swatches />
       </Hint>
       <DropdownMenu>
         <Hint
