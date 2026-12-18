@@ -10,7 +10,9 @@ import { boardState, storedBoard } from "../../src/lib/board/storage.ts";
 import type { StoredBoard } from "../../src/lib/board/storage.ts";
 import { ask } from "../../src/lib/live/client.ts";
 import { direct, world } from "../live/world.ts";
-import { art, baseEdge, id, style, styleEdge, talk, usesEdge } from "./support.ts";
+import { hexSchema, paletteColorsSchema } from "../../src/lib/board/palette.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
+import { art, baseEdge, id, palette, paletteEdge, style, styleEdge, talk, usesEdge } from "./support.ts";
 
 const png = (...bytes: Array<number>) => Uint8Array.from([137, 80, 78, 71, ...bytes]);
 
@@ -26,16 +28,18 @@ const game: StoredBoard = {
       lastRun: { outcome: "done", started: 1, ended: 2 },
       versions: [{ source: "desk v1", by: "model", at: 1 }, { source: "desk by hand", by: null, at: null }],
       wrote: { by: "agent", at: 3 },
+      colors: { of: revOf("desk v2"), counted: { written: [{ hex: hexSchema.parse("#1b1630"), pixels: 40 }], more: 0, made: 2 } },
     }, { x: 0, y: 0 }),
     art("red_desk", { source: "red", turn: talk("red_desk"), lastRun: { outcome: "failed", started: 4, ended: 5, error: "overloaded" } }, { x: 304, y: 0 }),
     style("look", { text: "warm office pixels" }, { x: 0, y: 300 }),
     art("chair", { source: "chair", turn: talk("chair"), inherited: talk("seat"), unseen: true }, { x: 304, y: 300 }),
     style("menus", { text: "flat UI, 9-slice frames" }, { x: 40, y: 0 }, toPageId("ui")),
+    palette("lantern", { title: "Lantern Road", colors: paletteColorsSchema.parse([{ key: "0", hex: "#1b1630", name: "outline" }, { key: "a", hex: "#8ccf63", name: "" }]) }, { x: -304, y: 300 }),
   ],
   pages: [{ id: FIRST_PAGE_ID, title: "Office" }, { id: toPageId("ui"), title: "UI" }],
   page: toPageId("ui"),
   viewports: { [FIRST_PAGE_ID]: { x: 10, y: -20, zoom: 1.5 }, [toPageId("ui")]: { x: 0, y: 0, zoom: 1 } },
-  edges: [baseEdge("desk", "red_desk"), styleEdge("look", "chair"), usesEdge("desk", "chair")],
+  edges: [baseEdge("desk", "red_desk"), styleEdge("look", "chair"), usesEdge("desk", "chair"), paletteEdge("lantern", "chair")],
   slots: [
     { name: toSlotName("chair"), fill: { node: id("chair"), asset: "chair", kept: null } },
     { name: toSlotName("desk"), fill: { node: id("desk"), asset: "desk", kept: null } },
@@ -50,7 +54,7 @@ test("a project file is plain JSON that reads back as the project it was written
   const json = JSON.parse(text);
   assert.deepEqual(
     [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[2].fill.kept.preview.png, json.turns.length],
-    ["project", 2, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 3],
+    ["project", 3, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 3],
   );
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
@@ -76,7 +80,7 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     "a sprite sheet, not JSON",
     JSON.stringify({ laken: "nodes", version: 1, edges: [], nodes: [], turns: [] }),
     JSON.stringify([1, 2]),
-    changed(text, (json) => { json.version = 3; }),
+    changed(text, (json) => { json.version = 4; }),
     text.slice(0, text.length / 2),
     changed(text, (json) => { json.nodes[1].data.source = 5; }),
     changed(text, (json) => { json.nodes[0].data.preview.png = "not base64!"; }),
@@ -136,6 +140,7 @@ test("a file saved before pages reads back with every node on one page, open at 
     delete json.page;
     delete json.viewports;
     json.nodes.length = 4;
+    json.edges.length = 3;
     for (const node of json.nodes) { delete node.page; }
   });
   const read = decodeProject(v1);
@@ -150,8 +155,16 @@ test("a file saved before pages reads back with every node on one page, open at 
 test("a file saved before components reads every art node as none; a mark that is not true or false is damage", () => {
   const text = encodeProject(game);
   const old = decodeProject(changed(text, (json) => { for (const node of json.nodes) { delete node.data.component; } }));
-  assert.deepEqual(old.ok && old.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.component : n.kind]), [["desk", false], ["red_desk", false], ["look", "style"], ["chair", false], ["menus", "style"]]);
+  assert.deepEqual(old.ok && old.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.component : n.kind]), [["desk", false], ["red_desk", false], ["look", "style"], ["chair", false], ["menus", "style"], ["lantern", "palette"]]);
   assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.component = "yes"; })), { ok: false, error: "The file is damaged at nodes[0].data.component." });
+});
+
+test("a file of version 2 reads back with its art's colors not counted; colors that do not fit are damage", () => {
+  const text = encodeProject(game);
+  const v2 = decodeProject(changed(text, (json) => { json.version = 2; for (const node of json.nodes) { delete node.data.colors; } json.nodes.length = 5; json.edges.length = 3; }));
+  assert.deepEqual(v2.ok && v2.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.colors : n.kind]), [["desk", null], ["red_desk", null], ["look", "style"], ["chair", null], ["menus", "style"]]);
+  assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.colors = { of: "x", counted: "lots" }; })), { ok: false, error: "The file is damaged at nodes[0].data.colors.counted." });
+  assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[5].data.colors[1].hex = "#8CCF63"; })), { ok: false, error: "The file is damaged at nodes[5].data.colors[1].hex." });
 });
 
 test("an imported title is the file's, or the first number free after it", () => {

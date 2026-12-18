@@ -44,7 +44,7 @@ const nodeIds = (board: Board) => Object.values(board.store.getSnapshot().doc.no
 
 const holdings = (board: Board) => {
   const { nodes, edges } = board.store.getSnapshot().doc;
-  return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.data.text]), edges: edges.length };
+  return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.kind === "style" ? n.data.text : n.data.colors.length]), edges: edges.length };
 };
 
 const lastStyle = (board: Board): NodeId => {
@@ -331,7 +331,7 @@ test("duplicate names each copy, and show points the user at nodes or opens one"
 
   assert.deepEqual(read(await call(board, "show", { nodes: [desk, look] })), { error: false, content: [`Showed the user art ${desk} "a desk", style ${look} "Kairosoft".`] });
   assert.deepEqual(board.store.getSnapshot().view, { mode: "board", selected: [desk, look], reveal: [desk, look] });
-  assert.deepEqual(read(await call(board, "show", { nodes: [look], open: true })), { error: true, content: ["open takes a single art node. Leave open out to select styles or several nodes."] });
+  assert.deepEqual(read(await call(board, "show", { nodes: [look], open: true })), { error: true, content: ["open takes a single art node. Leave open out to select styles, palettes or several nodes."] });
   assert.deepEqual(read(await call(board, "show", { nodes: [desk], open: true })), { error: false, content: [`Opened art ${desk} "a desk" for the user.`] });
   assert.deepEqual(board.store.getSnapshot().view, { mode: "focus", node: desk });
 });

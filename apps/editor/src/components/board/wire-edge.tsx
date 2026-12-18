@@ -6,8 +6,8 @@ import type { EdgeProps } from "@xyflow/react";
 import { cn } from "@laken/ui/lib/utils";
 import type { Tint, WireFlowEdge } from "./flow";
 
-const STROKE: Record<Tint, string> = { art: "var(--wire-art)", style: "var(--wire-style)", component: "var(--wire-component)" };
-const SWATCH: Record<Tint, string> = { art: "bg-port-art", style: "bg-port-style", component: "bg-port-component" };
+const STROKE: Record<Tint, string> = { art: "var(--wire-art)", style: "var(--wire-style)", palette: "var(--wire-palette)", component: "var(--wire-component)" };
+const SWATCH: Record<Tint, string> = { art: "bg-port-art", style: "bg-port-style", palette: "bg-port-palette", component: "bg-port-component" };
 
 const LABEL_OFFSET = { x: -34, y: -16 };
 

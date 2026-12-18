@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
-import type { ViewDoc } from "../board/delta.ts";
+import type { ArtCard, ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
-import type { NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
+import type { BoardNode, NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
+import type { Counted, PaletteColors } from "../board/palette.ts";
 import type { ProjectId } from "../board/projects.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, RunState } from "../board/runs.ts";
@@ -56,18 +57,21 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
     case "board.exportFolder": return { ...doc, exportFolder: write.value };
     case "page.title":
       return { ...doc, pages: doc.pages.map((page) => (page.id === write.page ? { ...page, title: write.value } : page)) };
-    default: {
-      const node = doc.nodes[write.node];
-      if (node === undefined) { return doc; }
-      const patched = write.field === "node.position" ? { ...node, position: write.value }
-        : write.field === "art.source" && node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } }
-        : write.field === "art.component" && node.kind === "art" ? { ...node, data: { ...node.data, component: write.value } }
-        : write.field === "style.title" && node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } }
-        : write.field === "style.text" && node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } }
-        : node;
-      return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [node.id]: patched } };
-    }
+    case "node.position": return withNode(doc, write.node, (node) => ({ ...node, position: write.value }));
+    case "art.source": return withNode(doc, write.node, (node) => (node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } } : node));
+    case "art.component": return withNode(doc, write.node, (node) => (node.kind === "art" ? { ...node, data: { ...node.data, component: write.value } } : node));
+    case "style.title": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } } : node));
+    case "style.text": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } } : node));
+    case "palette.title": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, title: write.value } } : node));
+    case "palette.colors": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, colors: write.value } } : node));
   }
+}
+
+function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<ArtCard>) => BoardNode<ArtCard>): ViewDoc {
+  const node = doc.nodes[id];
+  if (node === undefined) { return doc; }
+  const patched = change(node);
+  return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [id]: patched } };
 }
 
 type SetOp = Extract<Op, { kind: "set" }>;
@@ -149,6 +153,10 @@ export class LiveStore {
       case "style/patch":
         if (action.patch.title !== undefined) { this.write({ field: "style.title", node: action.id, value: action.patch.title }); }
         if (action.patch.text !== undefined) { this.write({ field: "style.text", node: action.id, value: action.patch.text }); }
+        break;
+      case "palette/patch":
+        if (action.patch.title !== undefined) { this.write({ field: "palette.title", node: action.id, value: action.patch.title }); }
+        if (action.patch.colors !== undefined) { this.write({ field: "palette.colors", node: action.id, value: action.patch.colors }); }
         break;
       case "page/rename": this.write({ field: "page.title", page: action.id, value: action.title }); break;
       case "art/component": this.write({ field: "art.component", node: action.id, value: action.component }); break;
@@ -264,6 +272,22 @@ export class LiveStore {
     const id = newNodeId();
     this.send({ kind: "addStyle", id });
     return id;
+  }
+
+  addPalette(seed: { title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): NodeId {
+    const id = newNodeId();
+    const { title, colors, link } = seed;
+    this.send({ kind: "addPalette", id, ...(title !== undefined && { title }), ...(colors !== undefined && { colors }), ...(link !== undefined && { link: [...link] }) });
+    return id;
+  }
+
+  linkPalette(arts: ReadonlyArray<NodeId>, palette: NodeId | null): void {
+    if (arts.length > 0) { this.send({ kind: "linkPalette", arts: [...arts], palette }); }
+  }
+
+  async colorsOf(nodes: ReadonlyArray<NodeId>): Promise<Array<Counted | null>> {
+    if (nodes.length === 0) { return []; }
+    return (await ask(this.link, { kind: "colors", project: this.project, nodes: [...nodes] })).counts;
   }
 
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {

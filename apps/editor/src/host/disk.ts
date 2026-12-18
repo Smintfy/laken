@@ -8,7 +8,7 @@ import { compareSlotNames } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
-const VERSION = 2;
+const VERSION = 3;
 
 const PROJECT = "project.json";
 const VIEW = "view.json";

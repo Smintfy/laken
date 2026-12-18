@@ -1,5 +1,5 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, Slot, SlotName, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
@@ -12,6 +12,7 @@ export type BoardAction =
   | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, keyof ArtStructure>> }
   | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
+  | { type: "palette/patch"; id: NodeId; patch: Partial<PaletteData> }
   | { type: "node/remove"; id: NodeId }
   | { type: "node/page"; page: PageId; nodes: ReadonlyArray<{ id: NodeId; position: Position }> }
   | { type: "page/add"; page: Page }
@@ -111,6 +112,13 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
     case "style/patch": {
       const node = doc.nodes[action.id];
       if (node?.kind !== "style") { return doc; }
+      const data = patched(node.data, action.patch);
+      return data ? withNode(doc, { ...node, data }) : doc;
+    }
+
+    case "palette/patch": {
+      const node = doc.nodes[action.id];
+      if (node?.kind !== "palette") { return doc; }
       const data = patched(node.data, action.patch);
       return data ? withNode(doc, { ...node, data }) : doc;
     }

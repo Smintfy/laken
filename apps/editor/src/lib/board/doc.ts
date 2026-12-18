@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import { PATH_SAFE_NAME, pathNames } from "../file-name.ts";
+import type { ArtColors, PaletteColors } from "./palette.ts";
 
 export const nodeIdSchema = z.string().min(1).brand<"NodeId">();
 export const edgeIdSchema = z.string().min(1).brand<"EdgeId">();
@@ -33,7 +34,7 @@ export interface Viewport extends Position {
 
 export const NODE_SIZE = { width: 240, height: 264 } as const;
 
-export type PortType = "art" | "style";
+export type PortType = "art" | "style" | "palette";
 
 export interface PortSpec {
   id: string;
@@ -83,6 +84,7 @@ export interface ArtData {
   lastRun: RunRecord | null;
   versions: ReadonlyArray<ArtVersion>;
   wrote: { by: Author; at: number } | null;
+  colors: ArtColors | null;
 }
 
 export type ArtFields = Omit<ArtData, "turn" | "inherited" | "versions">;
@@ -96,7 +98,20 @@ export interface StyleData {
   text: string;
 }
 
-interface NodeOf<K extends string, D> {
+export interface PaletteData {
+  title: string;
+  colors: PaletteColors;
+}
+
+export interface NodeData<A = ArtData> {
+  art: A;
+  style: StyleData;
+  palette: PaletteData;
+}
+
+export type NodeKind = keyof NodeData;
+
+export interface NodeOf<K extends NodeKind, D> {
   id: NodeId;
   kind: K;
   page: PageId;
@@ -104,13 +119,15 @@ interface NodeOf<K extends string, D> {
   data: D;
 }
 
-export type ArtNode<A = ArtData> = NodeOf<"art", A>;
+export type NodeOfKind<K extends NodeKind, A = ArtData> = NodeOf<K, NodeData<A>[K]>;
 
-export type StyleNode = NodeOf<"style", StyleData>;
+export type BoardNode<A = ArtData> = { [K in NodeKind]: NodeOfKind<K, A> }[NodeKind];
 
-export type BoardNode<A = ArtData> = ArtNode<A> | StyleNode;
+export type ArtNode<A = ArtData> = NodeOfKind<"art", A>;
 
-export type NodeKind = BoardNode["kind"];
+export type StyleNode = NodeOfKind<"style">;
+
+export type PaletteNode = NodeOfKind<"palette">;
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
@@ -118,6 +135,7 @@ export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
       { id: "base", type: "art", lineage: true },
       { id: "component", type: "art", template: true },
       { id: "style", type: "style" },
+      { id: "palette", type: "palette" },
       { id: "uses", type: "art", multiple: true },
     ],
     outputs: [{ id: "art", type: "art" }],
@@ -125,6 +143,10 @@ export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   style: {
     inputs: [],
     outputs: [{ id: "style", type: "style" }],
+  },
+  palette: {
+    inputs: [],
+    outputs: [{ id: "palette", type: "palette" }],
   },
 };
 
@@ -173,6 +195,7 @@ export interface BoardDoc<A = ArtData> {
 
 export const DEFAULT_BOARD_TITLE = "Untitled";
 export const DEFAULT_STYLE_TITLE = "Style";
+export const DEFAULT_PALETTE_TITLE = "Palette";
 
 export const FIRST_PAGE_ID = toPageId("page-1");
 export const DEFAULT_PAGE_TITLE = "Page 1";

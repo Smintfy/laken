@@ -48,3 +48,7 @@ export const WEB_SEARCHES = 5;
 
 export const KEEP_REFERENCES = 4;
 export const REFERENCE_DROP_STEP = 4;
+
+export const MAX_PALETTE_COLORS = 62;
+export const MAX_COLOR_NAME = 24;
+export const MAX_PALETTE_TITLE = 100;

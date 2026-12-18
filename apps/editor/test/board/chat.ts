@@ -70,7 +70,7 @@ export async function setup(...replies: Array<Reply>) {
   await until(() => board.store.getSnapshot().ready);
   const node = (id: NodeId) => {
     const found = board.store.getSnapshot().doc.nodes[id];
-    if (found?.kind === "style") { throw new Error(`node ${id} is a style node`); }
+    if (found !== undefined && found.kind !== "art") { throw new Error(`node ${id} is a ${found.kind} node`); }
     return found;
   };
   return { ...board, requests, aborted, node, fetched };

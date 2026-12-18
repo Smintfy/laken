@@ -20,6 +20,7 @@ const shown = (node: BoardNode<ArtCard>) => ({
   title: node.data.title,
   kind: node.kind === "art" && node.data.component ? ("component" as const) : node.kind,
   png: node.kind === "art" ? (node.data.preview?.png ?? null) : null,
+  colors: node.kind === "palette" ? node.data.colors.slice(0, 4).map((c) => c.hex) : [],
 });
 
 export function PromptDock({ draft, onDraftChange, className }: PromptDockProps) {

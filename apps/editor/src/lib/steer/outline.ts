@@ -1,7 +1,11 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
-import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
+import { ART_FILE } from "../agent/config.ts";
+import { paletteCode } from "../agent/palette-note.ts";
+import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
+import { linkedArt, linkedPalette, paletteCheck } from "../board/palette.ts";
+import type { PaletteCheck } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
@@ -95,6 +99,9 @@ interface ArtRecord {
   /** The component it is a new piece of. */
   instanceOf?: NodeId;
   style?: NodeId;
+  palette?: NodeId;
+  /** Only with `palette`: how many colors its file writes that the palette lacks, or why there is no number. */
+  offPalette?: number | "counting" | "unreadable";
   uses?: Array<NodeId>;
   slots?: Array<SlotName>;
   /** The assets and sheets it exports, by name. */
@@ -122,7 +129,23 @@ interface StyleRecord {
   at?: [number, number];
 }
 
-export type NodeRecord = ArtRecord | StyleRecord;
+interface PaletteRecord {
+  id: NodeId;
+  kind: "palette";
+  page?: PageId;
+  title: string;
+  colors: number;
+  list?: Array<string>;
+  at?: [number, number];
+}
+
+interface Records {
+  art: ArtRecord;
+  style: StyleRecord;
+  palette: PaletteRecord;
+}
+
+export type NodeRecord = Records[NodeKind];
 
 export interface BoardHeader {
   board: string;
@@ -143,6 +166,61 @@ const into = (doc: BoardDoc, id: NodeId, port: string) => doc.edges.filter((e) =
 
 const cut = (text: string, max: number | undefined) => (max === undefined ? text : clip(text, max));
 
+function offPalette(check: PaletteCheck): Pick<ArtRecord, "palette" | "offPalette"> {
+  switch (check.kind) {
+    case "unlinked":
+      return {};
+    case "counting":
+    case "unreadable":
+      return { palette: check.palette, offPalette: check.kind };
+    case "checked":
+      return { palette: check.palette, offPalette: check.off.length };
+  }
+}
+
+const SHOWN_OFF = 16;
+
+/** How an art node's colors sit against its palette, as a sentence or a few. Null when it is linked to none. */
+export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+  const check = paletteCheck(doc, node.id);
+  const palette = linkedPalette(doc, node.id);
+  if (check.kind === "unlinked" || palette === null) { return null; }
+  const of = named(palette);
+  switch (check.kind) {
+    case "counting":
+      return `Linked to ${of}, still counting its colors.`;
+    case "unreadable":
+      return `Linked to ${of}, but its ${ART_FILE} does not load, so its colors are not checked.`;
+    case "checked":
+      break;
+  }
+  const { off, inside, made, more } = check;
+  const written = off.length + inside;
+  const shown = off.slice(0, SHOWN_OFF).map((c) => `${c.hex} (${plural(c.pixels, "pixel")})`);
+  const head = off.length > 0 ? `${off.length} of the ${plural(written, "color")} it writes ${off.length === 1 ? "is" : "are"} outside ${of}: ${shown.join(", ")}${off.length > SHOWN_OFF ? ` and ${off.length - SHOWN_OFF} more` : ""}.`
+    : written === 0 ? `Linked to ${of}, and it writes no colors to check.`
+    : written === 1 ? `Its one color is in ${of}.`
+    : `All ${written} colors it writes are in ${of}.`;
+  const unchecked = [
+    ...(made > 0 ? [`${plural(made, "color")} from lighting, glow, blending or transparency ${made === 1 ? "is" : "are"} not checked.`] : []),
+    ...(more > 0 ? [`${plural(more, "more color")} past the limit of 256 ${more === 1 ? "is" : "are"} not checked.`] : []),
+  ];
+  return [head, ...unchecked].join(" ");
+}
+
+export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+  const text = paletteCheckText(doc, node);
+  return text === null ? null : `${named(node)}: ${text}`;
+}
+
+/** A palette node for look: its size, the art linked to it, and the two statements a file drawn with it starts with. */
+export function paletteLines<A extends ArtFields>(doc: BoardDoc<A>, node: PaletteNode): Array<string> {
+  const { colors } = node.data;
+  const linked = linkedArt(doc, node.id).length;
+  const head = `${named(node)}: ${colors.length === 0 ? "no colors yet" : plural(colors.length, "color")}, ${plural(linked, "art node")} linked.`;
+  return colors.length === 0 ? [head] : [head, `A file drawn with it starts with:`, paletteCode(colors)];
+}
+
 function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: ReadonlyArray<Definition>, slots: ReadonlyArray<SlotName>, detail: Detail): ArtRecord {
   const compact = detail === "compact" ? COMPACT : undefined;
   const status = artStatus(node.data, run?.state);
@@ -157,6 +235,7 @@ function artRecord(doc: BoardDoc, node: ArtNode, run: Run | undefined, defined: 
     parent: baseOf(doc, node.id),
     ...(instanceOf && { instanceOf }),
     ...(style && { style }),
+    ...offPalette(paletteCheck(doc, node.id)),
     ...(uses.length > 0 && { uses }),
     ...(slots.length > 0 && { slots: [...slots] }),
     assets: defined.flatMap((d) => (d.part ? [] : [d.name])),
@@ -183,11 +262,26 @@ interface Sources {
   behind: ReadonlyMap<NodeId, ReadonlyArray<SlotName>>;
 }
 
-function nodeRecord(doc: BoardDoc, node: BoardNode, { runs, definitions, behind }: Sources, detail: Detail): NodeRecord {
-  if (node.kind === "art") { return artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail); }
-  const compact = detail === "compact" ? COMPACT : undefined;
-  const { x, y } = node.position;
-  return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: Sources, detail: Detail) => Records[K] } = {
+  art: (doc, node, { runs, definitions, behind }, detail) => artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail),
+  style: (_doc, node, _sources, detail) => {
+    const compact = detail === "compact" ? COMPACT : undefined;
+    const { x, y } = node.position;
+    return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  },
+  palette: (_doc, node, _sources, detail) => {
+    const { x, y } = node.position;
+    const { title, colors } = node.data;
+    return {
+      id: node.id, kind: "palette", page: node.page, title: cut(title, detail === "compact" ? COMPACT.title : undefined), colors: colors.length,
+      ...(detail !== "compact" && { list: colors.map((c) => (c.name === "" ? c.hex : `${c.hex} ${c.name}`)) }),
+      ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }),
+    };
+  },
+};
+
+function nodeRecord<K extends NodeKind>(doc: BoardDoc, node: NodeOfKind<K>, sources: Sources, detail: Detail): Records[K] {
+  return RECORD[node.kind](doc, node, sources, detail);
 }
 
 function print(record: NodeRecord): string {

@@ -1,16 +1,17 @@
 import { z } from "zod";
 import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Slot, SlotFill, SlotName, StyleNode, Viewport } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, NodeKind, NodeOfKind, Page, PageId, Slot, SlotFill, SlotName, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { cutAcrossPages, reduce } from "./reduce.ts";
+import { artColorsSchema, paletteColorsSchema } from "./palette.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
 
 type Said = Pick<ArtData, "turn" | "inherited" | "versions">;
 
-export type StoredNode = (Omit<ArtNode, "data"> & { data: Omit<ArtData, keyof Said> }) | StyleNode;
+export type StoredNode = BoardNode<ArtFields>;
 
 export interface BoardMeta {
   title: string;
@@ -55,10 +56,11 @@ export interface BoardState {
 export function storedNode(node: BoardNode): StoredNode {
   switch (node.kind) {
     case "art": {
-      const { title, source, component, unseen, preview, built, lastRun, wrote } = node.data;
-      return { ...node, data: { title, source, component, unseen, preview, built, lastRun, wrote } };
+      const { title, source, component, unseen, preview, built, lastRun, wrote, colors } = node.data;
+      return { ...node, data: { title, source, component, unseen, preview, built, lastRun, wrote, colors } };
     }
     case "style":
+    case "palette":
       return node;
   }
 }
@@ -169,29 +171,34 @@ const looseMessage = z.looseObject({ id: z.string(), role: z.enum(["user", "assi
 const messages = z.array(z.custom<StudioUIMessage>((value) => looseMessage.safeParse(value).success));
 const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
 
+type KindRecords = { [K in NodeKind]: z.ZodType<NodeOfKind<K, ArtFields>> };
+
 export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
   const later = <T extends z.ZodType>(schema: T, fallback: z.util.NoUndefined<z.output<T>>) => (from === "storage" ? schema.catch(fallback) : schema.default(fallback));
   const preview = z.object({ asset: z.string(), w: z.number(), h: z.number(), png }).nullable();
-  return {
-    node: z.discriminatedUnion("kind", [
-      z.object({
-        id: nodeIdSchema,
-        kind: z.literal("art"),
-        page: later(pageIdSchema, FIRST_PAGE_ID),
-        position,
-        data: z.object({
-          title: z.string(),
-          source: z.string(),
-          component: later(z.boolean(), false),
-          unseen: z.boolean(),
-          preview,
-          built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
-          lastRun: later(runRecord.nullable(), null),
-          wrote: later(z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable(), null),
-        }),
+  const kinds = {
+    art: z.object({
+      id: nodeIdSchema,
+      kind: z.literal("art"),
+      page: later(pageIdSchema, FIRST_PAGE_ID),
+      position,
+      data: z.object({
+        title: z.string(),
+        source: z.string(),
+        component: later(z.boolean(), false),
+        unseen: z.boolean(),
+        preview,
+        built: z.object({ assets: z.number(), errors: z.number() }).nullable(),
+        lastRun: later(runRecord.nullable(), null),
+        wrote: later(z.object({ by: z.enum(AUTHORS), at: z.number() }).nullable(), null),
+        colors: later(artColorsSchema.nullable(), null),
       }),
-      z.object({ id: nodeIdSchema, kind: z.literal("style"), page: later(pageIdSchema, FIRST_PAGE_ID), position, data: z.object({ title: z.string(), text: z.string() }) }),
-    ]),
+    }),
+    style: z.object({ id: nodeIdSchema, kind: z.literal("style"), page: later(pageIdSchema, FIRST_PAGE_ID), position, data: z.object({ title: z.string(), text: z.string() }) }),
+    palette: z.object({ id: nodeIdSchema, kind: z.literal("palette"), page: pageIdSchema, position, data: z.object({ title: z.string(), colors: paletteColorsSchema }) }),
+  } satisfies KindRecords;
+  return {
+    node: z.discriminatedUnion("kind", [kinds.art, kinds.style, kinds.palette]),
     turn: z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: later(z.array(versionSchema), []) }),
     slot: z.object({
       name: slotNameSchema,
@@ -290,7 +297,7 @@ export function legacyBoard(stored: string | null): StoredBoard | null {
     ...emptyBoard(DEFAULT_BOARD_TITLE),
     nodes: [{
       id: newNodeId(), kind: "art", page: FIRST_PAGE_ID, position: { x: 0, y: 0 },
-      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], component: false, unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null },
+      data: { title: title || DEFAULT_BOARD_TITLE, source, turn: [], inherited: [], component: false, unseen: true, preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null },
     }],
   };
 }

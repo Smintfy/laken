@@ -1,9 +1,9 @@
 "use client";
 
 import { Background, BackgroundVariant, Panel, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow, useViewport, useViewportStore } from "@xyflow/react";
-import type { NodeChangeset } from "@xyflow/react";
+import type { NodeChangeset, NodeProps } from "@xyflow/react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ComponentType, RefObject } from "react";
 
 import { ChevronDown, ZoomIn } from "@laken/ui/components/icons";
 import { Island } from "@laken/ui/components/island";
@@ -11,7 +11,7 @@ import { handlesOwnKeys } from "@/components/studio/handles-own-keys";
 import { Button } from "@laken/ui/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@laken/ui/components/ui/dropdown-menu";
 import { toNodeId } from "@/lib/board/doc";
-import type { NodeId, PageId, Viewport } from "@/lib/board/doc";
+import type { NodeId, NodeKind, PageId, Viewport } from "@/lib/board/doc";
 import { onPage } from "@/lib/board/pages";
 import { activeNode } from "@/lib/board/view";
 import { AgentStatus } from "./agent-status";
@@ -21,6 +21,7 @@ import { createFlowMapping } from "./flow";
 import type { BoardFlowNode, WireFlowEdge } from "./flow";
 import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
+import { PaletteNodeCard } from "./palette-node";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
 import { StyleNodeCard } from "./style-node";
 import { boardToolForKey } from "./tools";
@@ -28,7 +29,7 @@ import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
 import { WireEdge } from "./wire-edge";
 
-const nodeTypes = { art: ArtNodeCard, style: StyleNodeCard };
+const nodeTypes: { [K in NodeKind]: ComponentType<NodeProps<Extract<BoardFlowNode, { type: K }>>> } = { art: ArtNodeCard, style: StyleNodeCard, palette: PaletteNodeCard };
 const edgeTypes = { wire: WireEdge };
 
 const FIT = { maxZoom: 1 };

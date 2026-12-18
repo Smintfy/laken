@@ -81,6 +81,7 @@ function events(signal: AbortSignal, join: (send: Send) => (() => void) | Promis
 async function closeLeavingRunsInterrupted(opening: Promise<Room>): Promise<void> {
   const opened = await opening.catch(() => null);
   if (!opened) { return; }
+  opened.board.colorCounts.dispose();
   await opened.board.store.flush();
   await opened.board.store.close();
   opened.close();
@@ -170,7 +171,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     let agent = agents.get(opened);
     if (agent === undefined) {
       const store = new AgentStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
-      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, client: opened.board.client }, took: null };
+      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, colorCounts: opened.board.colorCounts, client: opened.board.client }, took: null };
       agents.set(opened, agent);
     }
     const look = opened.presence();
@@ -215,6 +216,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         const board = makeBoard(folders.board(id));
         await loaded(board);
         if (!stored.some((p) => p.id === id)) {
+          board.colorCounts.dispose();
           await board.store.close();
           throw new Error(`project ${id} is not listed`);
         }
@@ -339,6 +341,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
           if (opened) {
             agents.delete(opened);
             for (const node of opened.board.runs.getSnapshot().keys()) { opened.board.runs.stop(node); }
+            opened.board.colorCounts.dispose();
             await opened.board.store.close();
             opened.tell({ type: "gone" });
             opened.close();
@@ -364,6 +367,11 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
+      }
+      case "colors": {
+        const opened = await present(asked.project);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        return json({ counts: await opened.board.colorCounts.of(asked.nodes) } satisfies AskAnswers["colors"]);
       }
       case "file": {
         const opened = await present(asked.project);

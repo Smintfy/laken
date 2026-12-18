@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { EFFORTS, VARIATIONS } from "../agent/config.ts";
+import { EFFORTS, MAX_PALETTE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
 import type { ArtCard, DocDelta, ViewDoc } from "../board/delta.ts";
 import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
+import { paletteColorsSchema } from "../board/palette.ts";
+import type { Counted } from "../board/palette.ts";
 import { projectIdSchema } from "../board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { RunState } from "../board/runs.ts";
@@ -14,7 +16,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
-export const WIRE = 4;
+export const WIRE = 5;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -24,6 +26,8 @@ export const fieldWriteSchema = z.discriminatedUnion("field", [
   z.object({ field: z.literal("board.exportFolder"), value: exportFolderSchema }),
   z.object({ field: z.literal("node.position"), node: nodeIdSchema, value: position }),
   z.object({ field: z.enum(["art.source", "style.title", "style.text"]), node: nodeIdSchema, value: z.string() }),
+  z.object({ field: z.literal("palette.title"), node: nodeIdSchema, value: z.string().max(MAX_PALETTE_TITLE) }),
+  z.object({ field: z.literal("palette.colors"), node: nodeIdSchema, value: paletteColorsSchema }),
   z.object({ field: z.literal("art.component"), node: nodeIdSchema, value: z.boolean() }),
   z.object({ field: z.literal("page.title"), page: pageIdSchema, value: z.string() }),
 ]);
@@ -54,6 +58,8 @@ export const promptSchema = z.object({
 export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("addArt"), id: nodeIdSchema, seed: z.object({ title: z.string(), source: z.string() }) }),
   z.object({ kind: z.literal("addStyle"), id: nodeIdSchema }),
+  z.object({ kind: z.literal("addPalette"), id: nodeIdSchema, title: z.string().max(MAX_PALETTE_TITLE).optional(), colors: paletteColorsSchema.optional(), link: ids.optional() }),
+  z.object({ kind: z.literal("linkPalette"), arts: ids.min(1), palette: nodeIdSchema.nullable() }),
   z.object({ kind: z.literal("duplicate"), ids, copies: ids }),
   z.object({ kind: z.literal("copy"), clip: z.uuid(), ids: ids.min(1) }),
   z.object({ kind: z.literal("paste"), clip: z.string(), copies: ids }),
@@ -96,6 +102,7 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("file"), project: projectIdSchema, page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
   z.object({ kind: z.literal("destination") }),
   z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
+  z.object({ kind: z.literal("colors"), project: projectIdSchema, nodes: ids.min(1).max(200) }),
 ]);
 export type Ask = z.infer<typeof askSchema>;
 
@@ -117,6 +124,7 @@ export interface AskAnswers {
   file: { text: string };
   destination: Destination;
   export: SlotsExported;
+  colors: { counts: Array<Counted | null> };
 }
 
 export const opsBodySchema = z.object({

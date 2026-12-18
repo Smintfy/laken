@@ -23,8 +23,8 @@ export function nextPageTitle(pages: ReadonlyArray<Page>): string {
 
 function moved(a: BoardNode, b: BoardNode): boolean {
   if (a.page !== b.page || a.position.x !== b.position.x || a.position.y !== b.position.y) { return true; }
-  if (a.kind === "style" && b.kind === "style") { return a.data !== b.data; }
-  return a.kind === "art" && b.kind === "art" && a.data.component !== b.data.component;
+  if (a.kind === "art" && b.kind === "art") { return a.data.component !== b.data.component; }
+  return a.data !== b.data;
 }
 
 function touched(live: BoardDoc, restored: BoardDoc): Set<PageId> {

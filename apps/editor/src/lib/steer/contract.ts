@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CHECKS } from "@laken/engine/core/validate";
-import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import { revSchema } from "../board/revision.ts";
@@ -57,6 +57,11 @@ const pixelEdit = z.discriminatedUnion("op", [
     region: area.optional().describe("Only pixels in [x, y, w, h]."),
   }),
 ]);
+const hexIn = z.string().regex(/^#?[0-9a-fA-F]{6}$/).describe('A color as "#rrggbb".');
+const paletteColor = z.union([
+  hexIn,
+  z.object({ hex: hexIn, name: z.string().max(MAX_COLOR_NAME).regex(/^[^\r\n]*$/).optional().describe('What the color is for, such as "outline". Left out, a color the palette has keeps its name.') }),
+]);
 const modelList = MODEL_IDS.map((id) => `${id} (${MODELS[id].label})`).join(", ");
 
 export const STEER_TOOLS = {
@@ -67,7 +72,9 @@ export const STEER_TOOLS = {
       "is painting on), how many slots its Assets panel has, whether it is saved, what the user has selected or open, how many " +
       "nodes there are and were shown, and a cursor. Then one line per node, each after the node it was made from (parent): its " +
       "id, kind, page (once the board has several), title, component: true for a component, status, links (parent; instanceOf, " +
-      "the component it is a new piece of; style; uses), the slots it fills, the assets it exports and its build errors. Links " +
+      "the component it is a new piece of; style; palette; uses), offPalette with a palette (how many colors its file writes that " +
+      "the palette lacks, or counting, or unreadable), the slots it fills, the assets it exports and its build errors. A palette's " +
+      "line gives how many colors it holds, and with normal detail each one. Links " +
       "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
       "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
       "these ids, and work on the open project.",
@@ -98,14 +105,15 @@ export const STEER_TOOLS = {
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
-      "of from, or for a new piece on the page named or the one the user has open, and that page opens.",
+      "of from, or for a new piece on the page named or the one the user has open, and that page opens. With a palette, from " +
+      "or attached, or from art linked to one, the new nodes are linked to that palette.",
     input: z.object({
       from: node.nullable().describe(
         "An art node to build on (its art and conversation carry over), a component to make a new piece from (its art carries over, " +
-        "its conversation does not), a style node to draw a new piece in, or null for a new piece.",
+        "its conversation does not), a style node to draw a new piece in, a palette to draw a new piece with, or null for a new piece.",
       ),
       text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
-      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, and at most one style.`),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, at most one style and at most one palette.`),
       page: page.optional().describe("The page the new nodes go on. With from, it must be from's page. The page the user has open when left out."),
       model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
       effort: z.enum(EFFORTS).optional().describe(
@@ -123,7 +131,8 @@ export const STEER_TOOLS = {
       "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
       "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
       "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
-      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. With ` +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a palette: how many art nodes are linked, and the two statements a file ` +
+      "drawn with it starts with, which give each color its key. Art linked to a palette gets one more line: its colors outside it. With " +
       "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
       nodes: nodes(8),
@@ -191,7 +200,7 @@ export const STEER_TOOLS = {
     input: z.object({
       nodes: nodes(8),
       assets: z.array(z.string().min(1)).min(1).max(MAX_VALIDATE_ASSETS).optional().describe("Assets to check by name. Left out, every asset the nodes export."),
-      palette: node.optional().describe("Check colors against a style (the hex colors its text names) or an art node (its file's palettes). Left out, each file's own palettes."),
+      palette: node.optional().describe("Check colors against a palette node, a style (the hex colors its text names) or an art node (its file's palettes). Left out, each file's own palettes."),
       checks: z.array(z.enum(CHECKS)).min(1).optional().describe("The checks to run. Every one when left out."),
     }),
     annotations: { readOnlyHint: true },
@@ -210,10 +219,43 @@ export const STEER_TOOLS = {
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  write_palette: {
+    description:
+      "Make a palette node, or change one. A palette is a list of colors, each with a one-character key and an optional name. " +
+      "A prompt or draw from a palette, or that brings it in, starts the new art file with the palette as two statements and " +
+      "links the new nodes to it; link_palette links art that exists. Art linked to a palette shows how many of its colors are " +
+      "outside it. Changing a palette never changes art, only what that check reports. Without id it makes a new palette on " +
+      "the page named or the one the user has open. With id it changes that palette. colors is the whole list in order: a color " +
+      "the palette has keeps its key, a new one takes a free key, and one left out is removed. from_art adds the colors those art " +
+      `nodes draw, most used first. A palette holds ${MAX_PALETTE_COLORS} colors. Returns the palette's id and its two statements.`,
+    input: z.object({
+      id: node.optional().describe("The palette to change. Leave it out to make a new palette."),
+      page: page.optional().describe("For a new palette: the page it goes on. The page the user has open when left out."),
+      title: z.string().trim().min(1).max(MAX_PALETTE_TITLE).optional().describe("A short name for the palette."),
+      colors: z.array(paletteColor).max(MAX_PALETTE_COLORS).optional().describe(
+        'Every color of the palette, in order: "#rrggbb", or { hex, name }. Left out, the colors it has. A color given twice is kept once.',
+      ),
+      from_art: nodes(50).optional().describe("Art nodes whose colors to add after the others. Colors that lighting, glow, blending or transparency make are left out."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  link_palette: {
+    description:
+      "Link art nodes to a palette of their page, or with palette: null unlink them. The art is not changed: the link makes " +
+      "Laken check its colors against the palette, and a prompt from the art tells the model the palette. An art node has " +
+      "one palette, so a new link takes the place of the one it had. Returns one line per node: the colors its file writes " +
+      "that are outside the palette, each with its pixel count, and how many colors lighting, glow, blending or " +
+      "transparency made, which are not checked.",
+    input: z.object({
+      nodes: nodes(50),
+      palette: node.nullable().describe("The palette to link them to, as read_board gives it, or null to unlink."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
   duplicate: {
     description:
       "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
-      "carries on; a style copy keeps its title and text. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "carries on; a style or palette copy keeps what it holds. Copies are linked only among themselves and go near the originals, below them when there is room. " +
       "Returns the copies' ids.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -233,14 +275,15 @@ export const STEER_TOOLS = {
   add_page: {
     description:
       "Add a page to the open board, after the others, and open it. A page is its own canvas: a screen, a level or a set of " +
-      "characters. prompt, draw and write_style put new nodes on it when given its id. Returns the page's id.",
+      "characters. prompt, draw, write_style and write_palette put new nodes on it when given its id. Returns the page's id.",
     input: z.object({ title: z.string().trim().min(1).max(MAX_PAGE_TITLE).optional().describe('The tab\'s title. "Page N" when left out.') }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   move_to_page: {
     description:
       "Move nodes to another page, as the user does from the selection's menu. They keep their ids, art, history and slots, and " +
-      "their layout, set down clear of the nodes there. Every link between a moved node and one left behind is cut; a node cut " +
+      "their layout, set down clear of the nodes there. Every link between a moved node and one left behind is cut, a style or " +
+      "palette link too; a node cut " +
       "from its parent keeps the conversation it was built on. A node on that page already stays where it is. The page the " +
       "user has open stays open. Returns the nodes moved and how many links were cut.",
     input: z.object({ nodes: nodes(50), page: page.describe("The page to move them to, as read_board gives it. add_page makes a new one.") }),
@@ -250,8 +293,9 @@ export const STEER_TOOLS = {
     description:
       `Write an art node's ${ART_FILE} yourself, instead of prompting Laken's model to draw it. Use this only when the user has ` +
       "asked you to draw yourself; otherwise use prompt. Read draw_guide first: it documents the pixel-art DSL the file is " +
-      "written in. Without node, draw makes a new art node, from an art node whose art it starts with, from a style, or from " +
-      "nothing. With node, it changes that node in place: once you have drawn a node, keep fixing it there instead of drawing " +
+      "written in. Without node, draw makes a new art node, from an art node whose art it starts with, from a style, from a " +
+      "palette, or from nothing. From a palette, or with one attached, the new node is linked to it and its file starts as the " +
+      "palette's two statements, which look on the palette gives: keep them first and unchanged, and draw with their keys. With node, it changes that node in place: once you have drawn a node, keep fixing it there instead of drawing " +
       "a new node for each fix. It never changes a node a prompt made: to change one, draw a new node from it. Give source " +
       "for the whole file, edits to change parts of it, or ops to change pixels of its assets. Returns the node, its new rev, " +
       "the build report with every error at its line, and previews of the main asset or of the assets you name. With dry_run, " +
@@ -261,7 +305,7 @@ export const STEER_TOOLS = {
       node: node.optional().describe("An art node no prompt made, such as one you drew, to change in place. Leave it out to draw a new node."),
       from: node.nullable().optional().describe(
         "For a new node: an art node to start from (its art is copied first; from a component, the node is a new piece of it), a " +
-        "style to draw a new piece in, or null for a new piece. Null when left out.",
+        "style or palette to draw a new piece in, or null for a new piece. Null when left out.",
       ),
       title: z.string().trim().min(1).max(MAX_DRAW_TITLE).optional().describe("What the node shows. A new node needs one. With node, it renames that node."),
       source: z.string().optional().describe(`The complete new ${ART_FILE}.`),
@@ -270,11 +314,11 @@ export const STEER_TOOLS = {
         new_string: z.string().describe("The text to put in its place."),
         replace_all: z.boolean().optional().describe("Replace every occurrence instead of requiring exactly one."),
       })).min(1).max(MAX_EDITS).optional().describe(
-        `Exact replacements in ${ART_FILE}, applied in order: in the node's file, or for a new node in the file of from. ` +
+        `Exact replacements in ${ART_FILE}, applied in order: in the node's file, or for a new node in the file it starts with. ` +
         "Each old_string must occur exactly once, unless its replace_all is set.",
       ),
       attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(
-        `For a new node: up to ${MAX_ATTACHED_NODES} other nodes of its page it uses, linked to it as a prompt links the nodes it brings in: art nodes, and at most one style.`,
+        `For a new node: up to ${MAX_ATTACHED_NODES} other nodes of its page it uses, linked to it as a prompt links the nodes it brings in: art nodes, at most one style and at most one palette.`,
       ),
       page: page.optional().describe("For a new node: the page it goes on. With from, it must be from's page. The page the user has open when left out."),
       assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Assets to preview by name, instead of the main asset."),
@@ -386,6 +430,8 @@ const CALLS: { [N in SteerToolName]: ReturnType<typeof call<N>> } = {
   compare: call("compare"),
   validate: call("validate"),
   write_style: call("write_style"),
+  write_palette: call("write_palette"),
+  link_palette: call("link_palette"),
   duplicate: call("duplicate"),
   remove: call("remove"),
   show: call("show"),

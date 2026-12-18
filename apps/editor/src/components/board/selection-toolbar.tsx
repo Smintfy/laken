@@ -3,7 +3,7 @@
 import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Trash } from "@laken/ui/components/icons";
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Swatches, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@laken/ui/components/island";
 import { Button } from "@laken/ui/components/ui/button";
@@ -11,6 +11,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuSub,
@@ -18,13 +20,16 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
-import type { PageId } from "@/lib/board/doc";
+import type { ViewDoc } from "@/lib/board/delta";
+import type { NodeId, PageId } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
+import { linkedPalette } from "@/lib/board/palette";
 import { activeNode } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@laken/ui/lib/utils";
 import { AddToAssets } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
+import { paletteFromSelection } from "./palette-actions";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
 
 const OFFSET = 10;
@@ -90,6 +95,7 @@ export function SelectionToolbar() {
           </Hint>
         )}
         {art !== null && <AddToAssets node={art} />}
+        <PaletteMenu doc={doc} page={page} selected={selected} />
         <IslandSeparator />
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -144,5 +150,54 @@ export function SelectionToolbar() {
         </DropdownMenu>
       </Island>
     </NodeToolbar>
+  );
+}
+
+const MIXED = "mixed";
+const NONE = "none";
+
+function PaletteMenu({ doc, page, selected }: { doc: ViewDoc; page: PageId; selected: ReadonlyArray<NodeId> }) {
+  const { store } = getBoard();
+  const arts = selected.filter((id) => doc.nodes[id]?.kind === "art");
+  if (arts.length === 0) { return null; }
+  const palettes = Object.values(doc.nodes).filter((node) => node.kind === "palette" && node.page === page);
+  const links = new Set(arts.map((id) => linkedPalette(doc, id)?.id ?? NONE));
+  const value = links.size === 1 ? [...links][0] : MIXED;
+
+  return (
+    <DropdownMenu>
+      <Hint
+        label="Palette"
+        side="top"
+        render={<DropdownMenuTrigger data-testid="node-palette-menu" aria-label="Palette" render={<Button variant="ghost" size="icon" className="text-muted-foreground" />} />}
+      >
+        <Swatches className={cn(value !== NONE && "text-port-palette")} />
+      </Hint>
+      <DropdownMenuContent align="start" className="w-56">
+        {palettes.length > 0 && (
+          <>
+            <DropdownMenuRadioGroup
+              value={value}
+              onValueChange={(next: string) => store.linkPalette(arts, next === NONE ? null : (palettes.find((p) => p.id === next)?.id ?? null))}
+            >
+              {palettes.map((palette) => (
+                <DropdownMenuRadioItem key={palette.id} value={palette.id} closeOnClick data-testid="node-palette-option" data-title={palette.data.title}>
+                  <span className="size-2 shrink-0 bg-port-palette ring-1 ring-ink" />
+                  <span className="min-w-0 flex-1 truncate">{palette.data.title}</span>
+                </DropdownMenuRadioItem>
+              ))}
+              <DropdownMenuRadioItem value={NONE} closeOnClick data-testid="node-palette-none">
+                No palette
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem data-testid="node-palette-new" onClick={() => void paletteFromSelection(store, arts)}>
+          <Plus />
+          New palette from selection
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

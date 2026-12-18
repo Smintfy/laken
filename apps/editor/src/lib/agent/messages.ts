@@ -5,12 +5,13 @@ import type { Effort } from "./config.ts";
 import { DEFAULT_MODEL, isModelId } from "./models.ts";
 import type { ModelId } from "./models.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
-import type { AttachedArt, PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import { paletteNoteText } from "./palette-note.ts";
+import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style", "data-component", "data-art"]),
+  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -187,6 +188,8 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
       switch (part.type) {
         case "data-style":
           return [{ type: "text", text: styleNoteText(part.data) }];
+        case "data-palette":
+          return [{ type: "text", text: paletteNoteText(part.data) }];
         case "data-component":
           return [{ type: "text", text: componentText(part.data) }];
         case "data-art":
@@ -201,6 +204,14 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
     const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of)] : [])];
     return { ...m, parts: [...parts, ...notes.map((text): Part => ({ type: "text", text }))] };
   });
+}
+
+export function lastPaletteTold(messages: ReadonlyArray<StudioUIMessage>): PaletteNote | null {
+  for (const message of messages.toReversed()) {
+    const told = message.parts.findLast((part) => part.type === "data-palette");
+    if (told?.type === "data-palette") { return told.data; }
+  }
+  return null;
 }
 
 export function referenceContent(part: DataUIPart<StudioDataTypes>): FilePart | undefined {

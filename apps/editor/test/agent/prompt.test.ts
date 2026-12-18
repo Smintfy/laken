@@ -2,14 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { convertToModelMessages } from "ai";
-import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, parseStudioMessages, promptEffort, promptModel, referenceContent, shownReferences, variationNote, withSearchesAsText, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { ART_CHANGED_NOTE, dropOldImages, imagesToDrop, lastPaletteTold, parseStudioMessages, promptEffort, promptModel, referenceContent, shownReferences, variationNote, withSearchesAsText, withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { paletteNoteText } from "../../src/lib/agent/palette-note.ts";
 import { drawGuide, systemPrompt } from "../../src/lib/agent/prompt.ts";
 import { studioTools } from "../../src/lib/agent/tools.ts";
-import type { ReferenceImage, StudioMetadata, StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import type { PaletteNote, ReferenceImage, StudioMetadata, StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import { paletteColorSchema } from "../../src/lib/board/palette.ts";
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
-  const headings = ["# How the studio works", "# Styles", "# Nodes brought into a prompt", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting", "## Normal maps (relief)"];
+  const headings = ["# How the studio works", "# Styles", "# Palettes", "# Nodes brought into a prompt", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting", "## Normal maps (relief)"];
   const at = headings.map((heading) => prompt.indexOf(`\n${heading}\n`));
   assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
@@ -459,4 +461,42 @@ test("for a model on OpenRouter, a search Claude ran becomes a note of what it f
       { type: "text", text: "Found one." },
     ],
   }]);
+});
+
+const section = (prompt: string, heading: string) => prompt.slice(prompt.indexOf(`\n${heading}\n`), prompt.indexOf("\n# ", prompt.indexOf(`\n${heading}\n`) + 1));
+
+test("the palettes section says how to keep and move a palette's two statements, and names no color", () => {
+  const palettes = section(systemPrompt(), "# Palettes");
+  assert.ok(palettes.includes("use([]) and a pal() call"));
+  assert.ok(palettes.includes('pal({ k: "0" })'));
+  assert.ok(palettes.includes("A later palette note replaces an earlier one."));
+  assert.equal(palettes.match(/#[0-9a-f]{3,6}\b|\b(?:red|green|blue|yellow|black|white|purple|orange|brown|pink)\b/gi), null);
+});
+
+const ROAD: PaletteNote = { title: "Road", colors: [paletteColorSchema.parse({ key: "0", hex: "#1b1630", name: "outline" })], seeded: false };
+
+test("a palette parses in user messages only, with a key, a hex and a one-line name for each color; a conversation saved before palettes parses as it did", async () => {
+  const parsed = await parseStudioMessages(userWith([{ type: "data-palette", data: ROAD }, { type: "text", text: "a lamp" }]));
+  assert.deepEqual(parsed[0].parts, [{ type: "data-palette", data: ROAD }, { type: "text", text: "a lamp" }]);
+  const old = [...userWith([{ type: "data-style", data: KAIROSOFT }, { type: "text", text: "a chef" }]), { id: "2", role: "assistant", parts: [{ type: "text", text: "A chef." }] }];
+  assert.deepEqual((await parseStudioMessages(old)).map((m) => [m.id, m.role, m.parts]), old.map((m) => [m.id, m.role, m.parts]));
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-palette", data: { ...ROAD, colors: [{ key: "0", hex: "#1B1630", name: "" }] } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-palette", data: { ...ROAD, colors: [{ key: "!", hex: "#1b1630", name: "" }] } }])), /Type validation failed/);
+  await assert.rejects(parseStudioMessages(userWith([{ type: "data-palette", data: { ...ROAD, colors: [] } }])), /Type validation failed/);
+  await assert.rejects(
+    parseStudioMessages([...userWith([{ type: "text", text: "hi" }]), { id: "2", role: "assistant", parts: [{ type: "data-palette", data: ROAD }] }]),
+    /assistant messages may not contain a 'data-palette' part/,
+  );
+});
+
+test("a palette reaches the model as its note, and the palette last told is the last palette part of the conversation", () => {
+  const later = { ...ROAD, title: "Night" };
+  const messages: Array<StudioUIMessage> = [
+    { id: "1", role: "user", parts: [{ type: "data-palette", data: ROAD }, { type: "text", text: "a lamp" }] },
+    { id: "2", role: "assistant", parts: [{ type: "text", text: "A lamp." }] },
+    { id: "3", role: "user", parts: [{ type: "data-palette", data: later }, { type: "text", text: "at night" }] },
+    { id: "4", role: "user", parts: [{ type: "text", text: "taller" }] },
+  ];
+  assert.deepEqual(withStudioNotes(messages.slice(0, 1))[0].parts, [{ type: "text", text: paletteNoteText(ROAD) }, { type: "text", text: "a lamp" }]);
+  assert.deepEqual([lastPaletteTold(messages), lastPaletteTold(messages.slice(0, 2)), lastPaletteTold([messages[3]])], [later, ROAD, null]);
 });

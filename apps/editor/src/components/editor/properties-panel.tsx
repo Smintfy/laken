@@ -4,12 +4,12 @@ import type { ReactNode } from "react";
 
 import { Minus, Plus, Trash } from "@laken/ui/components/icons";
 import { Button } from "@laken/ui/components/ui/button";
-import { Input } from "@laken/ui/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-group";
-import { parseHex, SIZE } from "@/lib/sprite";
+import { SIZE } from "@/lib/sprite";
 import type { Point } from "@/lib/sprite";
 import { canZoom } from "@/lib/view";
 import type { Zoom, ZoomDirection } from "@/lib/view";
+import { HexField } from "./hex-field";
 
 type PropertiesPanelProps = {
   grid: boolean;
@@ -38,32 +38,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <span className="flex-1 text-muted-foreground">{label}</span>
       {children}
     </div>
-  );
-}
-
-function HexField({ color, onCommit }: { color: string; onCommit: (color: string) => void }) {
-  return (
-    <Input
-      key={color}
-      defaultValue={color}
-      aria-label="Hex color"
-      spellCheck={false}
-      autoComplete="off"
-      maxLength={7}
-      className="w-24"
-      onKeyDown={(event) => {
-        if (event.key === "Enter") { event.currentTarget.blur(); }
-        if (event.key === "Escape") {
-          event.currentTarget.value = color;
-          event.currentTarget.blur();
-        }
-      }}
-      onBlur={(event) => {
-        const hex = parseHex(event.currentTarget.value);
-        event.currentTarget.value = hex ?? color;
-        if (hex !== null && hex !== color) { onCommit(hex); }
-      }}
-    />
   );
 }
 

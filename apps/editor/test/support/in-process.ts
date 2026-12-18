@@ -29,6 +29,7 @@ export function inProcessClient(holds: Record<string, Promise<void>> = {}) {
     ascii: call("ascii"),
     preview: call("preview"),
     stats: call("stats"),
+    colors: call("colors"),
     view: call("view"),
     compare: call("compare"),
     retouch: call("retouch"),

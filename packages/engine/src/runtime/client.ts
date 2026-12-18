@@ -46,6 +46,7 @@ export class EngineClient implements EngineClientApi {
   ascii = (...args: Parameters<EngineApi["ascii"]>) => this.call("ascii", args);
   preview = (...args: Parameters<EngineApi["preview"]>) => this.call("preview", args);
   stats = (...args: Parameters<EngineApi["stats"]>) => this.call("stats", args);
+  colors = (...args: Parameters<EngineApi["colors"]>) => this.call("colors", args);
   view = (...args: Parameters<EngineApi["view"]>) => this.call("view", args);
   compare = (...args: Parameters<EngineApi["compare"]>) => this.call("compare", args);
   retouch = (...args: Parameters<EngineApi["retouch"]>) => this.call("retouch", args);

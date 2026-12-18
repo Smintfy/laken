@@ -1,4 +1,4 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, Page, PageId, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
@@ -7,9 +7,7 @@ export type ArtCard = ArtFields & { digest: TurnDigest };
 
 export type ViewDoc = BoardDoc<ArtCard>;
 
-export type NodePatch<A = ArtData> =
-  | { id: NodeId; kind: "art"; page?: PageId; position?: Position; data?: Partial<A> }
-  | { id: NodeId; kind: "style"; page?: PageId; position?: Position; data?: Partial<StyleData> };
+export type NodePatch<A = ArtData> = { [K in NodeKind]: { id: NodeId; kind: K; page?: PageId; position?: Position; data?: Partial<NodeData<A>[K]> } }[NodeKind];
 
 export interface DocDelta<A = ArtData> {
   title?: string;
@@ -60,13 +58,8 @@ export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<
     }
     const moved = { ...(was.page !== node.page && { page: node.page }), ...(!samePosition(was.position, node.position) && { position: node.position }) };
     const at = moved.page !== undefined || moved.position !== undefined ? moved : undefined;
-    if (node.kind === "art" && was.kind === "art") {
-      const data = was.data === node.data ? undefined : changed(was.data, node.data);
-      if (at || data) { patched.push({ id: node.id, kind: "art", ...at, ...(data && { data }) }); }
-    } else if (node.kind === "style" && was.kind === "style") {
-      const data = was.data === node.data ? undefined : changed(was.data, node.data);
-      if (at || data) { patched.push({ id: node.id, kind: "style", ...at, ...(data && { data }) }); }
-    }
+    const data = was.data === node.data ? undefined : changed<object>(was.data, node.data);
+    if (at || data) { patched.push({ id: node.id, kind: node.kind, ...at, ...(data && { data }) }); }
   }
   const removed = Object.values(before.nodes).filter((node) => after.nodes[node.id] === undefined).map((node) => node.id);
   const had = new Map(before.slots.map((slot) => [slot.name, slot]));
@@ -89,13 +82,10 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
   for (const node of delta.added) { nodes[node.id] = node; }
   for (const patch of delta.patched) {
     const node = nodes[patch.id];
-    if (node === undefined) { continue; }
+    if (node === undefined || node.kind !== patch.kind) { continue; }
     const at = { page: patch.page ?? node.page, position: patch.position ?? node.position };
-    if (node.kind === "art" && patch.kind === "art") {
-      nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data };
-    } else if (node.kind === "style" && patch.kind === "style") {
-      nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data };
-    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a node keeps its kind for good, so a patch of its kind holds fields of its data
+    nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data } as BoardNode<A>;
   }
   let { slots } = doc;
   if (delta.slots.length > 0 || delta.unslot.length > 0) {
@@ -115,8 +105,8 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
 }
 
 export function cardOf(art: ArtData): ArtCard {
-  const { title, source, component, unseen, preview, built, lastRun, wrote, turn } = art;
-  return { title, source, component, unseen, preview, built, lastRun, wrote, digest: turnDigest(turn) };
+  const { title, source, component, unseen, preview, built, lastRun, wrote, colors, turn } = art;
+  return { title, source, component, unseen, preview, built, lastRun, wrote, colors, digest: turnDigest(turn) };
 }
 
 const cards = new WeakMap<BoardNode, BoardNode<ArtCard>>();
@@ -146,7 +136,7 @@ function lightArt(patch: Partial<ArtData>): Partial<ArtCard> | undefined {
 export function lighten(delta: DocDelta): DocDelta<ArtCard> | null {
   const patched: Array<NodePatch<ArtCard>> = [];
   for (const patch of delta.patched) {
-    if (patch.kind === "style") {
+    if (patch.kind !== "art") {
       patched.push(patch);
       continue;
     }

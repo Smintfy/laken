@@ -5,13 +5,15 @@ import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
 import type { ImageAccess } from "../agent/execute.ts";
-import { shownReferences } from "../agent/messages.ts";
+import { lastPaletteTold, shownReferences } from "../agent/messages.ts";
+import { paletteNote } from "../agent/palette-note.ts";
 import type { ModelId } from "../agent/models.ts";
-import type { AttachedArt, ReferenceImage, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
-import { promptAttachments } from "./attach.ts";
+import type { AttachedArt, PaletteNote, ReferenceImage, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
+import { promptAttachments, promptPalette } from "./attach.ts";
 import { newNodeId } from "./doc.ts";
 import type { ArtNode, BoardDoc, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { addingTo, promptPage } from "./pages.ts";
+import { sameColors, startsFromPalette } from "./palette.ts";
 import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
@@ -52,11 +54,12 @@ function startFrom(doc: BoardDoc, art: ArtNode | undefined): Start {
   return { component: null, history: thread(doc, art.id), unseen: art.data.unseen };
 }
 
-type PromptContent = { style: StyleNote | null; component: ArtNode | null; files: ReadonlyArray<AttachedArt>; references: ReadonlyArray<ReferenceImage>; text: string };
+type PromptContent = { style: StyleNote | null; palette: PaletteNote | null; component: ArtNode | null; files: ReadonlyArray<AttachedArt>; references: ReadonlyArray<ReferenceImage>; text: string };
 
-function promptParts({ style, component, files, references, text }: PromptContent): StudioUIMessage["parts"] {
+function promptParts({ style, palette, component, files, references, text }: PromptContent): StudioUIMessage["parts"] {
   return [
     ...(style ? [{ type: "data-style" as const, data: style }] : []),
+    ...(palette ? [{ type: "data-palette" as const, data: palette }] : []),
     ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
     ...files.map((data) => ({ type: "data-art" as const, data })),
     ...references.map((data) => ({ type: "data-reference" as const, data })),
@@ -99,8 +102,12 @@ export class Runs {
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
+    const palette = promptPalette(doc, from, attached, page);
+    const seeded = startsFromPalette(parent?.kind === "art" ? parent.data.source : "", palette);
+    const note = palette && paletteNote(palette.data, seeded);
+    const told = note !== null && !seeded && sameColors(lastPaletteTold(history)?.colors, note.colors);
     const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), ids, attached, asker, page);
-    const parts = promptParts({ style, component, files, references, text });
+    const parts = promptParts({ style, palette: told ? null : note, component, files, references, text });
     ids.forEach((id, i) => {
       const metadata: StudioMetadata = {
         ...(unseen && { artChanged: true }),

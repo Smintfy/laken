@@ -86,6 +86,7 @@ export function outputSource<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId):
     case "art":
       return node.data.source;
     case "style":
+    case "palette":
       return null;
   }
 }
@@ -134,6 +135,12 @@ export function placeShape<A extends ArtFields>(doc: BoardDoc<A>, shape: Readonl
       if (moved.every((at) => crowding(doc, at, 1).length === 0)) { return moved; }
     }
   }
+}
+
+export function placeLeftOf<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Position | null {
+  const at = ids.flatMap((id) => (doc.nodes[id] ? [doc.nodes[id].position] : []));
+  if (at.length === 0) { return null; }
+  return placeShape(doc, [{ x: Math.min(...at.map((p) => p.x)) - NODE_SIZE.width - GAP.x, y: at.reduce((sum, p) => sum + p.y, 0) / at.length }])[0];
 }
 
 export function placeInSight<A extends ArtFields>(doc: BoardDoc<A>, center: Position, count: number): Array<Position> {

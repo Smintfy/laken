@@ -3,7 +3,8 @@ import { anthropicTools } from "@ai-sdk/anthropic/internal";
 import { tool } from "ai";
 import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
-import { ART_FILE, EFFORTS, MAX_ATTACHED_SOURCE, MAX_ATTACHED_TITLE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS, WEB_SEARCHES } from "./config.ts";
+import { paletteColorSchema } from "../board/palette.ts";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_SOURCE, MAX_ATTACHED_TITLE, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -44,6 +45,13 @@ const styleNote = z.object({
   text: z.string().min(1).max(MAX_STYLE_TEXT),
 });
 export type StyleNote = z.infer<typeof styleNote>;
+
+const paletteNote = z.object({
+  title: z.string().max(MAX_PALETTE_TITLE),
+  colors: z.array(paletteColorSchema).min(1).max(MAX_PALETTE_COLORS),
+  seeded: z.boolean(),
+});
+export type PaletteNote = z.infer<typeof paletteNote>;
 
 const attachedArt = z.object({
   title: z.string().max(MAX_ATTACHED_TITLE),
@@ -210,7 +218,7 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; art: AttachedArt; component: AttachedArt };
-export const studioDataSchemas = { reference: referenceImage, style: styleNote, art: attachedArt, component: attachedArt };
+export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; palette: PaletteNote; art: AttachedArt; component: AttachedArt };
+export const studioDataSchemas = { reference: referenceImage, style: styleNote, palette: paletteNote, art: attachedArt, component: attachedArt };
 
 export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;

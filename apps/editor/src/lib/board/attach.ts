@@ -1,8 +1,11 @@
 import { MAX_ATTACHED_NODES } from "../agent/config.ts";
-import type { ArtFields, BoardDoc, BoardNode, NodeId, PageId } from "./doc.ts";
+import type { ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, PageId, PaletteNode } from "./doc.ts";
 import { findPage } from "./pages.ts";
+import { linkedPalette } from "./palette.ts";
 
-const isStyle = <A extends ArtFields>(doc: BoardDoc<A>, id: NodeId | null) => id !== null && doc.nodes[id]?.kind === "style";
+const ONE_PER_PROMPT: Record<NodeKind, boolean> = { art: false, style: true, palette: true };
+
+const sentFromKind = <A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, kind: NodeKind) => ONE_PER_PROMPT[kind] && from !== null && doc.nodes[from]?.kind === kind;
 
 const attachedOnPage = <A extends ArtFields>(doc: BoardDoc<A>, attached: ReadonlyArray<NodeId>, page: PageId) => attached.filter((id) => doc.nodes[id]?.page === page);
 
@@ -10,8 +13,8 @@ export function toggleAttached<A extends ArtFields>(doc: BoardDoc<A>, from: Node
   const here = attachedOnPage(doc, attached, page);
   if (here.includes(id)) { return here.filter((a) => a !== id); }
   const node = doc.nodes[id];
-  if (node?.page !== page || id === from || (node.kind === "style" && isStyle(doc, from))) { return here; }
-  const kept = node.kind === "style" ? here.filter((a) => !isStyle(doc, a)) : here;
+  if (node?.page !== page || id === from || sentFromKind(doc, from, node.kind)) { return here; }
+  const kept = ONE_PER_PROMPT[node.kind] ? here.filter((a) => doc.nodes[a]?.kind !== node.kind) : here;
   return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : here;
 }
 
@@ -27,15 +30,26 @@ export function attachedProblem<A extends ArtFields>(doc: BoardDoc<A>, from: Nod
   const twice = attached.find((id, i) => attached.indexOf(id) !== i);
   if (twice !== undefined) { return `${twice} is brought in twice`; }
   if (attached.length > MAX_ATTACHED_NODES) { return `a prompt brings in at most ${MAX_ATTACHED_NODES} nodes`; }
-  const styles = attached.filter((id) => isStyle(doc, id));
-  if (from !== null && styles.length > 0 && isStyle(doc, from)) { return `the prompt is sent from style ${from}, so it brings in no other style`; }
-  if (styles.length > 1) { return `a prompt brings in one style at most, and ${styles.join(" and ")} are all styles`; }
+  for (const kind of new Set(attached.map((id) => doc.nodes[id].kind))) {
+    if (!ONE_PER_PROMPT[kind]) { continue; }
+    const ofKind = attached.filter((id) => doc.nodes[id].kind === kind);
+    if (sentFromKind(doc, from, kind)) { return `the prompt is sent from ${kind} ${from}, so it brings in no other ${kind}`; }
+    if (ofKind.length > 1) { return `a prompt brings in one ${kind} at most, and ${ofKind.join(" and ")} are all ${kind}s`; }
+  }
   return null;
 }
 
 export function promptAttachments<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): Array<BoardNode<A>> {
   return attached.flatMap((id) => {
     const node = doc.nodes[id];
-    return node?.page === page && id !== from && !(node.kind === "style" && isStyle(doc, from)) ? [node] : [];
+    return node?.page === page && id !== from && !sentFromKind(doc, from, node.kind) ? [node] : [];
   });
+}
+
+export function promptPalette<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): PaletteNode | null {
+  const brought = promptAttachments(doc, from, attached, page).find((node) => node.kind === "palette");
+  if (brought?.kind === "palette") { return brought; }
+  const sent = from === null ? undefined : doc.nodes[from];
+  if (sent?.kind === "palette") { return sent; }
+  return sent?.kind === "art" ? linkedPalette(doc, sent.id) : null;
 }
