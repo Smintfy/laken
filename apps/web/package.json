@@ -9,7 +9,7 @@
     "start": "next start -p 3218",
     "typegen": "next typegen",
     "lint": "oxlint --disable-nested-config",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
     "unist-util-visit": "5.2.0"
   },
   "devDependencies": {
+    "@laken/editor": "workspace:*",
     "@laken/engine": "workspace:*",
     "@laken/oxlint-config": "workspace:*",
     "@laken/tsconfig": "workspace:*",
@@ -35,6 +36,8 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "laken": "workspace:*",
+    "mdast-util-to-string": "4.0.0",
     "oxlint": "^1.97.0",
     "tailwindcss": "4.3.3",
     "tsrs": "7.1.0-rc.3",

@@ -8,6 +8,10 @@
   "bin": {
     "laken": "bin/laken.cjs"
   },
+  "exports": {
+    "./args": "./src/args.ts",
+    "./env": "./src/env.ts"
+  },
   "files": [
     "bin",
     "dist",

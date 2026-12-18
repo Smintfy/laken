@@ -2,7 +2,7 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { CallToolResult, McpHttpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { drawGuide } from "../agent/prompt.ts";
-import { STEER_TOOLS, STEER_TOOL_NAMES, parseCall } from "./contract.ts";
+import { GUIDE_TOOL, STEER_TOOLS, STEER_TOOL_NAMES, parseCall } from "./contract.ts";
 import type { SteerAnswer, SteerCall } from "./contract.ts";
 import { exportTarget, saveFiles } from "./save.ts";
 import { steer } from "./steer.ts";
@@ -61,7 +61,7 @@ export function steerMcpHandler(desk: Desk, { exportDir }: SteerOptions = {}): M
         }
       });
     }
-    server.registerTool("draw_guide", { description: DRAW_GUIDE, inputSchema: z.object({}), annotations: { readOnlyHint: true } }, () => ({ content: [{ type: "text", text: drawGuide() }] }));
+    server.registerTool(GUIDE_TOOL, { description: DRAW_GUIDE, inputSchema: z.object({}), annotations: { readOnlyHint: true } }, () => ({ content: [{ type: "text", text: drawGuide() }] }));
     return server;
   }, { responseMode: "sse" });
 }

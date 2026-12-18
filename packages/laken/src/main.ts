@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { HELP, readCommand } from "./args.ts";
+import { HELP, PORT_VARIABLE, readCommand } from "./args.ts";
 import { init } from "./init.ts";
 import { fail, say } from "./say.ts";
 import { serve } from "./serve.ts";
@@ -16,7 +16,7 @@ function version(): string {
 }
 
 async function main(): Promise<number> {
-  const command = readCommand(process.argv.slice(2), process.env.PORT);
+  const command = readCommand(process.argv.slice(2), process.env[PORT_VARIABLE]);
   switch (command.kind) {
     case "help":
       say(HELP);

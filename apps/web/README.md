@@ -5,7 +5,7 @@
 - `/` is the landing page, drawn with `@laken/ui` in the editor's light theme.
 - `/docs` is the user documentation. Each page is a Markdown file in [`content/`](content/), and the build renders every page to static HTML.
 
-The site ships none of the editor's code. It imports the design system only, and the engine runs only in the art script below.
+The site ships none of the editor's code. Its pages import the design system only. The art script below runs the engine, and one test reads the editor's and the launcher's code.
 
 ## Run it
 
@@ -23,6 +23,16 @@ Then open http://localhost:3218. Port 3218 keeps clear of the editor's 3217.
 pnpm --filter @laken/web build
 pnpm --filter @laken/web start
 ```
+
+## Keep the docs in step with the code
+
+`test/docs.test.ts` compares three tables in `content/` with the code they describe:
+
+- The tool table in `connect-an-agent.md` with the editor's MCP tools, `STEER_TOOL_NAMES` and `GUIDE_TOOL` in `apps/editor/src/lib/steer/contract.ts`.
+- The variable table in `configuration.md` with `FILE_NAMES` in `packages/laken/src/env.ts` and `PORT_VARIABLE` in `packages/laken/src/args.ts`.
+- The option table in `configuration.md` with `OPTIONS` in `packages/laken/src/args.ts`.
+
+When you add, rename or remove a tool, a variable or an option, `pnpm test` fails until the table matches. The test reads the code through `@laken/editor` and `laken`, so Turborepo runs it again when either package changes.
 
 ## Regenerate the art
 

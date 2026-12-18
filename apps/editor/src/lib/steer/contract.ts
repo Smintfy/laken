@@ -367,6 +367,9 @@ export const STEER_TOOLS = {
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
 
 export type SteerToolName = keyof typeof STEER_TOOLS;
+
+/** The read-only tool that returns the art DSL's guide. mcp.ts registers it apart from STEER_TOOLS, since it never reaches the board. */
+export const GUIDE_TOOL = "draw_guide";
 export const STEER_TOOL_NAMES = Object.keys(STEER_TOOLS).filter((name): name is SteerToolName => name in STEER_TOOLS);
 export type SteerInput<N extends SteerToolName> = z.output<(typeof STEER_TOOLS)[N]["input"]>;
 export type SteerCall = { [N in SteerToolName]: { tool: N; input: SteerInput<N> } }[SteerToolName];

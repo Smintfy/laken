@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "exports": {
-    "./port": "./scripts/port.ts"
+    "./port": "./scripts/port.ts",
+    "./steer/contract": "./src/lib/steer/contract.ts"
   },
   "scripts": {
     "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/dev.ts",
