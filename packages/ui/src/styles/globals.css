@@ -164,17 +164,51 @@
   font-size: var(--text-base);
 }
 
+/* Chrome and Safari draw a scrollbar from these parts: a raised thumb in a groove. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--ground-edge);
+}
+
+::-webkit-scrollbar-thumb {
+  min-width: 24px;
+  min-height: 24px;
+  background: var(--secondary);
+  box-shadow: inset 0 0 0 1px var(--ink), inset 2px 2px 0 var(--bevel-hi), inset -2px -2px 0 var(--bevel-lo);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--raised-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--ink), inset 2px 2px 0 var(--bevel-lo);
+}
+
+/* Firefox takes two colours and no parts. Chrome would drop the parts above if it read this. */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: var(--secondary) var(--ground-edge);
+  }
+}
+
 @layer base {
-  /* overscroll-behavior is not inherited, so it is set on everything. */
   * {
     @apply border-border outline-ring/50;
-    overscroll-behavior: none;
   }
   body {
     @apply bg-background text-foreground;
   }
+  /* Only the page stops at its ends. A scroll area inside it hands the rest of a scroll on to the page. */
   html {
     @apply font-sans;
     font-synthesis-weight: none;
+    overscroll-behavior: none;
   }
 }
