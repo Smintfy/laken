@@ -96,7 +96,14 @@ export interface StyleData {
   text: string;
 }
 
-interface NodeOf<K extends string, D> {
+export interface NodeData<A = ArtData> {
+  art: A;
+  style: StyleData;
+}
+
+export type NodeKind = keyof NodeData;
+
+export interface NodeOf<K extends NodeKind, D> {
   id: NodeId;
   kind: K;
   page: PageId;
@@ -104,13 +111,13 @@ interface NodeOf<K extends string, D> {
   data: D;
 }
 
-export type ArtNode<A = ArtData> = NodeOf<"art", A>;
+export type NodeOfKind<K extends NodeKind, A = ArtData> = NodeOf<K, NodeData<A>[K]>;
 
-export type StyleNode = NodeOf<"style", StyleData>;
+export type BoardNode<A = ArtData> = { [K in NodeKind]: NodeOfKind<K, A> }[NodeKind];
 
-export type BoardNode<A = ArtData> = ArtNode<A> | StyleNode;
+export type ArtNode<A = ArtData> = NodeOfKind<"art", A>;
 
-export type NodeKind = BoardNode["kind"];
+export type StyleNode = NodeOfKind<"style">;
 
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {

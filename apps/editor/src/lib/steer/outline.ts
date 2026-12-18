@@ -1,5 +1,5 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
-import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
+import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, NodeOfKind, PageId, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
 import { revOf } from "../board/revision.ts";
@@ -122,7 +122,12 @@ interface StyleRecord {
   at?: [number, number];
 }
 
-export type NodeRecord = ArtRecord | StyleRecord;
+interface Records {
+  art: ArtRecord;
+  style: StyleRecord;
+}
+
+export type NodeRecord = Records[NodeKind];
 
 export interface BoardHeader {
   board: string;
@@ -183,11 +188,17 @@ interface Sources {
   behind: ReadonlyMap<NodeId, ReadonlyArray<SlotName>>;
 }
 
-function nodeRecord(doc: BoardDoc, node: BoardNode, { runs, definitions, behind }: Sources, detail: Detail): NodeRecord {
-  if (node.kind === "art") { return artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail); }
-  const compact = detail === "compact" ? COMPACT : undefined;
-  const { x, y } = node.position;
-  return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: Sources, detail: Detail) => Records[K] } = {
+  art: (doc, node, { runs, definitions, behind }, detail) => artRecord(doc, node, runs.get(node.id), definitions.get(node.id) ?? [], behind.get(node.id) ?? [], detail),
+  style: (_doc, node, _sources, detail) => {
+    const compact = detail === "compact" ? COMPACT : undefined;
+    const { x, y } = node.position;
+    return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  },
+};
+
+function nodeRecord<K extends NodeKind>(doc: BoardDoc, node: NodeOfKind<K>, sources: Sources, detail: Detail): Records[K] {
+  return RECORD[node.kind](doc, node, sources, detail);
 }
 
 function print(record: NodeRecord): string {

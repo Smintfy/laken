@@ -187,6 +187,7 @@ export class Room {
         lease.release();
         break;
       }
+      default: write satisfies never;
     }
     return null;
   }

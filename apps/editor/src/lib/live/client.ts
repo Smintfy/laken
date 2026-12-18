@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
-import type { ViewDoc } from "../board/delta.ts";
+import type { ArtCard, ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
-import type { NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
+import type { BoardNode, NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
 import type { ProjectId } from "../board/projects.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, RunState } from "../board/runs.ts";
@@ -56,18 +56,19 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
     case "board.exportFolder": return { ...doc, exportFolder: write.value };
     case "page.title":
       return { ...doc, pages: doc.pages.map((page) => (page.id === write.page ? { ...page, title: write.value } : page)) };
-    default: {
-      const node = doc.nodes[write.node];
-      if (node === undefined) { return doc; }
-      const patched = write.field === "node.position" ? { ...node, position: write.value }
-        : write.field === "art.source" && node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } }
-        : write.field === "art.component" && node.kind === "art" ? { ...node, data: { ...node.data, component: write.value } }
-        : write.field === "style.title" && node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } }
-        : write.field === "style.text" && node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } }
-        : node;
-      return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [node.id]: patched } };
-    }
+    case "node.position": return withNode(doc, write.node, (node) => ({ ...node, position: write.value }));
+    case "art.source": return withNode(doc, write.node, (node) => (node.kind === "art" ? { ...node, data: { ...node.data, source: write.value } } : node));
+    case "art.component": return withNode(doc, write.node, (node) => (node.kind === "art" ? { ...node, data: { ...node.data, component: write.value } } : node));
+    case "style.title": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, title: write.value } } : node));
+    case "style.text": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } } : node));
   }
+}
+
+function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<ArtCard>) => BoardNode<ArtCard>): ViewDoc {
+  const node = doc.nodes[id];
+  if (node === undefined) { return doc; }
+  const patched = change(node);
+  return patched === node ? doc : { ...doc, nodes: { ...doc.nodes, [id]: patched } };
 }
 
 type SetOp = Extract<Op, { kind: "set" }>;
