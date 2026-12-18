@@ -2,8 +2,6 @@
 
 import { useEffect } from "react";
 
-import { STRIP_WIDTH } from "./strip-width";
-
 /** Frame durations in milliseconds, in order, from the .json Laken exported beside a strip. */
 async function durations(name: string): Promise<Array<number>> {
   const response = await fetch(`/art/${name}.json`);
@@ -31,10 +29,14 @@ function frameAt(times: ReadonlyArray<number>, now: number): number {
 
 type Playing = { elements: Array<HTMLElement>; cells: Array<HTMLElement>; times: Array<number>; shown: number };
 
+/** A strip that goes through steps: `times` from its data-cycle, and the pieces that carry a data-step. */
+type Cycle = { pieces: Array<HTMLElement>; times: Array<number>; shown: number };
+
 /**
  * Plays every animation on the page from the strips Laken exported, each frame for its own duration,
- * as a game would. It also zooms each strip down to fit a box narrower than the strip. Without it,
- * every animation shows its first frame.
+ * as a game would. It takes each strip with a data-cycle through its steps, on the same clock. It also
+ * zooms each strip down to fit a box narrower than the width in its data-fit. Without it, every
+ * animation shows its first frame and every cycle its first step.
  */
 export function StripPlayer() {
   useEffect(() => {
@@ -42,7 +44,7 @@ export function StripPlayer() {
     const resized = new ResizeObserver(() => {
       for (const box of fits) {
         const strip = box.querySelector<HTMLElement>(":scope > *");
-        if (strip !== null) { strip.style.zoom = String(Math.min(1, box.clientWidth / STRIP_WIDTH)); }
+        if (strip !== null) { strip.style.zoom = String(Math.min(1, box.clientWidth / Number(box.dataset.fit))); }
       }
     });
     for (const box of fits) { resized.observe(box); }
@@ -57,7 +59,18 @@ export function StripPlayer() {
         times: await durations(name),
         shown: 0,
       })));
+      const cycles: Array<Cycle> = [...document.querySelectorAll<HTMLElement>("[data-cycle]")].map((strip) => ({
+        pieces: [...strip.querySelectorAll<HTMLElement>("[data-step]")],
+        times: (strip.dataset.cycle ?? "").split(" ").map(Number),
+        shown: 0,
+      }));
       const tick = (now: number) => {
+        for (const cycle of cycles) {
+          const at = frameAt(cycle.times, now);
+          if (at === cycle.shown) { continue; }
+          cycle.shown = at;
+          for (const piece of cycle.pieces) { piece.toggleAttribute("data-on", Number(piece.dataset.step) === at); }
+        }
         for (const anim of anims) {
           const at = frameAt(anim.times, now);
           if (at === anim.shown) { continue; }

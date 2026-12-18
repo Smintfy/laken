@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { buttonVariants } from "@laken/ui/components/ui/button";
@@ -5,6 +6,7 @@ import { cn } from "@laken/ui/lib/utils";
 import { PAGES, hrefOf, neighbours, readDoc, titleOf } from "@/lib/docs";
 import type { Slug } from "@/lib/docs";
 import { REPOSITORY } from "@/lib/site";
+import { ThemeToggle } from "./theme-toggle";
 
 const ROW = "flex min-h-control items-center px-2 py-1 leading-6 outline-none hover:bg-accent focus-visible:bg-accent";
 
@@ -17,8 +19,14 @@ export async function DocsPage({ slug }: { slug: Slug | null }) {
   return (
     <div className="mx-auto max-w-290 px-6 pt-6 pb-18 min-[1180px]:px-8 min-[1180px]:pt-8 min-[1180px]:pb-24">
       <header className="flex items-center justify-between gap-2">
-        <Link className="text-[32px] leading-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-select-ring" href="/">Laken</Link>
-        <a className={buttonVariants({ variant: "secondary" })} href={REPOSITORY}>GitHub</a>
+        <Link className="ml-3 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-select-ring" href="/">
+          <Image className="block [image-rendering:pixelated]" src="/laken-pearl.png" width={32} height={32} alt="Laken" loading="eager" />
+        </Link>
+        <div className="flex gap-2">
+          <ThemeToggle />
+          <Link className={buttonVariants({ variant: "secondary", size: "lg" })} href="/docs">Docs</Link>
+          <a className={buttonVariants({ variant: "secondary", size: "lg" })} href={REPOSITORY}>GitHub</a>
+        </div>
       </header>
       <div className="mt-10 md:grid md:grid-cols-[232px_minmax(0,1fr)] md:items-start md:gap-14">
         <nav aria-label="Docs" className="flex flex-col bg-card p-1 text-card-foreground shadow-island">

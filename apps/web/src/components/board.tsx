@@ -9,21 +9,30 @@ type Tint = "art" | "style";
 const WIRE: Record<Tint, string> = { art: "stroke-wire-art", style: "stroke-wire-style" };
 const PORT: Record<Tint, string> = { art: "bg-wire-art", style: "bg-wire-style" };
 
-/** A piece of board drawn at a fixed 664px wide, in a box the strip player fits it to. */
-export function Strip({ height, label, children }: { height: number; label?: string; children: ReactNode }) {
+/**
+ * A piece of board drawn at a fixed width, 664px unless given, in a box the strip player fits it to.
+ * `cycle` is how long each step of the strip lasts, in milliseconds. The strip player goes through
+ * the steps and marks the pieces whose step is up: a `Turn` shows, a node with `selectedAt` is selected.
+ */
+export function Strip({ width = STRIP_WIDTH, height, label, cycle, className, children }: { width?: number; height: number; label?: string; cycle?: ReadonlyArray<number>; className?: string; children: ReactNode }) {
   return (
-    <div data-fit className="[@media(scripting:none)]:overflow-x-auto">
-      <div role={label === undefined ? undefined : "group"} aria-label={label} className="relative" style={{ width: STRIP_WIDTH, height }}>
+    <div data-fit={width} className={cn("[@media(scripting:none)]:overflow-x-auto", className)}>
+      <div role={label === undefined ? undefined : "group"} aria-label={label} data-cycle={cycle?.join(" ")} className="relative" style={{ width, height }}>
         {children}
       </div>
     </div>
   );
 }
 
+/** Pieces of a strip that show only while the strip's cycle is on `step`. Without the strip player, step 0 shows. */
+export function Turn({ step, children }: { step: number; children: ReactNode }) {
+  return <div data-step={step} data-on={step === 0 ? "" : undefined} className="hidden data-on:block">{children}</div>;
+}
+
 /** Wires drawn as the board draws them: a 4px ink line under a 2px coloured one. */
-export function Wires({ height, tint, paths }: { height: number; tint: Tint; paths: ReadonlyArray<string> }) {
+export function Wires({ width = STRIP_WIDTH, height, tint, paths }: { width?: number; height: number; tint: Tint; paths: ReadonlyArray<string> }) {
   return (
-    <svg className="absolute top-0 left-0 overflow-visible fill-none" width={STRIP_WIDTH} height={height} shapeRendering="crispEdges" aria-hidden>
+    <svg className="absolute top-0 left-0 overflow-visible fill-none" width={width} height={height} shapeRendering="crispEdges" aria-hidden>
       <g className="stroke-ink stroke-4">
         {paths.map((d) => <path key={d} d={d} />)}
       </g>
@@ -40,23 +49,26 @@ export function Port({ tint = "art", ...at }: Place & { tint?: Tint }) {
   return <b className={cn("absolute size-2.5 ring-1 ring-ink", PORT[tint])} style={at} />;
 }
 
-/** A node: a window with a title bar, as the board's node frame draws it. */
-export function Node({ title, left, top, width, selected = false, text = false, children, ports }: {
+/** A node: a window with a title bar, as the board's node frame draws it. `selectedAt` selects it for one step of the strip's cycle. */
+export function Node({ title, left, top, width, selected = false, selectedAt, text = false, children, ports }: {
   title: string;
   left: number;
   top: number;
   width: number;
   selected?: boolean;
+  selectedAt?: number;
   text?: boolean;
   children: ReactNode;
   ports?: ReactNode;
 }) {
   return (
     <div
-      className={cn("absolute bg-card text-card-foreground shadow-island", selected && "outline-2 outline-offset-2 outline-select-ring")}
+      data-step={selectedAt}
+      data-on={selected || selectedAt === 0 ? "" : undefined}
+      className="group/node absolute bg-card text-card-foreground shadow-island data-on:outline-2 data-on:outline-offset-2 data-on:outline-select-ring"
       style={{ left, top, width }}
     >
-      <div className={cn("h-6 truncate border-b border-ink bg-bar px-2 leading-[23px]", selected && "bg-primary text-primary-foreground")}>{title}</div>
+      <div className="h-6 truncate border-b border-ink bg-bar px-2 leading-[23px] group-data-on/node:bg-primary group-data-on/node:text-primary-foreground">{title}</div>
       <div className={cn("p-2", text && "leading-5")}>{children}</div>
       {ports}
     </div>
@@ -78,8 +90,8 @@ export function Px({ name, width, height, alt, eager = false }: { name: string; 
 }
 
 /** An exported animation strip, shown one frame at a time. */
-export function Anim({ name, w, h, frames, scale, alt }: { name: string; w: number; h: number; frames: number; scale: number; alt: string }) {
-  const size = { "--w": w, "--h": h, "--n": frames, "--s": scale, backgroundImage: `url(/art/${name}.png)` } as CSSProperties;
+export function Anim({ name, w, h, scale, alt }: { name: string; w: number; h: number; scale: number; alt: string }) {
+  const size = { "--w": w, "--h": h, "--s": scale, backgroundImage: `url(/art/${name}.png)` } as CSSProperties;
   return <span role="img" aria-label={alt} data-anim={name} className="anim" style={size} />;
 }
 

@@ -1,0 +1,112 @@
+.town {
+  --pixel: 2px;
+  --walk-right: url(/art/hero_walk_right_day.png);
+  --walk-left: url(/art/hero_walk_left_day.png);
+  --stand: url(/art/hero_a_day.png);
+  position: relative;
+  height: calc(120 * var(--pixel));
+  overflow: hidden;
+  isolation: isolate;
+  image-rendering: pixelated;
+  mask-image: var(--feather-left), var(--feather-right), linear-gradient(black, black);
+  mask-size: calc(var(--edge) * var(--pixel)) calc(4 * var(--pixel)), calc(var(--edge) * var(--pixel)) calc(4 * var(--pixel)), calc(100% - (2 * var(--edge) - 4) * var(--pixel)) 100%;
+  mask-position: left top, right top, center;
+  mask-repeat: repeat-y, repeat-y, no-repeat;
+}
+
+.dark .town {
+  --walk-right: url(/art/hero_walk_right.png);
+  --walk-left: url(/art/hero_walk_left.png);
+  --stand: url(/art/hero_a.png);
+}
+
+@media (min-width: 1180px) {
+  .town { --pixel: 3px; }
+}
+
+.town-horizon, .town-street, .town-walker {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 100%;
+  width: auto;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.town-sky {
+  position: absolute;
+  inset: 0;
+  mask-image: var(--feather-day);
+  mask-size: var(--pixel) 100%;
+  mask-repeat: repeat-x;
+}
+
+.dark .town-sky {
+  mask-image: var(--feather-night);
+}
+
+.town-horizon {
+  transform: translateX(calc(-50% + var(--horizon, 0px)));
+}
+
+.town-street {
+  transform: translateX(calc(-50% + var(--street, 0px)));
+}
+
+/* Anchor each facing by the boots. The hand lantern projects past the body. */
+.town-walker {
+  --pivot: 10;
+  --lamp: 20;
+  bottom: calc(20 * var(--pixel));
+  width: calc(24 * var(--pixel));
+  height: calc(32 * var(--pixel));
+  transform: translateX(calc(var(--walker, 0px) - var(--pivot) * var(--pixel)));
+  background: var(--walk-right) calc(-24 * var(--f, 0) * var(--pixel)) 0 / auto 100% no-repeat;
+}
+
+.town[data-facing="left"] .town-walker {
+  --pivot: 13;
+  --lamp: 3;
+  background-image: var(--walk-left);
+}
+
+.town[data-facing="front"] .town-walker {
+  background-image: var(--stand);
+  background-position: 0 0;
+}
+
+.dark .town-walker::before {
+  content: "";
+  position: absolute;
+  width: calc(32 * var(--pixel));
+  height: calc(32 * var(--pixel));
+  left: calc((var(--lamp) - 16) * var(--pixel));
+  top: calc(-2 * var(--pixel));
+  background: radial-gradient(closest-side, #ffdf724d, #ffb42d24 50%, transparent);
+}
+
+.town-moth {
+  position: absolute;
+  top: calc(-2 * var(--pixel) - 10px);
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 20px;
+  background: url(/art/moth_fly.png) no-repeat;
+  animation: town-wings 360ms steps(4) infinite, town-drift 5s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+.town[data-playing] .town-moth { animation-play-state: running; }
+
+@keyframes town-wings {
+  to { background-position-x: -96px; }
+}
+
+@keyframes town-drift {
+  0%, 100% { transform: translate(calc(-29 * var(--pixel)), calc(4 * var(--pixel))); }
+  35% { transform: translate(calc(10 * var(--pixel)), calc(-8 * var(--pixel))); }
+  60% { transform: translate(calc(30 * var(--pixel)), calc(8 * var(--pixel))); }
+  85% { transform: translate(calc(-10 * var(--pixel)), calc(-5 * var(--pixel))); }
+}

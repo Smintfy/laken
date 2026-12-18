@@ -9,15 +9,15 @@
 }
 
 /*
- * An animation, shown from its exported strip: --w and --h are one frame, --n the frame count and
- * --s the scale. The strip player sets --f, the frame on show.
+ * The strip is one frame tall. Scaling it by height preserves the width of every frame
+ * regardless of how many the PNG contains. The strip player sets --f, the frame on show.
  */
 @utility anim {
   display: block;
   width: calc(var(--w) * var(--s) * 1px);
   height: calc(var(--h) * var(--s) * 1px);
   background-repeat: no-repeat;
-  background-size: calc(var(--w) * var(--n) * var(--s) * 1px) 100%;
+  background-size: auto 100%;
   background-position: calc(var(--f, 0) * var(--w) * var(--s) * -1px) 0;
   image-rendering: pixelated;
 }

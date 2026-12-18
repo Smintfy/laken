@@ -9,9 +9,16 @@ import { loadSource } from "@laken/engine/runtime/load";
 import { encodePng } from "@laken/engine/runtime/png";
 
 /** Sprites, each written as one PNG. */
-const STILLS = ["hero_a", "hero_b", "hero_c", "tile_grass", "tile_path", "tile_cobble", "cottage", "tree", "oil_flask", "matchbox", "key"];
+const STILLS = [
+  "hero_a", "hero_b", "hero_c", "tile_grass", "tile_path", "tile_cobble", "cottage", "tree", "oil_flask", "matchbox", "key",
+  "town_horizon", "town_horizon_morning", "market_street_lit", "market_street_day", "hero_a_day",
+];
+const WALKS = ["hero_walk_down", "hero_walk_left", "hero_walk_right", "hero_walk_up"];
+const WALK_FRAMES = 8;
+/** The walks of takes B and C, which the page shows while their take is selected. */
+const TAKE_WALKS = ["b", "c"].flatMap((take) => ["down", "left", "right", "up"].map((way) => `hero_${take}_walk_${way}`));
 /** Animations, each written as a PNG strip of its frames and a .json of their durations. */
-const STRIPS = ["hero_walk_down", "hero_walk_left", "hero_walk_right", "hero_walk_up", "tile_water", "lamp_lit", "slime_hop", "moth_fly", "coin_spin"];
+const STRIPS = [...WALKS, ...TAKE_WALKS, "hero_walk_left_day", "hero_walk_right_day", "tile_water", "lamp_lit", "slime_hop", "moth_fly", "coin_spin"];
 /** The scene, written as a GIF and as a PNG of its first frame for visitors who ask for less motion. */
 const SCENE = "village_square";
 
@@ -31,26 +38,41 @@ mkdirSync(out, { recursive: true });
 const write = (name: string, bytes: Uint8Array | string) => writeFileSync(path.join(out, name), bytes);
 
 const missing = new Set([...STILLS, ...STRIPS, SCENE]);
+let walk: ReturnType<typeof loadSource> | undefined;
+let village: string | undefined;
 for (const file of readdirSync(path.join(project, "nodes"))) {
   const source = sourceOf(path.join(project, "nodes", file));
   if (source === undefined) { continue; }
   const art = loadSource(source, file);
+  // Earlier takes share the same names. Keep all four directions from one complete walk.
+  if (!walk && WALKS.every((name) => art.assets.has(name) && art.timeline(name)?.durations?.length === WALK_FRAMES)) { walk = art; }
   for (const name of art.assets.keys()) {
-    // Several nodes may hold an asset of one name (the scene copies its pieces). The first node wins.
+    if (WALKS.includes(name) && art !== walk) { continue; }
     if (!missing.delete(name)) { continue; }
+    if (name === SCENE) { village = source; continue; }
     if (STILLS.includes(name)) {
       write(`${name}.png`, encodePng(art.build(name).img));
       continue;
     }
     const frames = art.frames(name);
-    if (name === SCENE) {
-      write(`${name}.gif`, encodeGif(frames));
-      write(`${name}.png`, encodePng(frames[0].img));
-      continue;
-    }
     const { sheet, frames: placed } = packSheet(frames.map((f, i) => ({ name: `${name}_${i}`, img: f.img, ms: f.ms })), frames.length);
     write(`${name}.png`, encodePng(sheet));
     write(`${name}.json`, sheetJson(`${name}.png`, sheet, placed, [{ name, from: 0, to: placed.length - 1 }]));
   }
 }
-if (missing.size > 0) { throw new Error(`the project has no asset named: ${[...missing].join(", ")}`); }
+if (!walk) { throw new Error("the project has no eight-frame walk in all four directions"); }
+if (!village || missing.size > 0) { throw new Error(`the project has no asset named: ${[...missing].join(", ")}`); }
+
+// The original village embeds four poses and holds each for two ticks. Keep the route and
+// depth ordering, but advance the same eight poses as the strips once per village tick.
+const oldStep = 'put(y,"hero_walk_"+dir,x-pivot,y-30,Math.floor(t/2)%4)';
+const newStep = `put(y,"hero_walk_"+dir,x-pivot,y-30,t%${WALK_FRAMES})`;
+const updated = village.replace(oldStep, newStep);
+if (!updated.includes(newStep)) { throw new Error("village_square changed how it places the lamplighter. Check its walk timing before exporting."); }
+const scene = loadSource(updated, SCENE);
+for (const [name, animation] of walk.assets) {
+  if (WALKS.includes(name)) { scene.assets.set(`_${name}`, animation); }
+}
+const frames = scene.frames(SCENE);
+write(`${SCENE}.gif`, encodeGif(frames));
+write(`${SCENE}.png`, encodePng(frames[0].img));
