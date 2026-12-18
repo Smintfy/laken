@@ -181,7 +181,7 @@ export default function Home() {
 
           <header className="min-[1180px]:mt-2">
             <h1 className="text-[96px] leading-[72px]">Laken</h1>
-            <p className="mt-4 max-w-150 text-[32px] leading-8">A pixel-art studio that runs on your machine, next to your game.</p>
+            <p className="mt-4 max-w-150 text-[32px] leading-8">A pixel-art studio that runs locally, next to your game.</p>
             <CopyCommand command={SETUP_COMMAND} />
           </header>
           <HeroBoard />
