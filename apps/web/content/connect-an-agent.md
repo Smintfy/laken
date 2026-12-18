@@ -21,14 +21,14 @@ Laken serves MCP at `http://127.0.0.1:3217/api/mcp` over Streamable HTTP. Use an
 
 An agent that reads `.mcp.json`, such as Claude Code, finds Laken when it starts in that folder.
 
-1. Run `npx laken` in your game's folder. The agent connects to the running server, so Laken must start first.
+1. Run `npx @smintfy/laken` in your game's folder. The agent connects to the running server, so Laken must start first.
 2. Start your agent in the same folder.
 3. If the agent asks whether to use the servers in `.mcp.json`, approve `laken`.
 
 If you run Laken on another port, run `laken init` with the same port, so that `.mcp.json` names it:
 
 ```bash
-npx laken init -p 4000
+npx @smintfy/laken init -p 4000
 ```
 
 ## Connect another client

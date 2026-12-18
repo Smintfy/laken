@@ -1,6 +1,9 @@
 import { parseArgs } from "node:util";
 import type { ParseArgsConfig } from "node:util";
 
+/** The package's name on npm, which is what npx takes. The command it installs is `laken`. */
+export const PACKAGE = "@smintfy/laken";
+
 export const DEFAULT_PORT = 3217;
 
 /** The environment variable that sets the port when -p is not given. */

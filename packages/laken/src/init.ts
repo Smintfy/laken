@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_PORT } from "./args.ts";
+import { DEFAULT_PORT, PACKAGE } from "./args.ts";
 import { fail, say, warn } from "./say.ts";
 import { LAKEN_GITIGNORE, mcpUrl, planMcp } from "./setup.ts";
 
@@ -40,7 +40,7 @@ export async function init(game: string, port: number): Promise<number> {
   if (ignoreMade) { say(`Wrote ${ignore}: git leaves out the files Laken keeps for this machine only, such as its lock.`); }
   if (plan.kind === "write") { say(`${plan.added ? "Added" : "Updated"} the laken server in ${mcpFile}: ${mcpUrl(port)}`); }
   if (!made && !ignoreMade && plan.kind === "same") { say(`Nothing to change: ${data} and the laken server in ${mcpFile} are set up.`); }
-  const serve = port === DEFAULT_PORT ? "npx laken" : `npx laken -p ${port}`;
+  const serve = port === DEFAULT_PORT ? `npx ${PACKAGE}` : `npx ${PACKAGE} -p ${port}`;
   say(`
 Next:
   1. Put your Anthropic API key in ${join(game, ".env.local")}, as ANTHROPIC_API_KEY=..., or an OpenRouter key as OPENROUTER_API_KEY=....

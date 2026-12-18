@@ -24,13 +24,13 @@ Run both commands from your game's folder.
 1. Set up `.mcp.json` with the new port:
 
    ```bash
-   npx laken init -p 4000
+   npx @smintfy/laken init -p 4000
    ```
 
 2. Start Laken on that port:
 
    ```bash
-   npx laken -p 4000
+   npx @smintfy/laken -p 4000
    ```
 
 3. Open http://127.0.0.1:4000.

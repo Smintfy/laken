@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { readCommand } from "../src/args.ts";
+import { PACKAGE, readCommand } from "../src/args.ts";
+
+test("the name laken init tells people to run with npx is the name in package.json", () => {
+  assert.equal(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).name, PACKAGE);
+});
 
 test("laken serves on 3217, or on the port -p or PORT names, -p first", () => {
   assert.deepEqual(readCommand([], undefined), { kind: "serve", port: 3217, chosen: false });

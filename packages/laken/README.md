@@ -7,8 +7,8 @@ Laken needs Node.js 26 or later. It is tested on macOS only so far.
 In your game's folder, run:
 
 ```bash
-npx laken init
-npx laken
+npx @smintfy/laken init
+npx @smintfy/laken
 ```
 
 Then open http://127.0.0.1:3217.

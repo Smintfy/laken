@@ -1,9 +1,26 @@
 {
-  "name": "laken",
+  "name": "@smintfy/laken",
   "version": "0.1.0",
   "description": "A pixel-art studio on a node board, run from your game's folder.",
   "private": true,
   "license": "MIT",
+  "author": "Smintfy",
+  "homepage": "https://github.com/Smintfy/laken#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Smintfy/laken.git",
+    "directory": "packages/laken"
+  },
+  "bugs": "https://github.com/Smintfy/laken/issues",
+  "keywords": [
+    "pixel-art",
+    "sprites",
+    "animation",
+    "gamedev",
+    "game-assets",
+    "mcp",
+    "ai"
+  ],
   "type": "module",
   "bin": {
     "laken": "bin/laken.cjs"
@@ -20,6 +37,9 @@
   ],
   "engines": {
     "node": ">=26"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "lint": "oxlint --disable-nested-config",

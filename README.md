@@ -7,11 +7,9 @@ The [docs](apps/web/content/README.md) cover setup, agents, export, configuratio
 In your game's folder, run:
 
 ```bash
-npx laken init
-npx laken
+npx @smintfy/laken init
+npx @smintfy/laken
 ```
-
-The `laken` package is not on npm yet. [Getting started](apps/web/content/getting-started.md) says how to build it from this repository.
 
 ## Work on Laken
 
@@ -23,7 +21,7 @@ This repository is a pnpm workspace run with Turborepo:
 | `apps/web` | `@laken/web` | The website, with the landing page and the docs |
 | `packages/engine` | `@laken/engine` | The art engine |
 | `packages/ui` | `@laken/ui` | The design system |
-| `packages/laken` | `laken` | The package behind `npx laken` |
+| `packages/laken` | `@smintfy/laken` | The package behind `npx @smintfy/laken` |
 | `packages/tsconfig`, `packages/oxlint-config` | | The shared TypeScript and oxlint config |
 
 Run these commands from the repository root:
@@ -41,7 +39,7 @@ pnpm package    # builds the laken package into packages/laken/out/
 To prove a built package in an empty folder outside the repository, run the smoke test from the repository root. It needs the tarball's absolute path:
 
 ```bash
-pnpm --filter laken smoke "$PWD/packages/laken/out/laken-0.1.0.tgz" npm
+pnpm --filter @smintfy/laken smoke "$PWD/packages/laken/out/smintfy-laken-0.1.0.tgz" npm
 ```
 
 The smoke test also takes `pnpm` or `npx` in place of `npm`. It is not part of `pnpm test`.

@@ -8,9 +8,10 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
 import { GUIDE_TOOL, STEER_TOOL_NAMES } from "@laken/editor/steer/contract";
-import { OPTIONS, PORT_VARIABLE } from "laken/args";
-import { FILE_NAMES } from "laken/env";
+import { OPTIONS, PACKAGE, PORT_VARIABLE } from "@smintfy/laken/args";
+import { FILE_NAMES } from "@smintfy/laken/env";
 import { docImage } from "../src/lib/doc-images.ts";
+import { SETUP_COMMAND } from "../src/lib/site.ts";
 
 function read(file: string): Root {
   return unified().use(remarkParse).use(remarkGfm).parse(readFileSync(new URL(`../content/${file}`, import.meta.url), "utf8"));
@@ -42,6 +43,29 @@ test("the variable table in configuration.md lists every variable the launcher r
 test("the option table in configuration.md lists every option of the laken command, and only those", () => {
   const options = Object.entries(OPTIONS).flatMap(([name, { short }]) => [`--${name}`, `-${short}`]);
   assert.deepEqual(sorted(firstColumn("configuration.md", "Options")), sorted(options));
+});
+
+/** Every npx command the docs show, in a code block or a code span. */
+function npxCommands(): Array<{ file: string; command: string }> {
+  const files = readdirSync(new URL("../content/", import.meta.url)).filter((name) => name.endsWith(".md"));
+  return files.flatMap((file) => {
+    const found: Array<{ file: string; command: string }> = [];
+    visit(read(file), (node) => {
+      if (node.type !== "code" && node.type !== "inlineCode") { return; }
+      for (const line of node.value.split("\n")) {
+        if (line.trim().startsWith("npx ")) { found.push({ file, command: line.trim() }); }
+      }
+    });
+    return found;
+  });
+}
+
+test("every npx command in the docs and on the landing page names the package npm has", () => {
+  const shown = [...npxCommands(), { file: "the landing page", command: SETUP_COMMAND }];
+  assert.ok(shown.length > 1, "the docs show no npx command, so this test checks nothing");
+  for (const { file, command } of shown) {
+    assert.equal(command.split(" ")[1], PACKAGE, `${file} shows "${command}", which does not run ${PACKAGE}`);
+  }
 });
 
 /** The article column of a docs page, `max-w-170`. A wider picture is scaled down, which blurs a screenshot of pixel type. */

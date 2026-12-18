@@ -4,15 +4,13 @@ Set up Laken in your game's folder, add an API key, open the editor in your brow
 
 Laken needs Node.js 26 or later. It is tested on macOS only so far.
 
-The `laken` package is not on npm yet. Until it is, `npx laken` cannot download it. To build the package yourself, clone the [repository](https://github.com/Smintfy/laken), run `pnpm install` and `pnpm package` at its root, and use `npx file:<path to the .tgz>` where these steps say `npx laken`. The package lands in `packages/laken/out/`.
-
 ## Set up your game's folder
 
 1. Open a terminal in your game's folder.
 2. Run `laken init`:
 
    ```bash
-   npx laken init
+   npx @smintfy/laken init
    ```
 
 `laken init` makes these changes:
@@ -44,7 +42,7 @@ Without a key, a prompt to a model fails. You can still draw by hand, and an age
 1. In your game's folder, run:
 
    ```bash
-   npx laken
+   npx @smintfy/laken
    ```
 
 2. Open http://127.0.0.1:3217 in your browser.

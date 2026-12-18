@@ -335,7 +335,7 @@ function writeManifest(): void {
   const pinned = readManifest(join(EDITOR, "package.json")).dependencies?.sharp;
   const ours = source.dependencies?.sharp;
   expect(pinned !== undefined && /^\d+\.\d+\.\d+$/.test(pinned) && ours === pinned, `The package must pin sharp to the exact version the editor uses (${pinned}), and pins ${ours}.`);
-  const shipped = ["name", "version", "description", "private", "license", "type", "bin", "files", "engines", "dependencies"];
+  const shipped = ["name", "version", "description", "license", "author", "homepage", "repository", "bugs", "keywords", "type", "bin", "files", "engines", "publishConfig", "dependencies"];
   writeFileSync(join(STAGE, "package.json"), `${JSON.stringify(Object.fromEntries(shipped.flatMap((key) => (key in source ? [[key, source[key]]] : []))), null, 2)}\n`);
   cpSync(join(HERE, "bin"), join(STAGE, "bin"), { recursive: true });
 }

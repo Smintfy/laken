@@ -10,9 +10,7 @@ import { CopyCommand } from "@/components/copy-command";
 import { StripPlayer } from "@/components/strip-player";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Town } from "@/components/town";
-import { REPOSITORY } from "@/lib/site";
-
-const COMMAND = "npx laken init";
+import { REPOSITORY, SETUP_COMMAND } from "@/lib/site";
 
 const WIDE_ROW = "min-[1180px]:grid min-[1180px]:grid-cols-[minmax(0,1fr)_664px] min-[1180px]:items-start min-[1180px]:gap-14";
 const FLIPPED_ROW = "min-[1180px]:nth-of-type-[even]:grid-cols-[664px_minmax(0,1fr)] min-[1180px]:nth-of-type-[even]:[&>h2]:order-last";
@@ -165,7 +163,7 @@ export default function Home() {
       <header className="min-[1180px]:mt-2">
         <h1 className="text-[96px] leading-[72px]">Laken</h1>
         <p className="mt-4 max-w-150 text-[32px] leading-8">A pixel-art studio that runs on your machine, next to your game.</p>
-        <CopyCommand command={COMMAND} />
+        <CopyCommand command={SETUP_COMMAND} />
       </header>
       <HeroBoard />
       <WideHeroBoard />
@@ -289,7 +287,7 @@ export default function Home() {
       </Row>
 
       <footer className="mt-22 min-[1180px]:mt-26">
-        <CopyCommand command={COMMAND} />
+        <CopyCommand command={SETUP_COMMAND} />
         <nav className="mt-10 flex gap-6 text-[32px] leading-8 text-ground-muted">
           <Link className={MUTED_LINK} href="/docs">Docs</Link>
           <a className={MUTED_LINK} href={REPOSITORY}>GitHub</a>

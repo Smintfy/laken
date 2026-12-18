@@ -306,6 +306,9 @@ importers:
       '@laken/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
+      '@smintfy/laken':
+        specifier: workspace:*
+        version: link:../../packages/laken
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3
@@ -324,9 +327,6 @@ importers:
       '@types/react-dom':
         specifier: ^19
         version: 19.3.0(@types/react@19.3.0)
-      laken:
-        specifier: workspace:*
-        version: link:../../packages/laken
       mdast-util-to-string:
         specifier: 4.0.0
         version: 4.0.0

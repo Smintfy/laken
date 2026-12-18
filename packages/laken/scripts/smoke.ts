@@ -9,6 +9,7 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { PACKAGE } from "../src/args.ts";
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { stop: { type: "string", default: "sigterm" } } });
 const [tarballArg, via = "npm"] = positionals;
@@ -115,11 +116,11 @@ function install(): { bin: Array<string>; pkg: string } {
   } else {
     run("npx", ["--yes", `file:${tarball}`, "--version"]);
     const npx = join(root, "npm-cache/_npx");
-    const found = readdirSync(npx).map((hash) => join(npx, hash, "node_modules/laken")).filter((dir) => existsSync(dir));
+    const found = readdirSync(npx).map((hash) => join(npx, hash, "node_modules", PACKAGE)).filter((dir) => existsSync(dir));
     expect(found.length === 1, `npx installed laken ${found.length} times in ${npx}`);
     return { bin: ["npx", "--yes", `file:${tarball}`], pkg: realpathSync(found[0]) };
   }
-  return { bin: [join(game, "node_modules/.bin/laken")], pkg: realpathSync(join(game, "node_modules/laken")) };
+  return { bin: [join(game, "node_modules/.bin/laken")], pkg: realpathSync(join(game, "node_modules", PACKAGE)) };
 }
 
 /** A .env.local from a stranger's repo: none of it may change how Laken starts. */

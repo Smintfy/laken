@@ -72,7 +72,7 @@ test("init makes .laken with its .gitignore, adds Laken to .mcp.json beside the 
   assert.deepEqual(JSON.parse(await readFile(join(game, ".mcp.json"), "utf8")), { ...OTHER, mcpServers: { ...OTHER.mcpServers, laken: { type: "http", url: "http://127.0.0.1:4100/api/mcp" } } });
   assert.match(first.out, /Added the laken server in .*\.mcp\.json: http:\/\/127\.0\.0\.1:4100\/api\/mcp/);
   assert.match(first.out, /Put your Anthropic API key in .*\.env\.local, as ANTHROPIC_API_KEY=/);
-  assert.match(first.out, /Run npx laken -p 4100 in this folder/);
+  assert.match(first.out, /Run npx @smintfy\/laken -p 4100 in this folder/);
   assert.match(first.out, /git would commit \.env\.local, which holds your API key\. Add \.env\.local to your \.gitignore\./);
 });
 
