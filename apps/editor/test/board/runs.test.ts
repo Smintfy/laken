@@ -7,6 +7,8 @@ import type { ArtNode, BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
 import { artStatus } from "../../src/lib/board/status.ts";
 import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
 import { thread } from "../../src/lib/board/thread.ts";
+import { paletteCode } from "../../src/lib/agent/palette-note.ts";
+import { paletteColorsSchema, renamed } from "../../src/lib/board/palette.ts";
 import { CAT, say, setup, until, writeArt } from "./chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
@@ -383,4 +385,73 @@ test("Claude's trace_reference call reads the image the prompt brought, and its 
   const [call] = requests[1][1].parts.filter((p) => p.type === "tool-trace_reference");
   assert.match(call.state === "output-available" ? call.output.report : "", /^Traced https:\/\/example\.com\/cat\.png into sprite 'cat': 1x1 art pixels in 1 colors, read from pixel art enlarged 8x\./);
   assert.deepEqual([node(id).data.source, node(id).data.built], [`// Traced from https://example.com/cat.png.\npal({ a: "#e2585e" })\nsprite("cat", \`\n  a\n\`)\n`, { assets: 1, errors: 0 }]);
+});
+
+const ROAD = paletteColorsSchema.parse([{ key: "0", hex: "#1b1630", name: "outline" }, { key: "1", hex: "#8ccf63", name: "" }]);
+const DUSK = paletteColorsSchema.parse([{ key: "0", hex: "#2a1d3b", name: "" }]);
+
+const lastSent = (request: ReadonlyArray<StudioUIMessage> | undefined) => request?.at(-1)?.parts.map((p) => (p.type === "data-palette" ? [p.type, p.data] : p.type === "text" ? `text:${p.text}` : p.type));
+const paletteInto = (doc: BoardDoc, id: NodeId) => doc.edges.filter((e) => e.to.node === id && e.to.port === "palette").map((e) => e.from.node);
+
+test("a new piece from a palette starts as the palette's code, is linked to it, and its model is told the palette once", async () => {
+  const { runs, store, requests, node } = await setup(say("A lamp."), say("Brighter."));
+  const road = store.addPalette({ title: "Road", colors: ROAD });
+  const [lamp] = runs.prompt(road, { text: "a lamp" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[0]), [["data-palette", { title: "Road", colors: [...ROAD], seeded: true }], "text:a lamp"]);
+  assert.deepEqual([node(lamp).data.source, paletteInto(store.getSnapshot().doc, lamp)], [paletteCode(ROAD), [road]]);
+
+  const [brighter] = runs.prompt(lamp, { text: "brighter" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[1]), ["text:brighter"]);
+  assert.deepEqual([node(brighter).data.source, paletteInto(store.getSnapshot().doc, brighter)], [paletteCode(ROAD), [road]]);
+});
+
+test("art linked without a prompt has its model told the palette at its next prompt, and told again only after the palette changes", async () => {
+  const { runs, store, requests } = await setup(say("Linked."), say("Same."), say("Changed."));
+  const post = store.addArt({ title: "post", source: SLIME });
+  const road = store.addPalette({ title: "Road", colors: ROAD });
+  store.linkPalette([post], road);
+  const [linked] = runs.prompt(post, { text: "a lamp on top" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[0]), [["data-palette", { title: "Road", colors: [...ROAD], seeded: false }], "text:a lamp on top"]);
+
+  const [same] = runs.prompt(linked, { text: "taller" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[1]), ["text:taller"]);
+
+  store.dispatch({ type: "palette/patch", id: road, patch: { title: "Road at night", colors: renamed(ROAD, "1", "leaf") } });
+  runs.prompt(same, { text: "wider" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[2]), [["data-palette", { title: "Road at night", colors: [ROAD[0], { ...ROAD[1], name: "leaf" }], seeded: false }], "text:wider"]);
+});
+
+test("a palette brought into a prompt from linked art takes the place of its link and is told", async () => {
+  const { runs, store, requests } = await setup(say("Dusk."));
+  const post = store.addArt({ title: "post", source: SLIME });
+  const road = store.addPalette({ title: "Road", colors: ROAD, link: [post] });
+  const dusk = store.addPalette({ title: "Dusk", colors: DUSK });
+  const [night] = runs.prompt(post, { text: "at dusk", attached: [dusk] });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[0]), [["data-palette", { title: "Dusk", colors: [...DUSK], seeded: false }], "text:at dusk"]);
+  assert.deepEqual([paletteInto(store.getSnapshot().doc, night), paletteInto(store.getSnapshot().doc, post)], [[dusk], [road]]);
+});
+
+test("a component's new piece starts as the component's art, not the palette's code, and its model is told the palette", async () => {
+  const { runs, store, requests, node } = await setup(say("A knight."));
+  const hero = store.addArt({ title: "hero", source: SLIME });
+  store.setComponent(hero, true);
+  const road = store.addPalette({ title: "Road", colors: ROAD, link: [hero] });
+  const [knight] = runs.prompt(hero, { text: "a knight" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(lastSent(requests[0]), [["data-palette", { title: "Road", colors: [...ROAD], seeded: false }], "data-component", "text:a knight"]);
+  assert.deepEqual([node(knight).data.source, paletteInto(store.getSnapshot().doc, knight)], [SLIME, [road]]);
+});
+
+test("a palette with no colors links the new piece but starts and tells nothing", async () => {
+  const { runs, store, requests, node } = await setup(say("A lamp."));
+  const empty = store.addPalette();
+  const [lamp] = runs.prompt(empty, { text: "a lamp" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual([lastSent(requests[0]), node(lamp).data.source, paletteInto(store.getSnapshot().doc, lamp)], [["text:a lamp"], "", [empty]]);
 });

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachedProblem, promptAttachments, toggleAttached } from "../../src/lib/board/attach.ts";
+import { attachedProblem, promptAttachments, promptPalette, toggleAttached } from "../../src/lib/board/attach.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { FIRST_PAGE_ID as P1, toPageId } from "../../src/lib/board/doc.ts";
-import { art, board, id, style } from "./support.ts";
+import { art, board, id, palette, paletteEdge, style } from "./support.ts";
 
 const doc = [style("look"), style("other")].reduce(
   (next, node) => reduce(next, { type: "node/add", node }),
@@ -72,4 +72,29 @@ test("a prompt brings in only nodes of the page its nodes go on", () => {
   assert.equal(attachedProblem(paged, null, ids("guard", "npc look"), NPCS), null);
   const full = ids("desk", "chair", "lamp", "rug");
   assert.deepEqual(toggleAttached(paged, null, full, id("guard"), NPCS), ids("guard"), "nodes brought in on another page leave the list instead of filling it");
+});
+
+const painted = [palette("road"), palette("dusk"), palette("far", {}, undefined, toPageId("npcs"))].reduce(
+  (next, node) => reduce(next, { type: "node/add", node }),
+  reduce(doc, { type: "page/add", page: { id: toPageId("npcs"), title: "NPCs" } }),
+);
+const linked = reduce(painted, { type: "edge/add", edge: paletteEdge("road", "desk") });
+const paletteId = (node: { id: string } | null) => node?.id ?? null;
+
+test("a prompt's palette is the one it brings in, else the one it is sent from, else the one linked to the art it is sent from", () => {
+  assert.deepEqual([
+    paletteId(promptPalette(linked, id("desk"), ids("dusk", "chair"), P1)),
+    paletteId(promptPalette(linked, id("road"), ids("chair"), P1)),
+    paletteId(promptPalette(linked, id("desk"), ids("chair"), P1)),
+    paletteId(promptPalette(linked, id("room"), ids("chair"), P1)),
+    paletteId(promptPalette(linked, null, [], P1)),
+  ], ["dusk", "road", "road", null, null]);
+});
+
+test("a prompt brings in one palette, a palette from another page is not brought in, and a prompt from a palette brings in no other", () => {
+  assert.deepEqual(toggleAttached(painted, id("room"), ids("road", "desk"), id("dusk"), P1), ids("desk", "dusk"));
+  assert.deepEqual(toggleAttached(painted, id("road"), ids("desk"), id("dusk"), P1), ids("desk"));
+  assert.equal(paletteId(promptPalette(painted, null, ids("far"), P1)), null);
+  assert.equal(attachedProblem(painted, id("road"), ids("dusk"), P1), "the prompt is sent from palette road, so it brings in no other palette");
+  assert.equal(attachedProblem(painted, null, ids("road", "dusk"), P1), "a prompt brings in one palette at most, and road and dusk are all palettes");
 });

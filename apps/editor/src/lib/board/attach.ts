@@ -1,6 +1,7 @@
 import { MAX_ATTACHED_NODES } from "../agent/config.ts";
-import type { ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, PageId } from "./doc.ts";
+import type { ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, PageId, PaletteNode } from "./doc.ts";
 import { findPage } from "./pages.ts";
+import { linkedPalette } from "./palette.ts";
 
 const ONE_PER_PROMPT: Record<NodeKind, boolean> = { art: false, style: true, palette: true };
 
@@ -43,4 +44,12 @@ export function promptAttachments<A extends ArtFields>(doc: BoardDoc<A>, from: N
     const node = doc.nodes[id];
     return node?.page === page && id !== from && !sentFromKind(doc, from, node.kind) ? [node] : [];
   });
+}
+
+export function promptPalette<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): PaletteNode | null {
+  const brought = promptAttachments(doc, from, attached, page).find((node) => node.kind === "palette");
+  if (brought?.kind === "palette") { return brought; }
+  const sent = from === null ? undefined : doc.nodes[from];
+  if (sent?.kind === "palette") { return sent; }
+  return sent?.kind === "art" ? linkedPalette(doc, sent.id) : null;
 }

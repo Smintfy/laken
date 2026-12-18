@@ -1,4 +1,5 @@
-import { promptAttachments } from "./attach.ts";
+import { paletteCode } from "../agent/palette-note.ts";
+import { promptAttachments, promptPalette } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
 import { DEFAULT_PALETTE_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
@@ -9,7 +10,7 @@ import type { Entry } from "./history.ts";
 import { addingTo, findPage, nextPageTitle, onPage, pageToShow, promptPage } from "./pages.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
-import { NO_COLORS } from "./palette.ts";
+import { NO_COLORS, startsFromPalette } from "./palette.ts";
 import type { PaletteColors } from "./palette.ts";
 import { settleSlots } from "./slots.ts";
 import { boardState, diffBoards } from "./storage.ts";
@@ -252,8 +253,15 @@ export class BoardStore {
     const parent = from === null ? null : doc.nodes[from];
     const on = addingTo(doc, promptPage({ doc, page: asker.page }, from, page));
     const room = onPage(doc, on);
-    const { data, link } = seed(parent, title);
-    const links = [...(link ? [link] : []), ...promptAttachments(doc, from, attached, on).map(broughtIn)];
+    const palette = promptPalette(doc, from, attached, on);
+    const start = seed(parent, title);
+    const { link } = start;
+    const data = palette !== null && startsFromPalette(start.data.source, palette) ? { ...start.data, source: paletteCode(palette.data.colors) } : start.data;
+    const links = [
+      ...(link ? [link] : []),
+      ...promptAttachments(doc, from, attached, on).filter((node) => node.kind !== "palette").map(broughtIn),
+      ...(palette ? [broughtIn(palette)] : []),
+    ];
     const positions = parent === null ? placeInSight(room, asker.sight, ids.length) : placeChildren(room, parent.id, ids.length);
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",

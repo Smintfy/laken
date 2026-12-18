@@ -1,9 +1,10 @@
+import type { PaletteData } from "../board/doc.ts";
+import type { PaletteNote } from "./tools.ts";
+
 type NoteColor = { key: string; hex: string; name: string };
 
-export interface PaletteNote {
-  title: string;
-  colors: ReadonlyArray<NoteColor>;
-  seeded: boolean;
+export function paletteNote({ title, colors }: PaletteData, seeded: boolean): PaletteNote | null {
+  return colors.length === 0 ? null : { title, colors: [...colors], seeded };
 }
 
 export function paletteCode(colors: ReadonlyArray<NoteColor>): string {

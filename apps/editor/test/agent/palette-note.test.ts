@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Engine } from "@laken/engine/runtime/engine";
-import { paletteCode, paletteNoteText } from "../../src/lib/agent/palette-note.ts";
+import { paletteCode, paletteNote, paletteNoteText } from "../../src/lib/agent/palette-note.ts";
+import { NO_COLORS, paletteColorSchema, paletteColorsSchema } from "../../src/lib/board/palette.ts";
 
 const engine = new Engine();
 
@@ -39,13 +40,20 @@ test("paletteCode builds in the engine: each key draws its color, and no other k
 });
 
 test("the note says the file starts with the palette when it was seeded from it, and to keep the piece's colors when it was not", () => {
-  const code = paletteCode(COLORS.slice(0, 2));
+  const colors = COLORS.slice(0, 2).map((color) => paletteColorSchema.parse(color));
+  const code = paletteCode(colors);
   assert.equal(
-    paletteNoteText({ title: 'Lantern "Road"', colors: COLORS.slice(0, 2), seeded: true }),
+    paletteNoteText({ title: 'Lantern "Road"', colors, seeded: true }),
     `[Palette "Lantern \\"Road\\"" from the user's board. art.js starts with it, below. Keep these two statements first in the file, their keys and colors unchanged, and draw the piece with its keys. Where the user named a color, its comment says what it is for.]\n\`\`\`js\n${code}\n\`\`\``,
   );
   assert.equal(
-    paletteNoteText({ title: "Lantern Road", colors: COLORS.slice(0, 2), seeded: false }),
+    paletteNoteText({ title: "Lantern Road", colors, seeded: false }),
     `[Palette "Lantern Road" from the user's board, as it is now. This piece is linked to it, and art.js has colors of its own. Draw what you add or change with the palette's colors. Leave the colors art.js already has unless the user asks to move the piece onto the palette.]\n\`\`\`js\n${code}\n\`\`\``,
   );
+});
+
+test("a palette with colors becomes a note of its title and colors; an empty one tells the model nothing", () => {
+  const colors = paletteColorsSchema.parse([{ key: "3", hex: "#1b1630", name: "outline" }]);
+  assert.deepEqual(paletteNote({ title: "Road", colors }, true), { title: "Road", colors: [{ key: "3", hex: "#1b1630", name: "outline" }], seeded: true });
+  assert.equal(paletteNote({ title: "Empty", colors: NO_COLORS }, false), null);
 });
