@@ -2,9 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFlowMapping, tintOf } from "../../src/components/board/flow.ts";
 import { lightDoc } from "../../src/lib/board/delta.ts";
-import { KINDS, toSlotName } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, KINDS, toEdgeId, toSlotName } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, BoardNode, Edge } from "../../src/lib/board/doc.ts";
+import { hexSchema, paletteColorsSchema, withColors } from "../../src/lib/board/palette.ts";
+import type { Counted } from "../../src/lib/board/palette.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
-import { art, board, componentEdge, id, styled, usesEdge } from "./support.ts";
+import { revOf } from "../../src/lib/board/revision.ts";
+import { art, board, componentEdge, id, palette, paletteEdge, styled, usesEdge } from "./support.ts";
 
 const doc = board([art("a", {}, { x: 0, y: 0 })], [art("b", {}, { x: 304, y: 0 }), "a"], [art("c", {}, { x: 0, y: 296 })]);
 
@@ -15,7 +19,7 @@ test("a board node becomes a fixed-size flow node with all its handles, inputs s
     id: "a",
     type: "art",
     position: { x: 0, y: 0 },
-    data: { art: lightDoc(doc).nodes[id("a")].data, attached: false, wired: ["art"], slots: [] },
+    data: { art: lightDoc(doc).nodes[id("a")].data, mark: { check: { kind: "unlinked" }, title: "" }, attached: false, wired: ["art"], slots: [] },
     width: 240,
     height: 264,
     measured: { width: 240, height: 264 },
@@ -147,4 +151,72 @@ test("filling or clearing a slot replaces only the node behind it", () => {
   assert.deepEqual(named.map((n, i) => n === after[i]), [true, true, true]);
   const cleared = mapping.nodes(lightDoc(reduce(filled, { type: "slot/clear", name: toSlotName("desk") })), [], []);
   assert.deepEqual([cleared.map((n, i) => n === after[i]), cleared[1].data.slots], [[true, false, true], []]);
+});
+
+const boardWith = (nodes: ReadonlyArray<BoardNode>, edges: ReadonlyArray<Edge>): BoardDoc =>
+  edges.reduce((next, edge) => reduce(next, { type: "edge/add", edge }), nodes.reduce((next, node) => reduce(next, { type: "node/add", node }), EMPTY_BOARD));
+
+const counted = (written: Array<[string, number]>): Counted => ({ written: written.map(([hex, pixels]) => ({ hex: hexSchema.parse(hex), pixels })), more: 0, made: 3 });
+const drawn = (source: string, written: Array<[string, number]>) => ({ source, colors: { of: revOf(source), counted: counted(written) } });
+
+const road = palette("road", { colors: paletteColorsSchema.parse([{ key: "0", hex: "#1b1630", name: "outline" }]) });
+const sea = palette("sea", { colors: paletteColorsSchema.parse([{ key: "0", hex: "#0000ff", name: "" }]) });
+const linked = boardWith(
+  [road, sea, art("lamp", drawn("lamp", [["#1b1630", 5], ["#ff0000", 2]])), art("boat", drawn("boat", [["#ff0000", 1]])), art("loose", drawn("loose", [["#ff0000", 1]]))],
+  [paletteEdge("road", "lamp"), paletteEdge("sea", "boat")],
+);
+
+const marks = (nodes: ReadonlyArray<{ id: string; type?: string; data: object }>) => nodes.map((n) => [n.id, "mark" in n.data ? n.data.mark : "linked" in n.data ? n.data.linked : null]);
+
+test("an art card carries its palette check and the palette's title, and a palette card how many art nodes are linked to it", () => {
+  assert.deepEqual(marks(createFlowMapping().nodes(lightDoc(linked), [], [])), [
+    ["road", 1],
+    ["sea", 1],
+    ["lamp", { check: { kind: "checked", palette: "road", off: [{ hex: "#ff0000", pixels: 2 }], inside: 1, more: 0, made: 3 }, title: "road" }],
+    ["boat", { check: { kind: "checked", palette: "sea", off: [{ hex: "#ff0000", pixels: 1 }], inside: 0, more: 0, made: 3 }, title: "sea" }],
+    ["loose", { check: { kind: "unlinked" }, title: "" }],
+  ]);
+});
+
+test("a palette edit that changes the check rebuilds the art linked to it, and no unlinked art or art of another palette", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(lightDoc(linked), [], []);
+  const edited = reduce(linked, { type: "palette/patch", id: id("road"), patch: { colors: withColors(road.data.colors, [hexSchema.parse("#ff0000")]).colors } });
+  const after = mapping.nodes(lightDoc(edited), [], []);
+  assert.deepEqual(after.map((n, i) => [n.id, n === before[i]]), [["road", false], ["sea", true], ["lamp", false], ["boat", true], ["loose", true]]);
+  assert.deepEqual(marks(after)[2], ["lamp", { check: { kind: "checked", palette: "road", off: [], inside: 2, more: 0, made: 3 }, title: "road" }]);
+  const renamed = mapping.nodes(lightDoc(reduce(edited, { type: "palette/patch", id: id("road"), patch: { title: "Lantern Road" } })), [], []);
+  assert.deepEqual(renamed.map((n, i) => [n.id, n === after[i]]), [["road", false], ["sea", true], ["lamp", false], ["boat", true], ["loose", true]]);
+});
+
+test("a palette edit that leaves the check as it was rebuilds no art card", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(lightDoc(linked), [], []);
+  const edited = reduce(linked, { type: "palette/patch", id: id("road"), patch: { colors: withColors(road.data.colors, [hexSchema.parse("#00ff00")]).colors } });
+  assert.deepEqual(mapping.nodes(lightDoc(edited), [], []).map((n, i) => [n.id, n === before[i]]), [["road", false], ["sea", true], ["lamp", true], ["boat", true], ["loose", true]]);
+});
+
+test("linking art rebuilds that card and the palette's, and unlinking takes the mark away", () => {
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(lightDoc(linked), [], []);
+  const link = paletteEdge("road", "loose");
+  const joined = mapping.nodes(lightDoc(reduce(linked, { type: "edge/add", edge: link })), [], []);
+  assert.deepEqual(joined.map((n, i) => [n.id, n === before[i]]), [["road", false], ["sea", true], ["lamp", true], ["boat", true], ["loose", false]]);
+  assert.deepEqual(marks(joined).filter(([name]) => name === "road" || name === "loose"), [
+    ["road", 2],
+    ["loose", { check: { kind: "checked", palette: "road", off: [{ hex: "#ff0000", pixels: 1 }], inside: 0, more: 0, made: 3 }, title: "road" }],
+  ]);
+  const left = mapping.nodes(lightDoc(reduce(linked, { type: "edge/remove", id: toEdgeId("road=>lamp") })), [], []);
+  assert.deepEqual(marks(left).filter(([name]) => name === "road" || name === "lamp"), [["road", 0], ["lamp", { check: { kind: "unlinked" }, title: "" }]]);
+});
+
+test("linked art reads counting until its colors arrive, and its card is rebuilt when they do", () => {
+  const waiting = boardWith([road, art("lamp", { source: "lamp" })], [paletteEdge("road", "lamp")]);
+  const mapping = createFlowMapping();
+  const before = mapping.nodes(lightDoc(waiting), [], []);
+  assert.deepEqual(marks(before)[1], ["lamp", { check: { kind: "counting", palette: "road" }, title: "road" }]);
+  const arrived = reduce(waiting, { type: "art/patch", id: id("lamp"), patch: drawn("lamp", [["#1b1630", 4]]) });
+  const after = mapping.nodes(lightDoc(arrived), [], []);
+  assert.deepEqual(after.map((n, i) => [n.id, n === before[i]]), [["road", true], ["lamp", false]]);
+  assert.deepEqual(marks(after)[1], ["lamp", { check: { kind: "checked", palette: "road", off: [], inside: 1, more: 0, made: 3 }, title: "road" }]);
 });

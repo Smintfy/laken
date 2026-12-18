@@ -8,15 +8,23 @@ import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
 import type { ArtCard, ViewDoc } from "../../lib/board/delta.ts";
 import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
+import { paletteCheck } from "../../lib/board/palette.ts";
+import type { PaletteCheck } from "../../lib/board/palette.ts";
 import { slotsByNode } from "../../lib/board/slots.ts";
 
 type CardData = { attached: boolean; wired: ReadonlyArray<string>; slots: ReadonlyArray<SlotName> };
 
 const NO_SLOTS: ReadonlyArray<SlotName> = [];
 
-export type ArtFlowNode = FlowNode<{ art: ArtCard } & CardData, "art">;
+export type PaletteMark = { check: PaletteCheck; title: string };
+
+const UNLINKED: PaletteMark = { check: { kind: "unlinked" }, title: "" };
+
+export type ArtFlowNode = FlowNode<{ art: ArtCard; mark: PaletteMark } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
-export type PaletteFlowNode = FlowNode<{ palette: PaletteData } & CardData, "palette">;
+export type PaletteFlowNode = FlowNode<{ palette: PaletteData; linked: number } & CardData, "palette">;
+
+type Links = { mark: PaletteMark; linked: number };
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode;
 
 export type Tint = PortType | "component";
@@ -51,7 +59,7 @@ function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
   return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData): BoardFlowNode {
+function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
   const shared = {
     id: node.id,
     position: node.position,
@@ -65,11 +73,11 @@ function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData)
   };
   switch (node.kind) {
     case "art":
-      return { ...shared, type: "art", data: { art: node.data, ...card } };
+      return { ...shared, type: "art", data: { art: node.data, mark: links.mark, ...card } };
     case "style":
       return { ...shared, type: "style", data: { style: node.data, ...card } };
     case "palette":
-      return { ...shared, type: "palette", data: { palette: node.data, ...card } };
+      return { ...shared, type: "palette", data: { palette: node.data, linked: links.linked, ...card } };
   }
 }
 
@@ -107,6 +115,36 @@ function wiredPorts(doc: ViewDoc): Map<NodeId, Set<string>> {
 
 const sameList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+function sameCheck(a: PaletteCheck, b: PaletteCheck): boolean {
+  if (a.kind === "unlinked" || b.kind === "unlinked") { return a.kind === b.kind; }
+  if (a.kind !== b.kind || a.palette !== b.palette) { return false; }
+  if (a.kind !== "checked" || b.kind !== "checked") { return true; }
+  return a.inside === b.inside && a.more === b.more && a.made === b.made && a.off.length === b.off.length && a.off.every((c, i) => c.hex === b.off[i].hex && c.pixels === b.off[i].pixels);
+}
+
+function sameLinks(flow: BoardFlowNode, links: Links): boolean {
+  switch (flow.type) {
+    case "art": return flow.data.mark.title === links.mark.title && sameCheck(flow.data.mark.check, links.mark.check);
+    case "palette": return flow.data.linked === links.linked;
+    case "style": return true;
+  }
+}
+
+function paletteLinks(doc: ViewDoc): Map<NodeId, NodeId> {
+  const links = new Map<NodeId, NodeId>();
+  for (const edge of doc.edges) {
+    if (edge.to.port === "palette") { links.set(edge.to.node, edge.from.node); }
+  }
+  return links;
+}
+
+function linksOf(doc: ViewDoc, node: BoardNode<ArtCard>, palettes: Map<NodeId, NodeId>, linked: Map<NodeId, number>): Links {
+  const palette = node.kind === "art" ? palettes.get(node.id) : undefined;
+  const from = palette === undefined ? undefined : doc.nodes[palette];
+  const mark = from?.kind === "palette" ? { check: paletteCheck(doc, node.id), title: from.data.title } : UNLINKED;
+  return { mark, linked: linked.get(node.id) ?? 0 };
+}
+
 export function createFlowMapping() {
   const nodes = new WeakMap<BoardNode<ArtCard>, BoardFlowNode>();
   const edges = new WeakMap<Edge, WireFlowEdge>();
@@ -115,6 +153,9 @@ export function createFlowMapping() {
       const wired = wiredPorts(doc);
       const behind = slotsByNode(doc);
       const chosen = new Set(selected);
+      const palettes = paletteLinks(doc);
+      const linked = new Map<NodeId, number>();
+      for (const palette of palettes.values()) { linked.set(palette, (linked.get(palette) ?? 0) + 1); }
       return Object.values(doc.nodes).map((node) => {
         const isSelected = chosen.has(node.id);
         const { inputs, outputs } = KINDS[node.kind];
@@ -123,9 +164,10 @@ export function createFlowMapping() {
           wired: [...inputs, ...outputs].flatMap((p) => (wired.get(node.id)?.has(p.id) ? [p.id] : [])),
           slots: behind.get(node.id) ?? NO_SLOTS,
         };
+        const links = linksOf(doc, node, palettes, linked);
         let flow = nodes.get(node);
-        if (flow?.selected !== isSelected || flow.data.attached !== card.attached || !sameList(flow.data.wired, card.wired) || !sameList(flow.data.slots, card.slots)) {
-          flow = toFlowNode(node, isSelected, card);
+        if (flow?.selected !== isSelected || flow.data.attached !== card.attached || !sameList(flow.data.wired, card.wired) || !sameList(flow.data.slots, card.slots) || !sameLinks(flow, links)) {
+          flow = toFlowNode(node, isSelected, card, links);
           nodes.set(node, flow);
         }
         return flow;
