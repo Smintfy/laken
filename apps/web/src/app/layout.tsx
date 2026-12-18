@@ -11,7 +11,7 @@ const vt323 = VT323({
   subsets: ["latin"],
 });
 
-const DESCRIPTION = "A pixel-art studio that runs on your machine, next to your game.";
+const DESCRIPTION = "A pixel-art studio that runs locally, next to your game.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE),

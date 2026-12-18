@@ -51,6 +51,17 @@ export function feather(toward: "right" | "left", stops: ReadonlyArray<Stop>): s
   return mask(stops.at(-1)?.[0] ?? 0, 4, `<path d="${runs.join("")}"/>`);
 }
 
+/** The cells of a four-by-four tile that are opaque at `level` of sixteen, as rows: `cells[y][x]`. Each level keeps the cells of the level below. */
+export function ditherCells(level: number): Array<Array<boolean>> {
+  return BAYER.map((row) => row.map((rank) => rank < level));
+}
+
+/** A CSS mask image of one four-by-four tile with `level` of its sixteen cells opaque, one cell to one unit. 0 is clear and 16 is solid. */
+export function dither(level: number): string {
+  const cells = ditherCells(level).flatMap((row, y) => row.flatMap((opaque, x) => (opaque ? [`M${x} ${y}h1v1h-1z`] : [])));
+  return mask(4, 4, `<path d="${cells.join("")}"/>`);
+}
+
 /** The opacity of each band of a fade toward the bottom, in whole steps of one in `levels`. */
 export function featherBands(stops: ReadonlyArray<Stop>, size: number, levels: number): Array<number> {
   const length = stops.at(-1)?.[0] ?? 0;

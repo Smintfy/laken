@@ -1,0 +1,14 @@
+.cave-veil {
+  --pixel: 2px;
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: #241b2f;
+  mask-size: calc(4 * var(--pixel)) calc(4 * var(--pixel));
+  mask-repeat: repeat;
+}
+
+@media (min-width: 1180px) {
+  .cave-veil { --pixel: 3px; }
+}

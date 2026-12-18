@@ -43,12 +43,18 @@ The art is a made-up game, "Lantern Road", drawn in Laken. `public/art/` holds t
 | Sprite | `name.png` |
 | Animation | `name.png`, a strip of its frames, and `name.json`, which holds the frame durations |
 | The village scene | `village_square.gif`, and `village_square.png`, its first frame, for visitors who ask for less motion |
+| The cottage door | `cottage_door.png`, a strip of five 12 × 18 frames that the hero opens as the visitor scrolls |
 | The footer town in light mode | `market_street_day.png` over `town_horizon_morning.png`. The lamplighter uses `hero_a_day`, `hero_walk_left_day` and `hero_walk_right_day` with the lantern off. |
 | The footer town in dark mode | `market_street_lit.png` over `town_horizon.png` with the original lit lamplighter. |
+| The ground under the town | `under_soil.png`, a 768 × 480 cross-section of earth, over `under_dungeon.png`, eight 768 × 320 frames stacked top to bottom, with `under_dungeon.json` |
 
 The landing page reads each `.json` and plays the strip with those durations, as a game does.
 
+The script cuts the door's frames from the scene's first frame. `DOOR` in `src/lib/door.ts` gives the door's place in the scene, the shape of its opening and the scene columns that the leaf shows in each frame. If the cottage moves in the scene, the script stops with an error. Then change `DOOR` to match and run the script again.
+
 Both themes share a camera and animation clock. Keep the road at row 98 on both 768 × 120 streets. The 512 × 120 skylines move at a quarter of the street's speed. The side walks move two pixels per 75 ms pose, and the camera slows near each end. Visitors who prefer reduced motion see the market square at rest.
+
+The ground pans with the street, pixel column for pixel column. Its sizes are `UNDERGROUND` in `src/lib/town.ts`, and `STACKED` there names the strips the script writes as a column, because a row of the dungeon's frames would be 6144 pixels wide. As the visitor scrolls into the cave mouth at the bottom, the window dithers to dark. In the dark the page jumps back to its top, holds there while the dark clears and the visitor's scroll comes to rest, and then scrolls again. Visitors who prefer reduced motion get the earth and the first frame of the dungeon, and no loop.
 
 `scripts/export-art.ts` writes the files again from the project's folder. An art file is code, so run the script under Node's permission model. The script can then read the repository and the project, and it can write only to `public/art`. Run it from `apps/web`:
 
