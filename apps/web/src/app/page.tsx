@@ -10,7 +10,7 @@ import { CopyCommand } from "@/components/copy-command";
 import { StripPlayer } from "@/components/strip-player";
 import { REPOSITORY } from "@/lib/site";
 
-const COMMAND = `git clone ${REPOSITORY}`;
+const COMMAND = "npx laken init";
 
 /** A statement beside its strip on a wide screen, above it on a narrow one. */
 function Row({ first = false, children }: { first?: boolean; children: ReactNode }) {
