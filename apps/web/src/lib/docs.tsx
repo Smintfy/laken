@@ -14,7 +14,7 @@ import { unified } from "unified";
 import { visit } from "unist-util-visit";
 
 /** The docs pages in reading order, each a Markdown file in content/ that also reads on GitHub. */
-export const PAGES = ["getting-started", "connect-an-agent", "export-art", "configuration", "security"] as const;
+export const PAGES = ["getting-started", "palettes", "connect-an-agent", "export-art", "configuration", "security"] as const;
 export type Slug = (typeof PAGES)[number];
 
 /** The index, content/README.md, which GitHub shows for the folder and the site serves at /docs. */

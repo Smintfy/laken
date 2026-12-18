@@ -75,5 +75,6 @@ If another server holds port 3217, Laken stops and says so. To use another port,
 
 ## Next steps
 
+- [Keep art on one palette](palettes.md) so that every piece draws with the same colors.
 - [Connect an agent](connect-an-agent.md) to steer the board from a coding agent.
 - [Export art into your game](export-art.md) when a piece is ready.
