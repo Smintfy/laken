@@ -179,6 +179,8 @@ export class Room {
       case "node.position": store.dispatch({ type: "node/move", id: write.node, position: write.value }, asker); break;
       case "style.title": store.dispatch({ type: "style/patch", id: write.node, patch: { title: write.value } }, asker); break;
       case "style.text": store.dispatch({ type: "style/patch", id: write.node, patch: { text: write.value } }, asker); break;
+      case "palette.title": store.dispatch({ type: "palette/patch", id: write.node, patch: { title: write.value } }, asker); break;
+      case "palette.colors": store.dispatch({ type: "palette/patch", id: write.node, patch: { colors: write.value } }, asker); break;
       case "art.component": store.dispatch({ type: "art/component", id: write.node, component: write.value }, asker); break;
       case "page.title": store.dispatch({ type: "page/rename", id: write.page, title: write.value }, asker); break;
       case "art.source": {
@@ -197,6 +199,8 @@ export class Room {
     switch (command.kind) {
       case "addArt": return store.addArt(command.seed, asker, command.id).intent;
       case "addStyle": return store.addStyle(asker, command.id).intent;
+      case "addPalette": return store.addPalette(asker, command).intent;
+      case "linkPalette": store.linkPalette(command.arts, command.palette, asker); return null;
       case "duplicate": return store.duplicate(command.ids, asker, command.copies).intent;
       case "copy":
         this.clips.keep(command.clip, clipOf(store.getSnapshot().doc, command.ids));

@@ -368,6 +368,11 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
       }
+      case "colors": {
+        const opened = await present(asked.project);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        return json({ counts: await opened.board.colorCounts.of(asked.nodes) } satisfies AskAnswers["colors"]);
+      }
       case "file": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
