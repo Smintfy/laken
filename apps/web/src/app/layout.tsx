@@ -3,6 +3,7 @@ import { VT323 } from "next/font/google";
 import "./globals.css";
 import { cn } from "@laken/ui/lib/utils";
 import { ThemeProvider } from "@/components/theme-provider";
+import { SITE } from "@/lib/site";
 
 const vt323 = VT323({
   variable: "--font-sans",
@@ -13,6 +14,7 @@ const vt323 = VT323({
 const DESCRIPTION = "A pixel-art studio that runs on your machine, next to your game.";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
   title: { default: "Laken", template: "%s — Laken" },
   description: DESCRIPTION,
   openGraph: { title: "Laken", description: DESCRIPTION },
