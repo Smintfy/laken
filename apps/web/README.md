@@ -85,13 +85,16 @@ A page names a picture by its path from `content/`, such as `../public/shots/fir
 
 If you change the prompt in `getting-started.md`, change `PROMPT` in the script and the art file with it.
 
-## Deploy on Vercel
+## Deployment
 
-Nothing deploys this site yet. To deploy it on Vercel:
+The site is live at https://laken.smintfy.com, with the docs at https://laken.smintfy.com/docs.
 
-1. Import the repository as a new Vercel project.
-2. Set **Root Directory** to `apps/web`. Vercel finds the pnpm workspace at the repository root and installs it from there.
-3. Keep the framework preset **Next.js** and the default build command, `next build`.
-4. Set the Node.js version to 26. The root `package.json` requires Node 26, and pnpm refuses to install on an older version.
+Vercel builds it from `main` on every push. The Vercel project is `laken`:
+
+- **Root Directory** is `apps/web`. Vercel finds the pnpm workspace at the repository root, installs it from there and runs the build through Turborepo.
+- The framework preset is **Next.js**.
+- The build runs on Node 26, which `engines` in this folder's `package.json` asks for.
+
+The DNS zone of `smintfy.com` is at Hostinger. Its `laken` record is a CNAME to the target that the Vercel project's domain settings show.
 
 The site needs no environment variables. Every page is static, so the deployment serves files only.

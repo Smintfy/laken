@@ -2,7 +2,7 @@
 
 Laken is a pixel-art studio on a node board. You run it from your game's folder, prompt a drawing model for sprites, scenes and animations, and export the finished art into the game as PNG files with their frame data. A coding agent can steer the board over MCP.
 
-The [docs](apps/web/content/README.md) cover setup, agents, export, configuration and security. Laken needs Node.js 26 or later.
+The [docs](https://laken.smintfy.com/docs) cover setup, agents, export, configuration and security. Laken needs Node.js 26 or later.
 
 In your game's folder, run:
 

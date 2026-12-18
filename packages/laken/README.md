@@ -13,7 +13,7 @@ npx @smintfy/laken
 
 Then open http://127.0.0.1:3217.
 
-The [docs](https://github.com/Smintfy/laken/blob/main/apps/web/content/README.md) explain how to add a key, connect an agent, export art into your game, and change the port and folders. They also say what Laken's security covers and what it does not.
+The [docs](https://laken.smintfy.com/docs) explain how to add a key, connect an agent, export art into your game, and change the port and folders. They also say what Laken's security covers and what it does not.
 
 ## License
 
