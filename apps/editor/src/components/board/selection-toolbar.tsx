@@ -3,7 +3,7 @@
 import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Play, Plus, Swatches, Trash } from "@laken/ui/components/icons";
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, RotateCw, Swatches, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island } from "@laken/ui/components/island";
 import { IslandSeparator } from "@laken/ui/components/island-separator";
@@ -166,7 +166,7 @@ function RetryButton({ node }: { node: TalkingNode<CardForm> }) {
   if (!retryable(artStatus(node.data, run?.state), node.kind).ok) { return null; }
   return (
     <Hint label="Retry" side="top" render={<Button variant="ghost" size="icon" aria-label="Retry" data-testid="node-retry" onClick={() => runs.retry(node.id)} />}>
-      <Play />
+      <RotateCw />
     </Hint>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Key, Play, X } from "@laken/ui/components/icons";
+import { CircleAlert, Key, RotateCw, X } from "@laken/ui/components/icons";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@laken/ui/components/ui/alert";
 import { Button } from "@laken/ui/components/ui/button";
 import { Hint } from "@/components/editor/hint";
@@ -20,7 +20,7 @@ export function ChatError({ text, onRetry, onDismiss }: { text: string; onRetry:
       <AlertDescription className="[overflow-wrap:anywhere]">{text}</AlertDescription>
       <AlertAction className="flex gap-1">
         <Hint label="Retry" side="top" render={<Button variant="ghost" size="icon-sm" aria-label="Retry" data-testid="chat-retry" onClick={onRetry} />}>
-          <Play />
+          <RotateCw />
         </Hint>
         <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={onDismiss}>
           <X />

@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, ListTree, Palette, Play, Shapes, Speaker, Swatches } from "@laken/ui/components/icons";
+import { Component, ListTree, Palette, RotateCw, Shapes, Speaker, Swatches } from "@laken/ui/components/icons";
 import { Badge } from "@laken/ui/components/ui/badge";
 import { Bubble, BubbleContent } from "@laken/ui/components/ui/bubble";
 import { Message, MessageContent } from "@laken/ui/components/ui/message";
@@ -68,7 +68,7 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
           {retry && (
             <div className="flex justify-end">
               <Badge variant="secondary" title={retry.after === "failed" ? retry.error : undefined} className="max-w-full" data-testid="user-retry">
-                <Play data-icon="inline-start" />
+                <RotateCw data-icon="inline-start" />
                 <span className="truncate">{RETRIED[retry.after]}</span>
               </Badge>
             </div>
