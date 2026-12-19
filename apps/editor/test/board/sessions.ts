@@ -4,7 +4,7 @@ import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { hexSchema, withColors, NO_COLORS } from "../../src/lib/board/palette.ts";
 import { revOf } from "../../src/lib/board/revision.ts";
-import { art, baseEdge, id, palette, say, style, talk } from "./support.ts";
+import { art, baseEdge, id, palette, say, sound, style, take, talk } from "./support.ts";
 
 export function random(seed: number): () => number {
   let s = seed >>> 0;
@@ -26,7 +26,7 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const name = toSlotName(pick(["hero", "Hero", "tiles", "door"]));
   const somePage = (): PageId => pick(doc.pages).id;
   const later = doc.pages.slice(1);
-  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component", "palette", "link", "colors", "counted"])) {
+  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component", "palette", "link", "colors", "counted", "sound", "take", "retitle"])) {
     case "add": return { type: "node/add", node: art(`a${n}`, {}, undefined, somePage()) };
     case "child": {
       const parent = someArt();
@@ -61,6 +61,15 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
       return { type: "palette/patch", id: palettes.length > 0 ? pick(palettes) : id("none"), patch: { colors: withColors(NO_COLORS, [hex]).colors, title: `colors ${n}` } };
     }
     case "counted": return { type: "art/patch", id: someArt(), patch: { colors: { of: revOf(`art ${n}`), counted: next() < 0.3 ? null : { written: [{ hex: hexSchema.parse("#1b1630"), pixels: n }], more: 0, made: n % 3 } } } };
+    case "sound": return { type: "node/add", node: sound(`n${n}`, next() < 0.5 ? {} : { take: take(`k${n}`, undefined, new Uint8Array([n % 256, 1])) }, undefined, somePage()) };
+    case "take": {
+      const sounds = ids.filter((nid) => doc.nodes[nid].kind === "sound");
+      return { type: "sound/take", id: sounds.length > 0 ? pick(sounds) : id("none"), take: take(`k${n}`, undefined, new Uint8Array([n % 256, 2, 3])) };
+    }
+    case "retitle": {
+      const sounds = ids.filter((nid) => doc.nodes[nid].kind === "sound");
+      return { type: "sound/rename", id: sounds.length > 0 ? pick(sounds) : id("none"), title: `heard ${n}` };
+    }
     case "remove": return { type: "node/remove", id: some() };
     case "edge": return { type: "edge/add", edge: { id: toEdgeId(`e${n}`), from: { node: someArt(), port: "art" }, to: { node: someArt(), port: "uses" } } };
     case "unedge": return { type: "edge/remove", id: doc.edges.length > 0 ? pick(doc.edges).id : toEdgeId("none") };

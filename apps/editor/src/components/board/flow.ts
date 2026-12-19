@@ -6,7 +6,7 @@ import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/rea
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
 import type { ArtCard, CardForm, ViewDoc } from "../../lib/board/delta.ts";
-import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, SoundFields, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { paletteCheck } from "../../lib/board/palette.ts";
 import type { PaletteCheck } from "../../lib/board/palette.ts";
@@ -23,9 +23,10 @@ const UNLINKED: PaletteMark = { check: { kind: "unlinked" }, title: "" };
 export type ArtFlowNode = FlowNode<{ art: ArtCard; mark: PaletteMark } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type PaletteFlowNode = FlowNode<{ palette: PaletteData; linked: number } & CardData, "palette">;
+export type SoundFlowNode = FlowNode<{ sound: SoundFields } & CardData, "sound">;
 
 type Links = { mark: PaletteMark; linked: number };
-export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode;
+export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode | SoundFlowNode;
 
 export type Tint = PortType | "component";
 
@@ -78,6 +79,8 @@ function toFlowNode(node: BoardNode<CardForm>, selected: boolean, card: CardData
       return { ...shared, type: "style", data: { style: node.data, ...card } };
     case "palette":
       return { ...shared, type: "palette", data: { palette: node.data, linked: links.linked, ...card } };
+    case "sound":
+      return { ...shared, type: "sound", data: { sound: node.data, ...card } };
   }
 }
 
@@ -126,7 +129,8 @@ function sameLinks(flow: BoardFlowNode, links: Links): boolean {
   switch (flow.type) {
     case "art": return flow.data.mark.title === links.mark.title && sameCheck(flow.data.mark.check, links.mark.check);
     case "palette": return flow.data.linked === links.linked;
-    case "style": return true;
+    case "style":
+    case "sound": return true;
   }
 }
 

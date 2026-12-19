@@ -7,19 +7,28 @@ import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
-const VERSION = 3;
+const VERSION = 4;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
 
-export const nodeInJson = (node: StoredNode) => (node.kind === "art" ? { ...node, data: { ...node.data, preview: inBase64(node.data.preview) } } : node);
+/** A node's record as JSON. With its WAV, a sound's take carries it, as a project file and a clip do; a folder keeps it beside the record. */
+export function nodeInJson(node: StoredNode, wav?: Uint8Array) {
+  switch (node.kind) {
+    case "art": return { ...node, data: { ...node.data, preview: inBase64(node.data.preview) } };
+    case "sound": return wav === undefined || node.data.take === null ? node : { ...node, data: { ...node.data, take: { ...node.data.take, wav: base64(wav) } } };
+    case "style":
+    case "palette": return node;
+  }
+}
 
 export const slotInJson = (slot: Slot) => (slot.fill?.kept ? { ...slot, fill: { ...slot.fill, kept: { ...slot.fill.kept, preview: inBase64(slot.fill.kept.preview) } } } : slot);
 
 export const jsonRecords = (from: "storage" | "file") => boardRecords(z.base64().transform(fromBase64), from);
 
 export function encodeProject(board: StoredBoard): string {
-  const { nodes, turns, slots } = writesFor(board);
+  const { nodes, turns, slots, wavs } = writesFor(board);
+  const heard = new Map(wavs.map(({ id, wav }) => [id, wav]));
   const { title, exportFolder, pages, page, viewports, edges } = board;
   return JSON.stringify({
     laken: KIND,
@@ -30,7 +39,7 @@ export function encodeProject(board: StoredBoard): string {
     page,
     viewports,
     edges,
-    nodes: nodes.map(nodeInJson),
+    nodes: nodes.map((node) => nodeInJson(node, heard.get(node.id))),
     turns,
     slots: slots.map(slotInJson),
   }, null, 2);
@@ -55,7 +64,7 @@ const board = {
 };
 const fileSchema = z.discriminatedUnion("version", [
   z.object({ ...board, version: z.literal(1), viewport: viewportSchema.nullable() }),
-  z.object({ ...board, version: z.union([z.literal(2), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
+  z.object({ ...board, version: z.union([z.literal(2), z.literal(3), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
 ]);
 
 const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;
@@ -93,6 +102,9 @@ function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   }
   const node = firstLost(file.nodes, (n) => n.id, ids(board.nodes));
   if (node !== -1) { return `nodes[${node}]`; }
+  const blank = new Set(board.nodes.flatMap((n) => (n.kind === "sound" && n.data.take === null ? [n.id] : [])));
+  const unheard = file.nodes.findIndex((n) => n.kind === "sound" && n.data.take !== null && blank.has(n.id));
+  if (unheard !== -1) { return `nodes[${unheard}].data.take.wav`; }
   const edge = firstLost(file.edges, (e) => e.id, ids(board.edges));
   if (edge !== -1) { return `edges[${edge}]`; }
   const turn = firstLost(file.turns, (t) => t.id, art);

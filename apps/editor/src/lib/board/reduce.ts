@@ -1,5 +1,5 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, Slot, SlotName, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, Slot, SlotName, SoundTake, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
@@ -13,6 +13,8 @@ export type BoardAction =
   | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   | { type: "palette/patch"; id: NodeId; patch: Partial<PaletteData> }
+  | { type: "sound/rename"; id: NodeId; title: string }
+  | { type: "sound/take"; id: NodeId; take: SoundTake }
   | { type: "node/remove"; id: NodeId }
   | { type: "node/page"; page: PageId; nodes: ReadonlyArray<{ id: NodeId; position: Position }> }
   | { type: "page/add"; page: Page }
@@ -121,6 +123,18 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       if (node?.kind !== "palette") { return doc; }
       const data = patched(node.data, action.patch);
       return data ? withNode(doc, { ...node, data }) : doc;
+    }
+
+    case "sound/rename": {
+      const node = doc.nodes[action.id];
+      if (node?.kind !== "sound" || node.data.title === action.title) { return doc; }
+      return withNode(doc, { ...node, data: { ...node.data, title: action.title } });
+    }
+
+    case "sound/take": {
+      const node = doc.nodes[action.id];
+      if (node?.kind !== "sound") { throw new Error(`node ${action.id} is not a sound node on the board`); }
+      return node.data.take === action.take ? doc : withNode(doc, { ...node, data: { ...node.data, take: action.take } });
     }
 
     case "node/remove": {

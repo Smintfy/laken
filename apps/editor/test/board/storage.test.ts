@@ -27,6 +27,7 @@ test("a moved node writes that node without its turn, and no turn", () => {
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
   });
 });
 
@@ -50,13 +51,14 @@ test("a removal deletes the node and writes the edges that are left; the node ma
     remove: ["a"],
     slots: [],
     unslot: [],
+    wavs: [],
   });
   assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] })?.nodes, [art("b", { turn: [], inherited: [say("user", "hi")] })]);
 });
 
 test("a rename, a page's new view or another page opened writes only the meta record", () => {
   const viewports = { [FIRST_PAGE_ID]: { x: 1, y: 2, zoom: 1.5 } };
-  assert.deepEqual(diffBoards(saved, { ...saved, viewports }), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, viewports, exportFolder: "" }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
+  assert.deepEqual(diffBoards(saved, { ...saved, viewports }), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, viewports, exportFolder: "" }, nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [] });
   assert.deepEqual(diffBoards(saved, { ...saved, doc: reduce(saved.doc, { type: "board/rename", title: "Cats" }) })?.meta?.title, "Cats");
 });
 
@@ -171,6 +173,7 @@ test("a style and the edge into the piece drawn in it are written and read back;
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
   });
   assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] }), {
     title: "Untitled",
@@ -253,6 +256,7 @@ test("the old studio's file becomes one unseen node; an empty or unreadable one 
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
   }, "the import is written whole, so it survives a later save that writes only what changed");
   assert.deepEqual([legacyBoard(null), legacyBoard(JSON.stringify({ title: "x", source: "" })), legacyBoard("{oops")], [null, null, null]);
 });
@@ -271,11 +275,12 @@ test("a slot added, filled, renamed or removed writes only that slot or deletes 
     meta: undefined, nodes: [], turns: [], remove: [],
     slots: [{ name: "desk", fill: { node: "a", asset: "desk", kept: null } }, { name: "lamp", fill: null }],
     unslot: [],
+    wavs: [],
   });
   const renamed = { ...filled, doc: after(filled.doc, { type: "slot/rename", name: desk, to: toSlotName("Desk") }, { type: "slot/remove", name: toSlotName("lamp") }) };
-  assert.deepEqual(diffBoards(filled, renamed), { meta: undefined, nodes: [], turns: [], remove: [], slots: [{ name: "Desk", fill: { node: "a", asset: "desk", kept: null } }], unslot: ["desk", "lamp"] });
+  assert.deepEqual(diffBoards(filled, renamed), { meta: undefined, nodes: [], turns: [], remove: [], slots: [{ name: "Desk", fill: { node: "a", asset: "desk", kept: null } }], unslot: ["desk", "lamp"], wavs: [] });
   const moved = { ...renamed, doc: after(renamed.doc, { type: "export/folder", folder: "assets/sprites" }) };
-  assert.deepEqual(diffBoards(renamed, moved), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, exportFolder: "assets/sprites" }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
+  assert.deepEqual(diffBoards(renamed, moved), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, exportFolder: "assets/sprites" }, nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [] });
 });
 
 test("a node removed from behind a slot is deleted, and its slot is written with the copy it keeps", () => {

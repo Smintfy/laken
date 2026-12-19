@@ -1,7 +1,9 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
 import { ART_FILE } from "../agent/config.ts";
 import { paletteCode } from "../agent/palette-note.ts";
-import type { ArtNode, BoardDoc, BoardNode, Form, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, StyleNode } from "../board/doc.ts";import { baseOf } from "../board/graph.ts";
+import type { SoundFacts } from "@laken/sound/core/stats";
+import type { ArtNode, BoardDoc, BoardNode, Form, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, SoundNode, StyleNode } from "../board/doc.ts";
+import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
 import { linkedArt, linkedPalette, paletteCheck } from "../board/palette.ts";
 import type { PaletteCheck } from "../board/palette.ts";
@@ -36,6 +38,23 @@ function statusText(status: ArtStatus): string {
 
 export function named(node: BoardNode<Form>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
+}
+
+export const decibels = (level: number) => (level <= 0 ? "-inf" : (20 * Math.log10(level)).toFixed(1));
+
+const rounded = (value: number, places: number) => Number(value.toFixed(places));
+
+/** A take's facts in one line: its length, peak and RMS, and whether it clips. */
+export function factsLine({ seconds, peak, rms, clips }: SoundFacts): string {
+  const clipping = clips ? "it clips: some samples went past full scale and are clamped in the WAV, so lower a gain" : "no clipping";
+  return `${rounded(seconds, 3)} s long, peak ${rounded(peak, 3)} (${decibels(peak)} dBFS), RMS ${rounded(rms, 3)} (${decibels(rms)} dBFS), ${clipping}.`;
+}
+
+/** A sound node for look: its facts and its definition as JSON, or that it is blank. */
+export function soundLines<F extends Form>(node: SoundNode<F> & { data: { take: { definition: unknown; facts: SoundFacts } | null } }): Array<string> {
+  const { take } = node.data;
+  if (take === null) { return [`${named(node)}: blank, no take yet. write_sound with id: ${node.id} gives it one.`]; }
+  return [`${named(node)}: ${factsLine(take.facts)}`, "Its definition:", JSON.stringify(take.definition)];
 }
 
 export function artHeader(node: ArtNode, status: ArtStatus, built = node.data.built): string {
@@ -138,10 +157,28 @@ interface PaletteRecord {
   at?: [number, number];
 }
 
+interface SoundRecord {
+  id: NodeId;
+  kind: "sound";
+  page?: PageId;
+  title: string;
+  /** No take yet: write_sound fills it. */
+  blank?: true;
+  seconds?: number;
+  /** Some sample of the take went past full scale and is clamped in its WAV. */
+  clips?: true;
+  parent?: NodeId;
+  style?: NodeId;
+  peak?: number;
+  rms?: number;
+  at?: [number, number];
+}
+
 interface Records {
   art: ArtRecord;
   style: StyleRecord;
   palette: PaletteRecord;
+  sound: SoundRecord;
 }
 
 export type NodeRecord = Records[NodeKind];
@@ -267,6 +304,20 @@ const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: S
     const compact = detail === "compact" ? COMPACT : undefined;
     const { x, y } = node.position;
     return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  },
+  sound: (doc, node, _sources, detail) => {
+    const { x, y } = node.position;
+    const { title, take } = node.data;
+    const parent = baseOf(doc, node.id);
+    const [style] = into(doc, node.id, "style");
+    return {
+      id: node.id, kind: "sound", page: node.page, title: cut(title, detail === "compact" ? COMPACT.title : undefined),
+      ...(take === null ? { blank: true as const } : { seconds: rounded(take.facts.seconds, 3), ...(take.facts.clips && { clips: true as const }) }),
+      ...(parent !== null && { parent }),
+      ...(style && { style }),
+      ...(detail === "full" && take !== null && { peak: rounded(take.facts.peak, 3), rms: rounded(take.facts.rms, 3) }),
+      ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }),
+    };
   },
   palette: (_doc, node, _sources, detail) => {
     const { x, y } = node.position;

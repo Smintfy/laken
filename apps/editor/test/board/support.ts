@@ -1,6 +1,7 @@
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, toEdgeId, toNodeId } from "../../src/lib/board/doc.ts";
-import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, PaletteData, PaletteNode, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
+import { soundDefinitionSchema } from "@laken/sound/core/schema";
+import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, PaletteData, PaletteNode, SoundData, SoundNode, SoundTake, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
 import { NO_COLORS } from "../../src/lib/board/palette.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { parseBoard } from "../../src/lib/board/storage.ts";
@@ -18,6 +19,16 @@ export function style(name: string, data: Partial<StyleData> = {}, position = { 
 
 export function palette(name: string, data: Partial<PaletteData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): PaletteNode {
   return { id: id(name), kind: "palette", page, position, data: { title: name, colors: NO_COLORS, ...data } };
+}
+
+export function sound(name: string, data: Partial<SoundData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): SoundNode {
+  return { id: id(name), kind: "sound", page, position, data: { title: name, take: null, ...data } };
+}
+
+/** A take whose WAV is a few made-up bytes, not a render: only the host renders. */
+export function take(name: string, definition: unknown = { source: { type: "sine", frequency: 440 }, envelope: { decay: 0.2 } }, wav = new Uint8Array([82, 73, 70, 70, 1, 2, 3])): SoundTake {
+  const outline = Array.from({ length: 64 }, (_, i) => Math.round(Math.abs(Math.sin(i / 4)) * 100) / 100);
+  return { id: name, definition: soundDefinitionSchema.parse(definition), facts: { seconds: 0.3, peak: 0.5, rms: 0.2, clips: false, silent: false, outline }, wav };
 }
 
 export function paletteEdge(from: string, to: string): Edge {
@@ -67,15 +78,18 @@ export function keptStorage(): BoardStorage {
   const nodes = new Map<string, unknown>();
   const turns = new Map<string, unknown>();
   const slots = new Map<string, unknown>();
+  const wavs = new Map<string, Uint8Array>();
   return {
-    load: async () => parseBoard({ meta, nodes: [...nodes.values()], turns: [...turns.values()], slots: [...slots.values()] }),
+    load: async () => parseBoard({ meta, nodes: [...nodes.values()], turns: [...turns.values()], slots: [...slots.values()], wavs }),
     write: async (writes) => {
       if (writes.meta) { meta = structuredClone(writes.meta); }
       for (const node of writes.nodes) { nodes.set(node.id, structuredClone(node)); }
       for (const turn of writes.turns) { turns.set(turn.id, structuredClone(turn)); }
+      for (const { id: nid, wav } of writes.wavs) { wavs.set(nid, wav.slice()); }
       for (const nid of writes.remove) {
         nodes.delete(nid);
         turns.delete(nid);
+        wavs.delete(nid);
       }
       for (const name of writes.unslot) { slots.delete(name); }
       for (const slot of writes.slots) { slots.set(slot.name, structuredClone(slot)); }

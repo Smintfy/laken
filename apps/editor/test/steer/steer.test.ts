@@ -44,7 +44,7 @@ const nodeIds = (board: Board) => Object.values(board.store.getSnapshot().doc.no
 
 const holdings = (board: Board) => {
   const { nodes, edges } = board.store.getSnapshot().doc;
-  return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.kind === "style" ? n.data.text : n.data.colors.length]), edges: edges.length };
+  return { nodes: Object.values(nodes).map((n) => [n.id, n.data.title, n.kind === "art" ? n.data.source : n.kind === "style" ? n.data.text : n.kind === "palette" ? n.data.colors.length : n.data.take?.id ?? null]), edges: edges.length };
 };
 
 const lastStyle = (board: Board): NodeId => {

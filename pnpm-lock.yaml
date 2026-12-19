@@ -181,6 +181,9 @@ importers:
       '@laken/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@laken/sound':
+        specifier: workspace:*
+        version: link:../../packages/sound
       '@laken/ui':
         specifier: workspace:*
         version: link:../../packages/ui

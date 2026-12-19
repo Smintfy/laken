@@ -50,16 +50,17 @@ const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; pl
   component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
   palette: { Icon: CornerDownRight, lead: "Palette", placeholder: "Describe a piece in this palette…", clear: "Draw without this palette" },
+  sound: { Icon: CornerDownRight, lead: "Sound", placeholder: "A prompt cannot be sent from a sound yet", clear: "Start a new piece instead" },
   selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
 const NO_FOCUS_GLOW = "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0";
 
-const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style", palette: "palette" };
+const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style", palette: "palette", sound: "sound" };
 
 function NodeThumb({ node, className }: { node: ShownNode; className?: string }) {
   const previewRef = usePreviewRef(node.png);
-  const flat = node.kind === "style" || node.kind === "palette";
+  const flat = node.kind === "style" || node.kind === "palette" || node.kind === "sound";
   return (
     <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", flat ? "bg-card" : "bg-checker", className)}>
       {node.kind === "palette" && node.colors.length > 0 ? (
@@ -67,7 +68,7 @@ function NodeThumb({ node, className }: { node: ShownNode; className?: string })
           {Array.from({ length: 4 }, (_, i) => <span key={i} style={{ backgroundColor: node.colors[i] }} />)}
         </span>
       ) : flat ? (
-        <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : "bg-port-palette")} />
+        <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : node.kind === "sound" ? "bg-port-sound" : "bg-port-palette")} />
       ) : (
         node.png && (
           // oxlint-disable-next-line nextjs/no-img-element
@@ -100,7 +101,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   });
   const error = attachError(attaching);
   const fileInput = useRef<HTMLInputElement>(null);
-  const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection";
+  const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection" && target?.kind !== "sound";
   const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title, node: target.kind === "selection" ? null : target };
 
   function submit() {

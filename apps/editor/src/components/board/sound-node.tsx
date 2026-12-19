@@ -1,0 +1,97 @@
+"use client";
+
+import type { NodeProps } from "@xyflow/react";
+import { memo } from "react";
+
+import type { SoundFacts } from "@laken/sound/core/stats";
+import { TriangleAlert } from "@laken/ui/components/icons";
+import { MAX_SOUND_TITLE } from "@/lib/agent/config";
+import { DEFAULT_SOUND_TITLE, toNodeId } from "@/lib/board/doc";
+import { decibels } from "@/lib/steer/outline";
+import { cn } from "@laken/ui/lib/utils";
+import type { SoundFlowNode } from "./flow";
+import { NodeFrame } from "./node-frame";
+import { NodeTitleField } from "./node-title-field";
+import { PortHandles } from "./port-handles";
+import { getBoard } from "./use-board";
+
+export const soundLength = (seconds: number) => `${Number(seconds.toFixed(2))} s`;
+
+export const soundReadout = ({ seconds, peak, rms }: SoundFacts) => `${Number(seconds.toFixed(3))} s · peak ${decibels(peak)} dBFS · RMS ${decibels(rms)} dBFS`;
+
+function Waveform({ outline, clips }: { outline: ReadonlyArray<number>; clips: boolean }) {
+  return (
+    <svg
+      className="size-full"
+      viewBox={`0 0 ${outline.length} 2`}
+      preserveAspectRatio="none"
+      shapeRendering="crispEdges"
+      aria-hidden
+      data-testid="sound-wave"
+    >
+      <rect x={0} y={0.995} width={outline.length} height={0.01} className="fill-faint" />
+      {outline.map((level, i) => (
+        <rect
+          key={i}
+          x={i + 0.15}
+          y={1 - level}
+          width={0.7}
+          height={Math.max(level * 2, 0.02)}
+          className={clips && level >= 1 ? "fill-destructive" : "fill-port-sound"}
+        />
+      ))}
+    </svg>
+  );
+}
+
+export const SoundNodeCard = memo(function SoundNodeCard({ id: flowId, data, selected }: NodeProps<SoundFlowNode>) {
+  const id = toNodeId(flowId);
+  const { sound } = data;
+  const { take } = sound;
+  const { store } = getBoard();
+
+  return (
+    <>
+      <NodeFrame
+        kind="sound"
+        title={
+          <NodeTitleField
+            value={sound.title}
+            fallback={DEFAULT_SOUND_TITLE}
+            maxLength={MAX_SOUND_TITLE}
+            label="Sound name"
+            testId="sound-title"
+            onTitle={(title) => store.dispatch({ type: "sound/rename", id, title })}
+          />
+        }
+        selected={selected}
+        attached={data.attached}
+        slots={data.slots}
+        data-testid="sound-node"
+        data-title={sound.title}
+        data-take={take?.id}
+        data-selected={selected || undefined}
+        footer={
+          take === null ? (
+            <span>Sound</span>
+          ) : (
+            <>
+              <span title={soundReadout(take.facts)} data-testid="sound-length">{soundLength(take.facts.seconds)}</span>
+              {take.facts.clips && (
+                <span className="inline-flex items-center gap-1 text-destructive" title="Some samples went past full scale and are clamped" data-testid="sound-clips">
+                  <TriangleAlert />
+                  Clips
+                </span>
+              )}
+            </>
+          )
+        }
+      >
+        <div className={cn("flex min-h-0 flex-1 bg-well", take === null && "items-center justify-center px-2 text-muted-foreground")}>
+          {take === null ? <span className="truncate" data-testid="sound-empty">No take yet</span> : <Waveform outline={take.facts.outline} clips={take.facts.clips} />}
+        </div>
+      </NodeFrame>
+      <PortHandles kind="sound" wired={data.wired} />
+    </>
+  );
+});

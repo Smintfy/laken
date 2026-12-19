@@ -86,6 +86,7 @@ export function outputSource<F extends Form>(doc: BoardDoc<F>, id: NodeId): stri
       return node.data.source;
     case "style":
     case "palette":
+    case "sound":
       return null;
   }
 }

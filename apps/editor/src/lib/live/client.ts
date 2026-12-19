@@ -64,6 +64,7 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
     case "style.text": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } } : node));
     case "palette.title": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, title: write.value } } : node));
     case "palette.colors": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, colors: write.value } } : node));
+    case "sound.title": return withNode(doc, write.node, (node) => (node.kind === "sound" ? { ...node, data: { ...node.data, title: write.value } } : node));
   }
 }
 
@@ -158,6 +159,7 @@ export class LiveStore {
         if (action.patch.title !== undefined) { this.write({ field: "palette.title", node: action.id, value: action.patch.title }); }
         if (action.patch.colors !== undefined) { this.write({ field: "palette.colors", node: action.id, value: action.patch.colors }); }
         break;
+      case "sound/rename": this.write({ field: "sound.title", node: action.id, value: action.title }); break;
       case "page/rename": this.write({ field: "page.title", page: action.id, value: action.title }); break;
       case "art/component": this.write({ field: "art.component", node: action.id, value: action.component }); break;
       case "slot/add": case "slot/fill": case "slot/clear": case "slot/remove": case "slot/rename":
@@ -271,6 +273,12 @@ export class LiveStore {
   addStyle(): NodeId {
     const id = newNodeId();
     this.send({ kind: "addStyle", id });
+    return id;
+  }
+
+  addSound(): NodeId {
+    const id = newNodeId();
+    this.send({ kind: "addSound", id });
     return id;
   }
 

@@ -9,7 +9,7 @@ import { lastPaletteTold, shownReferences } from "../agent/messages.ts";
 import { paletteNote } from "../agent/palette-note.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { AttachedArt, PaletteNote, ReferenceImage, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
-import { promptAttachments, promptPalette } from "./attach.ts";
+import { SOUND_PROMPT_WAITS, promptAttachments, promptPalette } from "./attach.ts";
 import { newNodeId } from "./doc.ts";
 import type { ArtNode, BoardDoc, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { addingTo, promptPage } from "./pages.ts";
@@ -97,6 +97,7 @@ export class Runs {
     const { doc } = this.store.getSnapshot();
     const page = addingTo(doc, promptPage({ doc, page: asker.page }, from, given));
     const parent = from === null ? undefined : doc.nodes[from];
+    if (parent?.kind === "sound") { throw new Error(SOUND_PROMPT_WAITS); }
     const { component, history, unseen } = startFrom(doc, parent?.kind === "art" ? parent : undefined);
     const brought = promptAttachments(doc, from, attached, page);
     const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");

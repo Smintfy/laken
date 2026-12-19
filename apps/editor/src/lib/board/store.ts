@@ -1,9 +1,9 @@
 import { paletteCode } from "../agent/palette-note.ts";
-import { promptAttachments, promptPalette } from "./attach.ts";
+import { SOUND_PROMPT_WAITS, promptAttachments, promptPalette } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_PALETTE_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, Viewport } from "./doc.ts";
+import { DEFAULT_PALETTE_TITLE, DEFAULT_SOUND_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, SoundNode, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeLeftOf, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
@@ -64,7 +64,10 @@ function entryOf(action: BoardAction, by: Actor): Entry {
       return join(`style:${action.id}`);
     case "palette/patch":
       return join(`palette:${action.id}`);
+    case "sound/rename":
+      return join(`sound:${action.id}`);
     case "art/patch":
+    case "sound/take":
       return "none";
     case "export/folder":
       return join("export-folder");
@@ -87,12 +90,16 @@ function entryOf(action: BoardAction, by: Actor): Entry {
   }
 }
 
+function withLive(node: BoardNode, now: BoardNode | undefined): BoardNode {
+  if (node.kind === "art" && now?.kind === "art" && now.data !== node.data) { return { ...node, data: { ...now.data, ...artStructure(node.data) } }; }
+  if (node.kind === "sound" && now?.kind === "sound" && now.data.take !== node.data.take) { return { ...node, data: { ...node.data, take: now.data.take } }; }
+  return node;
+}
+
+/** Undo and redo take back structure and names, never art or a sound's take: a node that is still there keeps what it holds now. */
 function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   const nodes: Record<NodeId, BoardNode> = {};
-  for (const node of Object.values(doc.nodes)) {
-    const now = live.nodes[node.id];
-    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: { ...now.data, ...artStructure(node.data) } } : node;
-  }
+  for (const node of Object.values(doc.nodes)) { nodes[node.id] = withLive(node, live.nodes[node.id]); }
   return { ...doc, nodes };
 }
 
@@ -106,6 +113,8 @@ function broughtIn(node: BoardNode): Link {
       return { from: { node: node.id, port: "style" }, input: "style" };
     case "palette":
       return { from: { node: node.id, port: "palette" }, input: "palette" };
+    case "sound":
+      throw new Error(`sound ${node.id} cannot be brought into a prompt`);
   }
 }
 
@@ -129,6 +138,8 @@ function seed(parent: BoardNode | null, title: string): Seed {
       return { data: empty, link: broughtIn(parent) };
     case "palette":
       return { data: empty, link: null };
+    case "sound":
+      throw new Error(SOUND_PROMPT_WAITS);
   }
 }
 
@@ -226,6 +237,15 @@ export class BoardStore {
     const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
+  }
+
+  addSound(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string } = {}): Committed<NodeId> {
+    const { doc } = this.snapshot;
+    const { id = newNodeId(), title = DEFAULT_SOUND_TITLE } = seed;
+    const on = addingTo(doc, seed.page ?? asker.page);
+    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1)[0], data: { title, take: null } };
+    this.commit([{ type: "node/add", node }], "step", asker);
+    return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "sound" } };
   }
 
   addPalette(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): Committed<NodeId> {

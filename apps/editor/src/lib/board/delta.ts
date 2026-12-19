@@ -1,12 +1,14 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName, SoundData, SoundFields } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
 
 export type ArtCard = ArtFields & { digest: TurnDigest };
 
+/** What a tab holds: an art node without its conversation and versions, a sound without its definition and WAV, which a tab asks for only to play it. */
 export interface CardForm extends Form {
   art: ArtCard;
+  sound: SoundFields;
 }
 
 export type ViewDoc = BoardDoc<CardForm>;
@@ -113,13 +115,17 @@ export function cardOf(art: ArtData): ArtCard {
   return { title, source, component, unseen, preview, built, lastRun, wrote, colors, digest: turnDigest(turn) };
 }
 
+function soundCard({ title, take }: SoundData): SoundFields {
+  return { title, take: take && { id: take.id, facts: take.facts } };
+}
+
 const cards = new WeakMap<BoardNode, BoardNode<CardForm>>();
 
 function lightNode(node: BoardNode): BoardNode<CardForm> {
-  if (node.kind !== "art") { return node; }
+  if (node.kind !== "art" && node.kind !== "sound") { return node; }
   let card = cards.get(node);
   if (card === undefined) {
-    card = { ...node, data: cardOf(node.data) };
+    card = node.kind === "art" ? { ...node, data: cardOf(node.data) } : { ...node, data: soundCard(node.data) };
     cards.set(node, card);
   }
   return card;
@@ -140,6 +146,11 @@ function lightArt(patch: Partial<ArtData>): Partial<ArtCard> | undefined {
 export function lighten(delta: DocDelta): DocDelta<CardForm> | null {
   const patched: Array<NodePatch<CardForm>> = [];
   for (const patch of delta.patched) {
+    if (patch.kind === "sound") {
+      const { data, ...at } = patch;
+      patched.push(data?.take === undefined ? patch : { ...at, data: { ...data, take: data.take && { id: data.take.id, facts: data.take.facts } } });
+      continue;
+    }
     if (patch.kind !== "art") {
       patched.push(patch);
       continue;

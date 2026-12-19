@@ -11,6 +11,7 @@ const PORT_COLOR: Record<Tint, string> = {
   art: "[--xy-handle-background-color:var(--wire-art)]",
   style: "[--xy-handle-background-color:var(--wire-style)]",
   palette: "[--xy-handle-background-color:var(--wire-palette)]",
+  sound: "[--xy-handle-background-color:var(--wire-sound)]",
   component: "[--xy-handle-background-color:var(--wire-component)]",
 };
 

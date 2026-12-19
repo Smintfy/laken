@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { SoundDefinition } from "@laken/sound/core/schema";
+import type { SoundFacts } from "@laken/sound/core/stats";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import { PATH_SAFE_NAME, pathNames } from "../file-name.ts";
 import type { ArtColors, PaletteColors } from "./palette.ts";
@@ -34,7 +36,7 @@ export interface Viewport extends Position {
 
 export const NODE_SIZE = { width: 240, height: 264 } as const;
 
-export type PortType = "art" | "style" | "palette";
+export type PortType = "art" | "style" | "palette" | "sound";
 
 export interface PortSpec {
   id: string;
@@ -103,19 +105,47 @@ export interface PaletteData {
   colors: PaletteColors;
 }
 
+/** What a tab knows of a take: `id` names this render, so a tab fetches and keeps its WAV once. */
+export interface TakeFields {
+  id: string;
+  facts: SoundFacts;
+}
+
+export interface StoredTake extends TakeFields {
+  definition: SoundDefinition;
+}
+
+/** A render the host made and keeps: noise and reverb are random, so the WAV is the record and is never made again. */
+export interface SoundTake extends StoredTake {
+  wav: Uint8Array;
+}
+
+/** A sound node is blank, or holds one take: there is no render in progress or failed render to store. */
+export interface SoundOf<T extends TakeFields> {
+  title: string;
+  take: T | null;
+}
+
+export type SoundFields = SoundOf<TakeFields>;
+
+export type SoundData = SoundOf<SoundTake>;
+
 /** What each kind's data holds in one form of the board: in full on the host, as stored, or as a tab's card. Kinds missing here hold the same data in every form. */
 export interface Form {
   art: ArtFields;
+  sound: SoundFields;
 }
 
 export interface FullForm extends Form {
   art: ArtData;
+  sound: SoundData;
 }
 
 export interface NodeData<F extends Form = FullForm> {
   art: F["art"];
   style: StyleData;
   palette: PaletteData;
+  sound: F["sound"];
 }
 
 export type NodeKind = keyof NodeData;
@@ -138,6 +168,8 @@ export type StyleNode = NodeOfKind<"style">;
 
 export type PaletteNode = NodeOfKind<"palette">;
 
+export type SoundNode<F extends Form = FullForm> = NodeOfKind<"sound", F>;
+
 export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   art: {
     inputs: [
@@ -156,6 +188,13 @@ export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
   palette: {
     inputs: [],
     outputs: [{ id: "palette", type: "palette" }],
+  },
+  sound: {
+    inputs: [
+      { id: "base", type: "sound", lineage: true },
+      { id: "style", type: "style" },
+    ],
+    outputs: [{ id: "sound", type: "sound" }],
   },
 };
 
@@ -205,6 +244,7 @@ export interface BoardDoc<F extends Form = FullForm> {
 export const DEFAULT_BOARD_TITLE = "Untitled";
 export const DEFAULT_STYLE_TITLE = "Style";
 export const DEFAULT_PALETTE_TITLE = "Palette";
+export const DEFAULT_SOUND_TITLE = "Sound";
 
 export const FIRST_PAGE_ID = toPageId("page-1");
 export const DEFAULT_PAGE_TITLE = "Page 1";

@@ -7,7 +7,7 @@ import type { NodeKind } from "@/lib/board/doc";
 import { cn } from "@laken/ui/lib/utils";
 import { CARD_FOOTER, LABEL_ROW } from "./flow";
 
-const KIND_SWATCH: Record<NodeKind, string> = { art: "bg-port-art", style: "bg-port-style", palette: "bg-port-palette" };
+const KIND_SWATCH: Record<NodeKind, string> = { art: "bg-port-art", style: "bg-port-style", palette: "bg-port-palette", sound: "bg-port-sound" };
 
 type NodeFrameProps = Omit<ComponentProps<"div">, "title"> & {
   kind: NodeKind;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EFFORTS, MAX_PALETTE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { EFFORTS, MAX_PALETTE_TITLE, MAX_SOUND_TITLE, VARIATIONS } from "../agent/config.ts";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
@@ -16,7 +16,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
-export const WIRE = 5;
+export const WIRE = 6;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -28,6 +28,7 @@ export const fieldWriteSchema = z.discriminatedUnion("field", [
   z.object({ field: z.enum(["art.source", "style.title", "style.text"]), node: nodeIdSchema, value: z.string() }),
   z.object({ field: z.literal("palette.title"), node: nodeIdSchema, value: z.string().max(MAX_PALETTE_TITLE) }),
   z.object({ field: z.literal("palette.colors"), node: nodeIdSchema, value: paletteColorsSchema }),
+  z.object({ field: z.literal("sound.title"), node: nodeIdSchema, value: z.string().max(MAX_SOUND_TITLE) }),
   z.object({ field: z.literal("art.component"), node: nodeIdSchema, value: z.boolean() }),
   z.object({ field: z.literal("page.title"), page: pageIdSchema, value: z.string() }),
 ]);
@@ -59,6 +60,7 @@ export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("addArt"), id: nodeIdSchema, seed: z.object({ title: z.string(), source: z.string() }) }),
   z.object({ kind: z.literal("addStyle"), id: nodeIdSchema }),
   z.object({ kind: z.literal("addPalette"), id: nodeIdSchema, title: z.string().max(MAX_PALETTE_TITLE).optional(), colors: paletteColorsSchema.optional(), link: ids.optional() }),
+  z.object({ kind: z.literal("addSound"), id: nodeIdSchema }),
   z.object({ kind: z.literal("linkPalette"), arts: ids.min(1), palette: nodeIdSchema.nullable() }),
   z.object({ kind: z.literal("duplicate"), ids, copies: ids }),
   z.object({ kind: z.literal("copy"), clip: z.uuid(), ids: ids.min(1) }),

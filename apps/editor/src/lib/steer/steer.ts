@@ -26,7 +26,7 @@ import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
-import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
+import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, soundLines, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -219,6 +219,7 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
     if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
     if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
     if (node.kind === "palette") { return { blocks: [text(paletteLines(board.store.getSnapshot().doc, node))], parts: [] }; }
+    if (node.kind === "sound") { return { blocks: [text(soundLines(node))], parts: [] }; }
     return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
   const parts = each.flatMap((r) => r.parts);
