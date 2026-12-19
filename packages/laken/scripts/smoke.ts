@@ -32,7 +32,7 @@ const env: Record<string, string | undefined> = {
   npm_config_update_notifier: "false",
 };
 
-const log = () => readFileSync(logFile, "utf8");
+const log = () => readFileSync(logFile, "utf8").replaceAll("\r\n", "\n");
 const say = (line: string) => { process.stdout.write(`${line}\n`); };
 const ok = (line: string) => say(`ok    ${line}`);
 class SmokeError extends Error {}
