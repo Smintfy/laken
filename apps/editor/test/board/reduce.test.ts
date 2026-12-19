@@ -115,6 +115,12 @@ test("edges into a lineage input are neither drawn nor removed by hand", () => {
   assert.throws(() => reduce(doc, { type: "edge/remove", id: baseEdge("root", "a").id }), /is a node's lineage; it goes only with the node/);
 });
 
+test("no node takes its own art: an edge from a node into itself is refused, added with the node or drawn by hand", () => {
+  assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edges: [usesEdge("c", "c")] }), /edge c=>c would make a loop/);
+  assert.throws(() => reduce(doc, { type: "edge/add", edge: usesEdge("solo", "solo") }), /edge solo=>solo would make a loop/);
+  assert.throws(() => reduce(reduce(doc, { type: "edge/add", edge: usesEdge("solo", "b") }), { type: "edge/add", edge: usesEdge("b", "solo") }), /edge b=>solo would make a loop/);
+});
+
 test("anything that would corrupt the board throws", () => {
   assert.throws(() => reduce(doc, { type: "node/add", node: art("a") }), /node a is already on the board/);
   assert.throws(() => reduce(doc, { type: "node/add", node: art("c"), edges: [baseEdge("gone", "c")] }), /names a node that is not on the board/);
