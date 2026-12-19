@@ -10,7 +10,7 @@ import { visit } from "unist-util-visit";
 import { GUIDE_TOOL, STEER_TOOL_NAMES } from "@laken/editor/steer/contract";
 import { OPTIONS, PACKAGE, PORT_VARIABLE } from "@smintfy/laken/args";
 import { FILE_NAMES } from "@smintfy/laken/env";
-import { docImage } from "../src/lib/doc-images.ts";
+import { docFilm, docImage, isFilm } from "../src/lib/doc-images.ts";
 import { SETUP_COMMAND } from "../src/lib/site.ts";
 
 function read(file: string): Root {
@@ -101,4 +101,21 @@ test("a file that is not a PNG fails, as its size cannot be read", () => {
 
 test("an @2x picture is shown at half its pixels", () => {
   assert.deepEqual(docImage("../public/shots/first-node-prompt@2x.png", "getting-started.md"), { src: "/shots/first-node-prompt@2x.png", width: 680, height: 480 });
+});
+
+test("every film in the docs is an MP4 the site serves, shown as one picture that links to it", () => {
+  const files = readdirSync(new URL("../content/", import.meta.url)).filter((name) => name.endsWith(".md"));
+  const films: Array<string> = [];
+  for (const file of files) {
+    visit(read(file), "link", (link) => {
+      if (!isFilm(link.url)) { return; }
+      assert.deepEqual(link.children.map((child) => child.type), ["image"], `${file} links to ${link.url} with something other than one picture`);
+      films.push(docFilm(link.url, file));
+    });
+  }
+  assert.deepEqual(films, ["/films/make-a-node.mp4", "/films/change-a-node.mp4", "/films/bring-nodes-together.mp4"]);
+});
+
+test("a film that is not an MP4 fails", () => {
+  assert.throws(() => docFilm("../public/art/coin_spin.json", "build-a-scene.md"), /build-a-scene\.md plays \.\.\/public\/art\/coin_spin\.json, which is not an MP4/);
 });
