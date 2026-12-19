@@ -139,7 +139,7 @@ test("retry refuses a node whose run finished, a style, and a node not on the bo
   await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
   const style = lastStyle(board);
   assert.deepEqual(read(await call(board, "retry", { node: id })), { error: true, content: [`art ${id} "a slime" was not retried: its run finished; prompt from it to change its art.`] });
-  assert.deepEqual(read(await call(board, "retry", { node: style })), { error: true, content: [`style ${style} "Kairosoft" was not retried: only art nodes run.`] });
+  assert.deepEqual(read(await call(board, "retry", { node: style })), { error: true, content: [`style ${style} "Kairosoft" was not retried: only art and sound nodes run.`] });
   assert.deepEqual(read(await call(board, "retry", { node: "gone" })), { error: true, content: ["Node gone is not on the board. Call read_board for the nodes it has."] });
   assert.equal(board.requests.length, 1);
 });

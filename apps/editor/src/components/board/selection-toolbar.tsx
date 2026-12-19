@@ -21,7 +21,8 @@ import {
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
 import type { CardForm, ViewDoc } from "@/lib/board/delta";
-import type { ArtNode, NodeId, PageId } from "@/lib/board/doc";
+import { talks } from "@/lib/board/doc";
+import type { NodeId, PageId, TalkingNode } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
 import { linkedPalette } from "@/lib/board/palette";
 import { artStatus, retryable } from "@/lib/board/status";
@@ -69,7 +70,7 @@ export function SelectionToolbar() {
             <Broom />
           </Hint>
         )}
-        {art !== null && <RetryButton node={art} />}
+        {node !== undefined && talks(node) && <RetryButton node={node} />}
         {node !== undefined && opens(node.kind) && (
           <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(node.id)} />}>
             <Expand />
@@ -158,10 +159,10 @@ export function SelectionToolbar() {
   );
 }
 
-function RetryButton({ node }: { node: ArtNode<CardForm> }) {
+function RetryButton({ node }: { node: TalkingNode<CardForm> }) {
   const { runs } = getBoard();
   const run = useRuns().get(node.id);
-  if (!retryable(artStatus(node.data, run?.state)).ok) { return null; }
+  if (!retryable(artStatus(node.data, run?.state), node.kind).ok) { return null; }
   return (
     <Hint label="Retry" side="top" render={<Button variant="ghost" size="icon" aria-label="Retry" data-testid="node-retry" onClick={() => runs.retry(node.id)} />}>
       <Play />

@@ -5,7 +5,8 @@ import { convertToModelMessages, streamText, toUIMessageStream, tool } from "ai"
 import type { ChatTransport, LanguageModel, ModelMessage, TextStreamPart, ToolSet, UIMessageChunk } from "ai";
 import { z } from "zod";
 import { AGENT, WEB_SEARCHES } from "./config.ts";
-import { ART_READING, SOUND_READING, dropOldImages, parseStudioMessages, promptEffort, promptModel, referenceContent, withSearchesAsText, withStudioNotes } from "./messages.ts";
+import { ART_NOTES, SOUND_NOTES, dropOldImages, parseStudioMessages, promptEffort, promptModel, referenceContent, withSearchesAsText, withStudioNotes } from "./messages.ts";
+import type { KindNotes } from "./messages.ts";
 import { MODELS } from "./models.ts";
 import type { ModelId, Provider } from "./models.ts";
 import { soundSystemPrompt, systemPrompt } from "./prompt.ts";
@@ -18,8 +19,7 @@ const system = (content: string) => ({ role: "system", content, providerOptions:
 interface RunKind {
   instructions: ReturnType<typeof system>;
   tools(handOff: boolean): ToolSet;
-  /** How a variation after the first is told to differ from the most direct reading. */
-  reading: string;
+  notes: KindNotes;
 }
 
 /**
@@ -28,8 +28,8 @@ interface RunKind {
  * whose node turned into a sound sends its next request as a sound's.
  */
 const RUN_KINDS: Record<RunAsk["kind"], RunKind> = {
-  art: { instructions: system(systemPrompt()), tools: (handOff) => (handOff ? { ...artTools, ...handOffTools } : artTools), reading: ART_READING },
-  sound: { instructions: system(soundSystemPrompt()), tools: () => soundTools, reading: SOUND_READING },
+  art: { instructions: system(systemPrompt()), tools: (handOff) => (handOff ? { ...artTools, ...handOffTools } : artTools), notes: ART_NOTES },
+  sound: { instructions: system(soundSystemPrompt()), tools: () => soundTools, notes: SOUND_NOTES },
 };
 
 const ART_RUN: RunAsk = { kind: "art", handOff: false };
@@ -46,8 +46,8 @@ const openRouterSearch = tool({
   inputSchema: z.object({}),
 });
 
-async function history(messages: Array<StudioUIMessage>, reading: string): Promise<Array<ModelMessage>> {
-  const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(dropOldImages(messages), reading), { tools: studioTools, ignoreIncompleteToolCalls: true, convertDataPart: referenceContent });
+async function history(messages: Array<StudioUIMessage>, notes: KindNotes): Promise<Array<ModelMessage>> {
+  const model = await convertToModelMessages<StudioUIMessage>(withStudioNotes(dropOldImages(messages), notes), { tools: studioTools, ignoreIncompleteToolCalls: true, convertDataPart: referenceContent });
   const last = model.at(-1);
   if (last) { last.providerOptions = { ...last.providerOptions, ...cached }; }
   return model;
@@ -55,17 +55,17 @@ async function history(messages: Array<StudioUIMessage>, reading: string): Promi
 
 type Call = { model: LanguageModel; messages: Array<ModelMessage>; tools: ToolSet; providerOptions?: ModelMessage["providerOptions"] };
 
-type Asked = { tools: ToolSet; reading: string };
+type Asked = { tools: ToolSet; notes: KindNotes };
 
 const PROVIDERS: Record<Provider, { key: string; missing: string; call: (model: ModelId, messages: Array<StudioUIMessage>, asked: Asked) => Promise<Call> }> = {
   anthropic: {
     key: "ANTHROPIC_API_KEY",
     missing: "Claude is not configured. Add ANTHROPIC_API_KEY to .env.local.",
-    call: async (_model, messages, { tools, reading }) => {
+    call: async (_model, messages, { tools, notes }) => {
       const wanted = promptEffort(messages);
       return {
         model: anthropic(process.env.LAKEN_MODEL ?? AGENT.model),
-        messages: await history(messages, reading),
+        messages: await history(messages, notes),
         tools,
         providerOptions: {
           anthropic: {
@@ -82,11 +82,11 @@ const PROVIDERS: Record<Provider, { key: string; missing: string; call: (model: 
   openrouter: {
     key: "OPENROUTER_API_KEY",
     missing: "OpenRouter is not configured. Add OPENROUTER_API_KEY to .env.local.",
-    call: async (model, messages, { tools, reading }) => {
+    call: async (model, messages, { tools, notes }) => {
       const effort = promptEffort(messages);
       return {
         model: openrouter.chat(model),
-        messages: await history(withSearchesAsText(messages), reading),
+        messages: await history(withSearchesAsText(messages), notes),
         tools: "web_search" in tools ? { ...tools, web_search: openRouterSearch } : tools,
         // Not the provider's options type: it lacks max, which OpenRouter takes. With no effort, the model runs at its own default.
         providerOptions: effort === undefined ? undefined : { openrouter: { reasoning: { effort } } },
@@ -198,7 +198,7 @@ export async function chatStep(raw: unknown, { node, signal, languageModel, ask 
   const log = stepLog(node, model, promptEffort(messages));
   signal.addEventListener("abort", () => log.end("caller closed"), { once: true });
   const kind = RUN_KINDS[ask.kind];
-  const call = await provider.call(model, messages, { tools: kind.tools(ask.kind === "art" && ask.handOff), reading: kind.reading });
+  const call = await provider.call(model, messages, { tools: kind.tools(ask.kind === "art" && ask.handOff), notes: kind.notes });
   const result = streamText({
     ...call,
     ...(languageModel !== undefined && { model: languageModel }),

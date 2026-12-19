@@ -57,7 +57,7 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `read_board` | Lists your projects, the pages of the open board and one line per node. It can narrow to a search, your selection, one branch, one page, or what changed since an earlier read. |
 | `open_project` | Opens another of your projects. A visible Laken tab follows. |
 | `prompt` | Asks Laken's model for 1 to 4 new nodes, art or sounds. A prompt from art makes art, and a prompt from a sound makes sounds. For a new piece, the model decides from the prompt, or the agent passes `kind`. It never changes an existing node, except that it fills a blank sound. |
-| `retry` | Continues a node whose run failed, was stopped or was cut off, in place. The node keeps its art and its conversation. |
+| `retry` | Continues an art or sound node whose run failed, was stopped or was cut off, in place. The node keeps its art or its sound and its conversation. |
 | `look` | Shows nodes as previews, as rows of palette keys, or as stats, with build errors and optionally the art file's source. For a sound, it gives how its prompt went, its length and loudness, and its definition. |
 | `compare` | Counts the pixels that differ between 2 nodes, assets, frames or versions, and shows the changes in magenta. |
 | `validate` | Checks sizes across directions, colors outside the palette or a palette node, figures that leave their baseline, loops that jump, and heads that move apart from the body. |

@@ -10,7 +10,7 @@ import { paletteNote } from "../agent/palette-note.ts";
 import type { ModelId } from "../agent/models.ts";
 import type { AttachedArt, PaletteNote, ReferenceImage, RunAsk, SoundNote, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
 import { attachedProblem, promptAttachments, promptPalette } from "./attach.ts";
-import { isBlankSound } from "./doc.ts";
+import { isBlankSound, talks } from "./doc.ts";
 import type { ArtNode, BoardDoc, BoardNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { addingTo, promptPage } from "./pages.ts";
 import { sameColors, startsFromPalette } from "./palette.ts";
@@ -150,20 +150,26 @@ export class Runs {
     return made;
   }
 
-  /** Continues the node's own turn in place: no new node, and the model sees what the run before got done. */
+  /**
+   * Continues the node's own turn in place: no new node, and the model sees what the run before got done.
+   * A new piece retried before it chose is offered make_sound again, as its first run was.
+   */
   retry(id: NodeId, { text = "", model, effort }: Retry): void {
     const { doc } = this.store.getSnapshot();
     const node = doc.nodes[id];
-    if (node?.kind !== "art") { throw new Error(node ? `node ${id} is a ${node.kind} node, and only art runs` : `node ${id} is not on the board`); }
+    if (node === undefined || !talks(node)) { throw new Error(node ? `node ${id} is a ${node.kind} node, and only art and sound runs` : `node ${id} is not on the board`); }
     const entry = this.runs.get(id);
-    const can = retryable(artStatus(node.data, entry?.run.state));
+    const can = retryable(artStatus(node.data, entry?.run.state), node.kind);
     if (!can.ok) { throw new Error(`node ${id} cannot be retried: ${can.reason}`); }
     if (entry) { this.end(id, entry); }
-    const asked = node.data.turn.findLast((m) => m.role === "user")?.metadata;
+    const { turn } = node.data;
+    const asked = turn.findLast((m) => m.role === "user")?.metadata;
     const sent = { model: model ?? asked?.model, effort: effort ?? asked?.effort };
-    const metadata: StudioMetadata = { ...(node.data.unseen && { artChanged: true }), ...(sent.model && { model: sent.model }), ...(sent.effort && { effort: sent.effort }) };
+    const unseen = node.kind === "art" && node.data.unseen;
+    const metadata: StudioMetadata = { ...(unseen && { artChanged: true }), ...(sent.model && { model: sent.model }), ...(sent.effort && { effort: sent.effort }) };
     const parts: StudioUIMessage["parts"] = [{ type: "data-retry", data: can.after }, ...(text ? [{ type: "text" as const, text }] : [])];
-    this.start(id, builtOn(doc, id), { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined }, false, node.data.turn);
+    const undecided = turn.some((m) => m.role === "user" && m.metadata?.undecided === true);
+    this.start(id, builtOn(doc, id), { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined }, undecided, turn);
   }
 
   /**

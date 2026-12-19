@@ -19,6 +19,8 @@ Laken makes short sound effects for your game, such as a coin pickup, a jump or 
 
 4. Double-click the node to open it beside its conversation. Click **Board** to go back.
 
+If the model fails, or the run stops before the sound is done, select the node and click **Retry** in its toolbar. The same node continues from where its work stopped, and keeps any sound it already has until the model writes a new one.
+
 ## Change a sound
 
 A prompt that you send from a sound makes a new sound, joined to the first by a wire. The first sound stays as it was.

@@ -221,6 +221,21 @@ test("a prompt from a blank sound fills it in place, and a failed run reads as f
   await end();
 });
 
+test("retry over MCP continues a failed sound in place with a sound's request, and both tabs end on it", async () => {
+  const { host, room, both, script, sound, end } = await soundWorld(new Error("overloaded"), callTool("write_sound", { definition: TONE }), say("A thud."));
+  const failed = await call(host, "prompt", { from: null, text: "a thud", kind: "sound", wait_seconds: 5 });
+  const [thud] = idsIn(failed.content[0]);
+  const retried = await call(host, "retry", { node: thud, wait_seconds: 5 });
+  const take = sound(thud).data.take;
+  assert.ok(take);
+  assert.deepEqual(retried.content, [`Retried sound ${thud} "a thud" with Claude Opus 5.5.`, [`sound ${thud} "a thud": done. ${factsLine(take.facts)}`, "Claude Opus 5.5: A thud.", "Its definition:", JSON.stringify(TONE)].join("\n")]);
+  assert.deepEqual([script.asks, Object.keys(room.board.store.getSnapshot().doc.nodes)], [[{ kind: "sound" }, { kind: "sound" }, { kind: "sound" }], [thud]]);
+  await both();
+  const again = await call(host, "retry", { node: thud });
+  assert.deepEqual(again.content, [`sound ${thud} "a thud" was not retried: its run finished; prompt from it to change its sound.`]);
+  await end();
+});
+
 test("prompt refuses a kind its from contradicts, and a prompt for a sound that brings in anything but a style, and sends nothing", async () => {
   const { host, room, script, tabs: [a], both, end } = await soundWorld();
   const art = idsIn((await call(host, "draw", { title: "lamp", source: `use("pico8")\nsprite("lamp", "8")` })).content[0])[0];

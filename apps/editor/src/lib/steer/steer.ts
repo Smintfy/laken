@@ -15,7 +15,7 @@ import { paletteCode } from "../agent/palette-note.ts";
 import { attachedProblem, promptPalette } from "../board/attach.ts";
 import type { AgentBoard as Board, AgentRuns as Runs, AgentStore as BoardStore, BoardSnapshot } from "../board/agent-board.ts";
 import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, SoundNode } from "../board/doc.ts";
-import { isBlankSound } from "../board/doc.ts";
+import { isBlankSound, talks } from "../board/doc.ts";
 import { planPrompt } from "../board/prompt-kind.ts";
 import { findPage, promptPage } from "../board/pages.ts";
 import { NO_COLORS, hexSchema, hexesIn, linkedArt, linkedPalette, mostUsed, rewritten, startsFromPalette, withColors } from "../board/palette.ts";
@@ -825,8 +825,8 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       const refused = missing(doc, [id]);
       if (refused) { return refused; }
       const node = doc.nodes[id];
-      if (node.kind !== "art") { return refuse(`${named(node)} was not retried: only art nodes run.`); }
-      const can = retryable(artStatus(node.data, runs.getSnapshot().get(id)?.state));
+      if (!talks(node)) { return refuse(`${named(node)} was not retried: only art and sound nodes run.`); }
+      const can = retryable(artStatus(node.data, runs.getSnapshot().get(id)?.state), node.kind);
       if (!can.ok) { return refuse(`${named(node)} was not retried: ${can.reason}.`); }
       const model = chosen ?? promptModel(node.data.turn);
       const effort = wanted ?? promptEffort(node.data.turn);

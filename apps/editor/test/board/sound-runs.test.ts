@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { NEW_PIECE_NOTE, SOUND_NOTES, withStudioNotes } from "../../src/lib/agent/messages.ts";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId, SoundNode } from "../../src/lib/board/doc.ts";
@@ -218,4 +219,81 @@ test("undo and redo of a step made while a new piece worked, before it turned in
   assert.deepEqual(store.getSnapshot().doc.nodes[id], sound);
   store.redo();
   assert.deepEqual([store.getSnapshot().doc.nodes[look]?.kind, store.getSnapshot().doc.nodes[id]], ["style", sound]);
+});
+
+const LOUD = { source: { type: "sine", frequency: 880 }, envelope: { decay: 0.2 }, gain: 0.8 };
+const texts = (message: StudioUIMessage | undefined) => withStudioNotes(message ? [message] : [], SOUND_NOTES)[0]?.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])) ?? [];
+
+test("retry continues a sound whose first run failed with no sound yet, on the same node, as a sound's request told it of the failure", async () => {
+  const { runs, store, asks, requests } = await setup(new Error(JSON.stringify({ error: "Overloaded." })), callTool("write_sound", { definition: TONE }), say("A thud."));
+  const [id] = runs.prompt(null, { text: "a thud", kind: "sound" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  assert.equal(soundOf(store.getSnapshot().doc, id).data.take, null);
+  runs.retry(id);
+  await until(() => runs.getSnapshot().size === 0);
+  const { doc } = store.getSnapshot();
+  const node = soundOf(doc, id);
+  assert.deepEqual(asks, [SOUND, SOUND, SOUND]);
+  assert.deepEqual([Object.keys(doc.nodes), doc.edges, node.data.take?.definition, node.data.lastRun?.outcome], [[id], [], TONE, "done"]);
+  assert.deepEqual(outline(requests[1]), [["user", ["text:a thud"]], ["user", ["data-retry"]]]);
+  assert.deepEqual(texts(requests[1][1]), [
+    "[Studio note: Your previous attempt at this request ended on an error: Overloaded.\nThe user asked you to carry on. " +
+      "If write_sound stored a sound in that attempt, it is still on this node: carry on from where your work stopped instead of starting over.]",
+  ]);
+  assert.deepEqual(cardStatus(doc, id), { kind: "done", model: "Claude Opus 5.5", reply: "A thud." });
+});
+
+test("a sound that stored a take before its run failed keeps it through the retry until the retry writes a new one", async () => {
+  const { runs, store, requests } = await setup(callTool("write_sound", { definition: TONE }), new Error(JSON.stringify({ error: "Overloaded." })), callTool("write_sound", { definition: LOUD }, "call-2"), say("Louder."));
+  const [id] = runs.prompt(null, { text: "a beep", kind: "sound" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  const before = soundOf(store.getSnapshot().doc, id).data.take;
+  assert.deepEqual(before?.definition, TONE);
+  runs.retry(id, { text: "louder" });
+  assert.equal(soundOf(store.getSnapshot().doc, id).data.take, before);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(outline(requests[2]), [
+    ["user", ["text:a beep"]],
+    ["assistant", ["step-start", "tool-write_sound:output-available"]],
+    ["user", ["data-retry", "text:louder"]],
+  ]);
+  assert.deepEqual(soundOf(store.getSnapshot().doc, id).data.take?.definition, LOUD);
+});
+
+test("a new piece that failed before it chose is retried undecided: offered make_sound with the new-piece note, and can still become a sound", async () => {
+  const { runs, store, asks, requests } = await setup(new Error(JSON.stringify({ error: "Overloaded." })), callTool("make_sound", {}), callTool("write_sound", { definition: TONE }, "call-2"), say("A coin."));
+  const [id] = runs.prompt(null, { text: "a coin pickup sound" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  assert.equal(store.getSnapshot().doc.nodes[id].kind, "art");
+  runs.retry(id);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(asks, [OFFER, OFFER, SOUND, SOUND]);
+  assert.deepEqual(requests[1].map((m) => m.metadata), [{ undecided: true }, undefined]);
+  assert.ok(texts(requests[1][0]).includes(NEW_PIECE_NOTE));
+  assert.deepEqual(soundOf(store.getSnapshot().doc, id).data.take?.definition, TONE);
+});
+
+test("a piece that called make_sound and then failed is retried as a sound, with the make_sound call in its history", async () => {
+  const { runs, store, asks, requests } = await setup(callTool("make_sound", {}), new Error(JSON.stringify({ error: "Overloaded." })), callTool("write_sound", { definition: TONE }, "call-2"), say("A coin."));
+  const [id] = runs.prompt(null, { text: "a coin pickup sound" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  assert.equal(soundOf(store.getSnapshot().doc, id).data.take, null);
+  runs.retry(id);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(asks, [OFFER, SOUND, SOUND, SOUND]);
+  assert.deepEqual(outline(requests[2]), [
+    ["user", ["text:a coin pickup sound"]],
+    ["assistant", ["step-start", "tool-make_sound:output-available"]],
+    ["user", ["data-retry"]],
+  ]);
+  assert.deepEqual(soundOf(store.getSnapshot().doc, id).data.take?.definition, TONE);
+});
+
+test("retry refuses a sound whose run finished and one no prompt made, naming the sound", async () => {
+  const { runs, store } = await setup(say("Done."));
+  const [id] = runs.prompt(null, { text: "a beep", kind: "sound" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.throws(() => runs.retry(id), { message: `node ${id} cannot be retried: its run finished; prompt from it to change its sound` });
+  const blank = store.addSound();
+  assert.throws(() => runs.retry(blank), { message: `node ${blank} cannot be retried: no prompt made it, so it has no run to retry` });
 });
