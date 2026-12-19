@@ -7,7 +7,8 @@ import { EXAMPLES } from "@laken/engine/examples";
 
 import { Library, Palette, PanelLeft, Speaker, SquarePlus, Swatches, TriangleAlert } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@laken/ui/components/island";
+import { Island } from "@laken/ui/components/island";
+import { IslandSeparator } from "@laken/ui/components/island-separator";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
 import { SoundStudio } from "@/components/studio/sound-studio";

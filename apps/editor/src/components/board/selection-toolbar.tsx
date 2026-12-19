@@ -5,7 +5,8 @@ import { toast } from "sonner";
 
 import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Play, Plus, Swatches, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
-import { Island, IslandSeparator } from "@laken/ui/components/island";
+import { Island } from "@laken/ui/components/island";
+import { IslandSeparator } from "@laken/ui/components/island-separator";
 import { Button } from "@laken/ui/components/ui/button";
 import {
   DropdownMenu,

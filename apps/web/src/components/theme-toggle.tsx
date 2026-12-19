@@ -3,7 +3,7 @@
 import { useTheme } from "next-themes";
 
 import { Moon, Sun } from "@laken/ui/components/icons";
-import { Button } from "@laken/ui/components/ui/button";
+import { Button } from "./button";
 
 /** Switches between the light and dark theme. The site follows the system until a visitor picks one. */
 export function ThemeToggle({ size = "icon-lg" }: { size?: "icon" | "icon-lg" }) {

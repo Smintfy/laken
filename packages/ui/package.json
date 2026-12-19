@@ -11,6 +11,7 @@
     "./*.css": "./src/styles/*.css"
   },
   "scripts": {
+    "cn-tables": "cn build --full --no-css --config cn.config.ts --out src/lib/cn-tables.ts",
     "lint": "oxlint --disable-nested-config",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
