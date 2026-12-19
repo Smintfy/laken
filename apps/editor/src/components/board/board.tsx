@@ -10,6 +10,7 @@ import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@laken/ui/components/island";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
+import { SoundStudio } from "@/components/studio/sound-studio";
 import { PromptDock } from "@/components/studio/prompt-dock";
 import { Alert, AlertDescription, AlertTitle } from "@laken/ui/components/ui/alert";
 import { Button } from "@laken/ui/components/ui/button";
@@ -136,7 +137,16 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
     <TooltipProvider delay={400}>
       <SoundPlayer>
         <div className="relative flex h-dvh overflow-hidden">
-          {view.mode === "focus" ? (
+          {view.mode === "focus" && doc.nodes[view.node]?.kind === "sound" ? (
+            <SoundStudio
+              key={view.node}
+              id={view.node}
+              historyOpen={historyOpen}
+              onHistoryOpenChange={setHistoryOpen}
+              dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
+              alert={storageAlert}
+            />
+          ) : view.mode === "focus" ? (
             <NodeStudio
               key={view.node}
               id={view.node}

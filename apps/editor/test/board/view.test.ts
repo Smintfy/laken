@@ -10,11 +10,12 @@ const other = newNodeId();
 const style = newNodeId();
 const far = newNodeId();
 const gone = newNodeId();
+const beep = newNodeId();
 const HERE = toPageId("here"), THERE = toPageId("there"), LAST = toPageId("last");
 const pages = [{ id: HERE }, { id: THERE }, { id: LAST }];
 const doc: { pages: Array<{ id: PageId }>; nodes: Record<NodeId, { kind: NodeKind; page: PageId }> } = {
   pages,
-  nodes: { [art]: { kind: "art", page: HERE }, [other]: { kind: "art", page: HERE }, [style]: { kind: "style", page: HERE }, [far]: { kind: "art", page: THERE } },
+  nodes: { [art]: { kind: "art", page: HERE }, [other]: { kind: "art", page: HERE }, [style]: { kind: "style", page: HERE }, [far]: { kind: "art", page: THERE }, [beep]: { kind: "sound", page: HERE } },
 };
 const here = (view: BoardView): Look => ({ page: HERE, view });
 const board: BoardView = { mode: "board", selected: [] };
@@ -44,8 +45,9 @@ test("showing nodes opens the page of the first on the board, and selects only t
   assert.deepEqual(lookAfter({ page: THERE, view: board }, { kind: "shown", ids: [gone] }, doc), { page: THERE, view: board });
 });
 
-test("only an art node on the board opens, on its page", () => {
+test("only an art node or a sound on the board opens, on its page", () => {
   const before = here({ mode: "board", selected: [other] });
+  assert.deepEqual(lookAfter(before, { kind: "opened", node: beep }, doc), here({ mode: "focus", node: beep }));
   assert.deepEqual(lookAfter(before, { kind: "opened", node: art }, doc), here({ mode: "focus", node: art }));
   assert.deepEqual(lookAfter(before, { kind: "opened", node: far }, doc), { page: THERE, view: { mode: "focus", node: far } });
   assert.equal(lookAfter(before, { kind: "opened", node: style }, doc), before);
@@ -78,4 +80,9 @@ test("a look whose page went opens the page that was right of it, or left of the
   assert.deepEqual(surviving({ page: LAST, view: board }, without(LAST), pages), { page: THERE, view: board });
   assert.deepEqual(surviving({ page: LAST, view: board }, without(LAST)), { page: HERE, view: board });
   assert.deepEqual(surviving({ page: THERE, view: board }, { pages: [{ id: HERE }], nodes: doc.nodes }, pages), { page: HERE, view: board });
+});
+
+test("a sound made from the sound that is open opens in its place, as art made from open art does", () => {
+  assert.deepEqual(lookAfter(here({ mode: "focus", node: other }), { kind: "made", ids: [beep], from: other, nodeKind: "sound" }, doc), here({ mode: "focus", node: beep }));
+  assert.deepEqual(lookAfter(here({ mode: "focus", node: other }), { kind: "made", ids: [style], from: null, nodeKind: "style" }, doc), here({ mode: "board", selected: [style] }));
 });

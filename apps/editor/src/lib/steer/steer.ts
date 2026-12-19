@@ -28,6 +28,7 @@ import { factsLine } from "../board/sound-facts.ts";
 import { artStatus } from "../board/status.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
+import { opens } from "../board/view.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
 import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, soundLines, styleLine } from "./outline.ts";
@@ -852,7 +853,7 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       if (refused) { return refused; }
       if (open) {
         const node = doc.nodes[nodes[0]];
-        if (nodes.length > 1 || node.kind !== "art") { return refuse("open takes a single art node. Leave open out to select styles, palettes, sounds or several nodes."); }
+        if (nodes.length > 1 || !opens(node.kind)) { return refuse("open takes a single art node or sound. Leave open out to select styles, palettes or several nodes."); }
         store.focus(node.id);
         return answer(`Opened ${named(node)} for the user.`);
       }

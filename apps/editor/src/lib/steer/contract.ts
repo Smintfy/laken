@@ -278,8 +278,8 @@ export const STEER_TOOLS = {
   show: {
     description:
       "Point the user at nodes: open the page of the first one named, select those of them on it and bring them into sight. Nodes " +
-      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead. A sound or other node has no studio: show selects it.",
-    input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
+      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead, or with a single sound, open it beside its conversation. A style or palette does not open: show selects it.",
+    input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node or sound named, instead of selecting.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   add_page: {

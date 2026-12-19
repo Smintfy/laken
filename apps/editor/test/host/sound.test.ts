@@ -159,6 +159,8 @@ test("write_sound with id gives a sound node a new take in place; read_board lis
     const refused = await call(host, tool, args);
     assert.ok(refused.error && refused.content[0].includes("For a sound, prompt makes sounds from it, write_sound writes one"), `${tool}: ${refused.content[0]}`);
   }
+  const opened = await call(host, "show", { nodes: [blank], open: true });
+  assert.deepEqual(opened, { error: false, content: [`Opened sound ${blank} "door" for the user.`] });
   const drawn = await call(host, "draw", { node: blank, source: "x" });
   assert.ok(drawn.error && drawn.content[0].includes("is a sound, and draw writes art. For a sound"), drawn.content[0]);
   await end();

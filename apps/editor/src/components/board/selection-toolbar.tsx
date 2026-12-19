@@ -24,7 +24,7 @@ import type { ViewDoc } from "@/lib/board/delta";
 import type { NodeId, PageId } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
 import { linkedPalette } from "@/lib/board/palette";
-import { activeNode } from "@/lib/board/view";
+import { activeNode, opens } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@laken/ui/lib/utils";
 import { AddToAssets } from "./add-to-assets";
@@ -67,8 +67,8 @@ export function SelectionToolbar() {
             <Broom />
           </Hint>
         )}
-        {art !== null && (
-          <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(art.id)} />}>
+        {node !== undefined && opens(node.kind) && (
+          <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(node.id)} />}>
             <Expand />
           </Hint>
         )}

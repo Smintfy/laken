@@ -21,6 +21,9 @@ export type Intent =
   | { kind: "paged"; page: PageId }
   | { kind: "restored"; then: BoardView; page: PageId };
 
+/** The kinds that open into a view of their own: art into its studio, a sound beside its conversation. */
+export const opens = (kind: NodeKind): boolean => kind === "art" || kind === "sound";
+
 export function activeNode(view: BoardView): NodeId | null {
   if (view.mode === "focus") { return view.node; }
   return view.selected.length === 1 ? view.selected[0] : null;
@@ -68,7 +71,7 @@ export function lookAfter(look: Look, intent: Intent, doc: Shown): Look {
       const page = doc.nodes[intent.ids[0]]?.page ?? look.page;
       if (intent.ids.length === 1) {
         const [id] = intent.ids;
-        return surviving({ page, view: look.view.mode === "focus" && intent.nodeKind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: [id] } }, doc);
+        return surviving({ page, view: look.view.mode === "focus" && opens(intent.nodeKind) ? { mode: "focus", node: id } : { mode: "board", selected: [id] } }, doc);
       }
       return surviving({ page, view: { mode: "board", selected: intent.from === null ? [] : [intent.from], reveal: intent.ids } }, doc);
     }
@@ -80,7 +83,7 @@ export function lookAfter(look: Look, intent: Intent, doc: Shown): Look {
     }
     case "opened": {
       const node = doc.nodes[intent.node];
-      return node?.kind === "art" ? { page: node.page, view: { mode: "focus", node: intent.node } } : look;
+      return node !== undefined && opens(node.kind) ? { page: node.page, view: { mode: "focus", node: intent.node } } : look;
     }
     case "paged":
       return hasPage(doc, intent.page) ? { page: intent.page, view: BOARD_VIEW } : look;
