@@ -2,10 +2,12 @@ import type { EngineClientApi } from "@laken/engine/runtime/client";
 import { CHECKS } from "@laken/engine/core/validate";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "@laken/engine/runtime/protocol";
 import { ART_FILE, MAX_PALETTE_COLORS } from "../agent/config.ts";
+import type { Effort } from "../agent/config.ts";
 import { applyEdit, asciiDump, numbered } from "../agent/execute.ts";
 import type { EditMiss } from "../agent/execute.ts";
 import { base64 } from "../agent/reference.ts";
 import { buildReport } from "../agent/report.ts";
+import { promptEffort, promptModel } from "../agent/messages.ts";
 import { DEFAULT_MODEL, MODELS, effortFor } from "../agent/models.ts";
 import type { ModelCatalog } from "../agent/models.ts";
 import { paletteCode } from "../agent/palette-note.ts";
@@ -21,7 +23,7 @@ import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { Run } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
-import { artStatus } from "../board/status.ts";
+import { artStatus, retryable } from "../board/status.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
@@ -70,6 +72,10 @@ function offPage(doc: BoardDoc, from: NodeId | null, page: PageId | undefined): 
   const parent = from === null ? undefined : doc.nodes[from];
   if (parent === undefined || page === undefined || parent.page === page) { return null; }
   return `${named(parent)} is on ${pageNamed(doc, parent.page)}, and the nodes made from it go there. Leave page out, or give page: ${parent.page}`;
+}
+
+function effortLines(label: string, wanted: Effort | undefined, runsAt: Effort | undefined): Array<string> {
+  return wanted !== undefined && runsAt !== wanted ? [`${label} does not offer effort ${wanted}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
 }
 
 function settled(runs: Runs, ids: ReadonlyArray<NodeId>, seconds: number): Promise<void> {
@@ -734,8 +740,27 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       await settled(runs, made, wait_seconds);
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
-      const lacking = effort !== undefined && runsAt !== effort ? [`${label} does not offer effort ${effort}, so it ran at ${runsAt === undefined ? "its own default" : `effort ${runsAt}`}.`] : [];
+      const lacking = effortLines(label, effort, runsAt);
       return { content: [text([`Made ${plural(made.length, "node")}${origin}${onPageText(doc, page)} with ${label}: ${made.join(", ")}.`, ...lacking]), ...(await reports(board, made, AT_A_GLANCE))] };
+    }
+
+    case "retry": {
+      const { node: id, text: guidance, model: chosen, effort: wanted, wait_seconds } = call.input;
+      const refused = missing(doc, [id]);
+      if (refused) { return refused; }
+      const node = doc.nodes[id];
+      if (node.kind !== "art") { return refuse(`${named(node)} was not retried: only art nodes run.`); }
+      const can = retryable(artStatus(node.data, runs.getSnapshot().get(id)?.state));
+      if (!can.ok) { return refuse(`${named(node)} was not retried: ${can.reason}.`); }
+      const model = chosen ?? promptModel(node.data.turn);
+      const effort = wanted ?? promptEffort(node.data.turn);
+      const { label } = MODELS[model];
+      const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);
+      runs.retry(id, { text: guidance, model, effort: runsAt });
+      await settled(runs, [id], wait_seconds);
+      await store.flush();
+      const lacking = effortLines(label, effort, runsAt);
+      return { content: [text([`Retried ${named(node)} with ${label}.`, ...lacking]), ...(await reports(board, [id], AT_A_GLANCE))] };
     }
 
     case "look": {
