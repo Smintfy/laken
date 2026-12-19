@@ -6,7 +6,7 @@ import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/rea
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
 import type { ArtCard, CardForm, SoundCard, ViewDoc } from "../../lib/board/delta.ts";
-import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import type { BoardNode, Edge, InputSpec, NodeId, NodeKind, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { paletteCheck } from "../../lib/board/palette.ts";
 import type { PaletteCheck } from "../../lib/board/palette.ts";
@@ -39,11 +39,11 @@ export const LABEL_ROW = 24;
 
 export const CARD_FOOTER = 32;
 
-export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - 2 - LABEL_ROW - CARD_FOOTER };
+export const CARD_BODY = { width: NODE_SIZE.art.width - 2, height: NODE_SIZE.art.height - 2 - LABEL_ROW - CARD_FOOTER };
 
 const HANDLE = 8;
 
-export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
+export const portY = (kind: NodeKind, index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE[kind].height - LABEL_ROW) * (index + 1)) / (count + 1));
 
 function handles(node: BoardNode<CardForm>): Array<NodeHandle> {
   const { inputs, outputs } = KINDS[node.kind];
@@ -53,21 +53,22 @@ function handles(node: BoardNode<CardForm>): Array<NodeHandle> {
       type,
       position,
       x,
-      y: portY(i, ports.length) - HANDLE / 2,
+      y: portY(node.kind, i, ports.length) - HANDLE / 2,
       width: HANDLE,
       height: HANDLE,
     }));
-  return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
+  return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE[node.kind].width - HANDLE / 2, Position.Right)];
 }
 
 function toFlowNode(node: BoardNode<CardForm>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
+  const size = NODE_SIZE[node.kind];
   const shared = {
     id: node.id,
     position: node.position,
-    width: NODE_SIZE.width,
-    height: NODE_SIZE.height,
+    width: size.width,
+    height: size.height,
     // Dragging reads `measured`, and a rebuilt node is never measured again: its element keeps its size.
-    measured: { width: NODE_SIZE.width, height: NODE_SIZE.height },
+    measured: { width: size.width, height: size.height },
     handles: handles(node),
     selected,
     ariaLabel: node.data.title,

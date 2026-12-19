@@ -134,7 +134,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const sightAt = ({ x, y, zoom }: Viewport) => ({ x: (width / 2 - x) / zoom, y: (clearHeight() / 2 - y) / zoom });
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
     const { doc: { nodes: all }, view: shown } = store.getSnapshot();
-    const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
+    const at = ids.flatMap((id) => all[id] ?? []);
     const above = shown.mode === "board" && shown.selected.length > 0 ? TOOLBAR_ROOM : 0;
     const next = revealViewport(flow.getViewport(), at, { width, clear: clearHeight(), above });
     if (next) { void flow.setViewport(next, { duration: 300 }); }

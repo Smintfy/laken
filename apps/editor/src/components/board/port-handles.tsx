@@ -20,10 +20,10 @@ export function PortHandles({ kind, wired }: { kind: NodeKind; wired: ReadonlyAr
   return (
     <>
       {inputs.map((port, i) => wired.includes(port.id) && (
-        <Handle key={port.id} type="target" position={Position.Left} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(i, inputs.length) }} />
+        <Handle key={port.id} type="target" position={Position.Left} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(kind, i, inputs.length) }} />
       ))}
       {outputs.map((port, i) => wired.includes(port.id) && (
-        <Handle key={port.id} type="source" position={Position.Right} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(i, outputs.length) }} />
+        <Handle key={port.id} type="source" position={Position.Right} id={port.id} isConnectable={false} className={PORT_COLOR[tintOf(port)]} style={{ top: portY(kind, i, outputs.length) }} />
       ))}
     </>
   );

@@ -5,7 +5,7 @@ export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal
 
 export const BOARD_VIEW: BoardView = { mode: "board", selected: [] };
 
-export const FIRST_SIGHT: Position = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
+export const FIRST_SIGHT: Position = { x: NODE_SIZE.art.width / 2, y: NODE_SIZE.art.height / 2 };
 
 export interface Look {
   page: PageId;

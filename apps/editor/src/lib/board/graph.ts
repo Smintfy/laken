@@ -1,5 +1,5 @@
 import { KINDS, NODE_SIZE } from "./doc.ts";
-import type { BoardDoc, BoardNode, Edge, Form, InputSpec, NodeId, PortRef, Position } from "./doc.ts";
+import type { BoardDoc, BoardNode, Edge, Form, InputSpec, NodeId, NodeKind, PortRef, Position } from "./doc.ts";
 const GAP = { x: 96, y: 96 } as const;
 
 export const inputSpec = (node: Pick<BoardNode, "kind">, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
@@ -91,28 +91,37 @@ export function outputSource<F extends Form>(doc: BoardDoc<F>, id: NodeId): stri
   }
 }
 
-const ROW = NODE_SIZE.height + GAP.y;
+const WIDTH = NODE_SIZE.art.width;
 
-function crowding<F extends Form>(doc: BoardDoc<F>, at: Position, count: number): Array<BoardNode<F>> {
+const heightOf = (kind: NodeKind) => NODE_SIZE[kind].height;
+
+/** Where a node stands and what kind it is, which sizes its card. */
+export type Spot = Pick<BoardNode, "position" | "kind">;
+
+function crowding<F extends Form>(doc: BoardDoc<F>, at: Position, height: number): Array<BoardNode<F>> {
   return Object.values(doc.nodes).filter((n) =>
-    Math.abs(n.position.x - at.x) < NODE_SIZE.width + GAP.x && n.position.y > at.y - ROW && n.position.y < at.y + count * ROW);
+    Math.abs(n.position.x - at.x) < WIDTH + GAP.x && n.position.y < at.y + height + GAP.y && at.y < n.position.y + heightOf(n.kind) + GAP.y);
 }
 
-function freeBelow<F extends Form>(doc: BoardDoc<F>, start: Position, count: number): Array<Position> {
+const extent = (count: number, kind: NodeKind) => count * heightOf(kind) + (count - 1) * GAP.y;
+
+const column = (top: Position, count: number, kind: NodeKind) => Array.from({ length: count }, (_, i) => ({ x: top.x, y: top.y + i * (heightOf(kind) + GAP.y) }));
+
+function freeBelow<F extends Form>(doc: BoardDoc<F>, start: Position, count: number, kind: NodeKind): Array<Position> {
   let at = start;
-  for (let near = crowding(doc, at, count); near.length; near = crowding(doc, at, count)) {
-    at = { x: at.x, y: Math.max(...near.map((n) => n.position.y)) + ROW };
+  for (let near = crowding(doc, at, extent(count, kind)); near.length; near = crowding(doc, at, extent(count, kind))) {
+    at = { x: at.x, y: Math.max(...near.map((n) => n.position.y + heightOf(n.kind))) + GAP.y };
   }
-  return column(at, count);
+  return column(at, count, kind);
 }
 
-const column = (top: Position, count: number) => Array.from({ length: count }, (_, i) => ({ x: top.x, y: top.y + i * ROW }));
-
-export function placeChildren<F extends Form>(doc: BoardDoc<F>, parent: NodeId, count: number): Array<Position> {
+export function placeChildren<F extends Form>(doc: BoardDoc<F>, parent: NodeId, count: number, kind: NodeKind): Array<Position> {
   const { position } = doc.nodes[parent];
-  const children = doc.edges.filter((e) => e.from.node === parent && intoChild(doc, e)).map((e) => doc.nodes[e.to.node].position.y);
-  const y = children.length ? Math.max(...children) + ROW : position.y - ((count - 1) * ROW) / 2;
-  return freeBelow(doc, { x: position.x + NODE_SIZE.width + GAP.x, y }, count);
+  const children = doc.edges.filter((e) => e.from.node === parent && intoChild(doc, e)).map((e) => doc.nodes[e.to.node]);
+  const y = children.length
+    ? Math.max(...children.map((c) => c.position.y + heightOf(c.kind))) + GAP.y
+    : position.y + heightOf(doc.nodes[parent].kind) / 2 - extent(count, kind) / 2;
+  return freeBelow(doc, { x: position.x + WIDTH + GAP.x, y }, count, kind);
 }
 
 type Step = { dx: number; dy: number };
@@ -128,34 +137,35 @@ function shell(d: number): Array<Step> {
   return steps.sort((a, b) => turn(a) - turn(b));
 }
 
-export function placeShape<F extends Form>(doc: BoardDoc<F>, shape: ReadonlyArray<Position>): Array<Position> {
+export function placeShape<F extends Form>(doc: BoardDoc<F>, shape: ReadonlyArray<Spot>): Array<Position> {
+  const row = Math.max(...shape.map((s) => heightOf(s.kind))) + GAP.y;
   for (let d = 0; ; d++) {
     for (const { dx, dy } of shell(d)) {
-      const moved = shape.map((p) => ({ x: p.x + dx * (NODE_SIZE.width + GAP.x), y: p.y + dy * ROW }));
-      if (moved.every((at) => crowding(doc, at, 1).length === 0)) { return moved; }
+      const moved = shape.map((s) => ({ x: s.position.x + dx * (WIDTH + GAP.x), y: s.position.y + dy * row }));
+      if (moved.every((at, i) => crowding(doc, at, heightOf(shape[i].kind)).length === 0)) { return moved; }
     }
   }
 }
 
-export function placeLeftOf<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Position | null {
+export function placeLeftOf<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>, kind: NodeKind): Position | null {
   const at = ids.flatMap((id) => (doc.nodes[id] ? [doc.nodes[id].position] : []));
   if (at.length === 0) { return null; }
-  return placeShape(doc, [{ x: Math.min(...at.map((p) => p.x)) - NODE_SIZE.width - GAP.x, y: at.reduce((sum, p) => sum + p.y, 0) / at.length }])[0];
+  return placeShape(doc, [{ kind, position: { x: Math.min(...at.map((p) => p.x)) - WIDTH - GAP.x, y: at.reduce((sum, p) => sum + p.y, 0) / at.length } }])[0];
 }
 
-export function placeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, count: number): Array<Position> {
-  return placeShapeInSight(doc, center, column({ x: 0, y: 0 }, count));
+export function placeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, count: number, kind: NodeKind): Array<Position> {
+  return placeShapeInSight(doc, center, column({ x: 0, y: 0 }, count, kind).map((position) => ({ position, kind })));
 }
 
-export function placeShapeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, shape: ReadonlyArray<Position>): Array<Position> {
-  const xs = shape.map((p) => p.x), ys = shape.map((p) => p.y);
-  const dx = center.x - (Math.min(...xs) + Math.max(...xs) + NODE_SIZE.width) / 2;
-  const dy = center.y - (Math.min(...ys) + Math.max(...ys) + NODE_SIZE.height) / 2;
-  return placeShape(doc, shape.map((p) => ({ x: p.x + dx, y: p.y + dy })));
+export function placeShapeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, shape: ReadonlyArray<Spot>): Array<Position> {
+  const xs = shape.map((s) => s.position.x), tops = shape.map((s) => s.position.y), bottoms = shape.map((s) => s.position.y + heightOf(s.kind));
+  const dx = center.x - (Math.min(...xs) + Math.max(...xs) + WIDTH) / 2;
+  const dy = center.y - (Math.min(...tops) + Math.max(...bottoms)) / 2;
+  return placeShape(doc, shape.map((s) => ({ kind: s.kind, position: { x: s.position.x + dx, y: s.position.y + dy } })));
 }
 
 export function placeCopies<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Array<Position> {
-  return placeShape(doc, ids.map((id) => doc.nodes[id].position));
+  return placeShape(doc, ids.map((id) => doc.nodes[id]));
 }
 
 export function upstreamFirst<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Array<NodeId> {
@@ -196,14 +206,30 @@ export function tidied<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<Node
   }
 
   const left = Math.min(...nodes.map((n) => n.position.x)), top = Math.min(...nodes.map((n) => n.position.y));
-  const placed = new Map<NodeId, Position>();
-  let free = 0;
-  const place = (id: NodeId): number => {
-    const rows = (children.get(id) ?? []).map((child) => place(child));
-    const row = rows.length === 0 ? free++ : (Math.min(...rows) + Math.max(...rows)) / 2;
-    placed.set(id, { x: left + column(id) * (NODE_SIZE.width + GAP.x), y: top + row * ROW });
-    return row;
+  const height = (id: NodeId) => heightOf(doc.nodes[id].kind);
+  type Laid = { ys: Map<NodeId, number>; height: number };
+  const stack = (ids: ReadonlyArray<NodeId>): Laid & { centers: Array<number> } => {
+    const ys = new Map<NodeId, number>();
+    const centers: Array<number> = [];
+    let next = 0;
+    for (const id of ids) {
+      const laid = lay(id);
+      for (const [node, y] of laid.ys) { ys.set(node, next + y); }
+      centers.push(next + (laid.ys.get(id) ?? 0) + height(id) / 2);
+      next += laid.height + GAP.y;
+    }
+    return { ys, centers, height: next - GAP.y };
   };
-  for (const root of children.get(null) ?? []) { place(root); }
+  const lay = (id: NodeId): Laid => {
+    const kids = children.get(id) ?? [];
+    if (kids.length === 0) { return { ys: new Map([[id, 0]]), height: height(id) }; }
+    const below = stack(kids);
+    const y = (Math.min(...below.centers) + Math.max(...below.centers)) / 2 - height(id) / 2;
+    const lift = Math.min(0, y);
+    const ys = new Map([...below.ys, [id, y] as const].map(([node, at]) => [node, at - lift]));
+    return { ys, height: Math.max(below.height, y + height(id)) - lift };
+  };
+  const placed = new Map<NodeId, Position>();
+  for (const [id, y] of stack(children.get(null) ?? []).ys) { placed.set(id, { x: left + column(id) * (WIDTH + GAP.x), y: top + y }); }
   return placed;
 }

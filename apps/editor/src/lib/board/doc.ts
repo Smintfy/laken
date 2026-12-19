@@ -36,7 +36,6 @@ export interface Viewport extends Position {
   zoom: number;
 }
 
-export const NODE_SIZE = { width: 240, height: 264 } as const;
 
 export type PortType = "art" | "style" | "palette" | "sound";
 
@@ -185,6 +184,14 @@ export type TalkingKind = "art" | "sound";
 export type TalkingNode<F extends Form = FullForm> = { [K in TalkingKind]: NodeOfKind<K, F> }[TalkingKind];
 
 type KindTable = { readonly [K in NodeKind]: KindSpec & { conversation: K extends TalkingKind ? true : false } };
+
+/** The size of a node's card on the board, by kind: every card is as wide as art's, and a sound's is a short strip. */
+export const NODE_SIZE = {
+  art: { width: 240, height: 264 },
+  style: { width: 240, height: 264 },
+  palette: { width: 240, height: 264 },
+  sound: { width: 240, height: 120 },
+} as const satisfies Record<NodeKind, { width: number; height: number }>;
 
 export const KINDS: KindTable = {
   art: {

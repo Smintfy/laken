@@ -251,13 +251,13 @@ export class BoardStore {
     const { doc } = this.snapshot;
     const page = addingTo(doc, asker.page);
     const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1)[0], data } }], "step", asker);
+    this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1, "art")[0], data } }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "art" } };
   }
 
   addStyle(asker: Asker, id: NodeId = newNodeId(), page: PageId = asker.page): Committed<NodeId> {
     const on = addingTo(this.snapshot.doc, page);
-    const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
+    const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1, "style")[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
   }
@@ -266,7 +266,7 @@ export class BoardStore {
     const { doc } = this.snapshot;
     const { id = newNodeId(), title = DEFAULT_SOUND_TITLE, take = null } = seed;
     const on = addingTo(doc, seed.page ?? asker.page);
-    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1)[0], data: { ...blankSound(title), take } };
+    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1, "sound")[0], data: { ...blankSound(title), take } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "sound" } };
   }
@@ -285,7 +285,7 @@ export class BoardStore {
     const { id = newNodeId(), title = DEFAULT_PALETTE_TITLE, colors = NO_COLORS, link = [] } = seed;
     const on = addingTo(doc, seed.page ?? asker.page);
     const room = onPage(doc, on);
-    const position = placeLeftOf(room, link) ?? placeInSight(room, asker.sight, 1)[0];
+    const position = placeLeftOf(room, link, "palette") ?? placeInSight(room, asker.sight, 1, "palette")[0];
     const node: PaletteNode = { id, kind: "palette", page: on, position, data: { title, colors } };
     this.commit([{ type: "node/add", node }, ...paletteLinks(doc, link, node)], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "palette" } };
@@ -315,7 +315,7 @@ export class BoardStore {
       ...promptAttachments(doc, from, attached, on).filter((node) => node.kind !== "palette").map(broughtIn),
       ...(palette ? [broughtIn(palette)] : []),
     ];
-    const positions = parent === null ? placeInSight(room, asker.sight, ids.length) : placeChildren(room, parent.id, ids.length);
+    const positions = parent === null ? placeInSight(room, asker.sight, ids.length, "art") : placeChildren(room, parent.id, ids.length, "art");
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
       node: { id: ids[i], kind: "art", page: on, position, data },
@@ -342,7 +342,7 @@ export class BoardStore {
     ];
     const fresh = filled === null ? ids : ids.slice(1);
     const room = onPage(doc, on);
-    const positions = parent === null ? placeInSight(room, asker.sight, fresh.length) : placeChildren(room, parent.id, fresh.length);
+    const positions = parent === null ? placeInSight(room, asker.sight, fresh.length, "sound") : placeChildren(room, parent.id, fresh.length, "sound");
     const adds = fresh.map((id, i): BoardAction => ({
       type: "node/add",
       node: { id, kind: "sound", page: on, position: positions[i], data: blankSound(title) },
@@ -368,7 +368,7 @@ export class BoardStore {
     const { doc } = this.snapshot;
     const page = addingTo(doc, asker.page);
     const here = { ...clip, nodes: clip.nodes.map((node) => ({ ...node, page })) };
-    return this.addCopies(here, placeShapeInSight(onPage(doc, page), asker.sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id), copies, asker);
+    return this.addCopies(here, placeShapeInSight(onPage(doc, page), asker.sight, clip.nodes), clip.nodes.map((n) => n.id), copies, asker);
   }
 
   addPage(asker: Asker, title?: string, id: PageId = newPageId()): Committed<PageId> {
@@ -391,7 +391,7 @@ export class BoardStore {
     const moved = [...moving];
     const staying: Record<NodeId, BoardNode> = {};
     for (const node of Object.values(doc.nodes)) { if (node.page === page && !moving.has(node.id)) { staying[node.id] = node; } }
-    const positions = placeShape({ ...doc, nodes: staying }, moved.map((id) => doc.nodes[id].position));
+    const positions = placeShape({ ...doc, nodes: staying }, moved.map((id) => doc.nodes[id]));
     this.commit([
       ...(made ? [{ type: "page/add" as const, page: made }] : []),
       { type: "node/page", page, nodes: moved.map((id, i) => ({ id, position: positions[i] })) },
