@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Island } from "@laken/ui/components/island";
-import { buttonVariants } from "@laken/ui/components/ui/button";
+import { buttonVariants } from "@laken/ui/lib/button-variants";
 import { cn } from "@laken/ui/lib/utils";
 import { Anim, Cells, Checker, Node, Port, Px, Strip, Turn, Wires } from "@/components/board";
 import { CaveLoop } from "@/components/cave-loop";

@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { Pause, Play } from "@laken/ui/components/icons";
-import { Button } from "@laken/ui/components/ui/button";
 import { feather, featherDown } from "@/lib/feather";
 import type { Stop } from "@/lib/feather";
 import { UNDERGROUND, townAt } from "@/lib/town";
+import { Button } from "./button";
 import { ThemeToggle } from "./theme-toggle";
 import "./town.css";
 

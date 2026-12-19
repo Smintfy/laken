@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import { buttonVariants } from "@laken/ui/components/ui/button";
+import { buttonVariants } from "@laken/ui/lib/button-variants";
 import { cn } from "@laken/ui/lib/utils";
 import { PAGES, hrefOf, neighbours, readDoc, titleOf } from "@/lib/docs";
 import type { Slug } from "@/lib/docs";
