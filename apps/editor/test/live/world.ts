@@ -57,13 +57,14 @@ export function model() {
 }
 
 export async function world({ exportDir, transport, renderer = standInRenderer().renderer, wrap = (made) => made }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage>; renderer?: SoundRendering; wrap?: (folders: ProjectFolders) => ProjectFolders } = {}) {
-  const folders = fileProjects(join(root, `w${worlds++}`));
+  const dir = join(root, `w${worlds++}`);
+  const folders = fileProjects(dir);
   const drawer = model();
   const engine = inProcessClient();
   const host = createHost({ folders: wrap(folders), exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, renderer, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
   const [{ id: project }] = await host.projects();
   const room = await host.room(project);
-  return { host, project, room, drawer, engine, folders };
+  return { host, project, room, drawer, engine, folders, dir };
 }
 
 export const direct = (host: Host): Link => (path, init) => host.fetch(new Request(`http://laken.test${path}`, init));
