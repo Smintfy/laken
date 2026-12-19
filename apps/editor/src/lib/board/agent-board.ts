@@ -6,7 +6,7 @@ import type { NodeId, PageId, Position, SlotName, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
 import type { PaletteColors } from "./palette.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
-import type { Prompt, Run, Runs } from "./runs.ts";
+import type { Prompt, Retry, Run, Runs } from "./runs.ts";
 import type { Actor, Asker, BoardStore, Committed, StoreSnapshot } from "./store.ts";
 import type { Studios } from "./studios.ts";
 import { BOARD_VIEW, FIRST_SIGHT, lookAfter, sameView, surviving } from "./view.ts";
@@ -255,6 +255,10 @@ export class AgentRuns {
 
   prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
     return this.store.follow(() => this.runs.prompt(from, prompt, this.store.asker())) ?? [];
+  }
+
+  retry(id: NodeId, retry: Retry = {}): void {
+    this.runs.retry(id, retry);
   }
 
   stop(id: NodeId): void {

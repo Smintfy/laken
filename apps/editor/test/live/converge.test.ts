@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ChatTransport } from "ai";
+import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { Host } from "../../src/host/host.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
 import { opsBodySchema } from "../../src/lib/live/wire.ts";
 import { random } from "../board/sessions.ts";
-import { pause } from "../board/chat.ts";
+import { pause, say } from "../board/chat.ts";
 import { AGENT, art, converged, direct, ready, when, world } from "./world.ts";
 
 const faults = { cuts: 0, lost: 0, streams: 0 };
@@ -270,6 +272,34 @@ test("a failed run the tab dismisses goes from the tab's runs, and the tab says 
   runs.dismiss(made);
   const told = when(() => !runs.getSnapshot().has(made), [runs.subscribe]).then(() => "told");
   assert.equal(await Promise.race([told, pause(1000).then(() => "not told")]), "told");
+  await tab.close();
+  await host.close();
+});
+
+test("a failed run the tab retries runs again on the host on the same node, and ends done", async () => {
+  const replies = [new Error("no credits"), say("Back.")];
+  const transport: ChatTransport<StudioUIMessage> = {
+    sendMessages: async () => {
+      const reply = replies.shift() ?? new Error("no more replies");
+      if (reply instanceof Error) { throw reply; }
+      return new ReadableStream({ start: (controller) => { for (const chunk of reply) { controller.enqueue(chunk); } controller.close(); } });
+    },
+    reconnectToStream: async () => null,
+  };
+  const { host, project, room } = await world({ transport });
+  const tab = new LiveStore(direct(host), "a", project);
+  await ready(tab);
+  const runs = new LiveRuns(tab);
+  const [made] = runs.prompt(null, { text: "a slime" });
+  await when(() => runs.getSnapshot().get(made)?.state.status === "failed", [runs.subscribe]);
+  runs.retry(made, { text: "try again" });
+  const node = () => room.board.store.getSnapshot().doc.nodes[made];
+  await when(() => { const n = node(); return n?.kind === "art" && n.data.lastRun?.outcome === "done"; }, [room.board.store.subscribe]);
+  const done = node();
+  assert.deepEqual(done.kind === "art" && [Object.keys(room.board.store.getSnapshot().doc.nodes), done.data.turn.map((m) => [m.role, m.parts.map((p) => p.type)])], [
+    [made],
+    [["user", ["text"]], ["user", ["data-retry", "text"]], ["assistant", ["step-start", "text"]]],
+  ]);
   await tab.close();
   await host.close();
 });

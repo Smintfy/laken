@@ -125,6 +125,21 @@ export const STEER_TOOLS = {
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
+  retry: {
+    description:
+      "Retry an art node whose run did not finish: it failed, was stopped, or was cut off when Laken stopped. It continues the " +
+      "same node in place, keeping its art and its conversation, and the model carries on from where its work stopped. No node " +
+      "is made. Only a failed, stopped or interrupted node can be retried: to change art whose run finished, prompt from it. It " +
+      "spends the user's credits as prompt does. The call waits up to wait_seconds for the model, then reports the node as look does.",
+    input: z.object({
+      node: node.describe("The art node to retry, as read_board gives it."),
+      text: z.string().trim().min(1).optional().describe("Guidance for this attempt, such as what to do differently. The prompt that made the node stays."),
+      model: z.enum(MODEL_IDS).optional().describe(`The model that carries on: ${modelList}. The model of the run before when left out.`),
+      effort: z.enum(EFFORTS).optional().describe("How hard the model thinks, as for prompt. The effort of the run before when left out."),
+      wait_seconds: wait(120).describe("How long to wait for the node before answering."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+  },
   look: {
     description:
       "Look at nodes. For an art node: its status and rev, the last reply and the model that gave it, every asset with its kind and " +
@@ -426,6 +441,7 @@ const CALLS: { [N in SteerToolName]: ReturnType<typeof call<N>> } = {
   read_board: call("read_board"),
   open_project: call("open_project"),
   prompt: call("prompt"),
+  retry: call("retry"),
   look: call("look"),
   compare: call("compare"),
   validate: call("validate"),

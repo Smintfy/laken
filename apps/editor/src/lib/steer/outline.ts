@@ -21,11 +21,11 @@ function statusText(status: ArtStatus): string {
     case "working":
       return "working";
     case "failed":
-      return `failed: ${status.error}`;
+      return `failed (retry continues it): ${status.error}`;
     case "stopped":
-      return `stopped (before ${status.model} answered)`;
+      return `stopped (before ${status.model} answered; retry continues it)`;
     case "interrupted":
-      return `interrupted (Laken stopped before ${status.model} answered)`;
+      return `interrupted (Laken stopped before ${status.model} answered; retry continues it)`;
     case "done":
       return "done";
     case "unfinished":

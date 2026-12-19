@@ -59,6 +59,13 @@ const attachedArt = z.object({
 });
 export type AttachedArt = z.infer<typeof attachedArt>;
 
+/** On a retry's user message: how the run before it ended. A user message needs a part, and a retry may carry no text. */
+const retryNote = z.discriminatedUnion("after", [
+  z.object({ after: z.literal("failed"), error: z.string() }),
+  z.object({ after: z.enum(["stopped", "interrupted"]) }),
+]);
+export type RetryNote = z.infer<typeof retryNote>;
+
 const artOutput = z.object({
   report: z.string(),
   /** Assets in the file after this change. */
@@ -218,7 +225,7 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; palette: PaletteNote; art: AttachedArt; component: AttachedArt };
-export const studioDataSchemas = { reference: referenceImage, style: styleNote, palette: paletteNote, art: attachedArt, component: attachedArt };
+export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; palette: PaletteNote; art: AttachedArt; component: AttachedArt; retry: RetryNote };
+export const studioDataSchemas = { reference: referenceImage, style: styleNote, palette: paletteNote, art: attachedArt, component: attachedArt, retry: retryNote };
 
 export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;
