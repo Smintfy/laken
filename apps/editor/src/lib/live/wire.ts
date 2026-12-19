@@ -16,7 +16,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
-export const WIRE = 5;
+export const WIRE = 6;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -73,6 +73,7 @@ export const commandSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("redo") }),
   z.object({ kind: z.literal("seal") }),
   z.object({ kind: z.literal("prompt"), from: nodeIdSchema.nullable(), prompt: promptSchema, ids }),
+  z.object({ kind: z.literal("retry"), node: nodeIdSchema, text: z.string().optional(), model: promptSchema.shape.model, effort: promptSchema.shape.effort }),
   z.object({ kind: z.literal("stop"), node: nodeIdSchema }),
   z.object({ kind: z.literal("dismiss"), node: nodeIdSchema }),
 ]);
