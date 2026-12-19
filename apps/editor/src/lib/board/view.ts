@@ -1,11 +1,11 @@
 import { NODE_SIZE } from "./doc.ts";
-import type { NodeId, NodeKind, PageId, Position } from "./doc.ts";
+import type { BoardNode, Form, NodeId, NodeKind, PageId, Position } from "./doc.ts";
 
 export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
 export const BOARD_VIEW: BoardView = { mode: "board", selected: [] };
 
-export const FIRST_SIGHT: Position = { x: NODE_SIZE.width / 2, y: NODE_SIZE.height / 2 };
+export const FIRST_SIGHT: Position = { x: NODE_SIZE.art.width / 2, y: NODE_SIZE.art.height / 2 };
 
 export interface Look {
   page: PageId;
@@ -21,9 +21,23 @@ export type Intent =
   | { kind: "paged"; page: PageId }
   | { kind: "restored"; then: BoardView; page: PageId };
 
+/** The kinds that open into a view of their own: art into its studio, a sound beside its conversation. */
+export const opens = (kind: NodeKind): boolean => kind === "art" || kind === "sound";
+
 export function activeNode(view: BoardView): NodeId | null {
   if (view.mode === "focus") { return view.node; }
   return view.selected.length === 1 ? view.selected[0] : null;
+}
+
+export type EnterAction = { kind: "open"; node: NodeId } | { kind: "play"; node: NodeId; take: string } | null;
+
+/** What Enter does on the board: opens the one art node selected, or plays or stops the one sound selected. */
+export function enterAction<F extends Form>(view: BoardView, nodes: Readonly<Record<NodeId, BoardNode<F>>>): EnterAction {
+  const active = view.mode === "board" ? activeNode(view) : null;
+  const node = active === null ? undefined : nodes[active];
+  if (node?.kind === "art") { return { kind: "open", node: node.id }; }
+  if (node?.kind === "sound" && node.data.take !== null) { return { kind: "play", node: node.id, take: node.data.take.id }; }
+  return null;
 }
 
 export function sameView(a: BoardView, b: BoardView): boolean {
@@ -57,7 +71,7 @@ export function lookAfter(look: Look, intent: Intent, doc: Shown): Look {
       const page = doc.nodes[intent.ids[0]]?.page ?? look.page;
       if (intent.ids.length === 1) {
         const [id] = intent.ids;
-        return surviving({ page, view: look.view.mode === "focus" && intent.nodeKind === "art" ? { mode: "focus", node: id } : { mode: "board", selected: [id] } }, doc);
+        return surviving({ page, view: look.view.mode === "focus" && opens(intent.nodeKind) ? { mode: "focus", node: id } : { mode: "board", selected: [id] } }, doc);
       }
       return surviving({ page, view: { mode: "board", selected: intent.from === null ? [] : [intent.from], reveal: intent.ids } }, doc);
     }
@@ -69,7 +83,7 @@ export function lookAfter(look: Look, intent: Intent, doc: Shown): Look {
     }
     case "opened": {
       const node = doc.nodes[intent.node];
-      return node?.kind === "art" ? { page: node.page, view: { mode: "focus", node: intent.node } } : look;
+      return node !== undefined && opens(node.kind) ? { page: node.page, view: { mode: "focus", node: intent.node } } : look;
     }
     case "paged":
       return hasPage(doc, intent.page) ? { page: intent.page, view: BOARD_VIEW } : look;

@@ -2,6 +2,7 @@ import type { Board } from "../lib/board/board.ts";
 import { clipOf, decodeClip, decodeKept } from "../lib/board/clip.ts";
 import type { Clip } from "../lib/board/clip.ts";
 import { diffDocs, lightDoc, lighten } from "../lib/board/delta.ts";
+import { talks } from "../lib/board/doc.ts";
 import type { NodeId } from "../lib/board/doc.ts";
 import type { Run, RunState } from "../lib/board/runs.ts";
 import type { Asker, StoreSnapshot } from "../lib/board/store.ts";
@@ -134,8 +135,8 @@ export class Room {
     const now = () => {
       const run = runs.getSnapshot().get(node);
       if (run) { return { messages: run.chat.messages.slice(run.turnStart), reading: run.chat.status === "submitted" }; }
-      const art = store.getSnapshot().doc.nodes[node];
-      return { messages: art?.kind === "art" ? art.data.turn : [], reading: false };
+      const said = store.getSnapshot().doc.nodes[node];
+      return { messages: said !== undefined && talks(said) ? said.data.turn : [], reading: false };
     };
     const flush = () => {
       timer = undefined;
@@ -149,8 +150,8 @@ export class Room {
     const changed = () => { timer ??= setTimeout(flush, TURN_MS); };
     let seen: { turn: unknown; chat: Run["chat"] | null; stops: Array<() => void> } = { turn: null, chat: null, stops: [] };
     const look = () => {
-      const art = store.getSnapshot().doc.nodes[node];
-      const turn = art?.kind === "art" ? art.data.turn : null;
+      const said = store.getSnapshot().doc.nodes[node];
+      const turn = said !== undefined && talks(said) ? said.data.turn : null;
       const chat = runs.getSnapshot().get(node)?.chat ?? null;
       if (turn === seen.turn && chat === seen.chat) { return; }
       if (chat !== seen.chat) { for (const stop of seen.stops) { stop(); } }
@@ -181,6 +182,7 @@ export class Room {
       case "style.text": store.dispatch({ type: "style/patch", id: write.node, patch: { text: write.value } }, asker); break;
       case "palette.title": store.dispatch({ type: "palette/patch", id: write.node, patch: { title: write.value } }, asker); break;
       case "palette.colors": store.dispatch({ type: "palette/patch", id: write.node, patch: { colors: write.value } }, asker); break;
+      case "sound.title": store.dispatch({ type: "sound/rename", id: write.node, title: write.value }, asker); break;
       case "art.component": store.dispatch({ type: "art/component", id: write.node, component: write.value }, asker); break;
       case "page.title": store.dispatch({ type: "page/rename", id: write.page, title: write.value }, asker); break;
       case "art.source": {
@@ -200,6 +202,7 @@ export class Room {
       case "addArt": return store.addArt(command.seed, asker, command.id).intent;
       case "addStyle": return store.addStyle(asker, command.id).intent;
       case "addPalette": return store.addPalette(asker, command).intent;
+      case "addSound": return store.addSound(asker, { id: command.id }).intent;
       case "linkPalette": store.linkPalette(command.arts, command.palette, asker); return null;
       case "duplicate": return store.duplicate(command.ids, asker, command.copies).intent;
       case "copy":

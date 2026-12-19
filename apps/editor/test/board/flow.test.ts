@@ -133,7 +133,7 @@ test("a node carries the names of the slots it is behind, in slot-name order; a 
     { type: "slot/fill", name: toSlotName("worker_walk"), node: id("b"), asset: "walk" },
     { type: "slot/fill", name: toSlotName("desk"), node: id("b"), asset: "desk" },
     { type: "slot/fill", name: toSlotName("chair"), node: id("c"), asset: "chair" },
-    { type: "slot/add", name: toSlotName("lamp") },
+    { type: "slot/add", name: toSlotName("lamp"), kind: "art" },
   ] as const;
   const slotted = filled.reduce((next, action) => reduce(next, action), doc);
   assert.deepEqual(createFlowMapping().nodes(lightDoc(slotted), [], []).map((n) => [n.id, n.data.slots]), [["a", []], ["b", ["desk", "worker_walk"]], ["c", ["chair"]]]);
@@ -147,9 +147,9 @@ test("filling or clearing a slot replaces only the node behind it", () => {
   const filled = reduce(doc, { type: "slot/fill", name: toSlotName("desk"), node: id("b"), asset: "desk" });
   const after = mapping.nodes(lightDoc(filled), [], []);
   assert.deepEqual(after.map((n, i) => n === before[i]), [true, false, true]);
-  const named = mapping.nodes(lightDoc(reduce(filled, { type: "slot/add", name: toSlotName("lamp") })), [], []);
+  const named = mapping.nodes(lightDoc(reduce(filled, { type: "slot/add", name: toSlotName("lamp"), kind: "art" })), [], []);
   assert.deepEqual(named.map((n, i) => n === after[i]), [true, true, true]);
-  const cleared = mapping.nodes(lightDoc(reduce(filled, { type: "slot/clear", name: toSlotName("desk") })), [], []);
+  const cleared = mapping.nodes(lightDoc(reduce(filled, { type: "slot/clear", name: toSlotName("desk"), kind: "art" })), [], []);
   assert.deepEqual([cleared.map((n, i) => n === after[i]), cleared[1].data.slots], [[true, false, true], []]);
 });
 

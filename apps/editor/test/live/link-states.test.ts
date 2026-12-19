@@ -13,6 +13,7 @@ import { WIRE } from "../../src/lib/live/wire.ts";
 import { inProcessClient } from "../support/in-process.ts";
 import { pause } from "../board/chat.ts";
 import { direct, model, ready, when, world } from "./world.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
 
 const client = inProcessClient().client;
 
@@ -91,7 +92,7 @@ test("a hidden tab's batch that meets a restarted host is sent once, then again 
   await ready(tab);
   tab.setVisible(false);
   await host.close();
-  target = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client, transport: model().transport, images: serverImages, lingerMs: 0 }) });
+  target = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client, renderer: standInRenderer().renderer, transport: model().transport, images: serverImages, lingerMs: 0 }) });
   tab.dispatch({ type: "board/rename", title: "Garden" });
   await when(() => posts.length === 1, [posted]);
   const again = await Promise.race([when(() => posts.length > 1, [posted]).then(() => "sent again"), pause(1500).then(() => "waits")]);
@@ -140,7 +141,7 @@ async function renamedJustBeforeARestart(t: TestContext, next: { answer(status: 
   tab.dispatch({ type: "board/rename", title: "Garden" });
   await when(() => room.board.store.getSnapshot().doc.title === "Garden", [room.board.store.subscribe]);
   await host.close();
-  target = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client, transport: model().transport, images: serverImages, lingerMs: 0 }) });
+  target = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client, renderer: standInRenderer().renderer, transport: model().transport, images: serverImages, lingerMs: 0 }) });
   restarted = true;
   return tab;
 }

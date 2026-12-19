@@ -27,6 +27,9 @@ test("a moved node writes that node without its turn, and no turn", () => {
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
+    keptWavs: [],
+    unkeep: [],
   });
 });
 
@@ -50,13 +53,16 @@ test("a removal deletes the node and writes the edges that are left; the node ma
     remove: ["a"],
     slots: [],
     unslot: [],
+    wavs: [],
+    keptWavs: [],
+    unkeep: [],
   });
   assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] })?.nodes, [art("b", { turn: [], inherited: [say("user", "hi")] })]);
 });
 
 test("a rename, a page's new view or another page opened writes only the meta record", () => {
   const viewports = { [FIRST_PAGE_ID]: { x: 1, y: 2, zoom: 1.5 } };
-  assert.deepEqual(diffBoards(saved, { ...saved, viewports }), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, viewports, exportFolder: "" }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
+  assert.deepEqual(diffBoards(saved, { ...saved, viewports }), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, viewports, exportFolder: "" }, nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [], keptWavs: [], unkeep: [] });
   assert.deepEqual(diffBoards(saved, { ...saved, doc: reduce(saved.doc, { type: "board/rename", title: "Cats" }) })?.meta?.title, "Cats");
 });
 
@@ -153,9 +159,9 @@ test("a slot whose node is dropped with its lineage keeps a copy of that node's 
     meta: { title: "t", edges: [baseEdge("gone", "b")], viewport: null },
     nodes: [stored("b", { source: "sprite('desk', '1')" })],
     turns: [],
-    slots: [{ name: "desk", fill: { node: "b", asset: "desk", kept: null } }],
+    slots: [{ name: "desk", fill: { kind: "art", node: "b", asset: "desk", kept: null } }],
   });
-  assert.deepEqual([board?.nodes, board?.slots], [[], [{ name: "desk", fill: { node: "b", asset: "desk", kept: { title: "b", source: "sprite('desk', '1')", preview: null } } }]]);
+  assert.deepEqual([board?.nodes, board?.slots], [[], [{ name: "desk", kind: "art", fill: { kind: "art", node: "b", asset: "desk", kept: { title: "b", source: "sprite('desk', '1')", preview: null } } }]]);
 });
 
 test("a style and the edge into the piece drawn in it are written and read back; a style has no turn", () => {
@@ -171,6 +177,9 @@ test("a style and the edge into the piece drawn in it are written and read back;
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
+    keptWavs: [],
+    unkeep: [],
   });
   assert.deepEqual(parseBoard({ meta: writes?.meta, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] }), {
     title: "Untitled",
@@ -260,6 +269,9 @@ test("the old studio's file becomes one unseen node; an empty or unreadable one 
     remove: [],
     slots: [],
     unslot: [],
+    wavs: [],
+    keptWavs: [],
+    unkeep: [],
   }, "the import is written whole, so it survives a later save that writes only what changed");
   assert.deepEqual([legacyBoard(null), legacyBoard(JSON.stringify({ title: "x", source: "" })), legacyBoard("{oops")], [null, null, null]);
 });
@@ -273,26 +285,29 @@ const after = (doc: BoardDoc, ...actions: Array<BoardAction>) => actions.reduce(
 const desk = toSlotName("desk");
 
 test("a slot added, filled, renamed or removed writes only that slot or deletes it by name; a new export folder writes the meta record", () => {
-  const filled = { ...saved, doc: after(saved.doc, { type: "slot/add", name: toSlotName("lamp") }, { type: "slot/fill", name: desk, node: id("a"), asset: "desk" }) };
+  const filled = { ...saved, doc: after(saved.doc, { type: "slot/add", name: toSlotName("lamp"), kind: "art" }, { type: "slot/fill", name: desk, node: id("a"), asset: "desk" }) };
   assert.deepEqual(diffBoards(saved, filled), {
     meta: undefined, nodes: [], turns: [], remove: [],
-    slots: [{ name: "desk", fill: { node: "a", asset: "desk", kept: null } }, { name: "lamp", fill: null }],
+    slots: [{ name: "desk", kind: "art", fill: { kind: "art", node: "a", asset: "desk", kept: null } }, { name: "lamp", kind: "art", fill: null }],
     unslot: [],
+    wavs: [],
+    keptWavs: [],
+    unkeep: [],
   });
-  const renamed = { ...filled, doc: after(filled.doc, { type: "slot/rename", name: desk, to: toSlotName("Desk") }, { type: "slot/remove", name: toSlotName("lamp") }) };
-  assert.deepEqual(diffBoards(filled, renamed), { meta: undefined, nodes: [], turns: [], remove: [], slots: [{ name: "Desk", fill: { node: "a", asset: "desk", kept: null } }], unslot: ["desk", "lamp"] });
+  const renamed = { ...filled, doc: after(filled.doc, { type: "slot/rename", name: desk, kind: "art", to: toSlotName("Desk") }, { type: "slot/remove", name: toSlotName("lamp"), kind: "art" }) };
+  assert.deepEqual(diffBoards(filled, renamed), { meta: undefined, nodes: [], turns: [], remove: [], slots: [{ name: "Desk", kind: "art", fill: { kind: "art", node: "a", asset: "desk", kept: null } }], unslot: [{ name: "lamp", kind: "art" }], wavs: [], keptWavs: [], unkeep: [] });
   const moved = { ...renamed, doc: after(renamed.doc, { type: "export/folder", folder: "assets/sprites" }) };
-  assert.deepEqual(diffBoards(renamed, moved), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, exportFolder: "assets/sprites" }, nodes: [], turns: [], remove: [], slots: [], unslot: [] });
+  assert.deepEqual(diffBoards(renamed, moved), { meta: { title: "Untitled", edges: saved.doc.edges, ...ONE_PAGE, exportFolder: "assets/sprites" }, nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [], keptWavs: [], unkeep: [] });
 });
 
 test("a node removed from behind a slot is deleted, and its slot is written with the copy it keeps", () => {
   const filled = { ...saved, doc: after(saved.doc, { type: "slot/fill", name: desk, node: id("b"), asset: "desk" }) };
   const writes = diffBoards(filled, { ...filled, doc: after(filled.doc, { type: "node/remove", id: id("b") }) });
-  assert.deepEqual([writes?.remove, writes?.slots, writes?.unslot], [["b"], [{ name: "desk", fill: { node: "b", asset: "desk", kept: { title: "b", source: "", preview: null } } }], []]);
+  assert.deepEqual([writes?.remove, writes?.slots, writes?.unslot], [["b"], [{ name: "desk", kind: "art", fill: { kind: "art", node: "b", asset: "desk", kept: { title: "b", source: "", preview: null } } }], []]);
 });
 
 test("a board with slots and an export folder is written whole and reads back the same", () => {
-  const doc = after(board([art("desk", { source: "d" })], [art("lamp")]), { type: "slot/fill", name: toSlotName("lamp"), node: id("lamp"), asset: "glow" }, { type: "slot/fill", name: desk, node: id("desk"), asset: "desk" }, { type: "slot/add", name: toSlotName("chair") }, { type: "node/remove", id: id("desk") }, { type: "export/folder", folder: "art" });
+  const doc = after(board([art("desk", { source: "d" })], [art("lamp")]), { type: "slot/fill", name: toSlotName("lamp"), node: id("lamp"), asset: "glow" }, { type: "slot/fill", name: desk, node: id("desk"), asset: "desk" }, { type: "slot/add", name: toSlotName("chair"), kind: "art" }, { type: "node/remove", id: id("desk") }, { type: "export/folder", folder: "art" });
   const stored = { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: doc.exportFolder, ...ONE_PAGE };
   const writes = writesFor(stored);
   assert.deepEqual([writes.meta?.exportFolder, writes.slots.map((slot) => slot.name), writes.unslot], ["art", ["chair", "desk", "lamp"], []]);
@@ -306,23 +321,23 @@ test("slots read back as the document holds them: a fill reads a node on the boa
     nodes: [stored("desk"), { id: "look", kind: "style", position: { x: 0, y: 0 }, data: { title: "look", text: "" } }],
     turns: [],
     slots: [
-      { name: "lamp", fill: { node: "gone", asset: "lamp", kept: null }, project: "game-a" },
-      { name: "desk", fill: { node: "desk", asset: "desk", kept } },
-      { name: "chair10", fill: { node: "gone", asset: "chair", kept } },
+      { name: "lamp", fill: { kind: "art", node: "gone", asset: "lamp", kept: null }, project: "game-a" },
+      { name: "desk", fill: { kind: "art", node: "desk", asset: "desk", kept } },
+      { name: "chair10", fill: { kind: "art", node: "gone", asset: "chair", kept } },
       { name: "chair2", fill: null },
       { name: "Desk", fill: null },
-      { name: "styled", fill: { node: "look", asset: "x", kept: null } },
+      { name: "styled", fill: { kind: "art", node: "look", asset: "x", kept: null } },
       { name: "../escape", fill: null },
-      { name: "nameless", fill: { node: "desk", asset: "", kept: null } },
+      { name: "nameless", fill: { kind: "art", node: "desk", asset: "", kept: null } },
       { name: "rug" },
     ],
   });
   assert.deepEqual([board?.exportFolder, board?.slots], ["", [
-    { name: "chair2", fill: null },
-    { name: "chair10", fill: { node: "gone", asset: "chair", kept } },
-    { name: "desk", fill: { node: "desk", asset: "desk", kept: null } },
-    { name: "lamp", fill: null },
-    { name: "styled", fill: null },
+    { name: "chair2", kind: "art", fill: null },
+    { name: "chair10", kind: "art", fill: { kind: "art", node: "gone", asset: "chair", kept } },
+    { name: "desk", kind: "art", fill: { kind: "art", node: "desk", asset: "desk", kept: null } },
+    { name: "lamp", kind: "art", fill: null },
+    { name: "styled", kind: "art", fill: null },
   ]]);
 });
 

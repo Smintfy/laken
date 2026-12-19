@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { CHECKS } from "@laken/engine/core/validate";
-import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_SOUND_TITLE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
-import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
+import { SLOT_KINDS, nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
+import { PROMPT_KINDS } from "../board/prompt-kind.ts";
 import { revSchema } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
@@ -25,10 +26,11 @@ const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
 const page = pageIdSchema.describe("A page id, as read_board gives it.");
 const slotName = slotNameSchema.describe(
-  "A slot's name: the name the game loads the asset by, and the name of every file the slot exports. Letters, digits, _, -, . " +
+  "A slot's name: the name the game loads the asset or sound by, and the name of every file the slot exports. Letters, digits, _, -, . " +
   "and spaces, not starting with a dot, at most 64 characters.",
 );
 const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
+const slotKind = z.enum(SLOT_KINDS);
 const wait = (seconds: number) => z.number().int().min(0).max(MAX_WAIT_SECONDS).default(seconds);
 const frame = z.number().int().min(0);
 const region = z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]);
@@ -74,7 +76,8 @@ export const STEER_TOOLS = {
       "id, kind, page (once the board has several), title, component: true for a component, status, links (parent; instanceOf, " +
       "the component it is a new piece of; style; palette; uses), offPalette with a palette (how many colors its file writes that " +
       "the palette lacks, or counting, or unreadable), the slots it fills, the assets it exports and its build errors. A palette's " +
-      "line gives how many colors it holds, and with normal detail each one. Links " +
+      "line gives how many colors it holds, and with normal detail each one. A sound's line gives its length in seconds and " +
+      "clips: true when it clips, or blank: true before it has a sound, the slots it fills, and for a sound a prompt made, its status. Links " +
       "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
       "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
       "these ids, and work on the open project.",
@@ -100,8 +103,11 @@ export const STEER_TOOLS = {
   },
   prompt: {
     description:
-      "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
-      "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
+      "Send a prompt to Laken's model, as the user does at the composer. It makes 1 to 4 new nodes, art or sounds, and never " +
+      "changes an existing one, except that a prompt from a blank sound fills it. A prompt from an art node, a component or a " +
+      "palette makes art, and one from a sound makes sounds, each linked to it. For a new piece, from null or a style with " +
+      "nothing but a style attached, Laken's model decides from the text whether the user wants a picture or a sound, unless " +
+      "kind says which. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
@@ -110,29 +116,34 @@ export const STEER_TOOLS = {
     input: z.object({
       from: node.nullable().describe(
         "An art node to build on (its art and conversation carry over), a component to make a new piece from (its art carries over, " +
-        "its conversation does not), a style node to draw a new piece in, a palette to draw a new piece with, or null for a new piece.",
+        "its conversation does not), a sound to build on (its sound and conversation carry over; a blank sound is filled in place), " +
+        "a style node to make a new piece in, a palette to draw a new piece with, or null for a new piece.",
       ),
-      text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
-      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, at most one style and at most one palette.`),
+      text: z.string().trim().min(1).describe("What to draw, make or change, in the user's words."),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, at most one style and at most one palette. A prompt for a sound brings in only a style.`),
+      kind: z.enum(PROMPT_KINDS).optional().describe(
+        "What the new nodes are: art or sound. Left out, a new piece is what Laken's model makes of the text. A prompt from an " +
+        "art node, a component or a palette makes art and one from a sound makes a sound, so a kind that says otherwise is refused.",
+      ),
       page: page.optional().describe("The page the new nodes go on. With from, it must be from's page. The page the user has open when left out."),
-      model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
+      model: z.enum(MODEL_IDS).optional().describe(`The model that runs: ${modelList}. ${DEFAULT_MODEL} when left out.`),
       effort: z.enum(EFFORTS).optional().describe(
         "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
         "model's default, and the answer says so. The model's default when left out.",
       ),
-      variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own take on the prompt. 1 when left out."),
+      variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own run of the prompt. 1 when left out."),
       wait_seconds: wait(120).describe("How long to wait for the new nodes before answering."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
   retry: {
     description:
-      "Retry an art node whose run did not finish: it failed, was stopped, or was cut off when Laken stopped. It continues the " +
-      "same node in place, keeping its art and its conversation, and the model carries on from where its work stopped. No node " +
-      "is made. Only a failed, stopped or interrupted node can be retried: to change art whose run finished, prompt from it. It " +
+      "Retry an art or sound node whose run did not finish: it failed, was stopped, or was cut off when Laken stopped. It continues the " +
+      "same node in place, keeping its art or its sound and its conversation, and the model carries on from where its work stopped. No node " +
+      "is made. Only a failed, stopped or interrupted node can be retried: to change art or a sound whose run finished, prompt from it. It " +
       "spends the user's credits as prompt does. The call waits up to wait_seconds for the model, then reports the node as look does.",
     input: z.object({
-      node: node.describe("The art node to retry, as read_board gives it."),
+      node: node.describe("The art or sound node to retry, as read_board gives it."),
       text: z.string().trim().min(1).optional().describe("Guidance for this attempt, such as what to do differently. The prompt that made the node stays."),
       model: z.enum(MODEL_IDS).optional().describe(`The model that carries on: ${modelList}. The model of the run before when left out.`),
       effort: z.enum(EFFORTS).optional().describe("How hard the model thinks, as for prompt. The effort of the run before when left out."),
@@ -146,7 +157,7 @@ export const STEER_TOOLS = {
       "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
       "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
       "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
-      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a palette: how many art nodes are linked, and the two statements a file ` +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a sound: how its last prompt went when a prompt made it, its length, peak, RMS and whether it clips, then its definition as JSON to change and write again, and no image. For a palette: how many art nodes are linked, and the two statements a file ` +
       "drawn with it starts with, which give each color its key. Art linked to a palette gets one more line: its colors outside it. With " +
       "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
@@ -270,7 +281,7 @@ export const STEER_TOOLS = {
   duplicate: {
     description:
       "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
-      "carries on; a style or palette copy keeps what it holds. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "carries on; a style or palette copy keeps what it holds, and a sound copy its sound, the same WAV, rendered again never. Copies are linked only among themselves and go near the originals, below them when there is room. " +
       "Returns the copies' ids.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -283,8 +294,8 @@ export const STEER_TOOLS = {
   show: {
     description:
       "Point the user at nodes: open the page of the first one named, select those of them on it and bring them into sight. Nodes " +
-      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead.",
-    input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
+      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead, or with a single sound, open it beside its conversation. A style or palette does not open: show selects it.",
+    input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node or sound named, instead of selecting.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   add_page: {
@@ -363,54 +374,67 @@ export const STEER_TOOLS = {
   },
   export: {
     description:
-      "Write an art node's files into the user's game: into the folder the user set as LAKEN_EXPORT_DIR, or dir inside it. " +
-      "Files are named after their assets and sit side by side: a PNG for each sprite and scene; for each anim a strip of its " +
+      "Write an art or sound node's files into the user's game: into the folder the user set as LAKEN_EXPORT_DIR, or dir inside it. " +
+      "Art files are named after their assets and sit side by side: a PNG for each sprite and scene; for each anim a strip of its " +
       "frames as a PNG, with its frame data in .lua (a table the game loads with love.filesystem.load or require) and in .json " +
-      "(Aseprite style); each sheet the same way; layer PNGs and normal maps where the art makes them. A file of the same name " +
-      "is replaced. With assets, only those assets and sheets. Returns the paths written and any build errors.",
+      "(Aseprite style); each sheet the same way; layer PNGs and normal maps where the art makes them. A sound writes its WAV, " +
+      "exactly as Laken stores it, as `<name>.wav`. A file of the same name is replaced. With assets, only those assets and " +
+      "sheets. Returns the paths written and any build errors.",
     input: z.object({
-      node: node.describe("The art node to export, as read_board gives it."),
-      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Only these assets and sheets, by name, instead of every one the art exports."),
+      node: node.describe("The art or sound node to export, as read_board gives it."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("For art: only these assets and sheets, by name, instead of every one the art exports."),
+      name: slotNameSchema.optional().describe("For a sound: the WAV's name, without .wav. The sound's title in lower case, with _ for spaces and other characters, when left out."),
       dir: z.string().optional().describe("A folder inside the export folder to write into, such as assets/sprites. It is made when missing."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   read_slots: {
     description:
-      "Read the open project's Assets panel: the named slots the user's game loads its art by, and the folder inside " +
-      "LAKEN_EXPORT_DIR they export to. One line per slot: its name, then empty, or the asset or sheet of the art node behind " +
-      "it, or of a deleted node whose art Laken keeps a copy of, and whether that node is still painting. A slot follows its " +
-      "node: the next export writes the art the node has then.",
+      "Read the open project's Assets panel: the named slots the user's game loads its art and sounds by, and the folder inside " +
+      "LAKEN_EXPORT_DIR they export to. Each slot is an art slot or a sound slot, empty ones too, and one art slot and one " +
+      "sound slot may share a name, as coin.png and coin.wav do. One line per slot: its name and kind, as `coin (sound)`, then " +
+      "empty; or the asset or sheet of the art node behind it; or the sound node behind it and the WAV it writes, `<slot>.wav`; " +
+      "or the same of a deleted node Laken keeps a copy of; and whether that node is still working. A slot follows its node: " +
+      "the next export writes what the node holds then.",
     input: z.object({}),
     annotations: { readOnlyHint: true },
   },
   add_slots: {
     description:
-      "Add empty slots to the open project's Assets panel, named as the game loads them, for art still to be made. A name already " +
-      "there, in any case, stays as it is: names that differ only in case would write one file. Returns the slots added and those " +
+      "Add empty slots to the open project's Assets panel, named as the game loads them, for art or sounds still to be made: " +
+      "art slots, or sound slots with kind. A name already there for that kind, in any case, stays as it is: names that differ " +
+      "only in case would write one file. An art slot and a sound slot may share a name. Returns the slots added and those " +
       "already there.",
-    input: z.object({ names: slotNames }),
+    input: z.object({ names: slotNames, kind: slotKind.optional().describe("What the slots are for: art, or sound. Art when left out.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   fill_slot: {
     description:
-      "Put an asset or sheet of an art node behind a slot of the Assets panel, as the user's Add to Assets does, making the slot " +
-      "when it is missing. The slot follows the node, so changes to its art reach the game at the next export. The slot's files " +
-      "are named after the slot, even when the asset has another name. A slot that holds other art is refused unless replace is " +
-      "set; the board keeps the node it held.",
+      "Put an asset or sheet of an art node, or a sound node, behind a slot of the Assets panel, as the user's Add to Assets " +
+      "does, making the slot when it is missing. The node says the slot's kind: it fills the art or sound slot of that name, " +
+      "else an empty slot of that name of the other kind, which then takes the node's kind, else a new slot. Art in a slot " +
+      "is never replaced by a sound, nor the reverse: both keep their own slot of one name. The slot follows the node, so " +
+      "changes to it reach the game at the next export. The slot's files are named after the slot, even when the asset has " +
+      "another name; a sound's is `<slot>.wav`. A sound must hold a sound and not be working. A slot of the node's kind that " +
+      "holds something else is refused unless replace is set; the board keeps the node it held.",
     input: z.object({
       name: slotName,
-      node: node.describe("The art node, as read_board gives it."),
-      asset: z.string().min(1).optional().describe("The asset or sheet of the node's art file, by name. The slot's name when left out."),
-      replace: z.boolean().optional().describe("Put this art in place of the art the slot holds now."),
+      node: node.describe("The art or sound node, as read_board gives it."),
+      asset: z.string().min(1).optional().describe("For art: the asset or sheet of the node's art file, by name. The slot's name when left out. A sound has none."),
+      replace: z.boolean().optional().describe("Put this node in place of what the slot holds now."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   clear_slots: {
     description:
-      "Empty slots of the Assets panel, or with remove take the slots away. The art nodes behind them stay on the board. Returns " +
-      "the slots changed.",
-    input: z.object({ names: slotNames, remove: z.boolean().optional().describe("Take the slots away instead of emptying them.") }),
+      "Empty slots of the Assets panel, or with remove take the slots away. A name means every slot of that name, art and " +
+      "sound; kind narrows it to one. An emptied slot keeps its kind. The art and sound nodes behind them stay on the board. " +
+      "Returns the slots changed.",
+    input: z.object({
+      names: slotNames,
+      kind: slotKind.optional().describe("Only the art slots, or only the sound slots, of these names."),
+      remove: z.boolean().optional().describe("Take the slots away instead of emptying them."),
+    }),
     annotations: { readOnlyHint: false, destructiveHint: true },
   },
   export_slots: {
@@ -418,10 +442,40 @@ export const STEER_TOOLS = {
       "Write the Assets panel's slots into the user's game: into the project's export folder inside the folder the user set as " +
       "LAKEN_EXPORT_DIR (read_slots names it). Each slot's files are named after the slot, as export names them after assets: an " +
       "anim's strip, its .lua and .json frame data, and its tag and frame names all follow the slot; a sheet's frames keep their " +
-      "own names. A file of the same name is replaced. Without names, every filled slot. Returns the paths written and each slot " +
-      "skipped, with why.",
-    input: z.object({ names: slotNames.optional().describe("Only these slots, instead of every one.") }),
+      "own names. A sound slot writes `<slot>.wav`, the WAV exactly as Laken stores it. A file of the same name is replaced. " +
+      "An art slot and a sound slot of one name both export, as different files. Without names, every filled slot; a name " +
+      "means every slot of that name. Returns the paths written and each slot skipped, with why.",
+    input: z.object({ names: slotNames.optional().describe("Only the slots of these names, instead of every one.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  write_sound: {
+    description:
+      "Write a sound effect yourself, with no model call: a sound is a JSON definition you write, which Laken checks, renders " +
+      "once into a WAV (mono, 44100 Hz, 16-bit, at most 5 seconds) and keeps in a sound node, so it sounds the same every time " +
+      "it plays. Read sound_guide before your first: it gives every field, range and limit, how long a sound comes out and " +
+      "worked examples. Without id it makes a sound node on the page named or the one the user has open, and that page opens. " +
+      "With the id of a sound no prompt made, it writes that node in place, in place of the sound it had. With the id of a " +
+      "sound a prompt made, it leaves that node as it is and makes a new sound node from it, linked to it, as draw does with " +
+      "prompted art. Answers with the " +
+      "node and, in one line, what the render measured: its length, peak, RMS and whether it clips. A definition that does not " +
+      "fit is refused with each problem as `path: what is wrong`, and a silent render is refused: neither stores anything. A " +
+      "render that clips is stored, and the answer says so: lower a gain and write it again. Make a sound for what the game " +
+      "plays and art for what it shows: prompt has Laken's model make either.",
+    input: z.object({
+      id: node.optional().describe("The sound node to write: in place when no prompt made it, else into a new sound node made from it. Leave it out to make a new sound node."),
+      page: page.optional().describe("For a new sound: the page it goes on. The page the user has open when left out."),
+      title: z.string().max(MAX_SOUND_TITLE).optional().describe("A short name for the sound, such as the game event it plays on. A new sound is named Sound, or after the sound it is made from, when left out."),
+      definition: z.record(z.string(), z.unknown()).describe(
+        "The sound as sound_guide describes it: one layer ({ source, filter, envelope, gain, delay, lfo, effects }) or several " +
+        "({ layers: [...], effects }). Laken checks it when the call runs and reports every problem.",
+      ),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  sound_guide: {
+    description: "The guide to the JSON definitions write_sound renders: every source, filter, envelope field, LFO target and effect with its range, the limits, how long a sound comes out, what the answer's facts mean, headroom, and worked examples.",
+    input: z.object({}),
+    annotations: { readOnlyHint: true },
   },
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
 
@@ -461,6 +515,8 @@ const CALLS: { [N in SteerToolName]: ReturnType<typeof call<N>> } = {
   fill_slot: call("fill_slot"),
   clear_slots: call("clear_slots"),
   export_slots: call("export_slots"),
+  write_sound: call("write_sound"),
+  sound_guide: call("sound_guide"),
 };
 
 const toolOf = z.object({ tool: z.enum(STEER_TOOL_NAMES) });

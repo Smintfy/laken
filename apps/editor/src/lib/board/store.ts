@@ -2,12 +2,13 @@ import { paletteCode } from "../agent/palette-note.ts";
 import { promptAttachments, promptPalette } from "./attach.ts";
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
-import { DEFAULT_PALETTE_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, Viewport } from "./doc.ts";
+import { DEFAULT_PALETTE_TITLE, DEFAULT_SOUND_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, blankSound, isBlankSound, newEdgeId, newNodeId, newPageId } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, SoundNode, SoundTake, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeLeftOf, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
 import { addingTo, findPage, nextPageTitle, onPage, pageToShow, promptPage } from "./pages.ts";
+import type { PromptKind } from "./prompt-kind.ts";
 import { reduce } from "./reduce.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import { NO_COLORS, startsFromPalette } from "./palette.ts";
@@ -64,7 +65,12 @@ function entryOf(action: BoardAction, by: Actor): Entry {
       return join(`style:${action.id}`);
     case "palette/patch":
       return join(`palette:${action.id}`);
+    case "sound/rename":
+      return join(`sound:${action.id}`);
     case "art/patch":
+    case "run/patch":
+    case "art/sound":
+    case "sound/take":
       return "none";
     case "export/folder":
       return join("export-folder");
@@ -87,12 +93,21 @@ function entryOf(action: BoardAction, by: Actor): Entry {
   }
 }
 
+function withLive(node: BoardNode, now: BoardNode | undefined): BoardNode {
+  if (now === undefined || now.data === node.data) { return node; }
+  if (now.kind !== node.kind) { return { ...now, page: node.page, position: node.position }; }
+  if (node.kind === "art" && now.kind === "art") { return { ...node, data: { ...now.data, ...artStructure(node.data) } }; }
+  if (node.kind === "sound" && now.kind === "sound") { return { ...node, data: { ...now.data, title: node.data.title, inherited: node.data.inherited } }; }
+  return node;
+}
+
+/**
+ * Undo and redo take back structure and names, never art, a sound's take or a conversation: a node
+ * that is still there keeps what it holds now, and one a run turned into a sound stays a sound.
+ */
 function withLiveArt(doc: BoardDoc, live: BoardDoc): BoardDoc {
   const nodes: Record<NodeId, BoardNode> = {};
-  for (const node of Object.values(doc.nodes)) {
-    const now = live.nodes[node.id];
-    nodes[node.id] = node.kind === "art" && now?.kind === "art" && now.data !== node.data ? { ...node, data: { ...now.data, ...artStructure(node.data) } } : node;
-  }
+  for (const node of Object.values(doc.nodes)) { nodes[node.id] = withLive(node, live.nodes[node.id]); }
   return { ...doc, nodes };
 }
 
@@ -106,6 +121,8 @@ function broughtIn(node: BoardNode): Link {
       return { from: { node: node.id, port: "style" }, input: "style" };
     case "palette":
       return { from: { node: node.id, port: "palette" }, input: "palette" };
+    case "sound":
+      throw new Error(`sound ${node.id} cannot be brought into a prompt`);
   }
 }
 
@@ -129,6 +146,23 @@ function seed(parent: BoardNode | null, title: string): Seed {
       return { data: empty, link: broughtIn(parent) };
     case "palette":
       return { data: empty, link: null };
+    case "sound":
+      throw new Error(`sound ${parent.id} makes sounds, not art`);
+  }
+}
+
+/** The link a new sound takes from what it was prompted from: a sound is its lineage, a style its look. */
+function soundLink(parent: BoardNode | null): Link | null {
+  switch (parent?.kind) {
+    case "sound":
+      return { from: { node: parent.id, port: "sound" }, input: "base" };
+    case "style":
+      return broughtIn(parent);
+    case "art":
+    case "palette":
+      throw new Error(`${parent.kind} ${parent.id} makes art, not sounds`);
+    case undefined:
+      return null;
   }
 }
 
@@ -217,15 +251,33 @@ export class BoardStore {
     const { doc } = this.snapshot;
     const page = addingTo(doc, asker.page);
     const data: ArtData = { ...seed, turn: [], inherited: [], component: false, unseen: seed.source !== "", preview: null, built: null, lastRun: null, versions: [], wrote: null, colors: null };
-    this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1)[0], data } }], "step", asker);
+    this.commit([{ type: "node/add", node: { id, kind: "art", page, position: placeInSight(onPage(doc, page), asker.sight, 1, "art")[0], data } }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "art" } };
   }
 
   addStyle(asker: Asker, id: NodeId = newNodeId(), page: PageId = asker.page): Committed<NodeId> {
     const on = addingTo(this.snapshot.doc, page);
-    const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1)[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
+    const node: BoardNode = { id, kind: "style", page: on, position: placeInSight(onPage(this.snapshot.doc, on), asker.sight, 1, "style")[0], data: { title: DEFAULT_STYLE_TITLE, text: "" } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
+  }
+
+  addSound(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; take?: SoundTake } = {}): Committed<NodeId> {
+    const { doc } = this.snapshot;
+    const { id = newNodeId(), title = DEFAULT_SOUND_TITLE, take = null } = seed;
+    const on = addingTo(doc, seed.page ?? asker.page);
+    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1, "sound")[0], data: { ...blankSound(title), take } };
+    this.commit([{ type: "node/add", node }], "step", asker);
+    return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "sound" } };
+  }
+
+  /** Stores a rendered take: in the sound node `id`, or in a new sound node when there is no `id`. */
+  writeSound(asker: Asker, { id, page, title, take }: { id?: NodeId; page?: PageId; title?: string; take: SoundTake }): Committed<NodeId> {
+    if (id === undefined) { return this.addSound(asker, { page, title, take }); }
+    const node = this.snapshot.doc.nodes[id];
+    if (node?.kind !== "sound") { throw new Error(node === undefined ? `node ${id} is not on the board` : `node ${id} is a ${node.kind} node, not a sound`); }
+    this.commit([{ type: "sound/take", id, take }, ...(title === undefined ? [] : [{ type: "sound/rename" as const, id, title }])], "step", asker);
+    return { value: id, intent: { kind: "shown", ids: [id] } };
   }
 
   addPalette(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): Committed<NodeId> {
@@ -233,7 +285,7 @@ export class BoardStore {
     const { id = newNodeId(), title = DEFAULT_PALETTE_TITLE, colors = NO_COLORS, link = [] } = seed;
     const on = addingTo(doc, seed.page ?? asker.page);
     const room = onPage(doc, on);
-    const position = placeLeftOf(room, link) ?? placeInSight(room, asker.sight, 1)[0];
+    const position = placeLeftOf(room, link, "palette") ?? placeInSight(room, asker.sight, 1, "palette")[0];
     const node: PaletteNode = { id, kind: "palette", page: on, position, data: { title, colors } };
     this.commit([{ type: "node/add", node }, ...paletteLinks(doc, link, node)], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "palette" } };
@@ -246,10 +298,11 @@ export class BoardStore {
     this.commit(paletteLinks(doc, arts, target), "step", asker);
   }
 
-  branch(from: NodeId | null, title: string, ids: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>, asker: Asker, page?: PageId): Committed<Array<NodeId>> {
+  branch(from: NodeId | null, title: string, ids: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>, asker: Asker, page?: PageId, made: PromptKind = "art"): Committed<Array<NodeId>> {
     const { doc } = this.snapshot;
     if (ids.length === 0) { throw new Error("a prompt makes at least one node"); }
     if (from !== null && !doc.nodes[from]) { throw new Error(`node ${from} is not on the board`); }
+    if (made === "sound") { return this.branchSound(from, title, ids, attached, asker, page); }
     const parent = from === null ? null : doc.nodes[from];
     const on = addingTo(doc, promptPage({ doc, page: asker.page }, from, page));
     const room = onPage(doc, on);
@@ -262,7 +315,7 @@ export class BoardStore {
       ...promptAttachments(doc, from, attached, on).filter((node) => node.kind !== "palette").map(broughtIn),
       ...(palette ? [broughtIn(palette)] : []),
     ];
-    const positions = parent === null ? placeInSight(room, asker.sight, ids.length) : placeChildren(room, parent.id, ids.length);
+    const positions = parent === null ? placeInSight(room, asker.sight, ids.length, "art") : placeChildren(room, parent.id, ids.length, "art");
     const adds = positions.map((position, i): BoardAction => ({
       type: "node/add",
       node: { id: ids[i], kind: "art", page: on, position, data },
@@ -270,6 +323,34 @@ export class BoardStore {
     }));
     this.commit(adds, "step", asker);
     return { value: [...ids], intent: { kind: "made", ids, from, nodeKind: "art" } };
+  }
+
+  /**
+   * New sound nodes for a prompt: linked to the sound they come from, or to a style. A blank sound
+   * `from` is filled in place by `ids[0]`, which is `from`; the others go beside it with no lineage,
+   * and take the style it is wired to.
+   */
+  private branchSound(from: NodeId | null, title: string, ids: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>, asker: Asker, page?: PageId): Committed<Array<NodeId>> {
+    const { doc } = this.snapshot;
+    const parent = from === null ? null : doc.nodes[from];
+    const filled = parent !== null && isBlankSound(parent) && ids[0] === parent.id ? parent : null;
+    const on = addingTo(doc, promptPage({ doc, page: asker.page }, from, page));
+    const wired = filled === null ? [] : doc.edges.filter((e) => e.to.node === filled.id && e.to.port === "style").map((e): Link => ({ from: e.from, input: "style" }));
+    const links = [
+      ...(filled === null ? [soundLink(parent)].flatMap((l) => l ?? []) : wired),
+      ...promptAttachments(doc, from, attached, on).filter((node) => node.kind === "style" && !wired.some((l) => l.from.node === node.id)).map(broughtIn),
+    ];
+    const fresh = filled === null ? ids : ids.slice(1);
+    const room = onPage(doc, on);
+    const positions = parent === null ? placeInSight(room, asker.sight, fresh.length, "sound") : placeChildren(room, parent.id, fresh.length, "sound");
+    const adds = fresh.map((id, i): BoardAction => ({
+      type: "node/add",
+      node: { id, kind: "sound", page: on, position: positions[i], data: blankSound(title) },
+      edges: links.map((l) => ({ id: newEdgeId(), from: l.from, to: { node: id, port: l.input } })),
+    }));
+    const named = filled !== null && filled.data.title === DEFAULT_SOUND_TITLE ? [{ type: "sound/rename" as const, id: filled.id, title }] : [];
+    this.commit([...named, ...adds], "step", asker);
+    return { value: [...ids], intent: { kind: "made", ids, from: filled === null ? from : null, nodeKind: "sound" } };
   }
 
   duplicate(ids: ReadonlyArray<NodeId>, asker: Asker, copies?: ReadonlyArray<NodeId>): Committed<Array<NodeId>> {
@@ -287,7 +368,7 @@ export class BoardStore {
     const { doc } = this.snapshot;
     const page = addingTo(doc, asker.page);
     const here = { ...clip, nodes: clip.nodes.map((node) => ({ ...node, page })) };
-    return this.addCopies(here, placeShapeInSight(onPage(doc, page), asker.sight, clip.nodes.map((n) => n.position)), clip.nodes.map((n) => n.id), copies, asker);
+    return this.addCopies(here, placeShapeInSight(onPage(doc, page), asker.sight, clip.nodes), clip.nodes.map((n) => n.id), copies, asker);
   }
 
   addPage(asker: Asker, title?: string, id: PageId = newPageId()): Committed<PageId> {
@@ -310,7 +391,7 @@ export class BoardStore {
     const moved = [...moving];
     const staying: Record<NodeId, BoardNode> = {};
     for (const node of Object.values(doc.nodes)) { if (node.page === page && !moving.has(node.id)) { staying[node.id] = node; } }
-    const positions = placeShape({ ...doc, nodes: staying }, moved.map((id) => doc.nodes[id].position));
+    const positions = placeShape({ ...doc, nodes: staying }, moved.map((id) => doc.nodes[id]));
     this.commit([
       ...(made ? [{ type: "page/add" as const, page: made }] : []),
       { type: "node/page", page, nodes: moved.map((id, i) => ({ id, position: positions[i] })) },
@@ -326,7 +407,7 @@ export class BoardStore {
     this.commit(actions, "step", asker);
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>, asker: Asker): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>, asker: Asker): void {
     this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })), asker);
   }
 

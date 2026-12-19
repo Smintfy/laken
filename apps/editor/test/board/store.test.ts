@@ -14,7 +14,7 @@ import type { BoardView } from "../../src/lib/board/view.ts";
 import { activeNode } from "../../src/lib/board/view.ts";
 import { thread } from "../../src/lib/board/thread.ts";
 import { paletteColorsSchema } from "../../src/lib/board/palette.ts";
-import { art, artData, baseEdge, id, palette, paletteEdge, say, style, styleEdge, talk, usesEdge } from "./support.ts";
+import { art, artData, baseEdge, id, palette, paletteEdge, say, sound, style, styleEdge, take, talk, usesEdge } from "./support.ts";
 
 function loaded(store: Pick<BoardStore, "getSnapshot" | "subscribe">): Promise<void> {
   return new Promise((resolve) => {
@@ -612,7 +612,11 @@ test("a copy of a component is a component, duplicated or pasted", async () => {
   assert.deepEqual([copy, ...pasted].map((n) => artData(store.getSnapshot().doc, n).component), [true, true, false]);
 });
 
-const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept && [s.fill.kept.title, s.fill.kept.source]]]);
+const keptPreview = (doc: BoardDoc) => {
+  const fill = doc.slots[0].fill;
+  return fill?.kind === "art" ? fill.kept?.preview : undefined;
+};
+const slotsOf = (doc: BoardDoc) => doc.slots.map((s) => [s.name, s.fill && [s.fill.kind === "art" ? s.fill.asset : "sound", s.fill.node, s.fill.kept && [s.fill.kept.title, "source" in s.fill.kept ? s.fill.kept.source : s.fill.kept.take.id]]]);
 
 test("Add all fills several slots in one step, one undo empties them all, and a slot follows its node as its art changes", async () => {
   const { store } = await ready(saved);
@@ -625,11 +629,11 @@ test("Add all fills several slots in one step, one undo empties them all, and a 
 
 test("deleting a node keeps a copy of its art in its slots; undo brings the node back with its slots following it, and redo keeps the copy again", async () => {
   const { store } = await ready(saved);
-  store.changeSlots([{ type: "slot/add", name: toSlotName("hat") }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.changeSlots([{ type: "slot/add", name: toSlotName("hat"), kind: "art" }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
   store.remove([id("root")]);
   const kept = [["cat", ["cat", "root", ["root", "s"]]], ["hat", null]];
   assert.deepEqual(slotsOf(store.getSnapshot().doc), kept);
-  assert.deepEqual(store.getSnapshot().doc.slots[0].fill?.kept?.preview, preview);
+  assert.deepEqual(keptPreview(store.getSnapshot().doc), preview);
   store.undo();
   assert.deepEqual([Object.keys(store.getSnapshot().doc.nodes), slotsOf(store.getSnapshot().doc)], [["root", "kid"], [["cat", ["cat", "root", null]], ["hat", null]]]);
   store.redo();
@@ -649,6 +653,26 @@ test("art written into a node brought back by undo is the art its slot keeps whe
   assert.deepEqual(slotsOf(store.getSnapshot().doc), [["cat", ["cat", "root", ["an orange cat", "orange"]]]]);
   store.undo();
   assert.deepEqual([artData(store.getSnapshot().doc, id("root")).source, slotsOf(store.getSnapshot().doc)], ["orange", [["cat", ["cat", "root", null]]]]);
+});
+
+test("a deleted sound's slot keeps its take; undo brings the node back, and redo keeps the take the node holds then, written once as a kept WAV", async () => {
+  const first = take("t1", undefined, new Uint8Array([82, 73, 70, 70, 1]));
+  const second = take("t2", undefined, new Uint8Array([82, 73, 70, 70, 2]));
+  const { store, writes } = await ready({ ...saved, nodes: [...saved.nodes, sound("door", { title: "creak", take: first })] });
+  const keptTake = () => {
+    const fill = store.getSnapshot().doc.slots[0]?.fill;
+    return fill?.kind === "sound" ? fill.kept?.take ?? null : undefined;
+  };
+  store.fillSlots([{ name: toSlotName("door_creak"), node: id("door") }]);
+  store.remove([id("door")]);
+  assert.deepEqual(keptTake(), first);
+  store.undo();
+  assert.deepEqual([store.getSnapshot().doc.nodes[id("door")]?.kind, keptTake()], ["sound", null]);
+  store.dispatch({ type: "sound/take", id: id("door"), take: second });
+  store.redo();
+  assert.deepEqual([store.getSnapshot().doc.nodes[id("door")], keptTake()], [undefined, second]);
+  await store.flush();
+  assert.deepEqual(writes.flatMap((w) => w.keptWavs.map((k) => [k.take, [...k.wav]])), [["t2", [82, 73, 70, 70, 2]]]);
 });
 
 test("typing the export folder is one step, and a sealed field starts the next", async () => {

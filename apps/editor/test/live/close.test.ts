@@ -9,6 +9,7 @@ import { toWire } from "../../src/lib/live/wire.ts";
 import { pause } from "../board/chat.ts";
 import { inProcessClient } from "../support/in-process.ts";
 import { AGENT, model, world } from "./world.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
 
 function slowPost(path: string) {
   const body = Promise.withResolvers<string>();
@@ -61,7 +62,7 @@ test("ops that reach a host once it closes are refused for the next host, so non
   await closed;
   assert.deepEqual({ status: answer.status, closing: answer.headers.get(CLOSING_HEADER) }, { status: 503, closing: "1" });
 
-  const next = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client: inProcessClient().client, transport: model().transport, images: serverImages, lingerMs: 0 }) });
+  const next = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client: inProcessClient().client, renderer: standInRenderer().renderer, transport: model().transport, images: serverImages, lingerMs: 0 }) });
   const room = await next.room(project);
   assert.equal(style in room.board.store.getSnapshot().doc.nodes, false, "the refused op did nothing");
   const after = await host.fetch(new Request("http://laken.test/ask", { method: "POST", body: toWire({ kind: "projects" }) }));

@@ -1,6 +1,6 @@
 import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
 import type { RetryNote, StudioUIMessage } from "../agent/tools.ts";
-import type { ArtData } from "./doc.ts";
+import type { ArtData, TalkingKind } from "./doc.ts";
 import type { RunState } from "./runs.ts";
 
 export interface TurnDigest {
@@ -59,7 +59,7 @@ export function artStatus(art: Pick<ArtData, "lastRun" | "turn"> | { lastRun: Ar
   return reply === null ? { kind: "unfinished", model } : { kind: "done", model, reply };
 }
 
-export function retryable(status: ArtStatus): { ok: true; after: RetryNote } | { ok: false; reason: string } {
+export function retryable(status: ArtStatus, kind: TalkingKind): { ok: true; after: RetryNote } | { ok: false; reason: string } {
   switch (status.kind) {
     case "failed":
       return { ok: true, after: { after: "failed", error: status.error } };
@@ -70,7 +70,7 @@ export function retryable(status: ArtStatus): { ok: true; after: RetryNote } | {
       return { ok: false, reason: "it is still working" };
     case "done":
     case "unfinished":
-      return { ok: false, reason: "its run finished; prompt from it to change its art" };
+      return { ok: false, reason: `its run finished; prompt from it to change its ${kind}` };
     case "unprompted":
       return { ok: false, reason: "no prompt made it, so it has no run to retry" };
   }

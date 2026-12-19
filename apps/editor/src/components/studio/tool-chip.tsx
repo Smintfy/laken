@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 
-import { CircleAlert, Eye, FilePen, FileText, Grid, ImageDown, PenLine, ScanLine, Search } from "@laken/ui/components/icons";
+import { CircleAlert, Eye, FilePen, FileText, Grid, ImageDown, PenLine, ScanLine, Search, Speaker } from "@laken/ui/components/icons";
 import type { PixelIcon } from "@laken/ui/components/icons";
 import { CodeBlock, CodeBlockContent } from "@laken/ui/components/ui/code-block";
 import {
@@ -15,12 +15,11 @@ import {
   TraceTitle,
 } from "@laken/ui/components/ui/trace";
 import { ART_FILE } from "@/lib/agent/config";
-import type { ArtOutput, PreviewOutput, ReferenceImage, StudioToolName, StudioUIMessage } from "@/lib/agent/tools";
+import type { ArtOutput, PreviewOutput, ReferenceImage } from "@/lib/agent/tools";
 import { cn } from "@laken/ui/lib/utils";
 import { ReferenceThumb } from "./reference-thumb";
-import type { RefusedCall } from "./turn-parts";
+import type { RefusedCall, ToolPart } from "./turn-parts";
 
-export type ToolPart = Extract<StudioUIMessage["parts"][number], { type: `tool-${StudioToolName}` }>;
 
 type Outcome = { label: string; meta?: string; metaIsError?: boolean; detail?: string; previews?: Array<PreviewOutput>; reference?: ReferenceImage };
 
@@ -102,6 +101,12 @@ function describe(part: ToolPart): Chip {
         });
       }
       return pending(Search, part, { label: part.input?.query ? `Searching the web for ${quoted(part.input.query)}` : "Searching the web" }, "Could not search the web");
+    case "tool-make_sound":
+      if (part.state === "output-available") { return done(Speaker, { label: "Made this piece a sound" }); }
+      return pending(Speaker, part, { label: "Making this piece a sound" }, "Could not make this piece a sound");
+    case "tool-write_sound":
+      if (part.state === "output-available") { return done(Speaker, { label: "Wrote the sound", detail: part.output }); }
+      return pending(Speaker, part, { label: "Writing the sound" }, "Could not write the sound");
     default: {
       const exhaustive: never = part;
       return exhaustive;

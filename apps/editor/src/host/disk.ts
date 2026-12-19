@@ -4,11 +4,12 @@ import { z } from "zod";
 import { jsonRecords, nodeInJson, slotInJson } from "../lib/board/project-file.ts";
 import { parseBoard, viewportSchema } from "../lib/board/storage.ts";
 import type { BoardMeta, BoardStorage, BoardWrites, StoredBoard } from "../lib/board/storage.ts";
-import { compareSlotNames } from "../lib/board/slots.ts";
+import { SLOT_KINDS } from "../lib/board/doc.ts";
+import { compareSlots, slotKey } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
-const VERSION = 3;
+const VERSION = 6;
 
 const PROJECT = "project.json";
 const VIEW = "view.json";
@@ -16,6 +17,9 @@ const SLOTS = "slots.json";
 const JOURNAL = "journal.json";
 const NODES = "nodes";
 const TURNS = "turns";
+const SOUNDS = "sounds";
+const KEPT = "kept";
+const FOLDERS = [NODES, TURNS, SOUNDS, KEPT];
 const TEMP = ".tmp";
 
 const STEM = /^[\dA-Za-z][\w-]{0,127}$/;
@@ -37,13 +41,13 @@ const relative = z.string().refine((path) => pathNames(path) !== null);
 const journalSchema = z.object({ batch: z.string().regex(STEM), renames: z.array(relative), unlinks: z.array(relative) });
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number() });
 const viewSchema = z.object({ page: z.string().optional(), viewports: z.record(z.string(), z.unknown()).optional(), viewport: viewportSchema.nullable().optional() });
-const named = z.looseObject({ name: z.string() });
+const named = z.looseObject({ name: z.string(), kind: z.enum(SLOT_KINDS).optional(), fill: z.looseObject({ kind: z.enum(SLOT_KINDS).optional() }).nullable().optional() });
 const listed = z.array(z.unknown());
 const RECORDS = jsonRecords("storage");
 
 const temp = (path: string, batch: string) => `${path}.${batch}${TEMP}`;
 
-export async function writeDurable(path: string, text: string): Promise<void> {
+export async function writeDurable(path: string, text: string | Uint8Array): Promise<void> {
   const handle = await open(path, "w");
   try {
     await handle.writeFile(text);
@@ -109,6 +113,20 @@ export async function names(dir: string): Promise<Array<string>> {
   }
 }
 
+/** Each WAV in `dir`, by its file's stem: a sound's by node id, a slot's kept copy by take id. A record says what each is, and the WAV sits beside it as a file any player opens. */
+async function readWavs(dir: string): Promise<Map<string, Uint8Array>> {
+  const files = (await names(dir)).filter((name) => name.endsWith(".wav") && isStem(name.slice(0, -".wav".length)));
+  const read = await each(files, async (name) => {
+    try {
+      return [[name.slice(0, -".wav".length), new Uint8Array(await readFile(join(dir, name)))] as const];
+    } catch (error) {
+      if (isCode(error, "ENOENT")) { return []; }
+      throw error;
+    }
+  });
+  return new Map(read.flat());
+}
+
 async function readRecords(dir: string): Promise<Array<{ id: string }>> {
   const files = (await names(dir)).filter((name) => name.endsWith(".json")).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const records = await each(files, async (name) => {
@@ -118,8 +136,8 @@ async function readRecords(dir: string): Promise<Array<{ id: string }>> {
   return records.flat();
 }
 
-function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<string, string>; unlinks: Array<string> } {
-  const put = new Map<string, string>();
+function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<string, string | Uint8Array>; unlinks: Array<string> } {
+  const put = new Map<string, string | Uint8Array>();
   if (writes.meta) {
     const { title, exportFolder, pages, edges, page, viewports } = writes.meta;
     put.set(PROJECT, JSON.stringify({ laken: KIND, version: VERSION, title, exportFolder, pages, edges }));
@@ -127,16 +145,23 @@ function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<
   }
   for (const node of writes.nodes) { put.set(`${NODES}/${stem(node.id)}.json`, JSON.stringify(nodeInJson(node))); }
   for (const turn of writes.turns) { put.set(`${TURNS}/${stem(turn.id)}.json`, JSON.stringify(turn)); }
+  for (const { id, wav } of writes.wavs) { put.set(`${SOUNDS}/${stem(id)}.wav`, wav); }
+  for (const { take, wav } of writes.keptWavs) { put.set(`${KEPT}/${stem(take)}.wav`, wav); }
   if (writes.slots.length > 0 || writes.unslot.length > 0) {
-    const gone = new Set<string>([...writes.unslot, ...writes.slots.map((slot) => slot.name)]);
+    const gone = new Set<string>([...writes.unslot, ...writes.slots].map(slotKey));
     const kept = stored.flatMap((record) => {
-      const name = named.safeParse(record).data?.name;
-      return name === undefined || gone.has(name) ? [] : [{ name, record }];
+      const read = named.safeParse(record).data;
+      if (read === undefined) { return []; }
+      const ref = { name: read.name, kind: read.kind ?? read.fill?.kind ?? "art" };
+      return gone.has(slotKey(ref)) ? [] : [{ ref, record }];
     });
-    const slots = [...kept, ...writes.slots.map((slot) => ({ name: slot.name, record: slotInJson(slot) }))];
-    put.set(SLOTS, JSON.stringify(slots.toSorted((a, b) => compareSlotNames(a.name, b.name)).map((slot) => slot.record)));
+    const slots = [...kept, ...writes.slots.map((slot) => ({ ref: slot, record: slotInJson(slot, false) }))];
+    put.set(SLOTS, JSON.stringify(slots.toSorted((a, b) => compareSlots(a.ref, b.ref)).map((slot) => slot.record)));
   }
-  const unlinks = writes.remove.flatMap((id) => [`${NODES}/${stem(id)}.json`, `${TURNS}/${stem(id)}.json`]);
+  const unlinks = [
+    ...writes.remove.flatMap((id) => [`${NODES}/${stem(id)}.json`, `${TURNS}/${stem(id)}.json`, `${SOUNDS}/${stem(id)}.wav`]),
+    ...writes.unkeep.map((take) => `${KEPT}/${stem(take)}.wav`),
+  ];
   return { put, unlinks };
 }
 
@@ -145,7 +170,7 @@ export async function stage(dir: string, writes: BoardWrites): Promise<Journal |
   const { put, unlinks } = files(writes, stored ?? []);
   if (put.size === 0 && unlinks.length === 0) { return null; }
   const batch = crypto.randomUUID();
-  for (const folder of [NODES, TURNS]) {
+  for (const folder of FOLDERS) {
     try {
       await mkdir(join(dir, folder));
     } catch (error) {
@@ -154,7 +179,7 @@ export async function stage(dir: string, writes: BoardWrites): Promise<Journal |
     }
   }
   await each([...put], ([path, text]) => writeDurable(join(dir, temp(path, batch)), text));
-  await Promise.all([dir, join(dir, NODES), join(dir, TURNS)].map(syncFolder));
+  await Promise.all([dir, ...FOLDERS.map((folder) => join(dir, folder))].map(syncFolder));
   return { batch, renames: [...put.keys()], unlinks };
 }
 
@@ -171,7 +196,8 @@ export async function finish(dir: string, journal: Journal): Promise<void> {
     }
   }
   await each(journal.unlinks, (path) => rm(join(dir, path), { force: true }));
-  await Promise.all([dir, join(dir, NODES), join(dir, TURNS)].map(syncFolder));
+  const named = FOLDERS.filter((folder) => [...journal.renames, ...journal.unlinks].some((path) => path.startsWith(`${folder}/`)));
+  await Promise.all([dir, ...named.map((folder) => join(dir, folder))].map(syncFolder));
   await rm(join(dir, JOURNAL), { force: true });
 }
 
@@ -179,7 +205,7 @@ async function recover(dir: string): Promise<void> {
   const journal = await readJson(join(dir, JOURNAL), journalSchema);
   if (journal) { await finish(dir, journal); }
   await rm(join(dir, JOURNAL), { force: true });
-  for (const folder of [dir, join(dir, NODES), join(dir, TURNS)]) {
+  for (const folder of [dir, ...FOLDERS.map((name) => join(dir, name))]) {
     await each((await names(folder)).filter((name) => name.endsWith(TEMP)), (name) => rm(join(folder, name), { force: true }));
   }
 }
@@ -203,9 +229,11 @@ export function fileBoardStorage(dir: string): BoardStorage {
       const project = await readJson(join(dir, PROJECT), z.looseObject({}));
       const mark = markSchema.safeParse(project);
       if (mark.success && mark.data.version > VERSION) { throw new NewerFolderError(dir); }
-      const [nodes, turns, slots, view] = await Promise.all([readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema)]);
+      const [nodes, turns, slots, view, wavs, keptWavs] = await Promise.all([
+        readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema), readWavs(join(dir, SOUNDS)), readWavs(join(dir, KEPT)),
+      ]);
       const meta = project && { ...project, ...view };
-      const board = parseBoard({ meta, nodes, turns, slots: slots ?? [] }, RECORDS);
+      const board = parseBoard({ meta, nodes, turns, slots: slots ?? [], wavs, keptWavs }, RECORDS);
       older = board !== null && mark.success && mark.data.version < VERSION ? { title: board.title, edges: board.edges, pages: board.pages, viewports: board.viewports, page: board.page, exportFolder: board.exportFolder } : null;
       return board;
     },

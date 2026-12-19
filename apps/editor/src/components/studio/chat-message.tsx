@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, ListTree, Palette, Play, Shapes, Swatches } from "@laken/ui/components/icons";
+import { Component, ListTree, Palette, RotateCw, Shapes, Speaker, Swatches } from "@laken/ui/components/icons";
 import { Badge } from "@laken/ui/components/ui/badge";
 import { Bubble, BubbleContent } from "@laken/ui/components/ui/bubble";
 import { Message, MessageContent } from "@laken/ui/components/ui/message";
@@ -18,7 +18,7 @@ import type { RetryNote, StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
 import { ReferenceThumb } from "./reference-thumb";
 import { RefusedCallChip, ToolChip } from "./tool-chip";
-import { blocks, foldSteps, refusedCall } from "./turn-parts";
+import { blocks, foldSteps, isToolPart, refusedCall } from "./turn-parts";
 import type { Part } from "./turn-parts";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -26,23 +26,10 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const RETRIED: Record<RetryNote["after"], string> = { failed: "Retried after an error", stopped: "Retried after a stop", interrupted: "Retried after Laken stopped" };
 
 function TracePart({ part }: { part: Part }) {
-  switch (part.type) {
-    case "reasoning":
-      return <ReasoningLine part={part} />;
-    case "tool-write_art":
-    case "tool-edit_art":
-    case "tool-view_assets":
-    case "tool-ascii_asset":
-    case "tool-read_art":
-    case "tool-fetch_image":
-    case "tool-trace_reference":
-    case "tool-web_search":
-      return <ToolChip part={part} />;
-    default: {
-      const call = refusedCall(part);
-      return call === undefined ? null : <RefusedCallChip call={call} />;
-    }
-  }
+  if (part.type === "reasoning") { return <ReasoningLine part={part} />; }
+  if (isToolPart(part)) { return <ToolChip part={part} />; }
+  const call = refusedCall(part);
+  return call === undefined ? null : <RefusedCallChip call={call} />;
 }
 
 function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
@@ -72,6 +59,7 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
     const [style] = message.parts.flatMap((part) => (part.type === "data-style" ? [part.data] : []));
     const [palette] = message.parts.flatMap((part) => (part.type === "data-palette" ? [part.data] : []));
     const component = message.parts.find((part) => part.type === "data-component")?.data.title;
+    const sound = message.parts.find((part) => part.type === "data-sound")?.data.title;
     const arts = message.parts.flatMap((part) => (part.type === "data-art" ? [part.data.title] : []));
     const retry = message.parts.find((part) => part.type === "data-retry")?.data;
     return (
@@ -80,12 +68,12 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
           {retry && (
             <div className="flex justify-end">
               <Badge variant="secondary" title={retry.after === "failed" ? retry.error : undefined} className="max-w-full" data-testid="user-retry">
-                <Play data-icon="inline-start" />
+                <RotateCw data-icon="inline-start" />
                 <span className="truncate">{RETRIED[retry.after]}</span>
               </Badge>
             </div>
           )}
-          {(style || palette || component !== undefined || arts.length > 0) && (
+          {(style || palette || component !== undefined || sound !== undefined || arts.length > 0) && (
             <div className="flex flex-wrap justify-end gap-1">
               {style && (
                 <Badge variant="secondary" title={style.text} className="max-w-full" data-testid="user-style">
@@ -103,6 +91,12 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
                 <Badge variant="secondary" title={component} className="max-w-full" data-testid="user-component">
                   <Component data-icon="inline-start" />
                   <span className="truncate">{component}</span>
+                </Badge>
+              )}
+              {sound !== undefined && (
+                <Badge variant="secondary" title={sound} className="max-w-full" data-testid="user-sound">
+                  <Speaker data-icon="inline-start" />
+                  <span className="truncate">{sound}</span>
                 </Badge>
               )}
               {arts.map((title, index) => (

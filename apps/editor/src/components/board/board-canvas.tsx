@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { toNodeId } from "@/lib/board/doc";
 import type { NodeId, NodeKind, PageId, Viewport } from "@/lib/board/doc";
 import { onPage } from "@/lib/board/pages";
-import { activeNode } from "@/lib/board/view";
+import { enterAction } from "@/lib/board/view";
 import { AgentStatus } from "./agent-status";
 import { ArtNodeCard } from "./art-node";
 import { BoardEmpty } from "./board-empty";
@@ -23,13 +23,15 @@ import { listenToClipboard } from "./node-clipboard";
 import { revealViewport } from "./reveal";
 import { PaletteNodeCard } from "./palette-node";
 import { SelectionToolbar, TOOLBAR_ROOM } from "./selection-toolbar";
+import { SoundNodeCard } from "./sound-node";
+import { useSoundPlayer } from "./sound-player";
 import { StyleNodeCard } from "./style-node";
 import { boardToolForKey } from "./tools";
 import type { BoardTool } from "./tools";
 import { getBoard, useBoardSnapshot } from "./use-board";
 import { WireEdge } from "./wire-edge";
 
-const nodeTypes: { [K in NodeKind]: ComponentType<NodeProps<Extract<BoardFlowNode, { type: K }>>> } = { art: ArtNodeCard, style: StyleNodeCard, palette: PaletteNodeCard };
+const nodeTypes: { [K in NodeKind]: ComponentType<NodeProps<Extract<BoardFlowNode, { type: K }>>> } = { art: ArtNodeCard, style: StyleNodeCard, palette: PaletteNodeCard, sound: SoundNodeCard };
 const edgeTypes = { wire: WireEdge };
 
 const FIT = { maxZoom: 1 };
@@ -76,6 +78,7 @@ export function BoardCanvas(props: BoardCanvasProps) {
 
 function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, onToolChange }: BoardCanvasProps) {
   const { store } = getBoard();
+  const player = useSoundPlayer();
   const { doc: all, view, viewports } = useBoardSnapshot();
   const doc = useMemo(() => onPage(all, page), [all, page]);
   const flow = useReactFlow<BoardFlowNode>();
@@ -131,7 +134,7 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
   const sightAt = ({ x, y, zoom }: Viewport) => ({ x: (width / 2 - x) / zoom, y: (clearHeight() / 2 - y) / zoom });
   const reveal = useEffectEvent((ids: ReadonlyArray<NodeId>) => {
     const { doc: { nodes: all }, view: shown } = store.getSnapshot();
-    const at = ids.flatMap((id) => (all[id] ? [all[id].position] : []));
+    const at = ids.flatMap((id) => all[id] ?? []);
     const above = shown.mode === "board" && shown.selected.length > 0 ? TOOLBAR_ROOM : 0;
     const next = revealViewport(flow.getViewport(), at, { width, clear: clearHeight(), above });
     if (next) { void flow.setViewport(next, { duration: 300 }); }
@@ -167,11 +170,10 @@ function Canvas({ page, coveredBy, attached, onToggleAttached, onSelect, tool, o
       case "Enter": {
         // oxlint-disable-next-line @nkzw/no-instanceof -- DOM type narrowing
         if (event.target instanceof HTMLElement && event.target.closest("button, a")) { return; }
-        const active = activeNode(shown);
-        if (shown.mode === "board" && active !== null && current.nodes[active]?.kind === "art") {
-          event.preventDefault();
-          store.focus(active);
-        }
+        const action = enterAction(shown, current.nodes);
+        if (action === null) { break; }
+        event.preventDefault();
+        if (action.kind === "open") { store.focus(action.node); } else { player.toggle(action.node, action.take); }
         break;
       }
       default: {

@@ -3,7 +3,7 @@
 import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Play, Plus, Swatches, Trash } from "@laken/ui/components/icons";
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, RotateCw, Swatches, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island } from "@laken/ui/components/island";
 import { IslandSeparator } from "@laken/ui/components/island-separator";
@@ -21,15 +21,16 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
-import type { ArtCard, ViewDoc } from "@/lib/board/delta";
-import type { ArtNode, NodeId, PageId } from "@/lib/board/doc";
+import type { CardForm, ViewDoc } from "@/lib/board/delta";
+import { talks } from "@/lib/board/doc";
+import type { NodeId, PageId, TalkingNode } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
 import { linkedPalette } from "@/lib/board/palette";
 import { artStatus, retryable } from "@/lib/board/status";
-import { activeNode } from "@/lib/board/view";
+import { activeNode, opens } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@laken/ui/lib/utils";
-import { AddToAssets } from "./add-to-assets";
+import { AddToAssets, DownloadSound } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { paletteFromSelection } from "./palette-actions";
 import { getBoard, useBoardSnapshot, useProjects, useRuns } from "./use-board";
@@ -51,6 +52,7 @@ export function SelectionToolbar() {
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
   const art = node?.kind === "art" ? node : null;
+  const sound = node?.kind === "sound" ? node : null;
   const prompt = art?.data.digest.prompt ?? null;
   const marking = art?.data.component ? "Remove component" : "Make component";
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
@@ -69,9 +71,9 @@ export function SelectionToolbar() {
             <Broom />
           </Hint>
         )}
-        {art !== null && <RetryButton node={art} />}
-        {art !== null && (
-          <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(art.id)} />}>
+        {node !== undefined && talks(node) && <RetryButton node={node} />}
+        {node !== undefined && opens(node.kind) && (
+          <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(node.id)} />}>
             <Expand />
           </Hint>
         )}
@@ -98,6 +100,8 @@ export function SelectionToolbar() {
           </Hint>
         )}
         {art !== null && <AddToAssets node={art} />}
+        {sound !== null && <AddToAssets node={sound} />}
+        {sound !== null && <DownloadSound node={sound} />}
         <PaletteMenu doc={doc} page={page} selected={selected} />
         <IslandSeparator />
         <DropdownMenu>
@@ -156,13 +160,13 @@ export function SelectionToolbar() {
   );
 }
 
-function RetryButton({ node }: { node: ArtNode<ArtCard> }) {
+function RetryButton({ node }: { node: TalkingNode<CardForm> }) {
   const { runs } = getBoard();
   const run = useRuns().get(node.id);
-  if (!retryable(artStatus(node.data, run?.state)).ok) { return null; }
+  if (!retryable(artStatus(node.data, run?.state), node.kind).ok) { return null; }
   return (
     <Hint label="Retry" side="top" render={<Button variant="ghost" size="icon" aria-label="Retry" data-testid="node-retry" onClick={() => runs.retry(node.id)} />}>
-      <Play />
+      <RotateCw />
     </Hint>
   );
 }

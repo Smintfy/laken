@@ -29,6 +29,7 @@ import type { Effort, Variations } from "@/lib/agent/config";
 import { MODELS, MODEL_IDS, PROVIDERS, effortFor } from "@/lib/agent/models";
 import type { ModelCatalog, ModelId } from "@/lib/agent/models";
 import type { ReferenceImage } from "@/lib/agent/tools";
+import { SOUND_REFERENCES } from "@/lib/board/attach";
 import type { NodeId, NodeKind } from "@/lib/board/doc";
 import type { Prompt } from "@/lib/board/runs";
 import { cn } from "@laken/ui/lib/utils";
@@ -37,7 +38,8 @@ import { ReferenceThumb } from "./reference-thumb";
 
 type DraftReference = { id: string; image: ReferenceImage };
 
-export type PromptDraft = { text: string; references: Array<DraftReference>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations };
+/** `refused` says why the user's last attempt to add something to the prompt was refused, until they dismiss it or move on. */
+export type PromptDraft = { text: string; references: Array<DraftReference>; attached: Array<NodeId>; model: ModelId; effort: Effort; variations: Variations; refused: string | null };
 
 const EFFORT_LABELS: Record<Effort, string> = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 
@@ -50,16 +52,17 @@ const TARGETS: Record<Target["kind"], { Icon: PixelIcon; lead: string | null; pl
   component: { Icon: CornerDownRight, lead: "Component", placeholder: "Describe a new piece from this component…", clear: "Start a new piece instead" },
   style: { Icon: CornerDownRight, lead: "Style", placeholder: "Describe a piece in this style…", clear: "Draw without this style" },
   palette: { Icon: CornerDownRight, lead: "Palette", placeholder: "Describe a piece in this palette…", clear: "Draw without this palette" },
+  sound: { Icon: CornerDownRight, lead: "Sound", placeholder: "Describe the sound, or a change to it…", clear: "Start a new piece instead" },
   selection: { Icon: Marquee, lead: null, placeholder: "Select one node to prompt from it, or none for a new piece", clear: "Clear the selection" },
 };
 
 const NO_FOCUS_GLOW = "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-0";
 
-const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style", palette: "palette" };
+const ATTACHED_TAGS: Record<ShownNode["kind"], string> = { art: "uses", component: "uses", style: "style", palette: "palette", sound: "sound" };
 
 function NodeThumb({ node, className }: { node: ShownNode; className?: string }) {
   const previewRef = usePreviewRef(node.png);
-  const flat = node.kind === "style" || node.kind === "palette";
+  const flat = node.kind === "style" || node.kind === "palette" || node.kind === "sound";
   return (
     <span className={cn("grid size-6 shrink-0 place-items-center overflow-hidden border border-ink", flat ? "bg-card" : "bg-checker", className)}>
       {node.kind === "palette" && node.colors.length > 0 ? (
@@ -67,7 +70,7 @@ function NodeThumb({ node, className }: { node: ShownNode; className?: string })
           {Array.from({ length: 4 }, (_, i) => <span key={i} style={{ backgroundColor: node.colors[i] }} />)}
         </span>
       ) : flat ? (
-        <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : "bg-port-palette")} />
+        <span className={cn("size-2 ring-1 ring-ink", node.kind === "style" ? "bg-port-style" : node.kind === "sound" ? "bg-port-sound" : "bg-port-palette")} />
       ) : (
         node.png && (
           // oxlint-disable-next-line nextjs/no-img-element
@@ -98,20 +101,29 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
   const [attaching, dispatchAttach] = useMachineReducer(attachImagesMachine, { status: "idle" }, {
     input: { add: (prepared) => onDraftChange((d) => ({ ...d, references: [...d.references, ...prepared.map((image) => ({ id: crypto.randomUUID(), image }))].slice(0, MAX_ATTACHMENTS) })) },
   });
-  const error = attachError(attaching);
+  const forSound = target?.kind === "sound";
+  const unsendable = forSound && references.length > 0 ? `${SOUND_REFERENCES} Remove them to send.` : null;
+  const error = attachError(attaching) ?? draft.refused ?? unsendable;
   const fileInput = useRef<HTMLInputElement>(null);
-  const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection";
+  const ready = (text.trim() !== "" || references.length > 0) && !busy && target?.kind !== "selection" && unsendable === null;
+  const refuse = (refused: string) => onDraftChange((d) => ({ ...d, refused }));
   const aim = target && { ...TARGETS[target.kind], title: target.kind === "selection" ? `${target.count} nodes selected` : target.title, node: target.kind === "selection" ? null : target };
 
   function submit() {
     if (!ready) { return; }
     onSend({ text: text.trim(), references: references.map((reference) => reference.image), attached: attached.map((node) => node.id), model, effort, variations });
-    onDraftChange((d) => ({ ...d, text: "", references: [], attached: [] }));
+    onDraftChange((d) => ({ ...d, text: "", references: [], attached: [], refused: null }));
     dispatchAttach({ type: "dismiss" });
   }
 
   function attach(files: Iterable<File>) {
+    if (forSound) { refuse(SOUND_REFERENCES); return; }
     dispatchAttach({ type: "attach", files: [...files], room: MAX_ATTACHMENTS - references.length });
+  }
+
+  function dismiss() {
+    dispatchAttach({ type: "dismiss" });
+    onDraftChange((d) => ({ ...d, refused: null }));
   }
 
   return (
@@ -121,7 +133,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
           <CircleAlert />
           <AlertDescription className="[overflow-wrap:anywhere]">{error}</AlertDescription>
           <AlertAction>
-            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => dispatchAttach({ type: "dismiss" })}>
+            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={dismiss}>
               <X />
             </Button>
           </AlertAction>
@@ -259,7 +271,7 @@ export function ChatComposer({ draft, onDraftChange, target, attached, onClearTa
                   aria-label="Attach reference images"
                   data-testid="attach"
                   className="text-muted-foreground"
-                  onClick={() => (references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : dispatchAttach({ type: "full" }))}
+                  onClick={() => (forSound ? refuse(SOUND_REFERENCES) : references.length < MAX_ATTACHMENTS ? fileInput.current?.click() : dispatchAttach({ type: "full" }))}
                 />
               }
             >

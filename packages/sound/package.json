@@ -1,0 +1,30 @@
+{
+  "name": "@laken/sound",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./core/schema": "./src/core/schema.ts",
+    "./core/stats": "./src/core/stats.ts",
+    "./runtime/client": "./src/runtime/client.ts",
+    "./docs/guide.md": "./src/docs/guide.md"
+  },
+  "scripts": {
+    "lint": "oxlint --disable-nested-config",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@web-kits/audio": "0.2.0",
+    "node-web-audio-api": "2.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@laken/oxlint-config": "workspace:*",
+    "@laken/tsconfig": "workspace:*",
+    "@types/node": "^20",
+    "oxlint": "^1.97.0",
+    "tsrs": "7.1.0-rc.3",
+    "typescript": "^5"
+  }
+}

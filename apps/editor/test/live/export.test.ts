@@ -39,7 +39,7 @@ async function office(exportDir: string | undefined, fills: ReadonlyArray<[strin
 test("an export writes each slot's files, named after it, into the project's export folder, and counts the slots written and skipped", async (t) => {
   const root = folder(t);
   const { host, project, room, link } = await office(root, [["desk", "desk"], ["seat", "chair"]], "assets/office");
-  room.board.store.dispatch({ type: "slot/add", name: toSlotName("rug") }, AGENT);
+  room.board.store.dispatch({ type: "slot/add", name: toSlotName("rug"), kind: "art" }, AGENT);
   assert.deepEqual(await exportSlots(link, project, null, go()), { type: "done", written: 2, folder: "assets/office", skipped: [{ slot: "rug", why: "is empty" }] });
   assert.deepEqual(written(root), [["assets/office/desk.png", PNG_SIGNATURE], ["assets/office/seat.png", PNG_SIGNATURE]]);
   await host.close();
@@ -48,7 +48,7 @@ test("an export writes each slot's files, named after it, into the project's exp
 test("an export of the slots named writes only those", async (t) => {
   const root = folder(t);
   const { host, project, link } = await office(root, [["desk", "desk"], ["chair", "chair"]]);
-  assert.deepEqual(await exportSlots(link, project, [toSlotName("Chair")], go()), { type: "done", written: 1, folder: "", skipped: [] });
+  assert.deepEqual(await exportSlots(link, project, [{ name: toSlotName("Chair") }], go()), { type: "done", written: 1, folder: "", skipped: [] });
   assert.deepEqual(written(root), [["chair.png", PNG_SIGNATURE]]);
   await host.close();
 });
@@ -59,8 +59,8 @@ test("an export whose slots write nothing fails, saying why each was skipped, an
   const [made] = room.board.runs.prompt(null, { text: "a rug" }, AGENT).value;
   drawer.hold(made);
   room.board.store.dispatch({ type: "slot/fill", name: toSlotName("rug"), node: made, asset: "rug" }, AGENT);
-  room.board.store.dispatch({ type: "slot/add", name: toSlotName("lamp") }, AGENT);
-  assert.deepEqual(await exportSlots(link, project, [toSlotName("rug"), toSlotName("lamp")], go()), { type: "fail", error: "Nothing was exported. Skipped: lamp is empty; rug is still painting." });
+  room.board.store.dispatch({ type: "slot/add", name: toSlotName("lamp"), kind: "art" }, AGENT);
+  assert.deepEqual(await exportSlots(link, project, [{ name: toSlotName("rug") }, { name: toSlotName("lamp") }], go()), { type: "fail", error: "Nothing was exported. Skipped: lamp is empty; rug is still painting." });
   drawer.release(made);
   assert.deepEqual(written(root), []);
   await host.close();
@@ -87,7 +87,7 @@ test("the notice names how many slots went where, the export folder itself when 
       exportSlotsNotice({ status: "done", written: 1, folder: "", skipped: [] }),
       exportSlotsNotice({ status: "done", written: 3, folder: "assets/sprites", skipped: [{ slot: "walk", why: "did not build: Unexpected token." }, { slot: "rug", why: "is empty" }] }),
       exportSlotsNotice({ status: "failed", error: "No export folder is set." }),
-      exportSlotsNotice({ status: "exporting", names: null }),
+      exportSlotsNotice({ status: "exporting", slots: null }),
     ],
     [
       { tone: "info", text: "Exported 1 slot into the export folder." },

@@ -1,7 +1,7 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
 import { ART_FILE } from "../agent/config.ts";
 import { paletteCode } from "../agent/palette-note.ts";
-import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, Form, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, SlotTake, SoundNode, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
 import { linkedArt, linkedPalette, paletteCheck } from "../board/palette.ts";
@@ -9,6 +9,7 @@ import type { PaletteCheck } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
+import { factsLine } from "../board/sound-facts.ts";
 import { slotsByNode } from "../board/slots.ts";
 import { artStatus, lastPrompt } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
@@ -35,8 +36,21 @@ function statusText(status: ArtStatus): string {
   }
 }
 
-export function named(node: BoardNode<ArtFields>): string {
+export function named(node: BoardNode<Form>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
+}
+
+const rounded = (value: number, places: number) => Number(value.toFixed(places));
+
+/** A sound node for look: how its last prompt went when a prompt made it, then its facts and its definition as JSON, or that it is blank. */
+export function soundLines(node: SoundNode, status: ArtStatus): Array<string> {
+  if (status.kind === "working") { return [`${named(node)}: working.`, "Still working. Call look with wait_seconds to wait for it."]; }
+  const { take } = node.data;
+  const run = status.kind === "unprompted" ? "" : `${statusText(status)}. `;
+  const said = status.kind === "done" ? [`${status.model}: ${status.reply}`] : [];
+  if (take !== null) { return [`${named(node)}: ${run}${factsLine(take.facts)}`, ...said, "Its definition:", JSON.stringify(take.definition)]; }
+  const fill = status.kind === "unprompted" ? `write_sound with id: ${node.id} writes one, or a prompt from it makes one.` : "A prompt or write_sound from it makes a new sound.";
+  return [`${named(node)}: ${run}No sound yet. ${fill}`, ...said];
 }
 
 export function artHeader(node: ArtNode, status: ArtStatus, built = node.data.built): string {
@@ -47,8 +61,8 @@ export function styleLine(node: StyleNode): string {
   return `${named(node)}: ${JSON.stringify(node.data.text)}`;
 }
 
-/** The prompt that made an art node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
-export function promptText(node: ArtNode): string | null {
+/** The prompt that made an art or sound node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
+export function promptText(node: ArtNode | SoundNode): string | null {
   return lastPrompt(node.data.turn);
 }
 
@@ -57,7 +71,7 @@ function clip(text: string, max: number): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
-export function nodeContext<A extends ArtFields>(doc: BoardDoc<A>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
+export function nodeContext<F extends Form>(doc: BoardDoc<F>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
     const node = doc.nodes[id];
     if (!node) { return []; }
@@ -139,10 +153,36 @@ interface PaletteRecord {
   at?: [number, number];
 }
 
+interface SoundRecord {
+  id: NodeId;
+  kind: "sound";
+  page?: PageId;
+  title: string;
+  /** How its last prompt went, for a sound with a conversation. */
+  status?: ArtStatus["kind"];
+  error?: string;
+  /** No sound yet: write_sound or a prompt from it fills it. */
+  blank?: true;
+  seconds?: number;
+  /** Some sample of the sound went past full scale and is clamped in its WAV. */
+  clips?: true;
+  parent?: NodeId;
+  style?: NodeId;
+  /** The slots it fills, each written as `<slot>.wav`. */
+  slots?: Array<SlotName>;
+  prompt?: string;
+  model?: string;
+  reply?: string;
+  peak?: number;
+  rms?: number;
+  at?: [number, number];
+}
+
 interface Records {
   art: ArtRecord;
   style: StyleRecord;
   palette: PaletteRecord;
+  sound: SoundRecord;
 }
 
 export type NodeRecord = Records[NodeKind];
@@ -181,7 +221,7 @@ function offPalette(check: PaletteCheck): Pick<ArtRecord, "palette" | "offPalett
 const SHOWN_OFF = 16;
 
 /** How an art node's colors sit against its palette, as a sentence or a few. Null when it is linked to none. */
-export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+export function paletteCheckText<F extends Form>(doc: BoardDoc<F>, node: ArtNode<F>): string | null {
   const check = paletteCheck(doc, node.id);
   const palette = linkedPalette(doc, node.id);
   if (check.kind === "unlinked" || palette === null) { return null; }
@@ -208,13 +248,13 @@ export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: Ar
   return [head, ...unchecked].join(" ");
 }
 
-export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+export function checkLine<F extends Form>(doc: BoardDoc<F>, node: ArtNode<F>): string | null {
   const text = paletteCheckText(doc, node);
   return text === null ? null : `${named(node)}: ${text}`;
 }
 
 /** A palette node for look: its size, the art linked to it, and the two statements a file drawn with it starts with. */
-export function paletteLines<A extends ArtFields>(doc: BoardDoc<A>, node: PaletteNode): Array<string> {
+export function paletteLines<F extends Form>(doc: BoardDoc<F>, node: PaletteNode): Array<string> {
   const { colors } = node.data;
   const linked = linkedArt(doc, node.id).length;
   const head = `${named(node)}: ${colors.length === 0 ? "no colors yet" : plural(colors.length, "color")}, ${plural(linked, "art node")} linked.`;
@@ -268,6 +308,30 @@ const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: S
     const compact = detail === "compact" ? COMPACT : undefined;
     const { x, y } = node.position;
     return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
+  },
+  sound: (doc, node, { runs, behind }, detail) => {
+    const { x, y } = node.position;
+    const { title, take } = node.data;
+    const compact = detail === "compact" ? COMPACT : undefined;
+    const parent = baseOf(doc, node.id);
+    const [style] = into(doc, node.id, "style");
+    const status = artStatus(node.data, runs.get(node.id)?.state);
+    const prompt = promptText(node);
+    const slots = behind.get(node.id) ?? [];
+    return {
+      id: node.id, kind: "sound", page: node.page, title: cut(title, compact?.title),
+      ...(status.kind !== "unprompted" && { status: status.kind }),
+      ...(status.kind === "failed" && { error: cut(status.error, compact?.error) }),
+      ...(take === null ? { blank: true as const } : { seconds: rounded(take.facts.seconds, 3), ...(take.facts.clips && { clips: true as const }) }),
+      ...(parent !== null && { parent }),
+      ...(style && { style }),
+      ...(slots.length > 0 && { slots: [...slots] }),
+      ...(detail === "full" && prompt !== null && prompt !== title && { prompt }),
+      ...(detail === "full" && "model" in status && { model: status.model }),
+      ...(detail === "full" && status.kind === "done" && { reply: status.reply }),
+      ...(detail === "full" && take !== null && { peak: rounded(take.facts.peak, 3), rms: rounded(take.facts.rms, 3) }),
+      ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }),
+    };
   },
   palette: (_doc, node, _sources, detail) => {
     const { x, y } = node.position;
@@ -358,20 +422,25 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
   return { header, records, prints };
 }
 
-export function fillText<A extends ArtFields>(doc: BoardDoc<A>, fill: SlotFill): string {
+/** What a slot named `slot` holds, for an agent: an asset of art, or a sound and the WAV it writes, from its node or from the copy kept of a deleted one. */
+export function fillText<F extends Form>(doc: BoardDoc<F>, fill: SlotFill<SlotTake<F>>, slot: string): string {
   const node = doc.nodes[fill.node];
+  if (fill.kind === "sound") {
+    if (node?.kind === "sound") { return `${named(node)}, written as ${slot}.wav`; }
+    return `the sound of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its WAV), written as ${slot}.wav`;
+  }
   if (node?.kind === "art") { return `${fill.asset} of ${named(node)}`; }
   return `${fill.asset} of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its art)`;
 }
 
-export function slotsOutline<A extends ArtFields>(doc: BoardDoc<A>, runs: ReadonlyMap<NodeId, Run>): string {
+export function slotsOutline<F extends Form>(doc: BoardDoc<F>, runs: ReadonlyMap<NodeId, Run>): string {
   const filled = doc.slots.filter((slot) => slot.fill !== null).length;
   const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;
   const folder = doc.exportFolder === "" ? "LAKEN_EXPORT_DIR itself" : `${doc.exportFolder}, inside LAKEN_EXPORT_DIR`;
-  const lines = doc.slots.map(({ name, fill }) => {
-    if (fill === null) { return `${name}: empty.`; }
-    const painting = runs.get(fill.node)?.state.status === "working" ? ", which is still painting" : "";
-    return `${name}: ${fillText(doc, fill)}${painting}.`;
+  const lines = doc.slots.map(({ name, kind, fill }) => {
+    if (fill === null) { return `${name} (${kind}): empty.`; }
+    const working = runs.get(fill.node)?.state.status !== "working" ? "" : fill.kind === "art" ? ", which is still painting" : ", which is still working";
+    return `${name} (${kind}): ${fillText(doc, fill, name)}${working}.`;
   });
   return [`Assets of ${JSON.stringify(doc.title)}: ${counts}. Export folder: ${folder}.`, ...lines].join("\n");
 }

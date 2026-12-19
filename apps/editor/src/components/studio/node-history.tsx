@@ -57,7 +57,7 @@ export function NodeHistory({ id, className }: { id: NodeId; className?: string 
   const node = useBoardSnapshot().doc.nodes[id];
   const { messages, reading } = useTurn(id);
 
-  if (!working && messages.length === 0 && (node?.kind !== "art" || node.data.digest.messages === 0)) {
+  if (!working && messages.length === 0 && (node === undefined || (node.kind !== "art" && node.kind !== "sound") || node.data.digest.messages === 0)) {
     return (
       <p className={cn("text-muted-foreground", className)} data-testid="history-empty">
         No history

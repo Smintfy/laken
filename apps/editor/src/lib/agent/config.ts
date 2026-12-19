@@ -52,3 +52,5 @@ export const REFERENCE_DROP_STEP = 4;
 export const MAX_PALETTE_COLORS = 62;
 export const MAX_COLOR_NAME = 24;
 export const MAX_PALETTE_TITLE = 100;
+
+export const MAX_SOUND_TITLE = 100;

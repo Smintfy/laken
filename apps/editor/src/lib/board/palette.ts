@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { FileColors } from "@laken/engine/runtime/protocol";
 import { MAX_COLOR_NAME, MAX_PALETTE_COLORS } from "../agent/config.ts";
-import type { ArtFields, ArtNode, BoardDoc, NodeId, PaletteNode } from "./doc.ts";
+import type { ArtFields, ArtNode, BoardDoc, Form, NodeId, PaletteNode } from "./doc.ts";
 import { revOf, revSchema } from "./revision.ts";
 import type { Rev } from "./revision.ts";
 
@@ -134,13 +134,13 @@ export function rewritten(colors: PaletteColors, list: ReadonlyArray<{ hex: Hex;
   }));
 }
 
-export function linkedPalette<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): PaletteNode | null {
+export function linkedPalette<F extends Form>(doc: BoardDoc<F>, id: NodeId): PaletteNode | null {
   const edge = doc.edges.find((e) => e.to.node === id && e.to.port === "palette");
   const node = edge && doc.nodes[edge.from.node];
   return node?.kind === "palette" ? node : null;
 }
 
-export function linkedArt<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Array<ArtNode<A>> {
+export function linkedArt<F extends Form>(doc: BoardDoc<F>, id: NodeId): Array<ArtNode<F>> {
   return doc.edges.flatMap((e) => {
     const node = e.from.node === id && e.to.port === "palette" ? doc.nodes[e.to.node] : undefined;
     return node?.kind === "art" ? [node] : [];
@@ -164,7 +164,7 @@ export function sourceRev(data: ArtFields): Rev {
   return rev;
 }
 
-export function paletteCheck<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): PaletteCheck {
+export function paletteCheck<F extends Form>(doc: BoardDoc<F>, id: NodeId): PaletteCheck {
   const art = doc.nodes[id];
   const palette = art?.kind === "art" ? linkedPalette(doc, id) : null;
   if (art?.kind !== "art" || palette === null) { return { kind: "unlinked" }; }

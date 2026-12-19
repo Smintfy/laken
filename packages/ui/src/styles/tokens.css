@@ -57,10 +57,12 @@
   --port-style: #f2b530;
   --port-component: #7a2df0;
   --port-palette: #0f9d7a;
+  --port-sound: #d6336c;
   --wire-art: #a9c1ff;
   --wire-style: #ffd166;
   --wire-component: #d6b3ff;
   --wire-palette: #8be3c6;
+  --wire-sound: #ffa8c5;
   --dot: #5e5e5e;
   --checker-a: #b9b9b9;
   --checker-b: #a8a8a8;
@@ -125,10 +127,12 @@
   --port-style: #f4c04e;
   --port-component: #b28aff;
   --port-palette: #3dd6a3;
+  --port-sound: #ff6b9a;
   --wire-art: #6f95ff;
   --wire-style: #f4c04e;
   --wire-component: #b28aff;
   --wire-palette: #3dd6a3;
+  --wire-sound: #ff6b9a;
   --dot: #2a2a2a;
   --checker-a: #292929;
   --checker-b: #232323;

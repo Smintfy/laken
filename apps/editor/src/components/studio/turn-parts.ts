@@ -1,6 +1,14 @@
-import type { StudioUIMessage } from "../../lib/agent/tools.ts";
+import { studioTools } from "../../lib/agent/tools.ts";
+import type { StudioToolName, StudioUIMessage } from "../../lib/agent/tools.ts";
 
 export type Part = StudioUIMessage["parts"][number];
+
+export type ToolPart = Extract<Part, { type: `tool-${StudioToolName}` }>;
+
+const TOOL_PARTS: ReadonlySet<string> = new Set(Object.keys(studioTools).map((name) => `tool-${name}`));
+
+/** A call to one of Laken's tools, art or sound, which the history shows as a chip. */
+export const isToolPart = (part: Part): part is ToolPart => TOOL_PARTS.has(part.type);
 export type Block = { kind: "text"; key: number; text: string } | { kind: "trace"; key: number; parts: Array<Part> };
 
 export function blocks(parts: ReadonlyArray<Part>): Array<Block> {

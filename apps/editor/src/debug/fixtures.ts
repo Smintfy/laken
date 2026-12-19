@@ -2,8 +2,10 @@ import { defineFixtures } from "glimse/reducer";
 import type { CompleteFixtures } from "glimse/reducer";
 
 import { exportSlotsMachine } from "@/components/board/export-slots";
+import { playbackMachine } from "@/components/board/sound-playback";
 import { attachImagesMachine } from "@/components/studio/attach-images";
 import { exportArtMachine } from "@/components/studio/export-art";
+import { toNodeId } from "@/lib/board/doc";
 import { emptyPixels, paint, PALETTE } from "@/lib/sprite";
 import type { Point } from "@/lib/sprite";
 import { spriteMachine } from "@/lib/sprite-history";
@@ -30,10 +32,16 @@ const fixtures = [
   } satisfies CompleteFixtures<typeof exportArtMachine>),
   defineFixtures(exportSlotsMachine, {
     idle: { status: "idle" },
-    exporting: { status: "exporting", names: null },
+    exporting: { status: "exporting", slots: null },
     done: { status: "done", written: 3, folder: "assets/sprites", skipped: [{ slot: "worker_walk", why: "is empty" }] },
     failed: { status: "failed", error: "No export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken." },
   } satisfies CompleteFixtures<typeof exportSlotsMachine>),
+  defineFixtures(playbackMachine, {
+    idle: { status: "idle" },
+    loading: { status: "loading", node: toNodeId("3f2c9a1e-0000-4000-8000-000000000001"), take: "fixture-take" },
+    playing: { status: "playing", node: toNodeId("3f2c9a1e-0000-4000-8000-000000000001"), take: "fixture-take" },
+    failed: { status: "failed", node: toNodeId("3f2c9a1e-0000-4000-8000-000000000001"), error: "Could not play: Laken answered 404" },
+  } satisfies CompleteFixtures<typeof playbackMachine>),
 ];
 
 export default fixtures;

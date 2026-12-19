@@ -1,5 +1,5 @@
 // Proves a built tarball in an empty game folder outside the repo: install, serve, steer over MCP,
-// stop. Spends no model credits. It cleans up after itself.
+// render a sound, stop. Spends no model credits. It cleans up after itself.
 //   node scripts/smoke.ts <laken.tgz> [npm|pnpm|npx] [--stop sigterm|ctrl-c]
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, SpawnSyncOptions } from "node:child_process";
@@ -32,7 +32,7 @@ const env: Record<string, string | undefined> = {
   npm_config_update_notifier: "false",
 };
 
-const log = () => readFileSync(logFile, "utf8");
+const log = () => readFileSync(logFile, "utf8").replaceAll("\r\n", "\n");
 const say = (line: string) => { process.stdout.write(`${line}\n`); };
 const ok = (line: string) => say(`ok    ${line}`);
 class SmokeError extends Error {}
@@ -65,14 +65,35 @@ const reaches = (host: string, port: number) => new Promise<boolean>((done) => {
   socket.once("timeout", () => end(false));
 });
 
-function processes(): Array<{ pid: number; ppid: number; args: string }> {
-  return spawnSync("ps", ["-ax", "-ww", "-o", "pid=,ppid=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] }] : [];
+type Running = { pid: number; ppid: number; started: string; args: string };
+
+function processes(): Array<Running> {
+  return spawnSync("ps", ["-ax", "-ww", "-o", "pid=,ppid=,lstart=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), started: match[3], args: match[4] }] : [];
   });
 }
 
-const ours = () => processes().filter(({ pid, args }) => pid !== process.pid && args.includes(root) && !args.startsWith("ps "));
+const seen = new Set<string>();
+const key = ({ pid, started }: Running) => `${pid} ${started}`;
+
+/** Every process this run started, by its folder or by descent, and any seen before: next-server retitles itself, and its parent's death leaves it under pid 1. */
+function ours(): Array<Running> {
+  const all = processes().filter(({ args }) => !args.startsWith("ps "));
+  const pids = new Set(all.filter((p) => seen.has(key(p))).map(({ pid }) => pid));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const p of all) {
+      if (p.pid !== process.pid && !pids.has(p.pid) && (p.ppid === process.pid || pids.has(p.ppid) || p.args.includes(root))) {
+        pids.add(p.pid);
+        seen.add(key(p));
+        grew = true;
+      }
+    }
+  }
+  return all.filter(({ pid }) => pids.has(pid));
+}
 
 function files(dir: string): Array<string> {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -225,6 +246,7 @@ async function smoke(): Promise<void> {
   const before = snapshot(pkg);
   const launcher = start(bin, port);
   await ready(port, launcher);
+  ours();
   const page = await fetch(`http://127.0.0.1:${port}/`);
   expect(page.status === 200 && (await page.text()).includes("<html"), `the page answered ${page.status}`);
   ok(`the page answers on 127.0.0.1:${port}`);
@@ -257,10 +279,21 @@ async function smoke(): Promise<void> {
   expect(!exported.isError && existsSync(join(game, "a.png")), `export: ${exported.text}`);
   ok("MCP export wrote a.png into the game folder");
 
+  const sound = await mcp(port, "write_sound", { title: "jump", definition: { source: { type: "square", frequency: { start: 260, end: 640 } }, envelope: { attack: 0.005, decay: 0.16 }, gain: 0.28 } });
+  const [, soundId, length] = /^Made sound ([\da-f-]{36}) "jump": (0\.2\d*) s long, peak [\d.]+ \(-[\d.]+ dBFS\), RMS [\d.]+ \(-[\d.]+ dBFS\), no clipping\.$/.exec(sound.text) ?? [];
+  expect(!sound.isError && soundId !== undefined, `write_sound: ${sound.text}`);
+  ok(`MCP write_sound made ${soundId}: ${sound.text.slice(sound.text.indexOf(": ") + 2)}`);
+  const heard = await mcp(port, "look", { nodes: [soundId] });
+  expect(!heard.isError && heard.text.includes(`${length} s long`) && heard.text.includes('"type":"square"'), `look: ${heard.text}`);
+  ok("MCP look reads the sound's facts and definition");
+
   const projects = join(game, ".laken/projects");
   const nodeFiles = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, "nodes", `${id}.json`))) : [];
   expect(nodeFiles.length === 1, `no node file for ${id} under ${projects}`);
-  ok(`the project is in ${join(game, ".laken")}`);
+  const wav = readFileSync(join(projects, nodeFiles[0], "sounds", `${soundId}.wav`));
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  expect(wav.subarray(0, 4).toString("latin1") === "RIFF" && view.getUint16(22, true) === 1 && view.getUint32(24, true) === 44_100 && view.getUint16(34, true) === 16, "the sound's WAV is not a mono 44100 Hz 16-bit RIFF");
+  ok(`the project is in ${join(game, ".laken")}, the sound's WAV beside its node (${wav.byteLength} bytes, mono 44100 Hz 16-bit)`);
   expect(readdirSync(join(root, "outside")).length === 0, `laken wrote into ${join(root, "outside")}: ${readdirSync(join(root, "outside")).join(", ")}`);
   ok("wrote nothing outside the game folder");
 
@@ -274,6 +307,14 @@ async function smoke(): Promise<void> {
   const grants = child.args.split(" ").filter((arg) => arg.startsWith("--allow-fs"));
   expect(grants.length === 1 && grants[0] === `--allow-fs-read=${childFile}` && child.args.endsWith(` ${childFile}`), `the child runs as ${child.args}`);
   ok(`the engine child runs as: ${child.args}`);
+  const soundChild = processes().find((p) => p.ppid === owner.pid && p.args.includes("sound-child.js"));
+  expect(soundChild !== undefined, "no sound child runs");
+  const soundFile = join(pkg, "dist/sound-child.js");
+  const soundFlags = soundChild.args.split(" ").filter((arg) => arg.startsWith("--") && !arg.startsWith("--disable-warning"));
+  const reads = soundFlags.filter((flag) => flag.startsWith("--allow-fs-read=")).map((flag) => flag.slice("--allow-fs-read=".length));
+  expect(soundFlags.filter((flag) => !flag.startsWith("--allow-fs-read=")).join(" ") === "--permission --allow-addons --max-old-space-size=256", `the sound child runs with ${soundFlags.join(" ")}`);
+  expect(reads[0] === soundFile && reads.slice(1).every((path) => path.startsWith(root)) && reads.some((path) => path.endsWith("/node-web-audio-api")) && soundChild.args.endsWith(` ${soundFile}`), `the sound child runs as ${soundChild.args}`);
+  ok(`the sound child runs as: ${soundChild.args}`);
 
   const chunks = join(pkg, "server/apps/editor/.next-package/static/chunks");
   const worker = readdirSync(chunks).find((name) => name.startsWith("turbopack-worker-"));

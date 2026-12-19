@@ -6,12 +6,13 @@ import { DEFAULT_MODEL, isModelId } from "./models.ts";
 import type { ModelId } from "./models.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
 import { paletteNoteText } from "./palette-note.ts";
-import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, RetryNote, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, RetryNote, SoundNote, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import { factsLine } from "../board/sound-facts.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art", "data-retry"]),
+  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art", "data-sound", "data-retry"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -172,22 +173,48 @@ const attachedArtText = ({ title, source }: AttachedArt) =>
   `definitions you need into ${ART_FILE}, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
   `\`\`\`js\n${source}\n\`\`\``;
 
-export function variationNote(index: number, of: number): string {
+/** What the studio notes say that depends on the kind of node a request is for. */
+export interface KindNotes {
+  /** How a variation after the first is told to differ from the most direct reading. */
+  reading: string;
+  /** What a retry is told about the work its run before left on the node. */
+  leftOver: string;
+}
+
+export const ART_NOTES: KindNotes = {
+  reading: "such as the composition, pose, palette, proportions or mood",
+  leftOver: `${ART_FILE} may hold work from that attempt: call read_art to see it as it is now, then carry on from where your work stopped instead of starting over.`,
+};
+
+export const SOUND_NOTES: KindNotes = {
+  reading: "such as the source, pitch, envelope, length or texture",
+  leftOver: "If write_sound stored a sound in that attempt, it is still on this node: carry on from where your work stopped instead of starting over.",
+};
+
+export const NEW_PIECE_NOTE =
+  "[Studio note: This prompt starts a new piece with nothing to build on, and the piece can be a picture or a sound. If the user " +
+  "is asking for a sound effect or a jingle, something the game plays rather than shows, call make_sound first and draw nothing. " +
+  "Otherwise draw as usual. The choice is made once, at this prompt: after it the piece stays what it is, and the user gets the other kind by sending a new prompt with nothing selected.]";
+
+const soundText = ({ title, definition, facts }: SoundNote) =>
+  `[Sound "${title}" from the user's board, which this prompt starts from. Its definition as it is now, which may differ from ` +
+  `the last one written in this conversation:\n\`\`\`json\n${JSON.stringify(definition)}\n\`\`\`\nWhat its render measured: ${factsLine(facts)}]`;
+
+export function variationNote(index: number, of: number, choices = ART_NOTES.reading): string {
   const reading = index === 1
     ? "give the most direct reading of the request."
     : "keep everything the user asked for, but take a different reading from the most direct one in at least one major choice " +
-      "the request leaves open, such as the composition, pose, palette, proportions or mood.";
+      `the request leaves open, ${choices}.`;
   return `[Studio note: The user asked for ${of} variations of this request. Each is worked on in its own conversation from the same ` +
     `starting point, and none can see the others. This is variation ${index} of ${of}: ${reading}]`;
 }
 
-export function retryNote(retry: RetryNote): string {
+export function retryNote(retry: RetryNote, leftOver = ART_NOTES.leftOver): string {
   const ended = retry.after === "failed" ? `ended on an error: ${retry.error}` : retry.after === "stopped" ? "was stopped by the user before you answered." : "was cut off when Laken stopped, before you answered.";
-  return `[Studio note: Your previous attempt at this request ${ended}\nThe user asked you to carry on. ${ART_FILE} may hold work from that attempt: ` +
-    "call read_art to see it as it is now, then carry on from where your work stopped instead of starting over.]";
+  return `[Studio note: Your previous attempt at this request ${ended}\nThe user asked you to carry on. ${leftOver}]`;
 }
 
-export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
+export function withStudioNotes(messages: Array<StudioUIMessage>, kind = ART_NOTES): Array<StudioUIMessage> {
   return messages.map((m) => {
     if (m.role !== "user") { return m; }
     const parts = m.parts.flatMap((part): Array<Part> => {
@@ -200,16 +227,18 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
           return [{ type: "text", text: componentText(part.data) }];
         case "data-art":
           return [{ type: "text", text: attachedArtText(part.data) }];
+        case "data-sound":
+          return [{ type: "text", text: soundText(part.data) }];
         case "data-retry":
-          return [{ type: "text", text: retryNote(part.data) }];
+          return [{ type: "text", text: retryNote(part.data, kind.leftOver) }];
         case "data-reference":
           return [{ type: "text", text: referenceCaption(part.data) }, part];
         default:
           return [part];
       }
     });
-    const { artChanged, variation } = m.metadata ?? {};
-    const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of)] : [])];
+    const { artChanged, undecided, variation } = m.metadata ?? {};
+    const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(undecided ? [NEW_PIECE_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of, kind.reading)] : [])];
     return { ...m, parts: [...parts, ...notes.map((text): Part => ({ type: "text", text }))] };
   });
 }

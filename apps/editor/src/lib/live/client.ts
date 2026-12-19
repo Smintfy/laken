@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
-import { applyDelta } from "../board/delta.ts";
-import type { ArtCard, ViewDoc } from "../board/delta.ts";
+import { applyDelta, isBlankSoundCard } from "../board/delta.ts";
+import type { CardForm, ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
 import type { BoardNode, NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
 import type { Counted, PaletteColors } from "../board/palette.ts";
 import type { ProjectId } from "../board/projects.ts";
+import { planPrompt, promptIds } from "../board/prompt-kind.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, Retry, RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
@@ -64,10 +65,11 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
     case "style.text": return withNode(doc, write.node, (node) => (node.kind === "style" ? { ...node, data: { ...node.data, text: write.value } } : node));
     case "palette.title": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, title: write.value } } : node));
     case "palette.colors": return withNode(doc, write.node, (node) => (node.kind === "palette" ? { ...node, data: { ...node.data, colors: write.value } } : node));
+    case "sound.title": return withNode(doc, write.node, (node) => (node.kind === "sound" ? { ...node, data: { ...node.data, title: write.value } } : node));
   }
 }
 
-function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<ArtCard>) => BoardNode<ArtCard>): ViewDoc {
+function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<CardForm>) => BoardNode<CardForm>): ViewDoc {
   const node = doc.nodes[id];
   if (node === undefined) { return doc; }
   const patched = change(node);
@@ -159,6 +161,7 @@ export class LiveStore {
         if (action.patch.title !== undefined) { this.write({ field: "palette.title", node: action.id, value: action.patch.title }); }
         if (action.patch.colors !== undefined) { this.write({ field: "palette.colors", node: action.id, value: action.patch.colors }); }
         break;
+      case "sound/rename": this.write({ field: "sound.title", node: action.id, value: action.title }); break;
       case "page/rename": this.write({ field: "page.title", page: action.id, value: action.title }); break;
       case "art/component": this.write({ field: "art.component", node: action.id, value: action.component }); break;
       case "slot/add": case "slot/fill": case "slot/clear": case "slot/remove": case "slot/rename":
@@ -275,6 +278,12 @@ export class LiveStore {
     return id;
   }
 
+  addSound(): NodeId {
+    const id = newNodeId();
+    this.send({ kind: "addSound", id });
+    return id;
+  }
+
   addPalette(seed: { title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): NodeId {
     const id = newNodeId();
     const { title, colors, link } = seed;
@@ -289,6 +298,10 @@ export class LiveStore {
   async colorsOf(nodes: ReadonlyArray<NodeId>): Promise<Array<Counted | null>> {
     if (nodes.length === 0) { return []; }
     return (await ask(this.link, { kind: "colors", project: this.project, nodes: [...nodes] })).counts;
+  }
+
+  soundOf(take: string): Promise<AskAnswers["sound"]> {
+    return ask(this.link, { kind: "sound", project: this.project, take });
   }
 
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
@@ -320,7 +333,7 @@ export class LiveStore {
     this.send({ kind: "slots", actions: [...actions] });
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>): void {
     this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })));
   }
 
@@ -612,7 +625,8 @@ export class LiveRuns {
   };
 
   prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
-    const ids = Array.from({ length: prompt.variations ?? 1 }, () => newNodeId());
+    const plan = planPrompt(this.store.getSnapshot().doc, from, { kind: prompt.kind, attached: prompt.attached, references: prompt.references?.length }, isBlankSoundCard);
+    const ids = "problem" in plan ? Array.from({ length: prompt.variations ?? 1 }, () => newNodeId()) : promptIds(plan, prompt.variations ?? 1);
     this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
     return ids;
   }

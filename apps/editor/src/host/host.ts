@@ -4,6 +4,7 @@ import type { ModelCatalog } from "../lib/agent/models.ts";
 import type { Board } from "../lib/board/board.ts";
 import { DEFAULT_BOARD_TITLE, nodeIdSchema } from "../lib/board/doc.ts";
 import { decodeProject, encodeProject } from "../lib/board/project-file.ts";
+import { takeWav } from "../lib/board/slots.ts";
 import { freeTitle, listOrder, newProjectId, projectIdSchema } from "../lib/board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
 import { emptyBoard, freshIds, storedBoard } from "../lib/board/storage.ts";
@@ -171,7 +172,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     let agent = agents.get(opened);
     if (agent === undefined) {
       const store = new AgentStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
-      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, colorCounts: opened.board.colorCounts, client: opened.board.client }, took: null };
+      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, colorCounts: opened.board.colorCounts, client: opened.board.client, sounds: opened.board.sounds }, took: null };
       agents.set(opened, agent);
     }
     const look = opened.presence();
@@ -366,12 +367,19 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "export": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
-        return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
+        return json((await exportSlots(opened.board, asked.slots, exportDir)) satisfies AskAnswers["export"]);
       }
       case "colors": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json({ counts: await opened.board.colorCounts.of(asked.nodes) } satisfies AskAnswers["colors"]);
+      }
+      case "sound": {
+        const opened = await present(asked.project);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        const wav = takeWav(opened.board.store.getSnapshot().doc, asked.take);
+        if (wav === null) { return refuse(`no sound on the board or in Assets is take ${asked.take}`, 404); }
+        return json({ take: asked.take, wav } satisfies AskAnswers["sound"]);
       }
       case "file": {
         const opened = await present(asked.project);

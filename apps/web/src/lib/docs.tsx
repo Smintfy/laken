@@ -21,7 +21,7 @@ import { ExternalLink } from "@/components/external-link";
 import { docFilm, docImage, isFilm } from "./doc-images";
 
 /** The docs pages in reading order, each a Markdown file in content/ that also reads on GitHub. */
-export const PAGES = ["getting-started", "build-a-scene", "palettes", "connect-an-agent", "export-art", "configuration", "security"] as const;
+export const PAGES = ["getting-started", "build-a-scene", "palettes", "sound-effects", "connect-an-agent", "export-art", "configuration", "security"] as const;
 export type Slug = (typeof PAGES)[number];
 
 /** The index, content/README.md, which GitHub shows for the folder and the site serves at /docs. */

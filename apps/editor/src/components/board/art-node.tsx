@@ -1,7 +1,7 @@
 "use client";
 
 import type { NodeProps } from "@xyflow/react";
-import { memo, useSyncExternalStore } from "react";
+import { memo } from "react";
 
 import { Badge } from "@laken/ui/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@laken/ui/components/ui/tooltip";
@@ -14,8 +14,10 @@ import { cn } from "@laken/ui/lib/utils";
 import { CARD_BODY } from "./flow";
 import type { ArtFlowNode, PaletteMark } from "./flow";
 import { NodeFrame } from "./node-frame";
+import { Elapsed, RunOutcome } from "./node-status";
 import { PaintingDots } from "./painting-dots";
 import { PortHandles } from "./port-handles";
+import { runOutcome } from "./run-outcome";
 import { useRuns } from "./use-board";
 import { usePreviewRef } from "./use-preview-ref";
 
@@ -29,76 +31,17 @@ function previewSize({ w, h }: ArtPreview) {
   return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 
-const second = () => Math.floor(Date.now() / 1000);
-let clockNow = second();
-let clockTimer: ReturnType<typeof setInterval> | null = null;
-const clockListeners = new Set<() => void>();
-
-function tickClock() {
-  clockNow = second();
-  for (const listener of clockListeners) { listener(); }
-}
-
-function subscribeClock(listener: () => void) {
-  clockListeners.add(listener);
-  if (clockTimer === null) {
-    clockTimer = setInterval(tickClock, 1000);
-    tickClock();
-  }
-  return () => {
-    clockListeners.delete(listener);
-    if (clockListeners.size === 0 && clockTimer !== null) {
-      clearInterval(clockTimer);
-      clockTimer = null;
-    }
-  };
-}
-
-const clockSecond = () => clockNow;
-
-function Elapsed({ since }: { since: number }) {
-  const now = useSyncExternalStore(subscribeClock, clockSecond, clockSecond);
-  const seconds = Math.max(0, now - Math.floor(since / 1000));
-  return (
-    <span className="text-faint tabular-nums" data-testid="node-elapsed">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </span>
-  );
-}
-
-function Outcome({ label, detail, failed = false }: { label: string; detail: string; failed?: boolean }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={failed ? <Badge variant="destructive" /> : <span />} data-testid="node-outcome">
-        {label}
-      </TooltipTrigger>
-      <TooltipContent side="bottom" className="max-w-64 [overflow-wrap:anywhere]" data-testid="node-outcome-detail">
-        {detail}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 function Status({ art, status }: { art: ArtCard; status: ArtStatus }) {
-  switch (status.kind) {
-    case "working":
-      return (
-        <span className="flex items-center gap-2">
-          <PaintingDots />
-          Painting
-        </span>
-      );
-    case "failed":
-      return <Outcome label="Failed" detail={status.error} failed />;
-    case "stopped":
-      return <Outcome label="Stopped" detail={`Stopped before ${status.model} answered.`} />;
-    case "interrupted":
-      return <Outcome label="Interrupted" detail={`Laken stopped before ${status.model} answered.`} />;
-    case "done":
-    case "unfinished":
-    case "unprompted":
-      break;
+  if (status.kind === "working") {
+    return (
+      <span className="flex items-center gap-2">
+        <PaintingDots />
+        Painting
+      </span>
+    );
   }
+  const outcome = runOutcome(status);
+  if (outcome !== null) { return <RunOutcome outcome={outcome} />; }
   if (art.built === null) { return "Not built yet"; }
   if (art.built.errors > 0) { return <Badge variant="destructive">{plural(art.built.errors, "error")}</Badge>; }
   return plural(art.built.assets, "asset");

@@ -1,14 +1,14 @@
-import type { ArtFields, BoardDoc, BoardNode, NodeId, PageId } from "../../lib/board/doc.ts";
+import type { BoardDoc, BoardNode, Form, NodeId, PageId } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 
-const byPlace = <A>(a: BoardNode<A>, b: BoardNode<A>) => a.position.y - b.position.y || a.position.x - b.position.x;
+const byPlace = <F extends Form>(a: BoardNode<F>, b: BoardNode<F>) => a.position.y - b.position.y || a.position.x - b.position.x;
 
 export interface ComponentRow {
   id: NodeId;
   pieces: number;
 }
 
-export function componentRows<A extends ArtFields>(doc: BoardDoc<A>): Array<{ page: PageId; components: Array<ComponentRow> }> {
+export function componentRows<F extends Form>(doc: BoardDoc<F>): Array<{ page: PageId; components: Array<ComponentRow> }> {
   const pieces = new Map<NodeId, number>();
   for (const edge of doc.edges) {
     const target = doc.nodes[edge.to.node];

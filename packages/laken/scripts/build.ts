@@ -1,17 +1,17 @@
-// Builds the laken package's tarball in out/: the launcher, the host and the engine child compiled
-// to one file each, and the editor's standalone server, made flat for npm pack. `pnpm package` runs it.
+// Builds the laken package's tarball in out/: the launcher, the host, the engine child and the sound
+// child compiled to one file each, and the editor's standalone server, made flat for npm pack. `pnpm package` runs it.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { build } from "esbuild";
-import type { Metafile, Plugin } from "esbuild";
+import type { Metafile } from "esbuild";
 import { z } from "zod";
+import { ENGINE, REQUIRE_BANNER, SOUND, packaged } from "./package-modules.ts";
 
 const HERE = dirname(import.meta.dirname);
 const REPO = dirname(dirname(HERE));
 const EDITOR = join(REPO, "apps/editor");
-const ENGINE = join(REPO, "packages/engine");
 const OUT = join(HERE, "out");
 const STAGE = join(OUT, "laken");
 const SERVER = join(STAGE, "server");
@@ -25,7 +25,9 @@ const FONT_LICENSES = join(HERE, "licenses");
 /** Fails the build when the tarball grows past it, so growth is a decision. */
 const PACKED_BUDGET = 6 * 1024 * 1024;
 const SHIPPED = new Set(["package.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "bin", "dist", "server"]);
-const COMPILED = ["launcher.js", "host.js", "child.js"];
+const COMPILED = ["launcher.js", "host.js", "child.js", "sound-child.js"];
+/** The packages npm installs beside Laken, so each machine gets the native binary it needs, each pinned to the version the workspace package that uses it pins. */
+const INSTALLED = [{ name: "sharp", pinnedBy: EDITOR }, { name: "node-web-audio-api", pinnedBy: SOUND }];
 
 const log = (line: string) => { process.stdout.write(`${line}\n`); };
 
@@ -60,33 +62,22 @@ function nextBuild(): void {
   }
 }
 
-const CHILD_CLIENT = join(ENGINE, "src/runtime/child-client.ts");
-
-/** The package's own modules in the places host-entry.ts and child-entry.ts take from source. */
-const packaged: Plugin = {
-  name: "laken-package-modules",
-  setup(on) {
-    on.onResolve({ filter: /^\.\/child-entry\.ts$/ }, (args) => (args.importer === CHILD_CLIENT ? { path: join(ENGINE, "src/runtime/child-entry.package.ts") } : undefined));
-  },
-};
-
 const inputsOf = (meta: Metafile, output: string): Array<string> => Object.keys(meta.outputs[relative(REPO, join(STAGE, "dist", output))]?.inputs ?? {}).map((input) => join(REPO, input));
 
 async function compile(): Promise<Metafile> {
   const { metafile } = await build({
-    entryPoints: { launcher: join(HERE, "src/main.ts"), host: join(EDITOR, "src/host/main.ts"), child: join(ENGINE, "src/runtime/child.ts") },
+    entryPoints: { launcher: join(HERE, "src/main.ts"), host: join(EDITOR, "src/host/main.ts"), child: join(ENGINE, "src/runtime/child.ts"), "sound-child": join(SOUND, "src/runtime/child.ts") },
     outdir: join(STAGE, "dist"),
     absWorkingDir: REPO,
     bundle: true,
     platform: "node",
     format: "esm",
     target: "node26",
-    external: ["sharp"],
+    external: INSTALLED.map(({ name }) => name),
     plugins: [packaged],
     metafile: true,
     logLevel: "warning",
-    // Bundled CommonJS calls require, which an ES module lacks.
-    banner: { js: "import { createRequire as __lakenRequire } from 'node:module'; const require = __lakenRequire(import.meta.url);" },
+    banner: REQUIRE_BANNER,
   });
   const host = inputsOf(metafile, "host.js");
   const child = inputsOf(metafile, "child.js");
@@ -95,6 +86,10 @@ async function compile(): Promise<Metafile> {
   expect(["guide.md", "lighting.md", "reference.md"].every((doc) => host.includes(join(ENGINE, "src/docs", doc))), "host.js does not inline the engine's three docs");
   const strays = child.filter((input) => !input.startsWith(join(ENGINE, "src")) && !/\/node_modules\/\.pnpm\/(acorn|fflate)@/.test(input));
   expect(strays.length === 0, `child.js may hold only the engine and acorn and fflate, and holds ${strays.join(", ")}`);
+  const soundStrays = inputsOf(metafile, "sound-child.js").filter((input) => !input.startsWith(join(SOUND, "src")) && !/\/node_modules\/\.pnpm\/(@web-kits\+audio|zod)@/.test(input));
+  expect(soundStrays.length === 0, `sound-child.js may hold only the sound package and @web-kits/audio and zod, and holds ${soundStrays.join(", ")}`);
+  expect(host.includes(join(SOUND, "src/runtime/child-entry.package.ts")) && !host.includes(join(SOUND, "src/runtime/child-entry.ts")), "host.js does not take its sound child from child-entry.package.ts");
+  expect(host.includes(join(SOUND, "src/docs/guide.md")), "host.js does not inline the sound guide");
   return metafile;
 }
 
@@ -102,8 +97,7 @@ function packageNames(folder: string): Array<string> {
   return readdirSync(folder).flatMap((name) => (name.startsWith("@") ? readdirSync(join(folder, name)).map((inner) => `${name}/${inner}`) : [name]));
 }
 
-/** sharp is the package's own dependency, so each machine installs the binary it needs. */
-const leftToInstall = (name: string) => name === "sharp" || name.startsWith("@img/");
+const leftToInstall = (name: string) => INSTALLED.some((dependency) => dependency.name === name) || name.startsWith("@img/");
 
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\.|-|$)/i;
 
@@ -324,6 +318,15 @@ function writeNotices(meta: Metafile, copied: ReadonlyMap<string, string>): numb
       "```",
       "",
     ]),
+    "## Installed by npm beside the package",
+    "",
+    "npm installs these with the laken package, as its dependencies, so that each machine gets the native binary it needs. The tarball holds none of their files, and each carries its own license.",
+    "",
+    ...INSTALLED.map(({ name, pinnedBy }) => {
+      const found = namedPackage(realpathSync(join(pinnedBy, "node_modules", name)));
+      return `- ${name} ${found?.version ?? ""}, under ${JSON.stringify(found?.license ?? "the license its package names")}`;
+    }),
+    "",
   ].join("\n"));
   cpSync(join(REPO, "LICENSE"), join(STAGE, "LICENSE"));
   cpSync(join(HERE, "README.md"), join(STAGE, "README.md"));
@@ -332,9 +335,13 @@ function writeNotices(meta: Metafile, copied: ReadonlyMap<string, string>): numb
 
 function writeManifest(): void {
   const source = readManifest(join(HERE, "package.json"));
-  const pinned = readManifest(join(EDITOR, "package.json")).dependencies?.sharp;
-  const ours = source.dependencies?.sharp;
-  expect(pinned !== undefined && /^\d+\.\d+\.\d+$/.test(pinned) && ours === pinned, `The package must pin sharp to the exact version the editor uses (${pinned}), and pins ${ours}.`);
+  for (const { name, pinnedBy } of INSTALLED) {
+    const pinned = readManifest(join(pinnedBy, "package.json")).dependencies?.[name];
+    const ours = source.dependencies?.[name];
+    expect(pinned !== undefined && /^\d+\.\d+\.\d+$/.test(pinned) && ours === pinned, `The package must pin ${name} to the exact version ${relative(REPO, pinnedBy)} uses (${pinned}), and pins ${ours}.`);
+  }
+  const extra = names(source.dependencies).filter((name) => !INSTALLED.some((dependency) => dependency.name === name));
+  expect(extra.length === 0, `The package's dependencies are installed by npm, not shipped, so each must be in INSTALLED in scripts/build.ts: ${extra.join(", ")}`);
   const shipped = ["name", "version", "description", "license", "author", "homepage", "repository", "bugs", "keywords", "type", "bin", "files", "engines", "publishConfig", "dependencies"];
   writeFileSync(join(STAGE, "package.json"), `${JSON.stringify(Object.fromEntries(shipped.flatMap((key) => (key in source ? [[key, source[key]]] : []))), null, 2)}\n`);
   cpSync(join(HERE, "bin"), join(STAGE, "bin"), { recursive: true });
@@ -365,7 +372,7 @@ function problemWith(path: string): string | null {
   if (!SHIPPED.has(parts[0])) { return "not part of the package"; }
   if (/\.[cm]?tsx?$/.test(name) && !/\.d\.[cm]?ts$/.test(name)) { return "TypeScript source"; }
   if (name.startsWith(".env")) { return "an env file"; }
-  if (/\.(node|dylib|so|dll|exe)$/.test(name) || parts.some((part, i) => part === "@img" || part === "sharp" || (parts[i - 1] === "@next" && part.startsWith("swc-")))) { return "a platform binary, or the package that holds one"; }
+  if (/\.(node|dylib|so|dll|exe)$/.test(name) || parts.some((part, i) => part === "@img" || INSTALLED.some((dependency) => dependency.name === part) || (parts[i - 1] === "@next" && part.startsWith("swc-")))) { return "a platform binary, or the package that holds one"; }
   if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name) || parts.includes("__tests__")) { return "a test file"; }
   if (parts[0] === "dist" && !COMPILED.includes(rel.slice("dist/".length))) { return "not one of the compiled files"; }
   if (name.endsWith(".map") && mapSources(path).some((source) => /\.[cm]?tsx?$/.test(source))) { return "a source map of TypeScript, which holds the source"; }

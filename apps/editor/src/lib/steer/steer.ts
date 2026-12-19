@@ -1,3 +1,4 @@
+import SOUND_GUIDE from "@laken/sound/docs/guide.md" with { type: "text" };
 import type { EngineClientApi } from "@laken/engine/runtime/client";
 import { CHECKS } from "@laken/engine/core/validate";
 import type { BuildState, EngineBuild, Rect, ValidateAgainst, ViewImage, ViewOptions, ViewPart } from "@laken/engine/runtime/protocol";
@@ -13,7 +14,9 @@ import type { ModelCatalog } from "../agent/models.ts";
 import { paletteCode } from "../agent/palette-note.ts";
 import { attachedProblem, promptPalette } from "../board/attach.ts";
 import type { AgentBoard as Board, AgentRuns as Runs, AgentStore as BoardStore, BoardSnapshot } from "../board/agent-board.ts";
-import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotName } from "../board/doc.ts";
+import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotFill, SlotName, SoundNode } from "../board/doc.ts";
+import { isBlankSound, talks } from "../board/doc.ts";
+import { planPrompt } from "../board/prompt-kind.ts";
 import { findPage, promptPage } from "../board/pages.ts";
 import { NO_COLORS, hexSchema, hexesIn, linkedArt, linkedPalette, mostUsed, rewritten, startsFromPalette, withColors } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
@@ -22,13 +25,15 @@ import { MAX_VERSIONS } from "../board/versions.ts";
 import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { Run } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
-import { findSlot, sameSlotName } from "../board/slots.ts";
+import { fillTarget, findSlot, sameSlotName, slotLabel, slotsNamed, soundSlotName } from "../board/slots.ts";
+import { factsLine, soundLength } from "../board/sound-facts.ts";
 import { artStatus, retryable } from "../board/status.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
+import { opens } from "../board/view.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
-import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, styleLine } from "./outline.ts";
+import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, soundLines, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 
@@ -52,6 +57,10 @@ const AT_A_GLANCE: Want = { as: "image", view: { layout: "auto", rulers: true, o
 const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: lines.join("\n") });
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
 const refuse = (reason: string): SteerResult => ({ content: [text([reason])], isError: true });
+
+const SOUND_WORKS = "For a sound, prompt makes sounds from it, write_sound writes one, look gives its facts and definition, fill_slot and export take its WAV, and duplicate, remove, move_to_page and show work on it.";
+
+const forSound = (node: BoardNode) => (node.kind === "sound" ? ` ${SOUND_WORKS}` : "");
 
 function missing(doc: BoardDoc, ids: ReadonlyArray<NodeId>): SteerResult | null {
   const gone = [...new Set(ids)].filter((id) => doc.nodes[id] === undefined);
@@ -225,6 +234,7 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
     if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
     if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
     if (node.kind === "palette") { return { blocks: [text(paletteLines(board.store.getSnapshot().doc, node))], parts: [] }; }
+    if (node.kind === "sound") { return { blocks: [text(soundLines(node, artStatus(node.data, board.runs.getSnapshot().get(id)?.state)))], parts: [] }; }
     return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
   const parts = each.flatMap((r) => r.parts);
@@ -259,11 +269,13 @@ function canvasOf(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run>, input
   if (node !== undefined) {
     const { id } = node;
     if (input.from !== undefined || input.attached !== undefined || input.page !== undefined) { return "with node, draw changes that node in place, so leave from, attached and page out."; }
+    if (node.kind === "sound") { return `${named(node)} is a sound, and draw writes art. ${SOUND_WORKS}`; }
     if (node.kind !== "art") { return `${named(node)} is a ${node.kind}; write_${node.kind} changes a ${node.kind}. To draw a new piece in it, give from: ${id}.`; }
     if (working(runs, id)) { return `${named(node)} is still working, and draw never changes a node a prompt made. Once it is done, draw from it with from: ${id}.`; }
     if (node.data.turn.length > 0) { return `${named(node)} was made by a prompt, and draw never changes a node a prompt made. Draw from it with from: ${id} instead.`; }
     return { kind: "in place", node, title };
   }
+  if (parent?.kind === "sound") { return `${named(parent)} is a sound, and art is not drawn from a sound. ${SOUND_WORKS}`; }
   if (title === undefined) { return "a new node needs a title. Give title, or node to change a node no prompt made in place."; }
   if (parent !== null && working(runs, parent.id)) { return `${named(parent)} is still working. Call look with wait_seconds to wait for it.`; }
   const off = offPage(doc, from, input.page);
@@ -407,7 +419,7 @@ async function history(board: Board, { node: id, restore, assets }: SteerInput<"
   const refused = missing(doc, [id]);
   if (refused) { return refused; }
   const node = doc.nodes[id];
-  if (node.kind !== "art") { return refuse(`${named(node)} is a ${node.kind}, which keeps no versions. Give an art node.`); }
+  if (node.kind !== "art") { return refuse(`${named(node)} is a ${node.kind}, which keeps no versions. Give an art node.${forSound(node)}`); }
   const { source, versions, wrote } = node.data;
   if (restore === undefined) {
     const now = { source, by: wrote?.by ?? null, at: wrote?.at ?? null };
@@ -464,7 +476,7 @@ async function compareArt(board: Board, { a, b: given, region }: SteerInput<"com
   if (refused) { return refused; }
   const art = (id: NodeId): ArtNode | string => {
     const node = doc.nodes[id];
-    if (node.kind !== "art") { return `${named(node)} is a ${node.kind}, which has no art. Compare art nodes.`; }
+    if (node.kind !== "art") { return `${named(node)} is a ${node.kind}, which has no art. Compare art nodes.${forSound(node)}`; }
     return working(board.runs.getSnapshot(), id) ? `${named(node)} is still working. Call look with wait_seconds to wait for it.` : node;
   };
   const nodeA = art(a.node), nodeB = art(b.node);
@@ -531,7 +543,7 @@ async function validateArt(board: Board, { nodes, assets, palette, checks = [...
   const problems: Array<string> = [];
   const each = await Promise.all([...new Set(nodes)].map(async (id) => {
     const node = doc.nodes[id];
-    if (node.kind !== "art") { problems.push(JSON.stringify({ node: id, error: `A ${node.kind} has no art to check.` })); return []; }
+    if (node.kind !== "art") { problems.push(JSON.stringify({ node: id, error: `A ${node.kind} has no art to check.${forSound(node)}` })); return []; }
     if (working(board.runs.getSnapshot(), id)) { problems.push(JSON.stringify({ node: id, error: "Still working. Call look with wait_seconds to wait for it." })); return []; }
     return withBuild(board, id, async (studio, build) => {
       const source = studio.builtSource();
@@ -554,13 +566,21 @@ async function validateArt(board: Board, { nodes, assets, palette, checks = [...
   return { content: [text([JSON.stringify(header), ...lines, ...problems])] };
 }
 
-async function exportArt(board: Board, input: SteerInput<"export">): Promise<SteerAnswer> {
+async function exportNode(board: Board, input: SteerInput<"export">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   const refused = missing(doc, [input.node]);
   if (refused) { return refused; }
   const node = doc.nodes[input.node];
-  if (node.kind !== "art") { return refuse(`Nothing was exported: ${named(node)} is a ${node.kind}, which has no art. Export an art node.`); }
+  if (node.kind !== "art" && node.kind !== "sound") { return refuse(`Nothing was exported: ${named(node)} is a ${node.kind}, which has no files. Export an art or sound node.`); }
   if (working(board.runs.getSnapshot(), node.id)) { return refuse(`Nothing was exported: ${named(node)} is still working. Call look with wait_seconds to wait for it, then export it.`); }
+  if (node.kind === "sound") {
+    if (input.assets !== undefined) { return refuse(`Nothing was exported: ${named(node)} is a sound, one WAV with no assets. Leave assets out, and give name to choose the file's name.`); }
+    const { take } = node.data;
+    if (take === null) { return refuse(`Nothing was exported: ${named(node)} holds no sound yet. write_sound or a prompt from it fills it.`); }
+    const file = `${input.name ?? soundSlotName(node.data.title)}.wav`;
+    return { content: [text([`sound ${file} ${soundLength(take.facts.seconds)}`])], files: [{ path: file, bytes: take.wav }] };
+  }
+  if (input.name !== undefined) { return refuse(`Nothing was exported: name is for a sound's WAV. Art files are named after their assets; to name them otherwise, put the asset in a slot with fill_slot.`); }
   return withBuild(board, node.id, async (studio, build): Promise<SteerAnswer> => {
     if (build?.status !== "loaded") { return refuse(`Nothing was exported: ${buildLines(build).join(" ") || `${ART_FILE} has not built.`}`); }
     const out = await studio.exportFiles(input.assets);
@@ -643,67 +663,130 @@ async function linkPalette(board: Board, { nodes, palette }: SteerInput<"link_pa
 
 const distinct = (names: ReadonlyArray<SlotName>) => names.filter((name, i) => names.findIndex((other) => sameSlotName(other, name)) === i);
 
-async function addSlots(store: BoardStore, names: ReadonlyArray<SlotName>): Promise<SteerResult> {
+async function addSlots(store: BoardStore, { names, kind = "art" }: SteerInput<"add_slots">): Promise<SteerResult> {
   const { doc } = store.getSnapshot();
   const asked = distinct(names);
-  const there = asked.flatMap((name) => findSlot(doc, name)?.name ?? []);
-  const added = asked.filter((name) => !findSlot(doc, name));
-  store.changeSlots(added.map((name) => ({ type: "slot/add", name })));
+  const there = asked.flatMap((name) => findSlot(doc, name, kind)?.name ?? []);
+  const added = asked.filter((name) => !findSlot(doc, name, kind));
+  store.changeSlots(added.map((name) => ({ type: "slot/add", name, kind })));
   await store.flush();
   return answer([
-    ...(added.length ? [`Added ${plural(added.length, "slot")}: ${added.join(", ")}.`] : []),
-    ...(there.length ? [`Already in Assets: ${there.join(", ")}.`] : []),
+    ...(added.length ? [`Added ${plural(added.length, `${kind} slot`)}: ${added.join(", ")}.`] : []),
+    ...(there.length ? [`Already in Assets as ${kind} slots: ${there.join(", ")}.`] : []),
   ].join(" "));
 }
 
+/** Why `node` cannot fill a slot, as the refusal's sentence, or null. */
+const noFiles = (node: BoardNode) => `${named(node)} is a ${node.kind}, which has no files. Fill the slot from an art or sound node.`;
+
+function cannotFill(board: Board, node: BoardNode): string | null {
+  if (node.kind !== "art" && node.kind !== "sound") { return noFiles(node); }
+  if (working(board.runs.getSnapshot(), node.id)) { return `${named(node)} is still working. Call look with wait_seconds to wait for it, then fill the slot.`; }
+  if (node.kind === "sound" && node.data.take === null) { return `${named(node)} holds no sound yet. write_sound or a prompt from it fills it first.`; }
+  return null;
+}
+
 async function fillSlot(board: Board, input: SteerInput<"fill_slot">): Promise<SteerResult> {
-  const { store, runs } = board;
+  const { store } = board;
   const { doc } = store.getSnapshot();
   const refused = missing(doc, [input.node]);
   if (refused) { return refused; }
   const node = doc.nodes[input.node];
-  if (node.kind !== "art") { return refuse(`Nothing was filled: ${named(node)} is a ${node.kind}, which has no art. Fill the slot from an art node.`); }
-  if (working(runs.getSnapshot(), node.id)) { return refuse(`Nothing was filled: ${named(node)} is still working. Call look with wait_seconds to wait for it, then fill the slot.`); }
-  const slot = findSlot(doc, input.name);
+  if (node.kind !== "art" && node.kind !== "sound") { return refuse(`Nothing was filled: ${noFiles(node)}`); }
+  const why = cannotFill(board, node);
+  if (why !== null) { return refuse(`Nothing was filled: ${why}`); }
+  if (node.kind === "sound" && input.asset !== undefined) { return refuse(`Nothing was filled: ${named(node)} is a sound, one WAV with no assets. Leave asset out.`); }
+  const slot = fillTarget(doc, input.name, node.kind);
   const name = slot?.name ?? input.name;
-  const asset = input.asset ?? name;
-  const held = slot?.fill && (slot.fill.node !== node.id || slot.fill.asset !== asset) ? slot.fill : null;
+  const label = slotLabel(doc, { name, kind: node.kind });
+  const asset = node.kind === "art" ? (input.asset ?? name) : undefined;
+  const fill: SlotFill = node.kind === "art" ? { kind: "art", node: node.id, asset: asset ?? name, kept: null } : { kind: "sound", node: node.id, kept: null };
+  const same = slot?.fill?.node === node.id && (slot.fill.kind === "sound" || slot.fill.asset === asset);
+  const held = slot?.fill && !same ? slot.fill : null;
   if (held && input.replace !== true) {
     const after = held.kept ? "the copy it keeps goes, though the user can undo that" : "that node stays on the board";
-    return refuse(`Nothing was filled: ${name} holds ${fillText(doc, held)}. To put ${asset} of ${named(node)} there instead, call again with replace: true; ${after}.`);
+    return refuse(`Nothing was filled: ${label} holds ${fillText(doc, held, name)}. To put ${fillText(doc, fill, name)} there instead, call again with replace: true; ${after}.`);
   }
-  const names = await withBuild(board, node.id, async (_, build) => (build?.status === "loaded" ? exportedNames(build) : null));
-  if (names === null) { return refuse(`Nothing was filled: ${named(node)} has not built. Call look on it for its errors.`); }
-  if (!names.includes(asset)) {
-    return refuse(`Nothing was filled: ${named(node)} has no asset or sheet ${asset}. Its art has ${names.length > 0 ? names.join(", ") : "none"}; give one of them as asset.`);
+  if (node.kind === "art") {
+    const names = await withBuild(board, node.id, async (_, build) => (build?.status === "loaded" ? exportedNames(build) : null));
+    if (names === null) { return refuse(`Nothing was filled: ${named(node)} has not built. Call look on it for its errors.`); }
+    if (asset !== undefined && !names.includes(asset)) {
+      return refuse(`Nothing was filled: ${named(node)} has no asset or sheet ${asset}. Its art has ${names.length > 0 ? names.join(", ") : "none"}; give one of them as asset.`);
+    }
   }
-  store.dispatch({ type: "slot/fill", name, node: node.id, asset });
+  const now = store.getSnapshot().doc.nodes[node.id];
+  const late = now === undefined ? `${named(node)} was removed meanwhile.` : cannotFill(board, now);
+  if (late !== null) { return refuse(`Nothing was filled: ${late}`); }
+  store.dispatch({ type: "slot/fill", name, node: node.id, ...(asset !== undefined && { asset }) });
   await store.flush();
-  const same = slot?.fill?.node === node.id && slot.fill.asset === asset;
-  return answer(`${name} ${same ? "already holds" : "holds"} ${fillText(doc, { node: node.id, asset, kept: null })}${held ? `, in place of ${fillText(doc, held)}` : ""}.`);
+  const after = store.getSnapshot().doc;
+  return answer(`${slotLabel(after, { name, kind: node.kind })} ${same ? "already holds" : "holds"} ${fillText(doc, fill, name)}${held ? `, in place of ${fillText(doc, held, name)}` : ""}.`);
 }
 
-async function clearSlots(store: BoardStore, { names, remove = false }: SteerInput<"clear_slots">): Promise<SteerResult> {
+async function clearSlots(store: BoardStore, { names, kind, remove = false }: SteerInput<"clear_slots">): Promise<SteerResult> {
   const { doc } = store.getSnapshot();
-  const unknown = distinct(names).filter((name) => !findSlot(doc, name));
-  if (unknown.length > 0) { return refuse(`Nothing was changed: ${unknown.join(", ")} ${unknown.length === 1 ? "is not a slot" : "are not slots"} in Assets. Call read_slots for the slots there are.`); }
-  const slots = distinct(names).flatMap((name) => findSlot(doc, name)?.name ?? []);
-  store.changeSlots(slots.map((name) => ({ type: remove ? "slot/remove" : "slot/clear", name })));
+  const ofKind = (name: SlotName) => slotsNamed(doc, name).filter((slot) => kind === undefined || slot.kind === kind);
+  const unknown = distinct(names).filter((name) => ofKind(name).length === 0);
+  const what = kind === undefined ? "slot" : `${kind} slot`;
+  const one = kind === "art" ? "an art slot" : `a ${what}`;
+  if (unknown.length > 0) { return refuse(`Nothing was changed: ${unknown.join(", ")} ${unknown.length === 1 ? `is not ${one}` : `are not ${what}s`} in Assets. Call read_slots for the slots there are.`); }
+  const slots = distinct(names).flatMap(ofKind);
+  const labels = slots.map((slot) => slotLabel(doc, slot));
+  store.changeSlots(slots.map(({ name, kind: of }) => ({ type: remove ? "slot/remove" : "slot/clear", name, kind: of })));
   await store.flush();
-  return answer(`${remove ? "Removed" : "Emptied"} ${plural(slots.length, "slot")}: ${slots.join(", ")}. The nodes behind them stay on the board.`);
+  return answer(`${remove ? "Removed" : "Emptied"} ${plural(slots.length, "slot")}: ${labels.join(", ")}. The nodes behind them stay on the board.`);
 }
 
 async function exportSlots(board: Board, { names }: SteerInput<"export_slots">): Promise<SteerAnswer> {
   const { doc } = board.store.getSnapshot();
   if (doc.slots.length === 0) { return refuse("Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."); }
   const runs = board.runs.getSnapshot();
-  const out = await slotFiles(board.client, doc, (id) => working(runs, id), names);
+  const out = await slotFiles(board.client, doc, (id) => working(runs, id), names?.map((name) => ({ name })));
   const skipped = out.skipped.map(({ slot, why }) => `${slot} ${why}`);
   if (out.files.length === 0) { return refuse(`Nothing was exported: ${skipped.join("; ")}.`); }
   return {
     content: [text([...out.lines, ...(skipped.length ? [`Skipped: ${skipped.join("; ")}.`] : [])])],
     files: out.files,
   };
+}
+
+/** A sound a prompt made keeps what its conversation said: write_sound writes a new sound from it, as draw does with prompted art. */
+const prompted = (node: SoundNode) => node.data.turn.length > 0;
+
+async function writeSound(board: Board, { id, page, title, definition }: SteerInput<"write_sound">): Promise<SteerResult> {
+  const { store, runs } = board;
+  const { doc } = store.getSnapshot();
+  if (id !== undefined && page !== undefined) { return refuse("page places a new sound. To put this sound on another page, use move_to_page."); }
+  const refused = missing(doc, id === undefined ? [] : [id]) ?? missingPage(doc, page);
+  if (refused) { return refused; }
+  const given = id === undefined ? null : doc.nodes[id];
+  if (given !== null && given.kind !== "sound") {
+    return refuse(`Nothing was written: ${named(given)} is not a sound. Give the id of a sound node, or leave id out to make a new one.`);
+  }
+  const target = given?.kind === "sound" ? given : null;
+  const busy = (node: SoundNode) => working(runs.getSnapshot(), node.id) ? refuse(`Nothing was written: ${named(node)} is still working, and write_sound never changes a sound a prompt made. Call look with wait_seconds to wait for it, then write_sound with its id makes a new sound from it.`) : null;
+  const waiting = target === null ? null : busy(target);
+  if (waiting) { return waiting; }
+  const heard = await board.sounds.take(definition);
+  if (!heard.ok) {
+    const { problems } = heard;
+    return refuse([`Nothing was written: ${problems.length === 1 ? "one problem" : `${problems.length} problems`}. Fix ${problems.length === 1 ? "it" : "each one"} and call write_sound again.`, ...problems.map((problem) => `- ${problem}`)].join("\n"));
+  }
+  const found = target === null ? null : store.getSnapshot().doc.nodes[target.id];
+  const now = found?.kind === "sound" ? found : null;
+  if (target !== null && now === null) { return refuse(`Nothing was written: ${named(target)} was removed while its sound rendered.`); }
+  if (now) {
+    const late = busy(now);
+    if (late) { return late; }
+  }
+  const from = now && prompted(now) ? now : null;
+  const into = from === null ? id : store.branch(from.id, title ?? from.data.title, 1, [], undefined, "sound")[0];
+  const made = store.writeSound({ id: into, page, title: from === null ? title : undefined, take: heard.take });
+  await store.flush();
+  const after = store.getSnapshot().doc;
+  const node = after.nodes[made];
+  const done = target === null ? `Made ${named(node)}${onPageText(after, node.page)}` : from === null ? `Changed ${named(node)}` : `Made ${named(node)} from ${named(from)}, which a prompt made and stays as it was`;
+  return answer(`${done}: ${factsLine(heard.take.facts)}`);
 }
 
 async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
@@ -726,17 +809,19 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
     }
 
     case "prompt": {
-      const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, page: given, wait_seconds } = call.input;
+      const { from, text: prompt, attached = [], kind, model = DEFAULT_MODEL, effort, variations, page: given, wait_seconds } = call.input;
       const refused = missing(doc, from === null ? [] : [from]) ?? missingPage(doc, given);
       if (refused) { return refused; }
       const off = offPage(doc, from, given);
       if (off !== null) { return refuse(`The prompt was not sent: ${off}.`); }
       const page = promptPage(store.getSnapshot(), from, given);
-      const problem = attachedProblem(doc, from, attached, page);
+      const plan = planPrompt(doc, from, { kind, attached }, isBlankSound);
+      if ("problem" in plan) { return refuse(`The prompt was not sent: ${plan.problem}.`); }
+      const problem = attachedProblem(doc, from, attached, page, plan.made);
       if (problem !== null) { return refuse(`The prompt was not sent: ${problem}.`); }
       const { label } = MODELS[model];
       const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);
-      const made = runs.prompt(from, { text: prompt, attached, model, effort: runsAt, variations, page });
+      const made = runs.prompt(from, { text: prompt, attached, kind, model, effort: runsAt, variations, page });
       await settled(runs, made, wait_seconds);
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;
@@ -749,8 +834,8 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       const refused = missing(doc, [id]);
       if (refused) { return refused; }
       const node = doc.nodes[id];
-      if (node.kind !== "art") { return refuse(`${named(node)} was not retried: only art nodes run.`); }
-      const can = retryable(artStatus(node.data, runs.getSnapshot().get(id)?.state));
+      if (!talks(node)) { return refuse(`${named(node)} was not retried: only art and sound nodes run.`); }
+      const can = retryable(artStatus(node.data, runs.getSnapshot().get(id)?.state), node.kind);
       if (!can.ok) { return refuse(`${named(node)} was not retried: ${can.reason}.`); }
       const model = chosen ?? promptModel(node.data.turn);
       const effort = wanted ?? promptEffort(node.data.turn);
@@ -825,7 +910,7 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       if (refused) { return refused; }
       if (open) {
         const node = doc.nodes[nodes[0]];
-        if (nodes.length > 1 || node.kind !== "art") { return refuse("open takes a single art node. Leave open out to select styles, palettes or several nodes."); }
+        if (nodes.length > 1 || !opens(node.kind)) { return refuse("open takes a single art node or sound. Leave open out to select styles, palettes or several nodes."); }
         store.focus(node.id);
         return answer(`Opened ${named(node)} for the user.`);
       }
@@ -870,13 +955,13 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
       return validateArt(board, call.input);
 
     case "export":
-      return exportArt(board, call.input);
+      return exportNode(board, call.input);
 
     case "read_slots":
       return answer(slotsOutline(doc, runs.getSnapshot()));
 
     case "add_slots":
-      return addSlots(store, call.input.names);
+      return addSlots(store, call.input);
 
     case "fill_slot":
       return fillSlot(board, call.input);
@@ -886,6 +971,12 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
 
     case "export_slots":
       return exportSlots(board, call.input);
+
+    case "write_sound":
+      return writeSound(board, call.input);
+
+    case "sound_guide":
+      return answer(SOUND_GUIDE);
 
     default:
       return call satisfies never;

@@ -1,7 +1,7 @@
 import { defineReducerMachine } from "glimse/reducer";
 import { messageOf } from "@laken/engine/core/errors";
 
-import type { SlotName } from "../../lib/board/doc.ts";
+import type { SlotPick } from "../../lib/board/doc.ts";
 import type { ProjectId } from "../../lib/board/projects.ts";
 import { ask } from "../../lib/live/client.ts";
 import type { Link } from "../../lib/live/client.ts";
@@ -14,12 +14,12 @@ export type Skip = { slot: string; why: string };
 
 export type ExportSlotsState =
   | { status: "idle" }
-  | { status: "exporting"; names: Array<SlotName> | null }
+  | { status: "exporting"; slots: Array<SlotPick> | null }
   | { status: "done"; written: number; folder: string; skipped: Array<Skip> }
   | { status: "failed"; error: string };
 
 export type ExportSlotsEvent =
-  | { type: "export"; names: Array<SlotName> | null }
+  | { type: "export"; slots: Array<SlotPick> | null }
   | { type: "done"; written: number; folder: string; skipped: Array<Skip> }
   | { type: "fail"; error: string }
   | { type: "dismiss" };
@@ -54,9 +54,9 @@ export async function readDestination(link: Link): Promise<Destination> {
   }
 }
 
-export async function exportSlots(link: Link, project: ProjectId, names: ReadonlyArray<SlotName> | null, signal: AbortSignal): Promise<ExportSlotsEvent | null> {
+export async function exportSlots(link: Link, project: ProjectId, slots: ReadonlyArray<SlotPick> | null, signal: AbortSignal): Promise<ExportSlotsEvent | null> {
   try {
-    const exported = await ask(link, { kind: "export", project, names: names && [...names] });
+    const exported = await ask(link, { kind: "export", project, slots: slots && [...slots] });
     if (signal.aborted) { return null; }
     if (!exported.ok) { return { type: "fail", error: sentence(exported.problem) }; }
     const { written, folder, skipped } = exported;
@@ -67,7 +67,7 @@ export async function exportSlots(link: Link, project: ProjectId, names: Readonl
   }
 }
 
-const start = (_state: ExportSlotsState, { names }: Extract<ExportSlotsEvent, { type: "export" }>): ExportSlotsState => ({ status: "exporting", names });
+const start = (_state: ExportSlotsState, { slots }: Extract<ExportSlotsEvent, { type: "export" }>): ExportSlotsState => ({ status: "exporting", slots });
 const dismiss = (): ExportSlotsState => ({ status: "idle" });
 
 export const exportSlotsMachine = defineReducerMachine<ExportSlotsState, ExportSlotsEvent, { link: Link; project: ProjectId }>()({
@@ -80,10 +80,10 @@ export const exportSlotsMachine = defineReducerMachine<ExportSlotsState, ExportS
         done: (_state, { written, folder, skipped }) => ({ status: "done", written, folder, skipped }),
         fail: (_state, { error }) => ({ status: "failed", error }),
       },
-      effect: ({ names }, send, input) => {
+      effect: ({ slots }, send, input) => {
         const { link, project } = input();
         const controller = new AbortController();
-        void exportSlots(link, project, names, controller.signal).then((event) => {
+        void exportSlots(link, project, slots, controller.signal).then((event) => {
           if (event !== null) { send(event); }
         });
         return () => controller.abort();

@@ -2,9 +2,10 @@ import type { Board } from "./board.ts";
 import type { Clip } from "./clip.ts";
 import type { ColorCounts } from "./color-counts.ts";
 import { FIRST_PAGE_ID, newNodeId } from "./doc.ts";
-import type { NodeId, PageId, Position, SlotName, Viewport } from "./doc.ts";
+import type { NodeId, PageId, Position, SlotName, SoundTake, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
 import type { PaletteColors } from "./palette.ts";
+import type { PromptKind } from "./prompt-kind.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import type { Prompt, Retry, Run, Runs } from "./runs.ts";
 import type { Actor, Asker, BoardStore, Committed, StoreSnapshot } from "./store.ts";
@@ -164,6 +165,14 @@ export class AgentStore {
     return this.made(this.follow(() => this.store.addStyle(this.asker(), undefined, page)));
   }
 
+  addSound(seed: { page?: PageId; title?: string } = {}): NodeId {
+    return this.made(this.follow(() => this.store.addSound(this.asker(), seed)));
+  }
+
+  writeSound(write: { id?: NodeId; page?: PageId; title?: string; take: SoundTake }): NodeId {
+    return this.made(this.follow(() => this.store.writeSound(this.asker(), write)));
+  }
+
   addPalette(seed: { page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): NodeId {
     return this.made(this.follow(() => this.store.addPalette(this.asker(), seed)));
   }
@@ -172,8 +181,8 @@ export class AgentStore {
     this.follow(() => this.store.linkPalette(arts, palette, this.asker()));
   }
 
-  branch(from: NodeId | null, title: string, count: number, attached: ReadonlyArray<NodeId> = [], page?: PageId): Array<NodeId> {
-    return this.made(this.follow(() => this.store.branch(from, title, Array.from({ length: count }, newNodeId), attached, this.asker(), page)));
+  branch(from: NodeId | null, title: string, count: number, attached: ReadonlyArray<NodeId> = [], page?: PageId, made: PromptKind = "art"): Array<NodeId> {
+    return this.made(this.follow(() => this.store.branch(from, title, Array.from({ length: count }, newNodeId), attached, this.asker(), page, made)));
   }
 
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
@@ -192,7 +201,7 @@ export class AgentStore {
     this.follow(() => this.store.changeSlots(actions, this.asker()));
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>): void {
     this.follow(() => this.store.fillSlots(fills, this.asker()));
   }
 
@@ -276,9 +285,10 @@ export interface AgentBoard {
   studios: Studios;
   colorCounts: Pick<ColorCounts, "settled" | "of">;
   client: Board["client"];
+  sounds: Board["sounds"];
 }
 
 export function agentBoard(board: Board): AgentBoard {
   const store = new AgentStore(board.store);
-  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, colorCounts: board.colorCounts, client: board.client };
+  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, colorCounts: board.colorCounts, client: board.client, sounds: board.sounds };
 }

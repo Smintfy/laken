@@ -35,6 +35,14 @@ export function hostWhile(host: StudioHost, live: () => boolean): StudioHost {
   };
 }
 
+/** The sound side of a run: what write_sound and make_sound do to the run's node. */
+export interface SoundHost {
+  /** Check `definition`, render it once and store it in the run's sound node. */
+  write(definition: unknown): Promise<{ ok: true; text: string } | { ok: false; problems: ReadonlyArray<string> }>;
+  /** Turn the run's blank art node into a blank sound node; the reason it cannot when it cannot. */
+  becomeSound(): { ok: true; text: string } | { ok: false; reason: string };
+}
+
 export interface References {
   fetch(url: string): Promise<ReferenceImage>;
   /** The images Claude has been shown so far, oldest first. */
@@ -127,7 +135,12 @@ export function numbered(source: string, file: string, first = 1, last = Infinit
   return source.split("\n").slice(first - 1, last).map((line, i) => `${String(first + i).padStart(4)}\t${line}`).join("\n");
 }
 
-async function run(call: StudioToolCall, host: StudioHost, references: References): Promise<ToolOutcome> {
+function soundProblems(problems: ReadonlyArray<string>): string {
+  const count = problems.length === 1 ? "one problem" : `${problems.length} problems`;
+  return [`Nothing was stored: ${count}. Fix ${problems.length === 1 ? "it" : "each one"} and call write_sound again.`, ...problems.map((problem) => `- ${problem}`)].join("\n");
+}
+
+async function run(call: StudioToolCall, host: StudioHost, references: References, sound: SoundHost): Promise<ToolOutcome> {
   const fail = (errorText: string): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText });
   switch (call.toolName) {
     case "write_art":
@@ -165,17 +178,30 @@ async function run(call: StudioToolCall, host: StudioHost, references: Reference
       const lossy = reference.mediaType === "image/jpeg" ? ["The studio keeps this reference as a JPEG, which moves colors a step or two: the shapes are the art's own, the colors very near it."] : [];
       return { ok: true, toolName: call.toolName, output: { ...output, report: [traceReport(traced, name, image), ...lossy, output.report].join("\n") } };
     }
+    case "make_sound": {
+      const became = sound.becomeSound();
+      return became.ok ? { ok: true, toolName: call.toolName, output: became.text } : fail(became.reason);
+    }
+    case "write_sound": {
+      const written = await sound.write(call.input.definition);
+      return written.ok ? { ok: true, toolName: call.toolName, output: written.text } : fail(soundProblems(written.problems));
+    }
   }
 }
+
+const NO_SOUND: SoundHost = {
+  write: async () => ({ ok: false, problems: ["this conversation has no sound node to write to"] }),
+  becomeSound: () => ({ ok: false, reason: "this conversation cannot make a sound" }),
+};
 
 /**
  * Claude may issue several calls in one step, and they all act on the one art file. The runner
  * executes them strictly in the order they arrive, so two edits never read the same stale source.
  */
-export function createToolRunner(host: StudioHost, references: References): (call: StudioToolCall) => Promise<ToolOutcome> {
+export function createToolRunner(host: StudioHost, references: References, sound: SoundHost = NO_SOUND): (call: StudioToolCall) => Promise<ToolOutcome> {
   let queue: Promise<unknown> = Promise.resolve();
   return (call) => {
-    const result = queue.then(() => run(call, host, references).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
+    const result = queue.then(() => run(call, host, references, sound).catch((error: unknown): ToolOutcome => ({ ok: false, toolName: call.toolName, errorText: messageOf(error) })));
     queue = result;
     return result;
   };

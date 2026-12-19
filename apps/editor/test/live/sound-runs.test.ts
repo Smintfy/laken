@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { ChatTransport } from "ai";
+import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
+import { createHost } from "../../src/host/host.ts";
+import { fileProjects } from "../../src/host/projects.ts";
+import { createBoard } from "../../src/lib/board/board.ts";
+import { serverImages } from "../../src/lib/agent/server-images.ts";
+import { artStatus } from "../../src/lib/board/status.ts";
+import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
+import { callTool, say, scripted } from "../board/chat.ts";
+import { inProcessClient } from "../support/in-process.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
+import { converged, direct, ready, when, world } from "./world.ts";
+
+const TONE = { source: { type: "sine", frequency: 440 }, envelope: { decay: 0.2 }, gain: 0.5 };
+
+test("a new piece a tab prompts turns into a sound on the host, in both tabs, in a late tab and on disk, with no art left behind", async () => {
+  const script = scripted(callTool("make_sound", {}), callTool("write_sound", { definition: TONE }, "call-2"), say("A short beep."));
+  const gate = Promise.withResolvers<void>();
+  const transport: ChatTransport<StudioUIMessage> = { ...script.transport, sendMessages: async (options) => { await gate.promise; return script.transport.sendMessages(options); } };
+  const stand = standInRenderer();
+  const { host, project, room, engine, dir } = await world({ transport, renderer: stand.renderer });
+  const tabs = ["a", "b"].map((session) => new LiveStore(direct(host), session, project));
+  await Promise.all(tabs.map(ready));
+  const [a, b] = tabs;
+  const [id] = new LiveRuns(a).prompt(null, { text: "a coin pickup sound" });
+  await when(() => a.getSnapshot().doc.nodes[id] !== undefined, [a.subscribe]);
+  assert.equal(a.getSnapshot().doc.nodes[id]?.kind, "art", "the working card shows before the model answers, as art");
+  gate.resolve();
+  await converged(room, engine, tabs);
+  const node = room.board.store.getSnapshot().doc.nodes[id];
+  assert.equal(node?.kind, "sound");
+  const card = b.getSnapshot().doc.nodes[id];
+  assert.ok(card?.kind === "sound");
+  assert.ok(node?.kind === "sound");
+  assert.deepEqual([node.data.take?.definition, node.data.turn.length], [TONE, 2]);
+  assert.deepEqual([card.data.title, card.data.take?.id, artStatus(card.data, undefined)], ["a coin pickup sound", node.data.take?.id, { kind: "done", model: "Claude Opus 5.5", reply: "A short beep." }]);
+  const late = new LiveStore(direct(host), "c", project);
+  await ready(late);
+  assert.deepEqual(late.getSnapshot().doc.nodes[id], card);
+  await room.board.store.flush();
+  const [folder] = await readdir(join(dir, "projects"));
+  const files = (await readdir(join(dir, "projects", folder), { recursive: true })).filter((name) => name.includes(id)).toSorted();
+  assert.deepEqual(files, [`nodes/${id}.json`, `sounds/${id}.wav`, `turns/${id}.json`]);
+  const record: unknown = JSON.parse(await readFile(join(dir, "projects", folder, "nodes", `${id}.json`), "utf8"));
+  assert.ok(typeof record === "object" && record !== null && "kind" in record);
+  assert.equal(record.kind, "sound");
+  for (const tab of [...tabs, late]) { await tab.close(); }
+  await host.close();
+
+  const again = createHost({ folders: fileProjects(dir), makeBoard: (storage) => createBoard({ storage, client: inProcessClient().client, renderer: stand.renderer, transport, images: serverImages, lingerMs: 0 }) });
+  const reopened = await again.room(project);
+  await when(() => reopened.board.store.getSnapshot().ready, [reopened.board.store.subscribe]);
+  const back = reopened.board.store.getSnapshot().doc.nodes[id];
+  assert.ok(back?.kind === "sound");
+  assert.deepEqual({ ...back, data: { ...back.data, turn: [] } }, { ...node, data: { ...node.data, turn: [] } }, "the same node and WAV bytes");
+  assert.equal(JSON.stringify(back.data.turn), JSON.stringify(node.data.turn), "the same conversation, as JSON keeps it");
+  assert.equal(stand.rendered.length, 1, "the sound rendered once, and the reload read its WAV");
+  await again.close();
+});

@@ -5,12 +5,13 @@ import { useDefaultLayout } from "react-resizable-panels";
 import { toast } from "sonner";
 import { EXAMPLES } from "@laken/engine/examples";
 
-import { Library, Palette, PanelLeft, SquarePlus, Swatches, TriangleAlert } from "@laken/ui/components/icons";
+import { Library, Palette, PanelLeft, Speaker, SquarePlus, Swatches, TriangleAlert } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island } from "@laken/ui/components/island";
 import { IslandSeparator } from "@laken/ui/components/island-separator";
 import type { PromptDraft } from "@/components/studio/chat-composer";
 import { NodeStudio } from "@/components/studio/node-studio";
+import { SoundStudio } from "@/components/studio/sound-studio";
 import { PromptDock } from "@/components/studio/prompt-dock";
 import { Alert, AlertDescription, AlertTitle } from "@laken/ui/components/ui/alert";
 import { Button } from "@laken/ui/components/ui/button";
@@ -29,7 +30,7 @@ import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-gro
 import { TooltipProvider } from "@laken/ui/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
-import { toggleAttached } from "@/lib/board/attach";
+import { attachRefusal, toggleAttached } from "@/lib/board/attach";
 import type { NodeId } from "@/lib/board/doc";
 import { promptPage } from "@/lib/board/pages";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
@@ -40,6 +41,7 @@ import { BoardCanvas } from "./board-canvas";
 import { PageMenu } from "./page-menu";
 import { ProjectMenu } from "./project-menu";
 import { Sidebar } from "./sidebar";
+import { SoundPlayer } from "./sound-player";
 import type { SidebarTab } from "./sidebar";
 import { BOARD_TOOL_IDS, BOARD_TOOLS } from "./tools";
 import type { BoardTool } from "./tools";
@@ -95,7 +97,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   }, [store]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const dock = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1, refused: null });
   const [tool, setTool] = useState<BoardTool>("select");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
@@ -112,11 +114,13 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   function toggleInPrompt(id: NodeId) {
     const current = store.getSnapshot();
     const active = activeNode(current.view);
-    setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)) }));
+    const refused = draft.attached.includes(id) ? null : attachRefusal(current.doc, active, id);
+    setDraft((d) => (refused !== null ? { ...d, refused } : { ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)), refused: null }));
   }
 
   function letGoOfActive() {
     const active = activeNode(store.getSnapshot().view);
+    if (draft.refused !== null) { setDraft((d) => ({ ...d, refused: null })); }
     if (active !== null && draft.attached.includes(active)) { toggleInPrompt(active); }
   }
 
@@ -134,71 +138,82 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
 
   return (
     <TooltipProvider delay={400}>
-      <div className="relative flex h-dvh overflow-hidden">
-        {view.mode === "focus" ? (
-          <NodeStudio
-            key={view.node}
-            id={view.node}
-            historyOpen={historyOpen}
-            onHistoryOpenChange={setHistoryOpen}
-            dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
-            alert={storageAlert}
-          />
-        ) : (
-          <div className="flex min-w-0 flex-1 flex-col">
-            <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...boardLayout}>
-              {sidebarOpen && (
-                <>
-                  <ResizablePanel id="sidebar" defaultSize={300} minSize={240} maxSize={480} groupResizeBehavior="preserve-pixel-size">
-                    <Sidebar
-                      title={doc.title}
-                      projects={projects}
-                      tab={sidebarTab}
-                      onTabChange={setSidebarTab}
-                      onClose={() => setSidebarOpen(false)}
-                      onShow={show}
-                    />
-                  </ResizablePanel>
-                  <ResizableHandle className="bg-ink" />
-                </>
-              )}
-              <ResizablePanel id="board" minSize={480} className="flex">
-                {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
-                <main className="relative min-w-0 flex-1">
-                  <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
-                  {!sidebarOpen && (
-                    <Island className="absolute top-4 left-4">
-                      <Hint
-                        label="Show sidebar"
-                        side="bottom"
-                        render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
-                      >
-                        <PanelLeft />
-                      </Hint>
-                      <IslandSeparator />
-                      <ProjectMenu title={doc.title} projects={projects} />
-                      <IslandSeparator />
-                      <PageMenu />
-                    </Island>
-                  )}
-                  {!sidebarOpen && (
-                    // Centred by layout, which lands on whole pixels where a transform would not.
-                    <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
-                      <ToolColumn tool={tool} onToolChange={setTool} floating />
+      <SoundPlayer>
+        <div className="relative flex h-dvh overflow-hidden">
+          {view.mode === "focus" && doc.nodes[view.node]?.kind === "sound" ? (
+            <SoundStudio
+              key={view.node}
+              id={view.node}
+              historyOpen={historyOpen}
+              onHistoryOpenChange={setHistoryOpen}
+              dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
+              alert={storageAlert}
+            />
+          ) : view.mode === "focus" ? (
+            <NodeStudio
+              key={view.node}
+              id={view.node}
+              historyOpen={historyOpen}
+              onHistoryOpenChange={setHistoryOpen}
+              dock={<PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />}
+              alert={storageAlert}
+            />
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col">
+              <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...boardLayout}>
+                {sidebarOpen && (
+                  <>
+                    <ResizablePanel id="sidebar" defaultSize={300} minSize={240} maxSize={480} groupResizeBehavior="preserve-pixel-size">
+                      <Sidebar
+                        title={doc.title}
+                        projects={projects}
+                        tab={sidebarTab}
+                        onTabChange={setSidebarTab}
+                        onClose={() => setSidebarOpen(false)}
+                        onShow={show}
+                      />
+                    </ResizablePanel>
+                    <ResizableHandle className="bg-ink" />
+                  </>
+                )}
+                <ResizablePanel id="board" minSize={480} className="flex">
+                  {sidebarOpen && <ToolColumn tool={tool} onToolChange={setTool} />}
+                  <main className="relative min-w-0 flex-1">
+                    <BoardCanvas key={page} page={page} coveredBy={dock} attached={draft.attached} onToggleAttached={toggleInPrompt} onSelect={select} tool={tool} onToolChange={setTool} />
+                    {!sidebarOpen && (
+                      <Island className="absolute top-4 left-4">
+                        <Hint
+                          label="Show sidebar"
+                          side="bottom"
+                          render={<Button variant="ghost" size="icon" aria-label="Show sidebar" data-testid="sidebar-show" className="text-muted-foreground" onClick={() => setSidebarOpen(true)} />}
+                        >
+                          <PanelLeft />
+                        </Hint>
+                        <IslandSeparator />
+                        <ProjectMenu title={doc.title} projects={projects} />
+                        <IslandSeparator />
+                        <PageMenu />
+                      </Island>
+                    )}
+                    {!sidebarOpen && (
+                      // Centred by layout, which lands on whole pixels where a transform would not.
+                      <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center">
+                        <ToolColumn tool={tool} onToolChange={setTool} floating />
+                      </div>
+                    )}
+                    <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
+                      <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
                     </div>
-                  )}
-                  <div ref={dock} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-4">
-                    <PromptDock draft={draft} onDraftChange={setDraft} className="pointer-events-auto" />
-                  </div>
-                  {storageAlert && (
-                    <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
-                  )}
-                </main>
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          </div>
-        )}
-      </div>
+                    {storageAlert && (
+                      <div className="pointer-events-none absolute inset-x-4 top-17 z-20 flex justify-center">{storageAlert}</div>
+                    )}
+                  </main>
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </div>
+          )}
+        </div>
+      </SoundPlayer>
     </TooltipProvider>
   );
 }
@@ -249,6 +264,9 @@ function ToolColumn({ tool, onToolChange, floating = false }: { tool: BoardTool;
       </Hint>
       <Hint label="Palette" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a palette" data-testid="add-palette" className="text-muted-foreground" onClick={() => store.addPalette()} />}>
         <Swatches />
+      </Hint>
+      <Hint label="Sound" side="right" render={<Button variant="ghost" size="icon-lg" aria-label="Add a sound" data-testid="add-sound" className="text-muted-foreground" onClick={() => store.addSound()} />}>
+        <Speaker />
       </Hint>
       <DropdownMenu>
         <Hint

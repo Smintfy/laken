@@ -45,10 +45,10 @@ export function AssetsPanel() {
   const [adding, setAdding] = useState(false);
   const notice = exportSlotsNotice(exported);
 
-  const painting = (id: NodeId) => runs.get(id)?.state.status === "working";
+  const working = (id: NodeId) => runs.get(id)?.state.status === "working";
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
-  const selected = node?.kind === "art" ? node : null;
+  const selected = node?.kind === "art" || node?.kind === "sound" ? node : null;
   const filled = doc.slots.some((s) => s.fill !== null);
   const exporting = exported.status === "exporting";
   const canExport = destination?.ok === true && !exporting;
@@ -71,11 +71,12 @@ export function AssetsPanel() {
             <SlotThumb art={null} asset={null} />
             <SlotNameField
               doc={doc}
+              kind="art"
               label="New slot name"
               testid="slot-new"
               autoFocus
               keepOpen
-              onName={(name) => board.store.dispatch({ type: "slot/add", name })}
+              onName={(name) => board.store.dispatch({ type: "slot/add", name, kind: "art" })}
               onClose={() => setAdding(false)}
             />
           </div>
@@ -87,13 +88,13 @@ export function AssetsPanel() {
         )}
         {doc.slots.map((slot) => (
           <SlotRow
-            key={slot.name}
+            key={`${slot.kind}:${slot.name}`}
             doc={doc}
             slot={slot}
-            painting={painting}
+            working={working}
             selected={selected}
             canExport={canExport}
-            onExport={() => dispatchExport({ type: "export", names: [slot.name] })}
+            onExport={() => dispatchExport({ type: "export", slots: [{ name: slot.name, kind: slot.kind }] })}
             onFill={fill}
           />
         ))}
@@ -101,7 +102,7 @@ export function AssetsPanel() {
 
       <div className="flex flex-col gap-2 border-t px-4 py-2">
         <div className="flex gap-2">
-          <Button className="flex-1" data-testid="assets-export-all" disabled={!canExport || !filled} onClick={() => dispatchExport({ type: "export", names: null })}>
+          <Button className="flex-1" data-testid="assets-export-all" disabled={!canExport || !filled} onClick={() => dispatchExport({ type: "export", slots: null })}>
             {exporting ? <Spinner data-icon="inline-start" /> : <Upload data-icon="inline-start" />}
             Export all
           </Button>

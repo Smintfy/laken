@@ -1,0 +1,35 @@
+{
+  "layers": [
+    {
+      "source": {
+        "type": "square",
+        "frequency": 987.77
+      },
+      "envelope": {
+        "decay": 0.06,
+        "sustain": 0.8,
+        "release": 0.02
+      },
+      "gain": 0.3
+    },
+    {
+      "source": {
+        "type": "square",
+        "frequency": 1318.51
+      },
+      "envelope": {
+        "decay": 0.35
+      },
+      "gain": 0.3,
+      "delay": 0.07
+    }
+  ],
+  "effects": [
+    {
+      "type": "reverb",
+      "decay": 0.3,
+      "damping": 0.4,
+      "mix": 0.12
+    }
+  ]
+}

@@ -5,8 +5,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtCard, ViewDoc } from "../../lib/board/delta.ts";
-import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
+import type { ArtCard, CardForm, SoundCard, ViewDoc } from "../../lib/board/delta.ts";
+import type { BoardNode, Edge, InputSpec, NodeId, NodeKind, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { paletteCheck } from "../../lib/board/palette.ts";
 import type { PaletteCheck } from "../../lib/board/palette.ts";
@@ -23,9 +23,10 @@ const UNLINKED: PaletteMark = { check: { kind: "unlinked" }, title: "" };
 export type ArtFlowNode = FlowNode<{ art: ArtCard; mark: PaletteMark } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type PaletteFlowNode = FlowNode<{ palette: PaletteData; linked: number } & CardData, "palette">;
+export type SoundFlowNode = FlowNode<{ sound: SoundCard } & CardData, "sound">;
 
 type Links = { mark: PaletteMark; linked: number };
-export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode;
+export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode | SoundFlowNode;
 
 export type Tint = PortType | "component";
 
@@ -38,13 +39,13 @@ export const LABEL_ROW = 24;
 
 export const CARD_FOOTER = 32;
 
-export const CARD_BODY = { width: NODE_SIZE.width - 2, height: NODE_SIZE.height - 2 - LABEL_ROW - CARD_FOOTER };
+export const CARD_BODY = { width: NODE_SIZE.art.width - 2, height: NODE_SIZE.art.height - 2 - LABEL_ROW - CARD_FOOTER };
 
 const HANDLE = 8;
 
-export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
+export const portY = (kind: NodeKind, index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE[kind].height - LABEL_ROW) * (index + 1)) / (count + 1));
 
-function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
+function handles(node: BoardNode<CardForm>): Array<NodeHandle> {
   const { inputs, outputs } = KINDS[node.kind];
   const side = (ports: ReadonlyArray<{ id: string }>, type: "target" | "source", x: number, position: Position) =>
     ports.map((port, i): NodeHandle => ({
@@ -52,21 +53,22 @@ function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
       type,
       position,
       x,
-      y: portY(i, ports.length) - HANDLE / 2,
+      y: portY(node.kind, i, ports.length) - HANDLE / 2,
       width: HANDLE,
       height: HANDLE,
     }));
-  return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
+  return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE[node.kind].width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
+function toFlowNode(node: BoardNode<CardForm>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
+  const size = NODE_SIZE[node.kind];
   const shared = {
     id: node.id,
     position: node.position,
-    width: NODE_SIZE.width,
-    height: NODE_SIZE.height,
+    width: size.width,
+    height: size.height,
     // Dragging reads `measured`, and a rebuilt node is never measured again: its element keeps its size.
-    measured: { width: NODE_SIZE.width, height: NODE_SIZE.height },
+    measured: { width: size.width, height: size.height },
     handles: handles(node),
     selected,
     ariaLabel: node.data.title,
@@ -78,6 +80,8 @@ function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData,
       return { ...shared, type: "style", data: { style: node.data, ...card } };
     case "palette":
       return { ...shared, type: "palette", data: { palette: node.data, linked: links.linked, ...card } };
+    case "sound":
+      return { ...shared, type: "sound", data: { sound: node.data, ...card } };
   }
 }
 
@@ -126,7 +130,8 @@ function sameLinks(flow: BoardFlowNode, links: Links): boolean {
   switch (flow.type) {
     case "art": return flow.data.mark.title === links.mark.title && sameCheck(flow.data.mark.check, links.mark.check);
     case "palette": return flow.data.linked === links.linked;
-    case "style": return true;
+    case "style":
+    case "sound": return true;
   }
 }
 
@@ -138,7 +143,7 @@ function paletteLinks(doc: ViewDoc): Map<NodeId, NodeId> {
   return links;
 }
 
-function linksOf(doc: ViewDoc, node: BoardNode<ArtCard>, palettes: Map<NodeId, NodeId>, linked: Map<NodeId, number>): Links {
+function linksOf(doc: ViewDoc, node: BoardNode<CardForm>, palettes: Map<NodeId, NodeId>, linked: Map<NodeId, number>): Links {
   const palette = node.kind === "art" ? palettes.get(node.id) : undefined;
   const from = palette === undefined ? undefined : doc.nodes[palette];
   const mark = from?.kind === "palette" ? { check: paletteCheck(doc, node.id), title: from.data.title } : UNLINKED;
@@ -146,7 +151,7 @@ function linksOf(doc: ViewDoc, node: BoardNode<ArtCard>, palettes: Map<NodeId, N
 }
 
 export function createFlowMapping() {
-  const nodes = new WeakMap<BoardNode<ArtCard>, BoardFlowNode>();
+  const nodes = new WeakMap<BoardNode<CardForm>, BoardFlowNode>();
   const edges = new WeakMap<Edge, WireFlowEdge>();
   return {
     nodes(doc: ViewDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {
