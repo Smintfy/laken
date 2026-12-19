@@ -1,5 +1,5 @@
 import { NODE_SIZE } from "./doc.ts";
-import type { NodeId, NodeKind, PageId, Position } from "./doc.ts";
+import type { BoardNode, Form, NodeId, NodeKind, PageId, Position } from "./doc.ts";
 
 export type BoardView = { mode: "board"; selected: ReadonlyArray<NodeId>; reveal?: ReadonlyArray<NodeId> } | { mode: "focus"; node: NodeId };
 
@@ -24,6 +24,17 @@ export type Intent =
 export function activeNode(view: BoardView): NodeId | null {
   if (view.mode === "focus") { return view.node; }
   return view.selected.length === 1 ? view.selected[0] : null;
+}
+
+export type EnterAction = { kind: "open"; node: NodeId } | { kind: "play"; node: NodeId; take: string } | null;
+
+/** What Enter does on the board: opens the one art node selected, or plays or stops the one sound selected. */
+export function enterAction<F extends Form>(view: BoardView, nodes: Readonly<Record<NodeId, BoardNode<F>>>): EnterAction {
+  const active = view.mode === "board" ? activeNode(view) : null;
+  const node = active === null ? undefined : nodes[active];
+  if (node?.kind === "art") { return { kind: "open", node: node.id }; }
+  if (node?.kind === "sound" && node.data.take !== null) { return { kind: "play", node: node.id, take: node.data.take.id }; }
+  return null;
 }
 
 export function sameView(a: BoardView, b: BoardView): boolean {

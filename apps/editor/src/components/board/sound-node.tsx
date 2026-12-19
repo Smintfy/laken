@@ -4,7 +4,8 @@ import type { NodeProps } from "@xyflow/react";
 import { memo } from "react";
 
 import type { SoundFacts } from "@laken/sound/core/stats";
-import { TriangleAlert } from "@laken/ui/components/icons";
+import { Loader, Play, Stop, TriangleAlert } from "@laken/ui/components/icons";
+import { Button } from "@laken/ui/components/ui/button";
 import { MAX_SOUND_TITLE } from "@/lib/agent/config";
 import { DEFAULT_SOUND_TITLE, toNodeId } from "@/lib/board/doc";
 import { decibels } from "@/lib/steer/outline";
@@ -13,6 +14,9 @@ import type { SoundFlowNode } from "./flow";
 import { NodeFrame } from "./node-frame";
 import { NodeTitleField } from "./node-title-field";
 import { PortHandles } from "./port-handles";
+import { cardPlayback } from "./sound-playback";
+import type { CardPlayback } from "./sound-playback";
+import { useSoundPlayer } from "./sound-player";
 import { getBoard } from "./use-board";
 
 export const soundLength = (seconds: number) => `${Number(seconds.toFixed(2))} s`;
@@ -44,11 +48,35 @@ function Waveform({ outline, clips }: { outline: ReadonlyArray<number>; clips: b
   );
 }
 
+const PLAY_LABEL: Record<CardPlayback["status"], string> = { idle: "Play", loading: "Loading", playing: "Stop", failed: "Play" };
+
+function PlayButton({ playback, onToggle }: { playback: CardPlayback; onToggle: () => void }) {
+  const Icon = playback.status === "playing" ? Stop : playback.status === "loading" ? Loader : Play;
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={PLAY_LABEL[playback.status]}
+      title={PLAY_LABEL[playback.status]}
+      data-testid="sound-play"
+      className="nodrag -ml-1 text-foreground"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      <Icon />
+    </Button>
+  );
+}
+
 export const SoundNodeCard = memo(function SoundNodeCard({ id: flowId, data, selected }: NodeProps<SoundFlowNode>) {
   const id = toNodeId(flowId);
   const { sound } = data;
   const { take } = sound;
   const { store } = getBoard();
+  const player = useSoundPlayer();
+  const playback = cardPlayback(player.state, id, take?.id ?? null);
 
   return (
     <>
@@ -70,13 +98,21 @@ export const SoundNodeCard = memo(function SoundNodeCard({ id: flowId, data, sel
         data-testid="sound-node"
         data-title={sound.title}
         data-take={take?.id}
+        data-playback={playback.status}
         data-selected={selected || undefined}
         footer={
           take === null ? (
             <span>Sound</span>
           ) : (
             <>
-              <span title={soundReadout(take.facts)} data-testid="sound-length">{soundLength(take.facts.seconds)}</span>
+              <span className="flex min-w-0 items-center gap-1">
+                <PlayButton playback={playback} onToggle={() => player.toggle(id, take.id)} />
+                {playback.status === "failed" ? (
+                  <span className="truncate text-destructive" title={playback.error} data-testid="sound-failed">{playback.error}</span>
+                ) : (
+                  <span title={soundReadout(take.facts)} data-testid="sound-length">{soundLength(take.facts.seconds)}</span>
+                )}
+              </span>
               {take.facts.clips && (
                 <span className="inline-flex items-center gap-1 text-destructive" title="Some samples went past full scale and are clamped" data-testid="sound-clips">
                   <TriangleAlert />
