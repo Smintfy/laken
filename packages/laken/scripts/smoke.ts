@@ -65,14 +65,35 @@ const reaches = (host: string, port: number) => new Promise<boolean>((done) => {
   socket.once("timeout", () => end(false));
 });
 
-function processes(): Array<{ pid: number; ppid: number; args: string }> {
-  return spawnSync("ps", ["-ax", "-ww", "-o", "pid=,ppid=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] }] : [];
+type Running = { pid: number; ppid: number; started: string; args: string };
+
+function processes(): Array<Running> {
+  return spawnSync("ps", ["-ax", "-ww", "-o", "pid=,ppid=,lstart=,args="], { encoding: "utf8" }).stdout.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), started: match[3], args: match[4] }] : [];
   });
 }
 
-const ours = () => processes().filter(({ pid, args }) => pid !== process.pid && args.includes(root) && !args.startsWith("ps "));
+const seen = new Set<string>();
+const key = ({ pid, started }: Running) => `${pid} ${started}`;
+
+/** Every process this run started, by its folder or by descent, and any seen before: next-server retitles itself, and its parent's death leaves it under pid 1. */
+function ours(): Array<Running> {
+  const all = processes().filter(({ args }) => !args.startsWith("ps "));
+  const pids = new Set(all.filter((p) => seen.has(key(p))).map(({ pid }) => pid));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const p of all) {
+      if (p.pid !== process.pid && !pids.has(p.pid) && (p.ppid === process.pid || pids.has(p.ppid) || p.args.includes(root))) {
+        pids.add(p.pid);
+        seen.add(key(p));
+        grew = true;
+      }
+    }
+  }
+  return all.filter(({ pid }) => pids.has(pid));
+}
 
 function files(dir: string): Array<string> {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -225,6 +246,7 @@ async function smoke(): Promise<void> {
   const before = snapshot(pkg);
   const launcher = start(bin, port);
   await ready(port, launcher);
+  ours();
   const page = await fetch(`http://127.0.0.1:${port}/`);
   expect(page.status === 200 && (await page.text()).includes("<html"), `the page answered ${page.status}`);
   ok(`the page answers on 127.0.0.1:${port}`);
