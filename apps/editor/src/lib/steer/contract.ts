@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CHECKS } from "@laken/engine/core/validate";
-import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_SOUND_TITLE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import { revSchema } from "../board/revision.ts";
@@ -74,7 +74,8 @@ export const STEER_TOOLS = {
       "id, kind, page (once the board has several), title, component: true for a component, status, links (parent; instanceOf, " +
       "the component it is a new piece of; style; palette; uses), offPalette with a palette (how many colors its file writes that " +
       "the palette lacks, or counting, or unreadable), the slots it fills, the assets it exports and its build errors. A palette's " +
-      "line gives how many colors it holds, and with normal detail each one. Links " +
+      "line gives how many colors it holds, and with normal detail each one. A sound's line gives its length in seconds and " +
+      "clips: true when it clips, or blank: true before it has a take. Links " +
       "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
       "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
       "these ids, and work on the open project.",
@@ -101,7 +102,7 @@ export const STEER_TOOLS = {
   prompt: {
     description:
       "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
-      "changes an existing one. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
+      "changes an existing one. It never makes a sound, and cannot be sent from one: write_sound writes sounds. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
@@ -131,7 +132,7 @@ export const STEER_TOOLS = {
       "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
       "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
       "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
-      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a palette: how many art nodes are linked, and the two statements a file ` +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a sound: its length, peak, RMS and whether it clips, then its definition as JSON to change and write again, and no image. For a palette: how many art nodes are linked, and the two statements a file ` +
       "drawn with it starts with, which give each color its key. Art linked to a palette gets one more line: its colors outside it. With " +
       "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
@@ -255,7 +256,7 @@ export const STEER_TOOLS = {
   duplicate: {
     description:
       "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
-      "carries on; a style or palette copy keeps what it holds. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "carries on; a style or palette copy keeps what it holds, and a sound copy its take, the same WAV, rendered again never. Copies are linked only among themselves and go near the originals, below them when there is room. " +
       "Returns the copies' ids.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -268,7 +269,7 @@ export const STEER_TOOLS = {
   show: {
     description:
       "Point the user at nodes: open the page of the first one named, select those of them on it and bring them into sight. Nodes " +
-      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead.",
+      "on other pages are left out, and the answer names them. With open and a single art node, open that node in its studio instead. A sound or other node has no studio: show selects it.",
     input: z.object({ nodes: nodes(50), open: z.boolean().optional().describe("Open the one art node named, instead of selecting.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
@@ -408,6 +409,33 @@ export const STEER_TOOLS = {
     input: z.object({ names: slotNames.optional().describe("Only these slots, instead of every one.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  write_sound: {
+    description:
+      "Write a sound effect yourself. Laken's model draws art but makes no sounds: a sound is a JSON definition you write, " +
+      "which Laken checks, renders once into a WAV (mono, 44100 Hz, 16-bit, at most 5 seconds) and keeps in a sound node, so it " +
+      "sounds the same every time it plays. Read sound_guide before your first: it gives every field, range and limit, how " +
+      "long a sound comes out and worked examples. Without id it makes a sound node on the page named or the one the user has " +
+      "open, and that page opens; with id it gives that sound node a new take, in place of the one it had. Answers with the " +
+      "node and, in one line, what the render measured: its length, peak, RMS and whether it clips. A definition that does not " +
+      "fit is refused with each problem as `path: what is wrong`, and a silent render is refused: neither stores anything. A " +
+      "render that clips is stored, and the answer says so: lower a gain and write it again. Make a sound for what the game " +
+      "plays, and art, with prompt, for what it shows.",
+    input: z.object({
+      id: node.optional().describe("The sound node to give this take. Leave it out to make a new sound node."),
+      page: page.optional().describe("For a new sound: the page it goes on. The page the user has open when left out."),
+      title: z.string().max(MAX_SOUND_TITLE).optional().describe("A short name for the sound, such as the game event it plays on. A new sound is named Sound when left out."),
+      definition: z.record(z.string(), z.unknown()).describe(
+        "The sound as sound_guide describes it: one layer ({ source, filter, envelope, gain, delay, lfo, effects }) or several " +
+        "({ layers: [...], effects }). Laken checks it when the call runs and reports every problem.",
+      ),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  sound_guide: {
+    description: "The guide to the JSON definitions write_sound renders: every source, filter, envelope field, LFO target and effect with its range, the limits, how long a sound comes out, what the answer's facts mean, headroom, and worked examples.",
+    input: z.object({}),
+    annotations: { readOnlyHint: true },
+  },
 } as const satisfies Record<string, { description: string; input: z.ZodObject; annotations: { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
 
 export type SteerToolName = keyof typeof STEER_TOOLS;
@@ -445,6 +473,8 @@ const CALLS: { [N in SteerToolName]: ReturnType<typeof call<N>> } = {
   fill_slot: call("fill_slot"),
   clear_slots: call("clear_slots"),
   export_slots: call("export_slots"),
+  write_sound: call("write_sound"),
+  sound_guide: call("sound_guide"),
 };
 
 const toolOf = z.object({ tool: z.enum(STEER_TOOL_NAMES) });

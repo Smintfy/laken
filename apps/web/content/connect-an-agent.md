@@ -82,6 +82,8 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `fill_slot` | Puts an asset or sheet of an art node into a slot. |
 | `clear_slots` | Empties slots, or removes them. |
 | `export_slots` | Writes the files of the Assets panel's slots into your game. |
+| `write_sound` | Makes a sound node, or gives one a new take, from a sound effect the agent writes as JSON. Laken checks it, renders it once into a WAV and reports its length, peak and whether it clips. |
+| `sound_guide` | Returns the guide to the sound definitions `write_sound` renders. The agent reads it before its first sound. |
 
 Only `prompt` spends credits. Every other tool runs on your machine with no model.
 

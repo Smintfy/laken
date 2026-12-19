@@ -6,7 +6,8 @@
   "exports": {
     "./core/schema": "./src/core/schema.ts",
     "./core/stats": "./src/core/stats.ts",
-    "./runtime/client": "./src/runtime/client.ts"
+    "./runtime/client": "./src/runtime/client.ts",
+    "./docs/guide.md": "./src/docs/guide.md"
   },
   "scripts": {
     "lint": "oxlint --disable-nested-config",

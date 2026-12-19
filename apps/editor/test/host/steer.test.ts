@@ -4,28 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { z } from "zod";
-import { toNodeId } from "../../src/lib/board/doc.ts";
-import type { NodeId } from "../../src/lib/board/doc.ts";
-import { steerResultSchema } from "../../src/lib/steer/contract.ts";
-import type { SteerResult } from "../../src/lib/steer/contract.ts";
-import type { Host } from "../../src/host/host.ts";
 import { LiveStore } from "../../src/lib/live/client.ts";
-import { sseData } from "../steer/sse.ts";
+import { call, idsIn } from "./mcp-call.ts";
 import { converged, direct, ready, when, world } from "../live/world.ts";
 
 const exports = await mkdtemp(join(tmpdir(), "laken-export-"));
 after(() => rm(exports, { recursive: true, force: true }));
-
-async function call(host: Host, name: string, args: object): Promise<{ error: boolean; content: Array<string> }> {
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
-  const response = await host.fetch(new Request("http://laken.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body }));
-  if (!response.body) { throw new Error("the response has no body"); }
-  const { value } = await sseData(response.body).next();
-  const { content, isError = false }: SteerResult = steerResultSchema.parse(z.object({ result: z.unknown() }).parse(JSON.parse(value ?? "null")).result);
-  return { error: isError, content: content.map((c) => (c.type === "text" ? c.text : `${c.mimeType} ${c.data.slice(0, 11)}`)) };
-}
-
-const idsIn = (text: string): Array<NodeId> => [...text.matchAll(/[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/g)].map(([id]) => toNodeId(id));
 
 test("with no tab open, an agent prompts, looks, and exports on the host's board", async () => {
   const { host, room, drawer } = await world({ exportDir: exports });

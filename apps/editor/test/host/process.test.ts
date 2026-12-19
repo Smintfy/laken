@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { toNodeId } from "../../src/lib/board/doc.ts";
 import { projectIdSchema } from "../../src/lib/board/projects.ts";
 import type { ProjectId } from "../../src/lib/board/projects.ts";
 import { artStatus } from "../../src/lib/board/status.ts";
@@ -17,6 +18,7 @@ import type { HostMessage } from "../../src/lib/host/protocol.ts";
 import { LiveRuns, LiveStore } from "../../src/lib/live/client.ts";
 import type { Link } from "../../src/lib/live/client.ts";
 import { sseData } from "../steer/sse.ts";
+import { soundChildrenOf } from "./children.ts";
 import { art, ready, when } from "../live/world.ts";
 
 const TOKEN = "a-token-for-the-test";
@@ -127,6 +129,24 @@ async function firstProject(port: number): Promise<{ project: ProjectId; epoch: 
   return { project: projects[0].id, epoch };
 }
 
+async function mcp(port: number, name: string, args: object): Promise<string> {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  const response = await http(port)("/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body });
+  assert.ok(response.body);
+  const first = await sseData(response.body).next();
+  const { result } = z.object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) }).parse(JSON.parse(first.done === true ? "null" : first.value));
+  return result.content[0].text;
+}
+
+const running = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 function written(dir: string, path: string): Promise<void> {
   if (existsSync(path)) { return Promise.resolve(); }
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -159,7 +179,7 @@ test("the host answers only with its token at its own address, a second host on 
   assert.equal(existsSync(join(guarded.data, "owner.json")), false, "the folder is free again");
 });
 
-test("two tabs over HTTP end on the same board, which a host started again reads from disk", async () => {
+test("two tabs over HTTP end on the same board, with a sound an agent wrote, which a host started again reads from disk; the host's sound child ends with it", async () => {
   const port = await served(shared);
   const { project } = await firstProject(port);
   const [a, b] = ["a", "b"].map((session) => open(port, session, project));
@@ -173,17 +193,25 @@ test("two tabs over HTTP end on the same board, which a host started again reads
     return node?.kind === "art" && node.data.preview !== null;
   };
   await Promise.race([when(() => built() && isDeepStrictEqual(a.getSnapshot().doc, b.getSnapshot().doc), [a.subscribe, b.subscribe]), deadline(15_000)]);
+  const wrote = await mcp(port, "write_sound", { title: "hiss", definition: { source: { type: "noise" }, envelope: { decay: 0.1 }, gain: 0.3 } });
+  const sound = toNodeId(/sound ([\da-f-]{36})/.exec(wrote)?.[1] ?? assert.fail(wrote));
+  const renderers = soundChildrenOf(shared.child.pid);
+  assert.equal(renderers.length, 1, "the host renders in one sound child");
+  await Promise.race([when(() => isDeepStrictEqual(a.getSnapshot().doc, b.getSnapshot().doc) && a.getSnapshot().doc.nodes[sound] !== undefined, [a.subscribe, b.subscribe]), deadline(15_000)]);
+  const heard = await a.soundOf(sound);
   const board = a.getSnapshot().doc;
   assert.deepEqual(b.getSnapshot().doc, board);
   assert.deepEqual([board.title, board.nodes[piece].position, built()], ["Garden", { x: 30, y: 60 }, true]);
   await Promise.all([a.close(), b.close()]);
   shared.child.disconnect();
-  await shared.exited;
+  assert.equal(await shared.exited, 0);
+  assert.deepEqual(renderers.filter(running), [], "the sound child ended with the host");
 
   const again = start(shared.data);
   const later = open(await served(again), "c", project);
   await ready(later);
   assert.deepEqual(later.getSnapshot().doc, board);
+  assert.deepEqual(await later.soundOf(sound), heard, "the WAV read from disk is the one rendered");
   await later.close();
 });
 

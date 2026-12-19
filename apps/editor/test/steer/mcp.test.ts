@@ -53,15 +53,17 @@ function exportFolder(t: { after: (fn: () => void) => void }): string {
   return dir;
 }
 
-test("the endpoint lists the twenty-three tools, and answers a call with no tab open", async () => {
+test("the endpoint lists the twenty-five tools, and answers a call with no tab open", async () => {
   const { host } = await world();
   const listed = z.object({ tools: z.array(z.object({ name: z.string(), annotations: z.object({}).loose() })) });
   const { tools } = await rpc(host, { method: "tools/list", params: {}, result: listed });
   assert.deepEqual(tools.map((t) => t.name), [
     "read_board", "open_project", "prompt", "look", "compare", "validate", "write_style", "write_palette", "link_palette", "duplicate", "remove", "show", "add_page",
     "move_to_page", "draw",
-    "history", "export", "read_slots", "add_slots", "fill_slot", "clear_slots", "export_slots", "draw_guide",
+    "history", "export", "read_slots", "add_slots", "fill_slot", "clear_slots", "export_slots",
+    "write_sound", "sound_guide", "draw_guide",
   ]);
+  assert.deepEqual(tools.find((t) => t.name === "sound_guide")?.annotations, { readOnlyHint: true });
   assert.deepEqual(tools.find((t) => t.name === "remove")?.annotations, { readOnlyHint: false, destructiveHint: true });
   assert.deepEqual(tools.find((t) => t.name === "clear_slots")?.annotations, { readOnlyHint: false, destructiveHint: true });
   assert.deepEqual(tools.find((t) => t.name === "read_slots")?.annotations, { readOnlyHint: true });

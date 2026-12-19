@@ -9,12 +9,13 @@ import { steer } from "./steer.ts";
 import type { Desk } from "./steer.ts";
 
 const INSTRUCTIONS = [
-  "Laken is a pixel-art studio on a node board, running on the user's machine. It needs no browser tab: the user may have one open on the project, or none.",
+  "Laken is a studio for a game's pixel art and sound effects, on a node board, running on the user's machine. It needs no browser tab: the user may have one open on the project, or none.",
   "Every prompt makes new art nodes, and Laken's own model (Claude Opus unless you name another) draws them by writing an art file: you steer it.",
   "You do not draw yourself unless the user explicitly asks you to draw it yourself, or by hand. Only then read draw_guide and use draw.",
   "Each prompt spends the user's credits with the model's provider: Anthropic for Claude, OpenRouter for the others.",
+  "Sound effects work the other way: Laken's model makes none, and you write each one yourself with write_sound, as a JSON definition Laken renders once and keeps in a sound node. Read sound_guide before your first. Make art for what the game shows and a sound for what it plays.",
   "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
-  "Use the ids that read_board, prompt, duplicate and draw give.",
+  "Use the ids that read_board, prompt, duplicate, draw and write_sound give.",
   "Check art without spending credits: look as text or stats, compare two nodes, assets, frames or versions, and validate sizes, palettes, baselines, loops and head jumps.",
   "history lists the earlier versions Laken keeps of a node's art and restores one.",
   "A palette node holds the colors to draw with: write_palette makes one, a prompt from it starts the art with its colors, and link_palette checks existing art against it.",
