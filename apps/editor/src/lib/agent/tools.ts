@@ -206,7 +206,7 @@ export const artTools = {
   web_search: anthropicTools.webSearch_20250305({ maxUses: WEB_SEARCHES }),
 };
 
-/** Offered beside the art tools only while a new piece with nothing to build on holds no art. */
+/** Offered beside the art tools for the whole of a run on a new piece with nothing to build on. It works only while the piece holds no art. */
 export const handOffTools = {
   make_sound: tool({
     description:

@@ -15,6 +15,7 @@ import type { ArtNode, BoardDoc, BoardNode, NodeId, PageId, RunRecord, StyleNode
 import { addingTo, promptPage } from "./pages.ts";
 import { sameColors, startsFromPalette } from "./palette.ts";
 import { planPrompt, promptIds } from "./prompt-kind.ts";
+import { keepsArt } from "./reduce.ts";
 import type { PromptKind } from "./prompt-kind.ts";
 import { factsLine } from "./sound-facts.ts";
 import type { Sounds } from "./sounds.ts";
@@ -146,11 +147,15 @@ export class Runs {
     return made;
   }
 
-  /** What a request from run `id` is for, read from its node as it is now. */
+  /**
+   * What a request from run `id` is for, read from its node as it is now. An undecided run is offered
+   * make_sound for as long as its node is art, whatever it holds, so its tool list, the start of the
+   * prompt cache, stays the same from one request to the next.
+   */
   private ask(id: NodeId, entry: Entry): RunAsk {
     const node = this.store.getSnapshot().doc.nodes[id];
     if (node?.kind === "sound") { return { kind: "sound" }; }
-    return { kind: "art", handOff: entry.undecided && node?.kind === "art" && node.data.source === "" && node.data.versions.length === 0 };
+    return { kind: "art", handOff: entry.undecided };
   }
 
   /** `entry` is read when a tool runs: the run's entry is made after its tool runner. */
@@ -168,13 +173,10 @@ export class Runs {
       becomeSound: () => {
         if (!entry().live) { return { ok: false, reason: closed }; }
         if (this.store.getSnapshot().doc.nodes[id]?.kind === "sound") { return { ok: true, text: "This piece is a sound already. Write it with write_sound." }; }
-        const asked = this.ask(id, entry());
-        if (asked.kind !== "art" || !asked.handOff) { return { ok: false, reason: "This piece was asked for as art, or already holds art, so it stays art." }; }
-        try {
-          this.store.dispatch({ type: "art/sound", id });
-        } catch (error) {
-          return { ok: false, reason: error instanceof Error ? error.message : String(error) };
-        }
+        if (!entry().undecided) { return { ok: false, reason: "This piece was asked for as art, so it stays art. Draw it." }; }
+        const kept = keepsArt(this.store.getSnapshot().doc, id);
+        if (kept !== null) { return { ok: false, reason: `This piece stays art: ${kept}, which a sound cannot keep. make_sound works only before anything is drawn. Finish the piece as art.` }; }
+        this.store.dispatch({ type: "art/sound", id });
         return { ok: true, text: "This piece is now a sound node, with no sound yet. Write it with write_sound: the next step gives you the tool and the guide." };
       },
     };

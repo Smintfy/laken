@@ -62,11 +62,11 @@ test("a new piece whose model asks for a sound turns into a blank sound, then ho
   assert.deepEqual(cardStatus(doc, id), { kind: "done", model: "Claude Opus 5.5", reply: "A short beep." });
 });
 
-test("a new piece whose model draws stays art, and is offered the hand-off only until it holds art", async () => {
+test("a new piece whose model draws stays art, and is offered the hand-off for the whole run, so its requests stay alike", async () => {
   const { runs, store, asks, node } = await setup(writeArt(SLIME), say("A slime."));
   const [id] = runs.prompt(null, { text: "a slime" });
   await until(() => runs.getSnapshot().size === 0);
-  assert.deepEqual([asks, node(id)?.data.source, store.getSnapshot().doc.nodes[id].kind], [[OFFER, ART], SLIME, "art"]);
+  assert.deepEqual([asks, node(id)?.data.source, store.getSnapshot().doc.nodes[id].kind], [[OFFER, OFFER], SLIME, "art"]);
 });
 
 test("a prompt that is not a new piece, or names art, is never offered the hand-off", async () => {

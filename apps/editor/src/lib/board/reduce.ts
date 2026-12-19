@@ -77,22 +77,29 @@ function patched<D extends object>(data: D, patch: Partial<NoInfer<D>>): D | nul
   return Object.entries(patch).every(([key, value]) => before.get(key) === value) ? null : { ...data, ...patch };
 }
 
+/** Why art `id` cannot become a sound, or null: it holds something a sound cannot keep. */
+export function keepsArt(doc: BoardDoc, id: NodeId): string | null {
+  const node = doc.nodes[id];
+  if (node?.kind !== "art") { return "it is not an art node on the board"; }
+  const { source, versions, component } = node.data;
+  return source !== "" ? "it has art"
+    : versions.length > 0 ? "it keeps versions"
+    : component ? "it is a component"
+    : doc.slots.some((slot) => slot.fill?.node === id) ? "it fills a slot"
+    : doc.edges.some((e) => e.from.node === id || (e.to.node === id && e.to.port !== "style")) ? "it is linked to other nodes"
+    : null;
+}
+
 /**
  * The blank sound a run turns blank art `id` into, keeping its id, page, place, title and conversation.
  * Only art that holds nothing a sound cannot keep turns: no source or versions, not a component, in
  * no slot, and wired to nothing but a style.
  */
 function soundFrom(doc: BoardDoc, id: NodeId): BoardNode {
+  const why = keepsArt(doc, id);
   const node = doc.nodes[id];
-  if (node?.kind !== "art") { throw new Error(`node ${id} is not an art node on the board`); }
-  const { title, source, versions, component, turn, inherited, lastRun } = node.data;
-  const why = source !== "" ? "it has art"
-    : versions.length > 0 ? "it keeps versions"
-    : component ? "it is a component"
-    : doc.slots.some((slot) => slot.fill?.node === id) ? "it fills a slot"
-    : doc.edges.some((e) => e.from.node === id || (e.to.node === id && e.to.port !== "style")) ? "it is linked to other nodes"
-    : null;
-  if (why !== null) { throw new Error(`art ${id} cannot become a sound: ${why}`); }
+  if (why !== null || node?.kind !== "art") { throw new Error(`art ${id} cannot become a sound: ${why ?? "it is not art"}`); }
+  const { title, turn, inherited, lastRun } = node.data;
   return { id, kind: "sound", page: node.page, position: node.position, data: { title, take: null, lastRun, turn, inherited } };
 }
 

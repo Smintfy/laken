@@ -53,9 +53,22 @@ test("a new piece is an art request offered make_sound, with the art system prom
   runs.prompt(slime, { text: "bluer" });
   await until(() => runs.getSnapshot().size === 0);
   const guide = await readFile(new URL("../../../../packages/sound/src/docs/guide.md", import.meta.url), "utf8");
-  assert.deepEqual(calls.map(toolsOf), [[...ART_TOOLS, "make_sound"], ART_TOOLS, ART_TOOLS]);
+  assert.deepEqual(calls.map(toolsOf), [[...ART_TOOLS, "make_sound"], [...ART_TOOLS, "make_sound"], ART_TOOLS], "the run on the new piece keeps make_sound after it draws, and the prompt from it is never offered it");
   assert.deepEqual(calls.map(systemOf), [systemPrompt(), systemPrompt(), systemPrompt()]);
   assert.equal(systemPrompt().includes(guide.trim()), false);
+});
+
+test("every request of a new piece's run carries the same tools, so the prompt cache holds, and make_sound after the piece has art is refused and the art stays", async () => {
+  const { runs, store, calls } = await board(calling("write_art", { source: SLIME }), calling("make_sound", {}), saying("A slime."));
+  const [id] = runs.prompt(null, { text: "a slime" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(calls.map(toolsOf), Array.from({ length: 3 }, () => [...ART_TOOLS, "make_sound"]));
+  assert.deepEqual(calls.map(systemOf), [systemPrompt(), systemPrompt(), systemPrompt()]);
+  const node = store.getSnapshot().doc.nodes[id];
+  assert.ok(node.kind === "art");
+  assert.equal(node.data.source, SLIME);
+  const refused = node.data.turn.flatMap((m) => m.parts).find((p) => p.type === "tool-make_sound");
+  assert.deepEqual(refused && "errorText" in refused && refused.errorText, "This piece stays art: it has art, which a sound cannot keep. make_sound works only before anything is drawn. Finish the piece as art.");
 });
 
 test("after make_sound the next request is a sound's: the sound guide and none of the engine's docs, write_sound alone, and the history with the call to make_sound", async () => {
