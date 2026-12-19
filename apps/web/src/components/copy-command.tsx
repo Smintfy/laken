@@ -29,7 +29,8 @@ export function CopyCommand({ command }: { command: string }) {
   return (
     <Island className="mt-5 max-w-134 gap-3 p-3">
       <Input ref={field} readOnly defaultValue={command} aria-label="Command" className="h-control-lg flex-1 truncate px-3 text-foreground" onFocus={(event) => event.currentTarget.select()} />
-      <Button size="lg" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+      {/* The width of "Copied", so the command beside the button keeps its size when the label changes. */}
+      <Button size="lg" className="w-16" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
     </Island>
   );
 }

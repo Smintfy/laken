@@ -91,6 +91,18 @@ A page names a picture by its path from `content/`, such as `../public/shots/fir
 
 If you change the prompt in `getting-started.md`, change `PROMPT` in the script and the art file with it.
 
+## Films in the docs
+
+`content/build-a-scene.md` shows three films of the editor. They are in `public/films/`, each 1728 × 1080 at 30 frames per second with no sound. No script in the repository makes them.
+
+A page shows a film as a picture that links to it:
+
+```markdown
+[![What the film shows.](../public/shots/film-name@2x.png)](../public/films/name.mp4)
+```
+
+GitHub shows the picture, which is the last frame of the film, and opens the film on a click. The site plays the film in place of the picture, at the size of the picture. A film has no controls. It plays in a loop, without sound, while at least half of it is in view. A visitor who asks for less motion gets the picture and the browser's controls. `test/docs.test.ts` fails when a film is missing, is not an MP4 or has something other than one picture as its link text.
+
 ## Deployment
 
 The site is live at https://laken.smintfy.com, with the docs at https://laken.smintfy.com/docs.

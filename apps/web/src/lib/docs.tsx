@@ -12,14 +12,16 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { visit } from "unist-util-visit";
+import { SKIP, visit } from "unist-util-visit";
 
 import { CodeBlock } from "@/components/code-block";
+import { DocFilm } from "@/components/doc-film";
+import { ExternalLink } from "@/components/external-link";
 
-import { docImage } from "./doc-images";
+import { docFilm, docImage, isFilm } from "./doc-images";
 
 /** The docs pages in reading order, each a Markdown file in content/ that also reads on GitHub. */
-export const PAGES = ["getting-started", "palettes", "connect-an-agent", "export-art", "configuration", "security"] as const;
+export const PAGES = ["getting-started", "build-a-scene", "palettes", "connect-an-agent", "export-art", "configuration", "security"] as const;
 export type Slug = (typeof PAGES)[number];
 
 /** The index, content/README.md, which GitHub shows for the folder and the site serves at /docs. */
@@ -59,7 +61,9 @@ export interface Doc {
 const LINK = "underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-select-ring";
 
 function Anchor({ href = "", ...props }: ComponentProps<"a">) {
-  return href.startsWith("/") ? <Link className={LINK} href={href} {...props} /> : <a className={LINK} href={href} {...props} />;
+  if (href.startsWith("/")) { return <Link className={LINK} href={href} {...props} />; }
+  // A link to a heading on the page stays in the tab. Any other address leaves the site.
+  return href.startsWith("#") ? <a className={LINK} href={href} {...props} /> : <ExternalLink className={LINK} href={href} {...props} />;
 }
 
 const COMPONENTS: Partial<Components> = {
@@ -72,6 +76,7 @@ const COMPONENTS: Partial<Components> = {
   li: (props) => <li className="my-1 [&>p]:my-2 [&_img]:-ml-6 [&_img]:max-w-[calc(100%+1.5rem)]" {...props} />,
   a: Anchor,
   img: ({ src, alt, width, height }) => <Image className="block h-auto max-w-full shadow-island" src={String(src)} alt={alt ?? ""} width={Number(width)} height={Number(height)} />,
+  video: ({ src, poster, width, height, "aria-label": label }) => <DocFilm src={String(src)} poster={String(poster)} width={Number(width)} height={Number(height)} label={label ?? ""} />,
   code: (props) => <code className="bg-well px-1 text-foreground" {...props} />,
   pre: CodeBlock,
   table: (props) => (
@@ -91,7 +96,15 @@ export async function readDoc(slug: Slug | null): Promise<Doc> {
 
   // GitHub's anchors, so a link to a heading works on both.
   const slugger = new GithubSlugger();
-  visit(tree, (node) => {
+  visit(tree, (node, index, parent) => {
+    // A picture that links to a film plays the film, with the picture as its poster.
+    if (node.type === "link" && isFilm(node.url)) {
+      const [picture] = node.children;
+      if (node.children.length !== 1 || picture.type !== "image" || parent === undefined || index === undefined) { throw new Error(`${file} links to ${node.url}, which needs one picture as its link text`); }
+      const { src: poster, width, height } = docImage(picture.url, file);
+      parent.children[index] = { ...picture, data: { hName: "video", hProperties: { src: docFilm(node.url, file), poster, width, height, alt: undefined, ariaLabel: picture.alt ?? undefined } } };
+      return [SKIP, index + 1];
+    }
     if (node.type === "heading") { node.data = { ...node.data, hProperties: { id: slugger.slug(textOf(node)) } }; }
     if (node.type === "link") { node.url = siteHref(node.url, file); }
     if (node.type === "image") {
