@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { clipOf, decodeClip, encodeClip } from "../../src/lib/board/clip.ts";
 import { FIRST_PAGE, FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import { boardState } from "../../src/lib/board/storage.ts";
-import { art, baseEdge, id, say, style, styleEdge } from "./support.ts";
+import { art, baseEdge, id, say, style, styleEdge, usesEdge } from "./support.ts";
 
 const preview = { asset: "floor", w: 1, h: 1, png: new Uint8Array([1, 2, 255]) };
 const look = style("look", { title: "Game Dev", text: "cozy" });
@@ -41,4 +41,10 @@ test("text that is no clip, or holds no node that fits, gives nothing", () => {
     [null, null, null, null, null, null, null, null],
   );
   assert.deepEqual(decodeClip(clip([withPng("AQ==")]))?.nodes.map((n) => n.kind === "art" && n.data.preview?.png), [new Uint8Array([1])]);
+});
+
+test("clipboard text that wires a node into itself comes back without that wire", () => {
+  const wire = JSON.parse(encodeClip(clipOf(doc, [id("floor"), id("small")])));
+  const text = JSON.stringify({ ...wire, edges: [usesEdge("floor", "floor"), ...wire.edges] });
+  assert.deepEqual(decodeClip(text)?.edges, [baseEdge("floor", "small")]);
 });
