@@ -38,7 +38,7 @@ export function PromptDock({ draft, onDraftChange, className }: PromptDockProps)
 
   return (
     <div className={cn("flex w-full max-w-160 flex-col gap-2", className)} data-testid="prompt-dock">
-      {run?.state.status === "failed" && active !== null && <ChatError text={run.state.error} onDismiss={() => runs.dismiss(active)} />}
+      {run?.state.status === "failed" && active !== null && <ChatError text={run.state.error} onRetry={() => runs.retry(active)} onDismiss={() => runs.dismiss(active)} />}
       <ChatComposer
         draft={draft}
         onDraftChange={onDraftChange}

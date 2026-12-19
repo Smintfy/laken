@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, ListTree, Palette, Shapes, Swatches } from "@laken/ui/components/icons";
+import { Component, ListTree, Palette, Play, Shapes, Swatches } from "@laken/ui/components/icons";
 import { Badge } from "@laken/ui/components/ui/badge";
 import { Bubble, BubbleContent } from "@laken/ui/components/ui/bubble";
 import { Message, MessageContent } from "@laken/ui/components/ui/message";
@@ -14,7 +14,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@laken/ui/components/ui/trace";
-import type { StudioUIMessage } from "@/lib/agent/tools";
+import type { RetryNote, StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
 import { ReferenceThumb } from "./reference-thumb";
 import { RefusedCallChip, ToolChip } from "./tool-chip";
@@ -22,6 +22,8 @@ import { blocks, foldSteps, refusedCall } from "./turn-parts";
 import type { Part } from "./turn-parts";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const RETRIED: Record<RetryNote["after"], string> = { failed: "Retried after an error", stopped: "Retried after a stop", interrupted: "Retried after Laken stopped" };
 
 function TracePart({ part }: { part: Part }) {
   switch (part.type) {
@@ -71,9 +73,18 @@ export function ChatMessage({ message, working }: { message: StudioUIMessage; wo
     const [palette] = message.parts.flatMap((part) => (part.type === "data-palette" ? [part.data] : []));
     const component = message.parts.find((part) => part.type === "data-component")?.data.title;
     const arts = message.parts.flatMap((part) => (part.type === "data-art" ? [part.data.title] : []));
+    const retry = message.parts.find((part) => part.type === "data-retry")?.data;
     return (
       <Message align="end" data-testid="user-message">
         <MessageContent>
+          {retry && (
+            <div className="flex justify-end">
+              <Badge variant="secondary" title={retry.after === "failed" ? retry.error : undefined} className="max-w-full" data-testid="user-retry">
+                <Play data-icon="inline-start" />
+                <span className="truncate">{RETRIED[retry.after]}</span>
+              </Badge>
+            </div>
+          )}
           {(style || palette || component !== undefined || arts.length > 0) && (
             <div className="flex flex-wrap justify-end gap-1">
               {style && (
