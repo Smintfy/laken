@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { createBoard } from "../../src/lib/board/board.ts";
 import { serverImages } from "../../src/lib/agent/server-images.ts";
 import { createHost } from "../../src/host/host.ts";
@@ -99,4 +100,80 @@ test("a hidden tab's batch that meets a restarted host is sent once, then again 
   tab.setVisible(true);
   await tab.settled();
   assert.deepEqual({ posts, title: tab.getSnapshot().doc.title }, { posts: [409, 200], title: "Garden" });
+});
+
+type Fate = "pass" | "drop" | "cut";
+
+const settledOrStuck = (tab: LiveStore) => Promise.race([tab.settled(), new Promise<void>((resolve) => { setTimeout(resolve, 3000).unref(); })]);
+
+function tapped(target: () => Host, on: { answer(status: number): void; event(text: string): Fate | Promise<Fate> }): Link {
+  return async (path, init) => {
+    const response = await direct(target())(path, init);
+    if (path === "/ops") { on.answer(response.status); }
+    if (!path.startsWith("/stream") || response.body === null) { return response; }
+    const body = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream<string, string>({
+      transform: async (text, controller) => {
+        const fate = await on.event(text);
+        if (fate === "cut") { controller.error(new Error("the stream was cut")); }
+        if (fate === "pass") { controller.enqueue(text); }
+      },
+    })).pipeThrough(new TextEncoderStream());
+    return new Response(body, response);
+  };
+}
+
+async function renamedJustBeforeARestart(t: TestContext, next: { answer(status: number): void; event(text: string): Fate | Promise<Fate> }): Promise<LiveStore> {
+  const { host, project, folders, room } = await world();
+  let target: Host = host;
+  let restarted = false;
+  const tab = new LiveStore(tapped(() => target, {
+    answer: (status) => {
+      if (!restarted) { throw new TypeError("the answer was lost"); }
+      next.answer(status);
+    },
+    event: (text) => (restarted ? next.event(text) : text.includes(`"type":"delta"`) ? "drop" : "pass"),
+  }), "a", project);
+  t.after(async () => {
+    await tab.close();
+    await target.close();
+  });
+  await ready(tab);
+  tab.dispatch({ type: "board/rename", title: "Garden" });
+  await when(() => room.board.store.getSnapshot().doc.title === "Garden", [room.board.store.subscribe]);
+  await host.close();
+  target = createHost({ folders, makeBoard: (storage) => createBoard({ storage, client, renderer: standInRenderer().renderer, transport: model().transport, images: serverImages, lingerMs: 0 }) });
+  restarted = true;
+  return tab;
+}
+
+test("a tab whose stream breaks between a new host's hello and its board asks for the board again, and ends on it", async (t) => {
+  let cut = false;
+  const tab = await renamedJustBeforeARestart(t, {
+    answer: () => undefined,
+    event: (text) => {
+      if (cut || !text.includes(`"type":"snapshot"`)) { return "pass"; }
+      cut = true;
+      return "cut";
+    },
+  });
+  await settledOrStuck(tab);
+  assert.deepEqual({ cut, title: tab.getSnapshot().doc.title }, { cut: true, title: "Garden" });
+});
+
+test("a tab keeps showing what its user typed while a new host's board is on the way, even once that host has answered the write", async (t) => {
+  const answered = Promise.withResolvers<void>();
+  const tab = await renamedJustBeforeARestart(t, {
+    answer: (status) => { if (status === 200) { answered.resolve(); } },
+    event: async (text): Promise<Fate> => {
+      if (text.includes(`"type":"snapshot"`)) {
+        await answered.promise;
+        await pause(50);
+      }
+      return "pass";
+    },
+  });
+  const shown: Array<string> = [tab.getSnapshot().doc.title];
+  tab.subscribe(() => shown.push(tab.getSnapshot().doc.title));
+  await settledOrStuck(tab);
+  assert.deepEqual([...new Set(shown)], ["Garden"]);
 });

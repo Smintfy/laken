@@ -5,7 +5,7 @@ import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, K
 import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Said, Slot, SlotFill, SlotName, SoundOf, StoredTake, TalkingNode, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
-import { dependents, inputTaken } from "./graph.ts";
+import { dependents, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { cutAcrossPages, reduce } from "./reduce.ts";
 import { artColorsSchema, paletteColorsSchema } from "./palette.ts";
@@ -332,7 +332,8 @@ export function parseBoardRecords(raw: RawBoard, records: BoardRecords = STORED)
       continue;
     }
     const output = KINDS[from.kind].outputs.find((o) => o.id === edge.from.port);
-    if (input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input)) { edges.push(edge); }
+    const fits = input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input);
+    if (fits && !reaches(edges, edge.to.node, edge.from.node)) { edges.push(edge); }
   }
   doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc, records.slot) });
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }

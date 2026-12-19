@@ -21,3 +21,11 @@
   background-position: calc(var(--f, 0) * var(--w) * var(--s) * -1px) 0;
   image-rendering: pixelated;
 }
+
+/*
+ * The page keeps the room for its scrollbar when it is too short to scroll. Without it a short page,
+ * such as the docs index, is 12px wider than a long one, and its centred column sits 6px to the right.
+ */
+html {
+  scrollbar-gutter: stable;
+}

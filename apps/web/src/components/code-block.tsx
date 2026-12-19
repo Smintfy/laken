@@ -29,8 +29,9 @@ export function CodeBlock(props: ComponentProps<"pre">) {
   };
 
   return (
-    <div className="relative my-4 in-[li]:my-2">
-      <pre ref={block} className="overflow-x-auto bg-well py-2 pr-10 pl-3 leading-5 text-foreground well [&>code]:bg-transparent [&>code]:p-0" {...props} />
+    // The code ends short of the button, so a long line scrolls beside it and never under it.
+    <div className="relative my-4 bg-well text-foreground well in-[li]:my-2">
+      <pre ref={block} className="mr-9 ml-1 overflow-x-auto py-2 pl-2 leading-5 [&>code]:bg-transparent [&>code]:p-0" {...props} />
       <Button variant="ghost" size="icon-sm" className="absolute top-1.5 right-1.5 text-muted-foreground" aria-label={copied ? "Copied" : "Copy"} onClick={() => void copy()}>
         {copied ? <Check /> : <Copy />}
       </Button>

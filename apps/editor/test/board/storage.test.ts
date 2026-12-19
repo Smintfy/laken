@@ -211,6 +211,13 @@ test("art brought in from two nodes is written and read back; a second edge into
   assert.deepEqual([read?.nodes.map((n) => n.id), read?.edges], [["desk", "lamp", "room", "lit"], edges]);
 });
 
+test("a loop among the edges read back is cut at the edge that closes it, so a loaded board has none", () => {
+  const writes = diffBoards({ doc: EMPTY_BOARD, ...NO_VIEW }, { doc: board([art("desk")], [art("lamp")], [art("room")]), ...NO_VIEW });
+  const edges = [usesEdge("desk", "lamp"), usesEdge("lamp", "desk"), usesEdge("room", "room"), usesEdge("lamp", "room"), usesEdge("room", "desk")];
+  const read = parseBoard({ meta: { ...writes?.meta, edges }, nodes: writes?.nodes ?? [], turns: writes?.turns ?? [], slots: [] });
+  assert.deepEqual(read?.edges, [usesEdge("desk", "lamp"), usesEdge("lamp", "room")]);
+});
+
 test("a new piece's edge from its component is written and read back; with the component gone, the piece stays without it", () => {
   const doc = reduce(board([art("hero", { component: true })]), { type: "node/add", node: art("knight"), edges: [componentEdge("hero", "knight")] });
   const writes = diffBoards({ doc: EMPTY_BOARD, ...NO_VIEW }, { doc, ...NO_VIEW });

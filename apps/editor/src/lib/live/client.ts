@@ -90,6 +90,7 @@ export class LiveStore {
   private host: ViewDoc | null = null;
   private rev = 0;
   private epoch: string | null = null;
+  private hostAndRevAreThisEpochs = false;
   private resync = false;
   private runStates: RunStates = {};
   private storage: StoreSnapshot["storage"] = "ok";
@@ -386,7 +387,7 @@ export class LiveStore {
       const { turn } = this;
       this.stream = { abort, turn };
       const params = new URLSearchParams({ session: this.session, project: this.project });
-      if (this.epoch !== null && this.host !== null && !this.resync) {
+      if (this.epoch !== null && this.hostAndRevAreThisEpochs && !this.resync) {
         params.set("epoch", this.epoch);
         params.set("since", String(this.rev));
       }
@@ -451,6 +452,7 @@ export class LiveStore {
       case "snapshot":
         this.host = event.doc;
         this.rev = event.rev;
+        this.hostAndRevAreThisEpochs = true;
         this.runStates = event.runs;
         this.storage = event.storage;
         if (!this.paged) {
@@ -486,6 +488,7 @@ export class LiveStore {
   private restarted(): void {
     const droppedCommands = [...(this.inflight ?? []), ...this.queue].filter((op) => op.kind !== "set");
     if (droppedCommands.length > 0) { this.failures.push("Laken restarted; check the board."); }
+    this.hostAndRevAreThisEpochs = false;
     this.inflight = null;
     this.acks = [];
     this.follows = [];
@@ -495,7 +498,7 @@ export class LiveStore {
   }
 
   private settle(): void {
-    if (this.host === null) { return; }
+    if (!this.hostAndRevAreThisEpochs) { return; }
     const reached = this.acks.filter((ack) => ack.rev <= this.rev);
     this.acks = this.acks.filter((ack) => ack.rev > this.rev);
     const done = Math.max(0, ...reached.map((ack) => ack.seq));
