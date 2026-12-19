@@ -15,12 +15,15 @@ import type { ArtNode, BoardDoc, NodeId, PageId, RunRecord, StyleNode } from "./
 import { addingTo, promptPage } from "./pages.ts";
 import { sameColors, startsFromPalette } from "./palette.ts";
 import type { Asker, BoardStore, Committed } from "./store.ts";
+import { artStatus, retryable } from "./status.ts";
 import type { StudioLease, Studios } from "./studios.ts";
-import { thread } from "./thread.ts";
+import { builtOn, thread } from "./thread.ts";
 
 export type RunState = { status: "working"; since: number } | { status: "failed"; error: string };
 
 export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations; page?: PageId };
+
+export type Retry = { text?: string; model?: ModelId; effort?: Effort };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -115,18 +118,34 @@ export class Runs {
         ...(effort && { effort }),
         ...(variations > 1 && { variation: { index: i + 1, of: variations } }),
       };
-      this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
+      this.start(id, history, { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
     });
     return made;
   }
 
-  private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">): void {
+  /** Continues the node's own turn in place: no new node, and the model sees what the run before got done. */
+  retry(id: NodeId, { text = "", model, effort }: Retry): void {
+    const { doc } = this.store.getSnapshot();
+    const node = doc.nodes[id];
+    if (node?.kind !== "art") { throw new Error(node ? `node ${id} is a ${node.kind} node, and only art runs` : `node ${id} is not on the board`); }
+    const entry = this.runs.get(id);
+    const can = retryable(artStatus(node.data, entry?.run.state));
+    if (!can.ok) { throw new Error(`node ${id} cannot be retried: ${can.reason}`); }
+    if (entry) { this.end(id, entry); }
+    const asked = node.data.turn.findLast((m) => m.role === "user")?.metadata;
+    const sent = { model: model ?? asked?.model, effort: effort ?? asked?.effort };
+    const metadata: StudioMetadata = { ...(node.data.unseen && { artChanged: true }), ...(sent.model && { model: sent.model }), ...(sent.effort && { effort: sent.effort }) };
+    const parts: StudioUIMessage["parts"] = [{ type: "data-retry", data: can.after }, ...(text ? [{ type: "text" as const, text }] : [])];
+    this.start(id, builtOn(doc, id), { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined }, node.data.turn);
+  }
+
+  private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">, kept: ReadonlyArray<StudioUIMessage> = []): void {
     const lease = this.studios.acquire(id);
     const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
       id,
-      messages: history,
+      messages: [...history, ...kept],
       transport: this.transport,
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       onToolCall: async ({ toolCall }) => {

@@ -4,7 +4,8 @@ import type { UIMessageChunk } from "ai";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID } from "../../src/lib/board/doc.ts";
 import type { ArtNode, BoardDoc, NodeId } from "../../src/lib/board/doc.ts";
-import { artStatus } from "../../src/lib/board/status.ts";
+import { withStudioNotes } from "../../src/lib/agent/messages.ts";
+import { artStatus, turnDigest } from "../../src/lib/board/status.ts";
 import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
 import { thread } from "../../src/lib/board/thread.ts";
 import { paletteCode } from "../../src/lib/agent/palette-note.ts";
@@ -206,6 +207,69 @@ test("a request that fails leaves a failed run, and the node keeps the prompt", 
   runs.dismiss(id);
   assert.equal(runs.getSnapshot().size, 0);
   assert.notEqual(node(id), undefined);
+});
+
+test("retry continues a failed node in place: same node, its turn keeps the partial work, and the model is told how the run ended", async () => {
+  const { runs, store, requests, node } = await setup(writeArt(SLIME), new Error(JSON.stringify({ error: "Overloaded." })), say("Done."));
+  const [id] = runs.prompt(null, { text: "draw a slime", model: "openai/gpt-6-luna", effort: "max" });
+  await until(() => runs.getSnapshot().get(id)?.state.status === "failed");
+  runs.retry(id);
+  await until(() => runs.getSnapshot().size === 0);
+  const turn = [
+    ["user", ["text:draw a slime"]],
+    ["assistant", ["step-start", "tool-write_art:output-available"]],
+    ["user", ["data-retry"]],
+    ["assistant", ["step-start", "text:Done."]],
+  ];
+  assert.deepEqual(outline(node(id).data.turn), turn);
+  assert.deepEqual(outline(requests[2]), turn.slice(0, 3));
+  assert.deepEqual([requests[2][2].parts, requests[2][2].metadata], [[{ type: "data-retry", data: { after: "failed", error: "Overloaded." } }], { model: "openai/gpt-6-luna", effort: "max" }]);
+  assert.deepEqual(withStudioNotes(requests[2]).at(-1)?.parts, [{
+    type: "text",
+    text: "[Studio note: Your previous attempt at this request ended on an error: Overloaded.\nThe user asked you to carry on. art.js may hold work from that attempt: " +
+      "call read_art to see it as it is now, then carry on from where your work stopped instead of starting over.]",
+  }]);
+  const { doc } = store.getSnapshot();
+  assert.deepEqual([Object.keys(doc.nodes), doc.edges, node(id).data.source, node(id).data.lastRun?.outcome, turnDigest(node(id).data.turn).prompt], [[id], [], SLIME, "done", "draw a slime"]);
+});
+
+test("retry after a restart continues a run left running, and a stopped one with the text it is given", async () => {
+  const { runs, store, requests, node } = await setup(say("Back."), "hang", say("Smaller."));
+  const cut = store.addArt({ title: "slime", source: SLIME });
+  const asked: StudioUIMessage = { id: "u1", role: "user", metadata: { model: "openai/gpt-6-luna" }, parts: [{ type: "text", text: "draw a slime" }] };
+  store.dispatch({ type: "art/patch", id: cut, patch: { turn: [asked], lastRun: { outcome: "running", started: 1 } } });
+  runs.retry(cut);
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[0].map((m) => [m.role, m.parts, m.metadata]), [
+    ["user", asked.parts, asked.metadata],
+    ["user", [{ type: "data-retry", data: { after: "interrupted" } }], { artChanged: true, model: "openai/gpt-6-luna" }],
+  ]);
+  assert.deepEqual([outline(node(cut).data.turn).length, node(cut).data.lastRun?.outcome], [3, "done"]);
+
+  const [stopped] = runs.prompt(null, { text: "draw a cat" });
+  await until(() => requests.length === 2);
+  runs.stop(stopped);
+  runs.retry(stopped, { text: "keep it small" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.deepEqual(requests[2].map((m) => [m.role, m.parts]), [
+    ["user", [{ type: "text", text: "draw a cat" }]],
+    ["user", [{ type: "data-retry", data: { after: "stopped" } }, { type: "text", text: "keep it small" }]],
+  ]);
+  assert.deepEqual(outline(node(stopped).data.turn), [["user", ["text:draw a cat"]], ["user", ["data-retry", "text:keep it small"]], ["assistant", ["step-start", "text:Smaller."]]]);
+});
+
+test("retry is refused while the node works, once its run is done, and on a node no prompt made", async () => {
+  const { runs, store, requests } = await setup("hang", say("A slime."));
+  const [working] = runs.prompt(null, { text: "draw a cat" });
+  await until(() => requests.length === 1);
+  assert.throws(() => runs.retry(working), { message: `node ${working} cannot be retried: it is still working` });
+  runs.stop(working);
+  const [done] = runs.prompt(null, { text: "draw a slime" });
+  await until(() => runs.getSnapshot().size === 0);
+  assert.throws(() => runs.retry(done), { message: `node ${done} cannot be retried: its run finished; prompt from it to change its art` });
+  const hand = store.addArt({ title: "mine", source: SLIME });
+  assert.throws(() => runs.retry(hand), { message: `node ${hand} cannot be retried: no prompt made it, so it has no run to retry` });
+  assert.deepEqual([requests.length, Object.keys(store.getSnapshot().doc.nodes).length, runs.getSnapshot().size], [2, 3, 0]);
 });
 
 test("a run's outcome is written into its node: running from the moment it is sent, then done, with when it started and ended", async () => {

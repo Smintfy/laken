@@ -57,6 +57,17 @@ test("a variation's index and count are checked where the browser's messages com
   await assert.rejects(parseStudioMessages(sentAs({ index: 1, of: 5 })), /Too big: expected number to be <=4/);
 });
 
+test("a retry's message, with no text of its own, comes in through the route's check and reaches the model as its note", async () => {
+  const retried = [{ id: "1", role: "user", parts: [{ type: "text", text: "a knight" }] }, { id: "2", role: "user", parts: [{ type: "data-retry", data: { after: "stopped" } }] }];
+  const model = await convertToModelMessages(withStudioNotes(await parseStudioMessages(retried)), { tools: studioTools });
+  assert.deepEqual(model.at(-1)?.content, [{
+    type: "text",
+    text: "[Studio note: Your previous attempt at this request was stopped by the user before you answered.\nThe user asked you to carry on. art.js may hold work from that attempt: " +
+      "call read_art to see it as it is now, then carry on from where your work stopped instead of starting over.]",
+  }]);
+  await assert.rejects(parseStudioMessages([{ id: "1", role: "user", parts: [{ type: "data-retry", data: { after: "failed" } }] }]), /error/);
+});
+
 test("a preview in a tool output reaches the model as an image", async () => {
   const messages: Array<StudioUIMessage> = [
     user("1", "show me"),
