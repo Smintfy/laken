@@ -9,6 +9,7 @@ import { Anim, Cells, Checker, Node, Port, Px, Strip, Turn, Wires } from "@/comp
 import { CaveLoop } from "@/components/cave-loop";
 import { CopyCommand } from "@/components/copy-command";
 import { DoorReveal } from "@/components/door-reveal";
+import { ExternalLink } from "@/components/external-link";
 import { StripPlayer } from "@/components/strip-player";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Town } from "@/components/town";
@@ -134,11 +135,11 @@ function HeroBoard() {
   );
 }
 
-/** The hero board at 896px, from 1180px. */
+/** The hero board at 1096px, the width of the page's column, from 1180px. The scene ends at the column's right edge. */
 function WideHeroBoard() {
   return (
-    <Strip width={896} height={528} label={HERO_LABEL} className="mt-16 hidden min-[1180px]:block">
-      <Wires width={896} height={528} tint="art" paths={["M160,96 H200 V260 H240", "M160,276 H240", "M160,456 H200 V292 H240"]} />
+    <Strip width={1096} height={528} label={HERO_LABEL} className="mt-16 hidden min-[1180px]:block">
+      <Wires width={1096} height={528} tint="art" paths={["M160,96 H300 V260 H440", "M160,276 H440", "M160,456 H300 V292 H440"]} />
       <Node title="Lamplighter" left={0} top={0} width={160} ports={<Port right={-5} top={91} />}>
         <Checker height={128}><Anim name="hero_walk_down" w={24} h={32} scale={3} alt="The lamplighter walking down" /></Checker>
       </Node>
@@ -157,7 +158,7 @@ function WideHeroBoard() {
       </Node>
       <Node
         title="Village square at dusk"
-        left={240}
+        left={440}
         top={20}
         width={656}
         selected
@@ -177,7 +178,7 @@ export default function Home() {
           <nav className="flex justify-end gap-2">
             <ThemeToggle />
             <Link className={buttonVariants({ variant: "secondary", size: "lg" })} href="/docs">Docs</Link>
-            <a className={buttonVariants({ variant: "secondary", size: "lg" })} href={REPOSITORY}>GitHub</a>
+            <ExternalLink className={buttonVariants({ variant: "secondary", size: "lg" })} href={REPOSITORY}>GitHub</ExternalLink>
           </nav>
 
           <header className="min-[1180px]:mt-2">
@@ -313,7 +314,7 @@ export default function Home() {
           <CopyCommand command={SETUP_COMMAND} />
           <nav className="mt-10 flex gap-6 text-[32px] leading-8 text-ground-muted">
             <Link className={MUTED_LINK} href="/docs">Docs</Link>
-            <a className={MUTED_LINK} href={REPOSITORY}>GitHub</a>
+            <ExternalLink className={MUTED_LINK} href={REPOSITORY}>GitHub</ExternalLink>
           </nav>
           <Town />
         </footer>
