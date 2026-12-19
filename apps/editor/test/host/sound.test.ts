@@ -17,7 +17,7 @@ import { call, idsIn } from "./mcp-call.ts";
 const renderer = createSoundRenderer();
 const exportDir = await mkdtemp(join(tmpdir(), "laken-sound-export-"));
 after(async () => {
-  renderer.dispose();
+  await renderer.dispose();
   await rm(exportDir, { recursive: true, force: true });
 });
 

@@ -12,8 +12,8 @@ export interface SoundRendererOptions {
 export interface SoundRenderer {
   /** Validates the definition in the child and renders it: the WAV and its facts, or a SoundRenderError. */
   render(definition: unknown): Promise<SoundRender>;
-  /** Ends the child and fails every call still waiting. The next render starts a new child. */
-  dispose(): void;
+  /** Ends the child and fails every call still waiting, settling once the child has exited. The next render starts a new child. */
+  dispose(): Promise<void>;
 }
 
 export class SoundRenderError extends Error {
@@ -62,13 +62,16 @@ export function createSoundRenderer({ timeoutMs = 10_000 }: SoundRendererOptions
   let current: { id: number; job: Job; timer: ReturnType<typeof setTimeout> } | undefined;
   let nextId = 1;
 
-  const stop = () => {
-    if (child === undefined) { return; }
-    for (const event of ["message", "error", "exit"]) { child.removeAllListeners(event); }
-    child.on("error", () => {});
-    child.kill("SIGKILL");
+  const stop = (): Promise<void> => {
+    if (child === undefined) { return Promise.resolve(); }
+    const ending = child;
+    for (const event of ["message", "error", "exit"]) { ending.removeAllListeners(event); }
+    ending.on("error", () => {});
+    const exited = ending.exitCode !== null || ending.signalCode !== null ? Promise.resolve() : new Promise<void>((resolve) => { ending.once("exit", () => resolve()); });
+    ending.kill("SIGKILL");
     child = undefined;
     ready = false;
+    return exited;
   };
 
   const settle = (outcome: (job: Job) => void) => {
@@ -81,7 +84,7 @@ export function createSoundRenderer({ timeoutMs = 10_000 }: SoundRendererOptions
   };
 
   const crash = (message: string) => {
-    stop();
+    void stop();
     settle((job) => job.reject(failure(message)));
   };
 
@@ -136,11 +139,12 @@ export function createSoundRenderer({ timeoutMs = 10_000 }: SoundRendererOptions
       });
     },
     dispose() {
-      stop();
+      const ended = stop();
       const waiting = [...(current === undefined ? [] : [current.job]), ...queue.splice(0)];
       if (current !== undefined) { clearTimeout(current.timer); }
       current = undefined;
       for (const job of waiting) { job.reject(failure("the sound renderer was shut down")); }
+      return ended;
     },
   };
 }

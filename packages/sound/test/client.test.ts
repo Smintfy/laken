@@ -65,7 +65,8 @@ test("dispose ends the child and fails what was waiting, leaving no process behi
   const child = onlyChild();
   process.kill(child.pid, "SIGSTOP");
   const waiting = [renderer.render(BLIP), renderer.render(BLIP)];
-  renderer.dispose();
+  const ended = renderer.dispose();
   for (const call of waiting) { await assert.rejects(call, (error: unknown) => error instanceof SoundRenderError && error.message === "the sound renderer was shut down"); }
-  await until(() => soundChildren().length === 0, "no sound child to be left");
+  await ended;
+  assert.deepEqual(soundChildren(), [], "no sound child is left once dispose settles");
 });

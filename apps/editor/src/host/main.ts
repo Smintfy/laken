@@ -68,7 +68,7 @@ function end(code: number): void {
     await host.close();
     await served.close();
     engine.dispose();
-    renderer.dispose();
+    await renderer.dispose();
     await release();
     process.exit(code);
   })();

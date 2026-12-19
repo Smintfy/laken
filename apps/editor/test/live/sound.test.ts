@@ -142,7 +142,7 @@ test("the host's renderer child renders a noise sound to a mono 16-bit 44.1 kHz 
   const renderer = createSoundRenderer();
   const { agent, end } = await pair(renderer);
   const heard = await agent.sounds.take({ source: { type: "noise", color: "white" }, envelope: { decay: 0.15 }, gain: 0.4 });
-  renderer.dispose();
+  await renderer.dispose();
   assert.ok(heard.ok, heard.ok ? "" : heard.problems.join("; "));
   assert.deepEqual(format(heard.take.wav), { riff: "RIFF", wave: "WAVE", channels: 1, rate: 44_100, bits: 16, seconds: heard.take.facts.seconds });
   assert.ok(heard.take.facts.seconds > 0.1 && heard.take.facts.seconds <= 0.26, `${heard.take.facts.seconds} s`);
