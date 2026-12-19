@@ -1,8 +1,4 @@
-import { createCn } from "cn/config"
+import { createCn } from "cn/engine"
+import tables from "@laken/ui/lib/cn-tables"
 
-export const cn = createCn({
-  extend: {
-    theme: { spacing: ["control-sm", "control", "control-lg"] },
-    classGroups: { frame: ["bevel", "bevel-in", "well", "slab", "frame-none"] },
-  },
-})
+export const cn = createCn(tables)

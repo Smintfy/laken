@@ -3,8 +3,8 @@
 import Link from "next/link";
 
 import { Check, Menu } from "@laken/ui/components/icons";
-import { Button } from "@laken/ui/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@laken/ui/components/ui/dropdown-menu";
+import { Button } from "./button";
 
 export interface DocsMenuPage {
   href: string;

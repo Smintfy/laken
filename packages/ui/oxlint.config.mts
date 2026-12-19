@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint";
 
 export default defineConfig({
   ...base,
+  ignorePatterns: [...base.ignorePatterns, "src/lib/cn-tables.ts"],
   rules: {
     ...base.rules,
     ...aria,

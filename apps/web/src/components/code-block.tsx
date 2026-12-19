@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { Check, Copy } from "@laken/ui/components/icons";
-import { Button } from "@laken/ui/components/ui/button";
+import { Button } from "./button";
 
 /** A docs code block, with a button that copies its text. */
 export function CodeBlock(props: ComponentProps<"pre">) {

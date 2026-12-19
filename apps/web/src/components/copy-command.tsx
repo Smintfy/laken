@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Island } from "@laken/ui/components/island";
-import { Button } from "@laken/ui/components/ui/button";
-import { Input } from "@laken/ui/components/ui/input";
+import { Button } from "./button";
 
 /** A command set in a composer, with a button that copies it. */
 export function CopyCommand({ command }: { command: string }) {
@@ -28,7 +27,7 @@ export function CopyCommand({ command }: { command: string }) {
 
   return (
     <Island className="mt-5 max-w-134 gap-3 p-3">
-      <Input ref={field} readOnly defaultValue={command} aria-label="Command" className="h-control-lg flex-1 truncate px-3 text-foreground" onFocus={(event) => event.currentTarget.select()} />
+      <input ref={field} readOnly defaultValue={command} aria-label="Command" className="h-control-lg w-full min-w-0 flex-1 truncate notch well bg-well px-3 py-1 text-base text-foreground outline-none focus-visible:[--frame:var(--ring)] focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm" onFocus={(event) => event.currentTarget.select()} />
       {/* The width of "Copied", so the command beside the button keeps its size when the label changes. */}
       <Button size="lg" className="w-16" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
     </Island>
