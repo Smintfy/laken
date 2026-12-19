@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocks, foldSteps, refusedCall } from "../../src/components/studio/turn-parts.ts";
+import { blocks, foldSteps, isToolPart, refusedCall } from "../../src/components/studio/turn-parts.ts";
 import type { Part } from "../../src/components/studio/turn-parts.ts";
 
 const STEP: Part = { type: "step-start" };
@@ -53,4 +53,12 @@ test("a reply that cites search results comes in a part per citation and reads a
     { kind: "trace", key: 0, parts: [STEP] },
     { kind: "text", key: 1, text: "The first result is https://example.com/quokka, with titles like \"The Smiling Quokka\"." },
   ]);
+});
+
+test("a call to any of Laken's tools, art or sound, is shown as a chip, and nothing else is", () => {
+  const made: Part = { type: "tool-make_sound", toolCallId: "call-1", state: "output-available", input: {}, output: "This piece is now a sound node." };
+  const wrote: Part = { type: "tool-write_sound", toolCallId: "call-2", state: "output-error", input: { definition: {} }, errorText: "source: missing" };
+  const read: Part = { type: "tool-read_art", toolCallId: "call-3", state: "output-available", input: {}, output: "" };
+  const told: Part = { type: "data-style", data: { title: "soft", text: "soft" } };
+  assert.deepEqual([made, wrote, read, text("x"), STEP, told].map(isToolPart), [true, true, true, false, false, false]);
 });

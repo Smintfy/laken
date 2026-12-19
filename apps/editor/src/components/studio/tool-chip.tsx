@@ -15,12 +15,11 @@ import {
   TraceTitle,
 } from "@laken/ui/components/ui/trace";
 import { ART_FILE } from "@/lib/agent/config";
-import type { ArtOutput, PreviewOutput, ReferenceImage, StudioToolName, StudioUIMessage } from "@/lib/agent/tools";
+import type { ArtOutput, PreviewOutput, ReferenceImage } from "@/lib/agent/tools";
 import { cn } from "@laken/ui/lib/utils";
 import { ReferenceThumb } from "./reference-thumb";
-import type { RefusedCall } from "./turn-parts";
+import type { RefusedCall, ToolPart } from "./turn-parts";
 
-export type ToolPart = Extract<StudioUIMessage["parts"][number], { type: `tool-${StudioToolName}` }>;
 
 type Outcome = { label: string; meta?: string; metaIsError?: boolean; detail?: string; previews?: Array<PreviewOutput>; reference?: ReferenceImage };
 

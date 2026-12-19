@@ -18,29 +18,16 @@ import type { StudioUIMessage } from "@/lib/agent/tools";
 import { ReasoningLine } from "./reasoning-line";
 import { ReferenceThumb } from "./reference-thumb";
 import { RefusedCallChip, ToolChip } from "./tool-chip";
-import { blocks, foldSteps, refusedCall } from "./turn-parts";
+import { blocks, foldSteps, isToolPart, refusedCall } from "./turn-parts";
 import type { Part } from "./turn-parts";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function TracePart({ part }: { part: Part }) {
-  switch (part.type) {
-    case "reasoning":
-      return <ReasoningLine part={part} />;
-    case "tool-write_art":
-    case "tool-edit_art":
-    case "tool-view_assets":
-    case "tool-ascii_asset":
-    case "tool-read_art":
-    case "tool-fetch_image":
-    case "tool-trace_reference":
-    case "tool-web_search":
-      return <ToolChip part={part} />;
-    default: {
-      const call = refusedCall(part);
-      return call === undefined ? null : <RefusedCallChip call={call} />;
-    }
-  }
+  if (part.type === "reasoning") { return <ReasoningLine part={part} />; }
+  if (isToolPart(part)) { return <ToolChip part={part} />; }
+  const call = refusedCall(part);
+  return call === undefined ? null : <RefusedCallChip call={call} />;
 }
 
 function Steps({ parts }: { parts: ReadonlyArray<Part> }) {
