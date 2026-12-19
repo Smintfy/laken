@@ -1,19 +1,52 @@
 import { slotNameSchema } from "./doc.ts";
-import type { ArtNode, BoardDoc, BoardNode, Form, KeptArt, NodeId, Slot, SlotFill, SlotName, SlotTake, SoundNode, TakeFields } from "./doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, Form, KeptArt, NodeId, Slot, SlotFill, SlotKind, SlotName, SlotRef, SlotTake, SoundNode, TakeFields } from "./doc.ts";
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 export function compareSlotNames(a: string, b: string): number {
   return collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
+type Named = { name: string; kind: SlotKind };
+
+export function compareSlots(a: Named, b: Named): number {
+  return compareSlotNames(a.name, b.name) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);
+}
+
 export const sameSlotName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-export function findSlot<F extends Form>(doc: BoardDoc<F>, name: string): Slot<SlotTake<F>> | undefined {
-  return doc.slots.find((slot) => sameSlotName(slot.name, name));
+/** What tells slots apart: the name ignoring case, and the kind. */
+export const slotKey = ({ name, kind }: Named): string => `${kind}:${name.toLowerCase()}`;
+
+export function findSlot<F extends Form>(doc: BoardDoc<F>, name: string, kind: SlotKind): Slot<SlotTake<F>> | undefined {
+  return doc.slots.find((slot) => slot.kind === kind && sameSlotName(slot.name, name));
+}
+
+export function slotsNamed<F extends Form>(doc: BoardDoc<F>, name: string): Array<Slot<SlotTake<F>>> {
+  return doc.slots.filter((slot) => sameSlotName(slot.name, name));
+}
+
+/**
+ * The slot that filling `name` with a node of `kind` fills: the slot of that name and kind, else an empty slot of
+ * that name of the other kind, which takes the node's kind, else none, and a new slot is made.
+ */
+export function fillTarget<F extends Form>(doc: BoardDoc<F>, name: string, kind: SlotKind): Slot<SlotTake<F>> | undefined {
+  return findSlot(doc, name, kind) ?? slotsNamed(doc, name).find((slot) => slot.fill === null);
+}
+
+/** How a slot is named to the user or an agent: by its name, and its kind too when a slot of the other kind shares it. */
+export function slotLabel<F extends Form>(doc: BoardDoc<F>, { name, kind }: SlotRef): string {
+  return slotsNamed(doc, name).length > 1 ? `${name} (${kind})` : name;
+}
+
+export const emptySlot = (name: SlotName, kind: SlotKind): Slot<never> => (kind === "art" ? { name, kind, fill: null } : { name, kind, fill: null });
+
+export function filledSlot<T extends TakeFields>(name: SlotName, fill: SlotFill<T>): Slot<T> {
+  return fill.kind === "art" ? { name, kind: "art", fill } : { name, kind: "sound", fill };
 }
 
 export function withSlot<T extends TakeFields>(slots: ReadonlyArray<Slot<T>>, slot: Slot<T>): Array<Slot<T>> {
-  return [...slots.filter((s) => !sameSlotName(s.name, slot.name)), slot].sort((a, b) => compareSlotNames(a.name, b.name));
+  const key = slotKey(slot);
+  return [...slots.filter((s) => slotKey(s) !== key), slot].sort(compareSlots);
 }
 
 /** The slot name a sound offers: its title in lower case, each run of other characters as one `_`, or `sound` when nothing is left. */
@@ -27,16 +60,18 @@ export function keptOf(node: ArtNode<Form>): KeptArt {
   return { title, source, preview };
 }
 
-/** The fill `node` gives slots when it leaves the board: a copy of its art, or of its take. A sound with no take keeps nothing. */
-function keptFill(fill: SlotFill, node: ArtNode | SoundNode): SlotFill {
-  if (node.kind === "art") { return fill.kind === "art" ? { ...fill, kept: keptOf(node) } : fill; }
+/** The slot as it stands once `node` leaves the board: holding a copy of its art, or of its take. A sound with no take keeps nothing. */
+function keptSlot(slot: Slot, node: ArtNode | SoundNode): Slot {
+  if (slot.fill?.node !== node.id) { return slot; }
+  if (slot.kind === "art") { return node.kind === "art" && slot.fill ? { ...slot, fill: { ...slot.fill, kept: keptOf(node) } } : slot; }
+  if (node.kind !== "sound" || slot.fill === null) { return slot; }
   const { title, take } = node.data;
-  return fill.kind === "sound" ? { ...fill, kept: take && { title, take } } : fill;
+  return { ...slot, fill: { ...slot.fill, kept: take && { title, take } } };
 }
 
 export function keepCopies(slots: ReadonlyArray<Slot>, node: BoardNode): ReadonlyArray<Slot> {
   if ((node.kind !== "art" && node.kind !== "sound") || !slots.some((s) => s.fill?.node === node.id)) { return slots; }
-  return slots.map((s) => (s.fill?.node === node.id ? { ...s, fill: keptFill(s.fill, node) } : s));
+  return slots.map((s) => keptSlot(s, node));
 }
 
 /** What a slot holds: the node behind it, or the copy kept of it once deleted. A sound's take is null only while its node holds none. */

@@ -71,5 +71,5 @@ To play an animation, draw the strip's frame at `x`, `y`, `w`, `h` for `duration
 - An export replaces a file that has the same name. Laken writes each file whole before it replaces the old one, so a game that reloads its assets never reads half a file.
 - Laken does not delete old files. Remove the files of a renamed asset yourself.
 - Slot and asset names use letters, digits, `_`, `-`, `.` and spaces. A slot name has at most 64 characters and does not start with a dot or a space.
-- Names that differ only in case count as one name. If 2 assets would write the same file, Laken writes the first and asks you to rename the other.
+- Names that differ only in case count as one name. An art slot and a sound slot can have the same name, because they write different files. If 2 assets would write the same file, Laken writes the first and asks you to rename the other.
 - If Laken refuses an export, check that the export folder exists, and that `dir` is a relative path inside it with no `..`.

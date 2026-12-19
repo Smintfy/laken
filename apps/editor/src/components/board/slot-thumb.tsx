@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { EngineClientApi } from "@laken/engine/runtime/client";
 
-import { Loader, Play, Stop } from "@laken/ui/components/icons";
+import { Loader, Play, Speaker, Stop } from "@laken/ui/components/icons";
 import type { CardForm } from "@/lib/board/delta";
 import type { TakeFields } from "@/lib/board/doc";
 import type { SlotHeld } from "@/lib/board/slots";
@@ -61,7 +61,7 @@ export function SlotThumb({ art, asset }: { art: ArtHeld | null; asset: string |
 }
 
 const PLAYING_ICON = { loading: Loader, playing: Stop } as const;
-/** A sound slot's thumb: its waveform, and the play state over it while it loads or plays. */
+/** A sound slot's thumb: its waveform, and the play state over it while it loads or plays. Empty, it marks itself a sound slot with a faint speaker. */
 export function SoundThumb({ take, playback }: { take: TakeFields | null; playback: CardPlayback }) {
   const Icon = playback.status === "loading" || playback.status === "playing" ? PLAYING_ICON[playback.status] : Play;
   const busy = playback.status === "loading" || playback.status === "playing";
@@ -73,6 +73,7 @@ export function SoundThumb({ take, playback }: { take: TakeFields | null; playba
         </span>
       )}
       {take !== null && <Icon className={cn("absolute", !busy && "hidden group-hover/thumb:block group-focus-visible/thumb:block")} />}
+      {take === null && <Speaker className="text-faint" data-testid="slot-sound-empty" />}
     </span>
   );
 }

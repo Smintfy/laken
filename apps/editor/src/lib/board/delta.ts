@@ -1,5 +1,5 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Said, Slot, SlotName, SlotTake, SoundData, SoundFields, SoundNode, TakeFields } from "./doc.ts";
-import { compareSlotNames } from "./slots.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Said, Slot, SlotRef, SlotTake, SoundData, SoundFields, SoundNode, TakeFields } from "./doc.ts";
+import { compareSlots, slotKey } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
 
@@ -30,7 +30,7 @@ export interface DocDelta<F extends Form = FullForm> {
   patched: ReadonlyArray<NodePatch<F>>;
   removed: ReadonlyArray<NodeId>;
   slots: ReadonlyArray<Slot<SlotTake<F>>>;
-  unslot: ReadonlyArray<SlotName>;
+  unslot: ReadonlyArray<SlotRef>;
 }
 
 function isKeyOf<T extends object>(value: T, key: PropertyKey): key is keyof T {
@@ -74,10 +74,10 @@ export function diffDocs<F extends Form>(before: BoardDoc<F>, after: BoardDoc<F>
     if (at || data) { patched.push({ id: node.id, kind: node.kind, ...at, ...(data && { data }) }); }
   }
   const removed = Object.values(before.nodes).filter((node) => after.nodes[node.id] === undefined).map((node) => node.id);
-  const had = new Map(before.slots.map((slot) => [slot.name, slot]));
-  const slots = after.slots.filter((slot) => had.get(slot.name) !== slot);
-  const kept = new Set(after.slots.map((slot) => slot.name));
-  const unslot = before.slots.filter((slot) => !kept.has(slot.name)).map((slot) => slot.name);
+  const had = new Map(before.slots.map((slot) => [slotKey(slot), slot]));
+  const slots = after.slots.filter((slot) => had.get(slotKey(slot)) !== slot);
+  const kept = new Set(after.slots.map(slotKey));
+  const unslot = before.slots.filter((slot) => !kept.has(slotKey(slot))).map(({ name, kind }) => ({ name, kind }));
   const delta: DocDelta<F> = {
     ...(before.title !== after.title && { title: after.title }),
     ...(before.exportFolder !== after.exportFolder && { exportFolder: after.exportFolder }),
@@ -101,10 +101,10 @@ export function applyDelta<F extends Form>(doc: BoardDoc<F>, delta: DocDelta<F>)
   }
   let { slots } = doc;
   if (delta.slots.length > 0 || delta.unslot.length > 0) {
-    const named = new Map(doc.slots.map((slot) => [slot.name, slot]));
-    for (const name of delta.unslot) { named.delete(name); }
-    for (const slot of delta.slots) { named.set(slot.name, slot); }
-    slots = [...named.values()].sort((a, b) => compareSlotNames(a.name, b.name));
+    const keyed = new Map(doc.slots.map((slot) => [slotKey(slot), slot]));
+    for (const ref of delta.unslot) { keyed.delete(slotKey(ref)); }
+    for (const slot of delta.slots) { keyed.set(slotKey(slot), slot); }
+    slots = [...keyed.values()].sort(compareSlots);
   }
   return {
     title: delta.title ?? doc.title,
@@ -141,10 +141,9 @@ function lightNode(node: BoardNode): BoardNode<CardForm> {
 
 /** A slot as a tab holds it: a kept sound without its definition and WAV. */
 function lightSlot(slot: Slot): Slot<TakeFields> {
-  const { fill } = slot;
-  if (fill?.kind !== "sound" || fill.kept === null) { return slot; }
-  const { title, take } = fill.kept;
-  return { ...slot, fill: { ...fill, kept: { title, take: { id: take.id, facts: take.facts } } } };
+  if (slot.kind === "art" || slot.fill === null || slot.fill.kept === null) { return slot; }
+  const { title, take } = slot.fill.kept;
+  return { ...slot, fill: { ...slot.fill, kept: { title, take: { id: take.id, facts: take.facts } } } };
 }
 
 export function lightDoc(doc: BoardDoc): ViewDoc {

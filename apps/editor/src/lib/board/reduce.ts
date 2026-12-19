@@ -1,8 +1,8 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, RunRecord, Said, Slot, SlotFill, SlotName, SoundTake, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, RunRecord, Said, Slot, SlotFill, SlotKind, SlotName, SoundTake, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
-import { findSlot, keepCopies, withSlot } from "./slots.ts";
+import { emptySlot, filledSlot, fillTarget, findSlot, keepCopies, withSlot } from "./slots.ts";
 import { builtOn } from "./thread.ts";
 
 export type BoardAction =
@@ -24,11 +24,11 @@ export type BoardAction =
   | { type: "page/remove"; id: PageId }
   | { type: "edge/add"; edge: Edge }
   | { type: "edge/remove"; id: EdgeId }
-  | { type: "slot/add"; name: SlotName }
+  | { type: "slot/add"; name: SlotName; kind: SlotKind }
   | { type: "slot/fill"; name: SlotName; node: NodeId; asset?: string }
-  | { type: "slot/clear"; name: SlotName }
-  | { type: "slot/remove"; name: SlotName }
-  | { type: "slot/rename"; name: SlotName; to: SlotName }
+  | { type: "slot/clear"; name: SlotName; kind: SlotKind }
+  | { type: "slot/remove"; name: SlotName; kind: SlotKind }
+  | { type: "slot/rename"; name: SlotName; kind: SlotKind; to: SlotName }
   | { type: "export/folder"; folder: string };
 
 export type SlotAction = Extract<BoardAction, { type: `slot/${string}` }>;
@@ -68,9 +68,9 @@ function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
   return { ...doc, nodes: { ...doc.nodes, [node.id]: node } };
 }
 
-function checkSlotName(doc: BoardDoc, name: SlotName, slot?: Slot): void {
-  const other = findSlot(doc, name);
-  if (other && other !== slot) { throw new Error(`slot ${other.name} is already in Assets, and ${name} would write the same files`); }
+function checkSlotName(doc: BoardDoc, name: SlotName, kind: SlotKind, slot?: Slot): void {
+  const other = findSlot(doc, name, kind);
+  if (other && other !== slot) { throw new Error(`${kind} slot ${other.name} is already in Assets, and ${name} would write the same files`); }
 }
 
 /** The fill node `id` gives a slot: art names one of its assets, and a sound, which is one file, names none and must hold a take. */
@@ -254,35 +254,35 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
     }
 
     case "slot/add": {
-      const slot = findSlot(doc, action.name);
+      const slot = findSlot(doc, action.name, action.kind);
       if (slot?.name === action.name) { return doc; }
-      checkSlotName(doc, action.name);
-      return { ...doc, slots: withSlot(doc.slots, { name: action.name, fill: null }) };
+      checkSlotName(doc, action.name, action.kind);
+      return { ...doc, slots: withSlot(doc.slots, emptySlot(action.name, action.kind)) };
     }
 
     case "slot/fill": {
       const { name, node: id, asset } = action;
       const fill = fillFor(doc, id, asset);
-      const slot = findSlot(doc, name);
-      if (slot?.name !== name) { checkSlotName(doc, name); }
+      const slot = fillTarget(doc, name, fill.kind);
+      if (slot !== undefined && slot.name !== name) { throw new Error(`${name} names ${slot.kind} slot ${slot.name} in another case`); }
       if (slot?.fill?.node === id && (slot.fill.kind === "sound" || slot.fill.asset === asset)) { return doc; }
-      return { ...doc, slots: withSlot(doc.slots, { name, fill }) };
+      return { ...doc, slots: withSlot(doc.slots.filter((s) => s !== slot), filledSlot(name, fill)) };
     }
 
     case "slot/clear": {
-      const slot = findSlot(doc, action.name);
-      return slot?.fill ? { ...doc, slots: withSlot(doc.slots, { ...slot, fill: null }) } : doc;
+      const slot = findSlot(doc, action.name, action.kind);
+      return slot?.fill ? { ...doc, slots: withSlot(doc.slots, emptySlot(slot.name, slot.kind)) } : doc;
     }
 
     case "slot/remove": {
-      const slot = findSlot(doc, action.name);
+      const slot = findSlot(doc, action.name, action.kind);
       return slot ? { ...doc, slots: doc.slots.filter((s) => s !== slot) } : doc;
     }
 
     case "slot/rename": {
-      const slot = findSlot(doc, action.name);
+      const slot = findSlot(doc, action.name, action.kind);
       if (!slot || slot.name === action.to) { return doc; }
-      checkSlotName(doc, action.to, slot);
+      checkSlotName(doc, action.to, slot.kind, slot);
       return { ...doc, slots: withSlot(doc.slots.filter((s) => s !== slot), { ...slot, name: action.to }) };
     }
 

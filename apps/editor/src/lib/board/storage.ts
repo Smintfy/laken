@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { soundDefinitionSchema } from "@laken/sound/core/schema";
 import type { SoundFacts } from "@laken/sound/core/stats";
-import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema, talks } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, SLOT_KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema, talks } from "./doc.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Said, Slot, SlotFill, SlotName, SoundOf, StoredTake, TalkingNode, Viewport } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Said, Slot, SlotFill, SlotRef, SoundOf, StoredTake, TalkingNode, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { cutAcrossPages, reduce } from "./reduce.ts";
 import { artColorsSchema, paletteColorsSchema } from "./palette.ts";
-import { compareSlotNames, keptTakes, sameSlotName } from "./slots.ts";
+import { compareSlots, emptySlot, filledSlot, keptTakes, slotKey } from "./slots.ts";
 
 /** What a node keeps apart from its record, in its turn file: its conversation, and for art its versions. */
 type Kept = Said & Partial<Pick<ArtData, "versions">>;
@@ -56,7 +56,7 @@ export interface BoardWrites {
   turns: Array<TurnRecord>;
   remove: Array<NodeId>;
   slots: Array<Slot>;
-  unslot: Array<SlotName>;
+  unslot: Array<SlotRef>;
   /** The WAV of each sound node whose take is new: a node only moved or renamed writes none. */
   wavs: Array<{ id: NodeId; wav: Uint8Array }>;
   /** The WAV of each take a slot newly keeps a copy of, by take id, and the takes no slot keeps any more. */
@@ -157,7 +157,7 @@ export function freshIds(board: StoredBoard): StoredBoard {
     ...board,
     nodes: board.nodes.map((node) => ({ ...node, id: fresh(node.id) })),
     edges: board.edges.map((edge) => ({ id: newEdgeId(), from: { ...edge.from, node: fresh(edge.from.node) }, to: { ...edge.to, node: fresh(edge.to.node) } })),
-    slots: board.slots.map((slot) => (slot.fill === null ? slot : { ...slot, fill: { ...slot.fill, node: fresh(slot.fill.node) } })),
+    slots: board.slots.map((slot) => (slot.fill === null ? slot : filledSlot(slot.name, { ...slot.fill, node: fresh(slot.fill.node) }))),
   };
 }
 
@@ -262,6 +262,7 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
     turn: z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: later(z.array(versionSchema), []) }),
     slot: z.object({
       name: slotNameSchema,
+      kind: z.enum(SLOT_KINDS).optional(),
       fill: z.union([
         z.object({
           kind: later(z.literal("art"), "art"),
@@ -275,13 +276,16 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
           kept: z.object({ title: z.string(), take: takeSchema }).nullable(),
         }),
       ]).nullable(),
-    }),
+    }).transform(({ name, kind, fill }) => ({ name, kind: kind ?? fill?.kind ?? "art", fill })).refine(({ kind, fill }) => fill === null || fill.kind === kind, { message: "A slot holds only its own kind", path: ["fill"] }),
   };
 }
 export type BoardRecords = ReturnType<typeof boardRecords>;
 const STORED = boardRecords(z.instanceof(Uint8Array), "storage");
 
-/** The slots as read. A fill whose node is still here follows it; a deleted node's copy stays, and a kept sound needs its WAV, in its take or among `keptWavs`. */
+/**
+ * The slots as read. A slot written before slots had a kind takes its fill's, and art when empty. A fill whose node is
+ * still here follows it; a deleted node's copy stays, and a kept sound needs its WAV, in its take or among `keptWavs`.
+ */
 function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: BoardRecords["slot"], keptWavs: ReadonlyMap<string, Uint8Array>): Array<Slot> {
   type Read = NonNullable<z.output<BoardRecords["slot"]>["fill"]>;
   const settled = (fill: Read): SlotFill | null => {
@@ -295,11 +299,12 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: 
   const slots: Array<Slot> = [];
   for (const record of records) {
     const parsed = slotSchema.safeParse(record);
-    if (!parsed.success || slots.some((s) => sameSlotName(s.name, parsed.data.name))) { continue; }
-    const { name, fill } = parsed.data;
-    slots.push({ name, fill: fill && settled(fill) });
+    if (!parsed.success || slots.some((s) => slotKey(s) === slotKey(parsed.data))) { continue; }
+    const { name, kind, fill } = parsed.data;
+    const held = fill && settled(fill);
+    slots.push(held ? filledSlot(name, held) : emptySlot(name, kind));
   }
-  return slots.sort((a, b) => compareSlotNames(a.name, b.name));
+  return slots.sort(compareSlots);
 }
 
 type RawBoard = { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown>; wavs?: ReadonlyMap<string, Uint8Array>; keptWavs?: ReadonlyMap<string, Uint8Array> };

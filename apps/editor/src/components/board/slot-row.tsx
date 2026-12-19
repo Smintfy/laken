@@ -19,8 +19,8 @@ import {
 } from "@laken/ui/components/ui/dropdown-menu";
 import { InputGroup, InputGroupInput } from "@laken/ui/components/ui/input-group";
 import type { CardForm, ViewDoc } from "@/lib/board/delta";
-import type { ArtNode, NodeId, Slot, SlotName, SoundNode, TakeFields } from "@/lib/board/doc";
-import { slotHeld } from "@/lib/board/slots";
+import type { ArtNode, NodeId, Slot, SlotKind, SlotName, SoundNode, TakeFields } from "@/lib/board/doc";
+import { fillTarget, slotHeld } from "@/lib/board/slots";
 import { NamesNote, soundNotReady, useExportedNames } from "./add-to-assets";
 import { PaintingDots } from "./painting-dots";
 import { SlotThumb, SoundThumb } from "./slot-thumb";
@@ -57,7 +57,7 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
   const player = useSoundPlayer();
   const [renaming, setRenaming] = useState(false);
   const renameFromMenu = useRenameFromMenu();
-  const { name, fill } = slot;
+  const { name, kind, fill } = slot;
   const held = fill && slotHeld(doc, fill);
   const node = held?.node ?? null;
   const take = held?.kind === "sound" ? held.take : null;
@@ -65,7 +65,8 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
   const play = () => { if (fill !== null && take !== null) { player.toggle(fill.node, take.id); } };
   const playLabel = playback.status === "failed" ? playback.error : `${PLAY_LABEL[playback.status]} ${name}`;
   const PlayIcon = PLAY_ICON[playback.status];
-  const thumb = held?.kind === "sound" ? <SoundThumb take={take} playback={playback} /> : <SlotThumb art={held} asset={fill?.kind === "art" ? fill.asset : null} />;
+  const thumb = kind === "art" ? <SlotThumb art={held?.kind === "art" ? held : null} asset={fill?.kind === "art" ? fill.asset : null} /> : <SoundThumb take={take} playback={playback} />;
+  const fillable = selected !== null && fillTarget(doc, name, selected.kind) === slot;
   const { status, from } = slotFill(doc, slot, working);
   const mark = SLOT_MARK[status];
   const label = (
@@ -87,21 +88,22 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
   );
 
   return (
-    <div data-testid="slot-row" data-slot={name} className="group/slot flex items-center hover:bg-accent">
+    <div data-testid="slot-row" data-slot={name} data-kind={kind} className="group/slot flex items-center hover:bg-accent">
       {renaming ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1">
           {thumb}
           <SlotNameField
             ref={renameFromMenu.field}
             doc={doc}
+            kind={kind}
             self={slot}
             label={`New name for ${name}`}
             testid="slot-rename-field"
-            onName={(to) => store.dispatch({ type: "slot/rename", name, to })}
+            onName={(to) => store.dispatch({ type: "slot/rename", name, kind, to })}
             onClose={() => setRenaming(false)}
           />
         </div>
-      ) : held?.kind === "sound" ? (
+      ) : kind === "sound" ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-2">
           <button
             type="button"
@@ -138,7 +140,7 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
         </button>
       )}
       <div className={ACTIONS}>
-        {held?.kind === "sound" && (
+        {kind === "sound" && (
           <Hint
             label={playLabel}
             side="left"
@@ -185,11 +187,11 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
               Show on board
             </DropdownMenuItem>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger disabled={selected === null} data-testid="slot-fill">
+              <DropdownMenuSubTrigger disabled={!fillable} data-testid="slot-fill">
                 <PackagePlus />
                 Fill from selection
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-52">{selected && <FillItems slot={slot} node={selected} working={working(selected.id)} onFill={onFill} />}</DropdownMenuSubContent>
+              <DropdownMenuSubContent className="w-52">{selected && fillable && <FillItems slot={slot} node={selected} working={working(selected.id)} onFill={onFill} />}</DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuItem
               data-testid="slot-rename"
@@ -202,13 +204,13 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
               Rename
             </DropdownMenuItem>
             {fill !== null && (
-              <DropdownMenuItem data-testid="slot-clear" onClick={() => store.dispatch({ type: "slot/clear", name })}>
+              <DropdownMenuItem data-testid="slot-clear" onClick={() => store.dispatch({ type: "slot/clear", name, kind })}>
                 <Eraser />
                 Clear
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" data-testid="slot-remove" onClick={() => store.dispatch({ type: "slot/remove", name })}>
+            <DropdownMenuItem variant="destructive" data-testid="slot-remove" onClick={() => store.dispatch({ type: "slot/remove", name, kind })}>
               <Trash />
               Remove slot
             </DropdownMenuItem>
@@ -251,6 +253,7 @@ function FillArtItems({ slot, node, onFill }: { slot: Slot<TakeFields>; node: Ar
 type SlotNameFieldProps = {
   ref?: Ref<HTMLInputElement>;
   doc: ViewDoc;
+  kind: SlotKind;
   self?: Slot<TakeFields>;
   label: string;
   testid: string;
@@ -260,10 +263,10 @@ type SlotNameFieldProps = {
   onClose: () => void;
 };
 
-export function SlotNameField({ ref, doc, self, label, testid, autoFocus, keepOpen, onName, onClose }: SlotNameFieldProps) {
+export function SlotNameField({ ref, doc, kind, self, label, testid, autoFocus, keepOpen, onName, onClose }: SlotNameFieldProps) {
   const [typed, setTyped] = useState<string>(self?.name ?? "");
   const closed = useRef(false);
-  const check = checkSlotName(doc, typed, self);
+  const check = checkSlotName(doc, typed, kind, self);
 
   function close(take: boolean) {
     if (closed.current) { return; }

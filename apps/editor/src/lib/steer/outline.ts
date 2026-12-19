@@ -437,10 +437,10 @@ export function slotsOutline<F extends Form>(doc: BoardDoc<F>, runs: ReadonlyMap
   const filled = doc.slots.filter((slot) => slot.fill !== null).length;
   const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;
   const folder = doc.exportFolder === "" ? "LAKEN_EXPORT_DIR itself" : `${doc.exportFolder}, inside LAKEN_EXPORT_DIR`;
-  const lines = doc.slots.map(({ name, fill }) => {
-    if (fill === null) { return `${name}: empty.`; }
+  const lines = doc.slots.map(({ name, kind, fill }) => {
+    if (fill === null) { return `${name} (${kind}): empty.`; }
     const working = runs.get(fill.node)?.state.status !== "working" ? "" : fill.kind === "art" ? ", which is still painting" : ", which is still working";
-    return `${name}: ${fillText(doc, fill, name)}${working}.`;
+    return `${name} (${kind}): ${fillText(doc, fill, name)}${working}.`;
   });
   return [`Assets of ${JSON.stringify(doc.title)}: ${counts}. Export folder: ${folder}.`, ...lines].join("\n");
 }

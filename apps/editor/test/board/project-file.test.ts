@@ -43,12 +43,12 @@ const game: StoredBoard = {
   viewports: { [FIRST_PAGE_ID]: { x: 10, y: -20, zoom: 1.5 }, [toPageId("ui")]: { x: 0, y: 0, zoom: 1 } },
   edges: [baseEdge("desk", "red_desk"), styleEdge("look", "chair"), usesEdge("desk", "chair"), paletteEdge("lantern", "chair")],
   slots: [
-    { name: toSlotName("chair"), fill: { kind: "art", node: id("chair"), asset: "chair", kept: null } },
-    { name: toSlotName("desk"), fill: { kind: "art", node: id("desk"), asset: "desk", kept: null } },
-    { name: toSlotName("door"), fill: { kind: "sound", node: id("door"), kept: null } },
-    { name: toSlotName("gong"), fill: { kind: "sound", node: id("gong"), kept: { title: "big gong", take: take("t2", undefined, new Uint8Array([82, 73, 70, 70, 7])) } } },
-    { name: toSlotName("lamp"), fill: { kind: "art", node: id("lamp"), asset: "lamp", kept: { title: "lamp", source: "lamp src", preview: { asset: "lamp", w: 1, h: 1, png: png(9) } } } },
-    { name: toSlotName("window"), fill: null },
+    { name: toSlotName("chair"), kind: "art", fill: { kind: "art", node: id("chair"), asset: "chair", kept: null } },
+    { name: toSlotName("desk"), kind: "art", fill: { kind: "art", node: id("desk"), asset: "desk", kept: null } },
+    { name: toSlotName("door"), kind: "sound", fill: { kind: "sound", node: id("door"), kept: null } },
+    { name: toSlotName("gong"), kind: "sound", fill: { kind: "sound", node: id("gong"), kept: { title: "big gong", take: take("t2", undefined, new Uint8Array([82, 73, 70, 70, 7])) } } },
+    { name: toSlotName("lamp"), kind: "art", fill: { kind: "art", node: id("lamp"), asset: "lamp", kept: { title: "lamp", source: "lamp src", preview: { asset: "lamp", w: 1, h: 1, png: png(9) } } } },
+    { name: toSlotName("window"), kind: "art", fill: null },
   ],
   exportFolder: "assets/sprites",
 };
@@ -58,7 +58,7 @@ test("a project file is plain JSON that reads back as the project it was written
   const json = JSON.parse(text);
   assert.deepEqual(
     [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[4].fill.kept.preview.png, json.turns.length, json.nodes[6].data.take.wav, json.nodes[7].data.take, json.slots[2].fill, json.slots[3].fill.kept.take.wav],
-    ["project", 5, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 5, "UklGRgk=", null, { kind: "sound", node: "door", kept: null }, "UklGRgc="],
+    ["project", 6, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 5, "UklGRgk=", null, { kind: "sound", node: "door", kept: null }, "UklGRgc="],
   );
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
@@ -90,7 +90,7 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     "a sprite sheet, not JSON",
     JSON.stringify({ laken: "nodes", version: 1, edges: [], nodes: [], turns: [] }),
     JSON.stringify([1, 2]),
-    changed(text, (json) => { json.version = 6; }),
+    changed(text, (json) => { json.version = 7; }),
     text.slice(0, text.length / 2),
     changed(text, (json) => { json.nodes[1].data.source = 5; }),
     changed(text, (json) => { json.nodes[0].data.preview.png = "not base64!"; }),
@@ -103,7 +103,7 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     changed(text, (json) => { json.edges[2].to.port = "nowhere"; }),
     changed(text, (json) => { json.turns[3] = json.turns[0]; }),
     changed(text, (json) => { json.turns = []; }),
-    changed(text, (json) => { json.slots[4] = { name: "Chair", fill: null }; }),
+    changed(text, (json) => { json.slots[4] = { name: "Chair", kind: "art", fill: null }; }),
     changed(text, (json) => { json.slots[3].fill = { node: "nobody", asset: "window", kept: null }; }),
     changed(text, (json) => { json.pages = []; }),
     changed(text, (json) => { json.pages[1].id = FIRST_PAGE_ID; }),

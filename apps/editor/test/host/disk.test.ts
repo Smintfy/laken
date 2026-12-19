@@ -55,7 +55,7 @@ const before: BoardDoc = [
   (doc: BoardDoc) => reduce(doc, { type: "node/add", node: art("b", { source: "b1", turn: talk("b") }), edges: [baseEdge("a", "b")] }),
   (doc: BoardDoc) => reduce(doc, { type: "node/add", node: art("c", { source: "c1" }) }),
   (doc: BoardDoc) => reduce(doc, { type: "node/add", node: style("look", { text: "flat" }) }),
-  (doc: BoardDoc) => reduce(doc, { type: "slot/add", name: toSlotName("door") }),
+  (doc: BoardDoc) => reduce(doc, { type: "slot/add", name: toSlotName("door"), kind: "art" }),
 ].reduce((doc, step) => step(doc), { ...EMPTY_BOARD, title: "Before" });
 const later: BoardDoc = [
   (doc: BoardDoc) => reduce(doc, { type: "node/move", id: id("a"), position: { x: 40, y: 50 } }),
@@ -123,7 +123,7 @@ test("an id that could leave the folder is refused before it names a file", asyn
 
 test("a folder saved by a newer Laken is not read", async () => {
   const dir = await folder();
-  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 6, title: "Later" }));
+  await writeFile(join(dir, "project.json"), JSON.stringify({ laken: "project-folder", version: 7, title: "Later" }));
   await assert.rejects(fileBoardStorage(dir).load(), /saved by a newer version of Laken/);
 });
 
@@ -156,7 +156,7 @@ test("a folder saved before pages loads with every node on the first page, at th
     [again.pages, again.page, again.nodes.map((node) => [node.id, node.page, node.kind === "art" && node.data.component]), again.edges],
     [[FIRST_PAGE, ui], "ui", [["cat", "page-1", true], ["kid", "ui", false]], []],
   );
-  assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 5);
+  assert.equal(JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, 6);
 });
 
 test("a folder saved before pages says it is of this version from the first save that writes into it what that version cannot read", async () => {
@@ -169,7 +169,7 @@ test("a folder saved before pages says it is of this version from the first save
   const state = boardState(await storage.load() ?? assert.fail("no board"));
   await storage.write(diffBoards(state, { ...state, doc: reduce(state.doc, { type: "art/component", id: id("cat"), component: true }) }) ?? assert.fail("nothing to write"));
   const { version, pages } = JSON.parse(await readFile(join(dir, "project.json"), "utf8"));
-  assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [5, [FIRST_PAGE], true]);
+  assert.deepEqual([version, pages, JSON.parse(await readFile(join(dir, "nodes", "cat.json"), "utf8")).data.component], [6, [FIRST_PAGE], true]);
 });
 
 test("a folder of version 2 is stamped with this version by the save that adds a palette, and reads back the palette and its link", async () => {
@@ -189,7 +189,7 @@ test("a folder of version 2 is stamped with this version by the save that adds a
   const again = await fileBoardStorage(dir).load() ?? assert.fail("no board");
   assert.deepEqual(
     [JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, again.nodes.map((n) => [n.id, n.kind === "palette" ? n.data : n.kind === "art" ? n.data.colors : n.kind]), again.edges],
-    [5, [["cat", null], ["road", { title: "Road", colors }]], [paletteEdge("road", "cat")]],
+    [6, [["cat", null], ["road", { title: "Road", colors }]], [paletteEdge("road", "cat")]],
   );
 });
 
@@ -233,7 +233,7 @@ test("a folder of version 3 has no sounds folder and opens; the save that adds a
   const meow = back.nodes.find((node) => node.id === id("meow"));
   assert.deepEqual(
     [JSON.parse(await readFile(join(dir, "project.json"), "utf8")).version, back.nodes.map((node) => node.id), meow?.kind === "sound" && meow.data.take?.wav],
-    [5, ["cat", "meow"], wav],
+    [6, ["cat", "meow"], wav],
   );
 });
 
@@ -282,7 +282,7 @@ test("a slot whose kept WAV file is missing reads as empty; a folder of version 
     { name: "gong", fill: { kind: "sound", node: "gong", kept: { title: "gong", take: stored } } },
   ]));
   const back = await fileBoardStorage(dir).load() ?? assert.fail("no board");
-  assert.deepEqual(back.slots, [{ name: "cat", fill: { kind: "art", node: "cat", asset: "cat", kept: null } }, { name: "gong", fill: null }]);
+  assert.deepEqual(back.slots, [{ name: "cat", kind: "art", fill: { kind: "art", node: "cat", asset: "cat", kept: null } }, { name: "gong", kind: "sound", fill: null }]);
 });
 
 test("a folder saved before pages that cannot be written still opens", async (t) => {

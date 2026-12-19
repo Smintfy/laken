@@ -4,7 +4,7 @@ import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
 import type { CardForm, DocDelta, ViewDoc } from "../board/delta.ts";
-import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema } from "../board/doc.ts";
+import { SLOT_KINDS, exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
 import { paletteColorsSchema } from "../board/palette.ts";
 import type { Counted } from "../board/palette.ts";
@@ -16,7 +16,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
-export const WIRE = 8;
+export const WIRE = 9;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -38,12 +38,13 @@ export function fieldKey(write: FieldWrite): string {
   return "node" in write ? `${write.field}:${write.node}` : "page" in write ? `${write.field}:${write.page}` : write.field;
 }
 
+const slotKind = z.enum(SLOT_KINDS);
 const slotAction = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("slot/add"), name: slotNameSchema }),
+  z.object({ type: z.literal("slot/add"), name: slotNameSchema, kind: slotKind }),
   z.object({ type: z.literal("slot/fill"), name: slotNameSchema, node: nodeIdSchema, asset: z.string().min(1).optional() }),
-  z.object({ type: z.literal("slot/clear"), name: slotNameSchema }),
-  z.object({ type: z.literal("slot/remove"), name: slotNameSchema }),
-  z.object({ type: z.literal("slot/rename"), name: slotNameSchema, to: slotNameSchema }),
+  z.object({ type: z.literal("slot/clear"), name: slotNameSchema, kind: slotKind }),
+  z.object({ type: z.literal("slot/remove"), name: slotNameSchema, kind: slotKind }),
+  z.object({ type: z.literal("slot/rename"), name: slotNameSchema, kind: slotKind, to: slotNameSchema }),
 ]);
 
 export const promptSchema = z.object({
@@ -104,7 +105,7 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("open"), project: projectIdSchema }),
   z.object({ kind: z.literal("file"), project: projectIdSchema, page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
   z.object({ kind: z.literal("destination") }),
-  z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
+  z.object({ kind: z.literal("export"), project: projectIdSchema, slots: z.array(z.object({ name: slotNameSchema, kind: slotKind.optional() })).nullable() }),
   z.object({ kind: z.literal("colors"), project: projectIdSchema, nodes: ids.min(1).max(200) }),
   z.object({ kind: z.literal("sound"), project: projectIdSchema, take: takeIdSchema }),
 ]);

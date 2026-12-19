@@ -69,6 +69,6 @@ test("a tab is sent a sound's slot, and the copy a deleted sound keeps, with the
   const doc = reduce(reduce(EMPTY_BOARD, { type: "node/add", node: sound("coin", { take: beep }) }), { type: "slot/fill", name: toSlotName("coin"), node: id("coin") });
   const gone = reduce(doc, { type: "node/remove", id: id("coin") });
   const kept = { kind: "sound", node: id("coin"), kept: { title: "coin", take: { id: "t1", facts: beep.facts } } };
-  assert.deepEqual(sent(doc, gone)?.slots, [{ name: "coin", fill: kept }]);
-  assert.deepEqual(lightDoc(gone).slots, [{ name: "coin", fill: kept }]);
+  assert.deepEqual(sent(doc, gone)?.slots, [{ name: "coin", kind: "sound", fill: kept }]);
+  assert.deepEqual(lightDoc(gone).slots, [{ name: "coin", kind: "sound", fill: kept }]);
 });

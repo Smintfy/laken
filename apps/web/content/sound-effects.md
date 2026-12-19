@@ -48,8 +48,10 @@ The model writes a definition of the sound: its waves or noise, how it fades, it
 
 The Assets panel holds sounds the same way it holds art. A sound's slot writes one file, `slot.wav`.
 
+A sound slot and an art slot can have the same name. A slot `coin` for the art and a slot `coin` for the sound give your game `coin.png` and `coin.wav`. In the panel, the sound's row shows a waveform, and an empty sound slot shows a speaker.
+
 1. Select the sound.
-2. Click **Add to Assets** in the node's toolbar. The menu offers one slot, named after the sound's title.
+2. Click **Add to Assets** in the node's toolbar. The menu offers one slot, named after the sound's title. A sound never replaces the art in a slot of the same name. It goes into a sound slot of that name.
 
    ![The Add to Assets menu of the coin sound. It offers coin.wav, marked New.](../public/shots/sound-add-to-assets@2x.png)
 

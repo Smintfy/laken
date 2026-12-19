@@ -629,7 +629,7 @@ test("Add all fills several slots in one step, one undo empties them all, and a 
 
 test("deleting a node keeps a copy of its art in its slots; undo brings the node back with its slots following it, and redo keeps the copy again", async () => {
   const { store } = await ready(saved);
-  store.changeSlots([{ type: "slot/add", name: toSlotName("hat") }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
+  store.changeSlots([{ type: "slot/add", name: toSlotName("hat"), kind: "art" }, { type: "slot/fill", name: toSlotName("cat"), node: id("root"), asset: "cat" }]);
   store.remove([id("root")]);
   const kept = [["cat", ["cat", "root", ["root", "s"]]], ["hat", null]];
   assert.deepEqual(slotsOf(store.getSnapshot().doc), kept);

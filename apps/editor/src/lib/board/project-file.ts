@@ -2,12 +2,13 @@ import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema, talks } from "./doc.ts";
 import type { ArtPreview, Slot } from "./doc.ts";
+import { slotKey } from "./slots.ts";
 import { boardRecords, edgeSchema, pageSchema, parseBoardRecords, viewportSchema, writesFor } from "./storage.ts";
 import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
-const VERSION = 5;
+const VERSION = 6;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
@@ -71,7 +72,7 @@ const board = {
 };
 const fileSchema = z.discriminatedUnion("version", [
   z.object({ ...board, version: z.literal(1), viewport: viewportSchema.nullable() }),
-  z.object({ ...board, version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
+  z.object({ ...board, version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
 ]);
 
 const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;
@@ -96,7 +97,7 @@ const ids = (records: ReadonlyArray<{ id: string }>): ReadonlySet<string> => new
 
 function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   const talking = new Set(board.nodes.flatMap((n) => (talks(n) ? [n.id] : [])));
-  const slots = new Map(board.slots.map((slot) => [slot.name, slot]));
+  const slots = new Map(board.slots.map((slot) => [slotKey(slot), slot]));
   if (file.version !== 1) {
     const pages = ids(board.pages);
     const page = firstLost(file.pages, (p) => p.id, pages);
@@ -117,9 +118,9 @@ function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   const turn = firstLost(file.turns, (t) => t.id, talking);
   if (turn !== -1) { return `turns[${turn}]`; }
   if (file.turns.length !== talking.size) { return "turns"; }
-  const slot = firstLost(file.slots, (s) => s.name, new Set(slots.keys()));
+  const slot = firstLost(file.slots, slotKey, new Set(slots.keys()));
   if (slot !== -1) { return `slots[${slot}]`; }
-  const emptied = file.slots.findIndex((s) => s.fill !== null && slots.get(s.name)?.fill === null);
+  const emptied = file.slots.findIndex((s) => s.fill !== null && slots.get(slotKey(s))?.fill === null);
   return emptied === -1 ? null : `slots[${emptied}].fill`;
 }
 

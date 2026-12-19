@@ -4,11 +4,12 @@ import { z } from "zod";
 import { jsonRecords, nodeInJson, slotInJson } from "../lib/board/project-file.ts";
 import { parseBoard, viewportSchema } from "../lib/board/storage.ts";
 import type { BoardMeta, BoardStorage, BoardWrites, StoredBoard } from "../lib/board/storage.ts";
-import { compareSlotNames } from "../lib/board/slots.ts";
+import { SLOT_KINDS } from "../lib/board/doc.ts";
+import { compareSlots, slotKey } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
-const VERSION = 5;
+const VERSION = 6;
 
 const PROJECT = "project.json";
 const VIEW = "view.json";
@@ -40,7 +41,7 @@ const relative = z.string().refine((path) => pathNames(path) !== null);
 const journalSchema = z.object({ batch: z.string().regex(STEM), renames: z.array(relative), unlinks: z.array(relative) });
 const markSchema = z.looseObject({ laken: z.literal(KIND), version: z.number() });
 const viewSchema = z.object({ page: z.string().optional(), viewports: z.record(z.string(), z.unknown()).optional(), viewport: viewportSchema.nullable().optional() });
-const named = z.looseObject({ name: z.string() });
+const named = z.looseObject({ name: z.string(), kind: z.enum(SLOT_KINDS).optional(), fill: z.looseObject({ kind: z.enum(SLOT_KINDS).optional() }).nullable().optional() });
 const listed = z.array(z.unknown());
 const RECORDS = jsonRecords("storage");
 
@@ -147,13 +148,15 @@ function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<
   for (const { id, wav } of writes.wavs) { put.set(`${SOUNDS}/${stem(id)}.wav`, wav); }
   for (const { take, wav } of writes.keptWavs) { put.set(`${KEPT}/${stem(take)}.wav`, wav); }
   if (writes.slots.length > 0 || writes.unslot.length > 0) {
-    const gone = new Set<string>([...writes.unslot, ...writes.slots.map((slot) => slot.name)]);
+    const gone = new Set<string>([...writes.unslot, ...writes.slots].map(slotKey));
     const kept = stored.flatMap((record) => {
-      const name = named.safeParse(record).data?.name;
-      return name === undefined || gone.has(name) ? [] : [{ name, record }];
+      const read = named.safeParse(record).data;
+      if (read === undefined) { return []; }
+      const ref = { name: read.name, kind: read.kind ?? read.fill?.kind ?? "art" };
+      return gone.has(slotKey(ref)) ? [] : [{ ref, record }];
     });
-    const slots = [...kept, ...writes.slots.map((slot) => ({ name: slot.name, record: slotInJson(slot, false) }))];
-    put.set(SLOTS, JSON.stringify(slots.toSorted((a, b) => compareSlotNames(a.name, b.name)).map((slot) => slot.record)));
+    const slots = [...kept, ...writes.slots.map((slot) => ({ ref: slot, record: slotInJson(slot, false) }))];
+    put.set(SLOTS, JSON.stringify(slots.toSorted((a, b) => compareSlots(a.ref, b.ref)).map((slot) => slot.record)));
   }
   const unlinks = [
     ...writes.remove.flatMap((id) => [`${NODES}/${stem(id)}.json`, `${TURNS}/${stem(id)}.json`, `${SOUNDS}/${stem(id)}.wav`]),

@@ -1,4 +1,4 @@
-import { EMPTY_BOARD, toEdgeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, SLOT_KINDS, toEdgeId, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, NodeId, PageId } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
@@ -75,15 +75,15 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
     case "unedge": return { type: "edge/remove", id: doc.edges.length > 0 ? pick(doc.edges).id : toEdgeId("none") };
     case "rename": return { type: "board/rename", title: `board ${n}` };
     case "folder": return { type: "export/folder", folder: pick(["", "assets", "assets/sprites"]) };
-    case "slot": return { type: "slot/add", name };
+    case "slot": return { type: "slot/add", name, kind: pick(SLOT_KINDS) };
     case "fill": return { type: "slot/fill", name, node: someArt(), asset: "a" };
     case "fillSound": {
       const heard = ids.filter((nid) => { const node = doc.nodes[nid]; return node.kind === "sound" && node.data.take !== null; });
       return { type: "slot/fill", name, node: heard.length > 0 ? pick(heard) : id("none") };
     }
-    case "clear": return { type: "slot/clear", name };
-    case "unslot": return { type: "slot/remove", name };
-    default: return { type: "slot/rename", name, to: toSlotName(`${name}2`) };
+    case "clear": return { type: "slot/clear", name, kind: pick(SLOT_KINDS) };
+    case "unslot": return { type: "slot/remove", name, kind: pick(SLOT_KINDS) };
+    default: return { type: "slot/rename", name, kind: pick(SLOT_KINDS), to: toSlotName(`${name}2`) };
   }
 }
 

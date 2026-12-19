@@ -367,7 +367,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "export": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
-        return json((await exportSlots(opened.board, asked.names, exportDir)) satisfies AskAnswers["export"]);
+        return json((await exportSlots(opened.board, asked.slots, exportDir)) satisfies AskAnswers["export"]);
       }
       case "colors": {
         const opened = await present(asked.project);

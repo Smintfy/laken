@@ -32,7 +32,7 @@ const fixtures = [
   } satisfies CompleteFixtures<typeof exportArtMachine>),
   defineFixtures(exportSlotsMachine, {
     idle: { status: "idle" },
-    exporting: { status: "exporting", names: null },
+    exporting: { status: "exporting", slots: null },
     done: { status: "done", written: 3, folder: "assets/sprites", skipped: [{ slot: "worker_walk", why: "is empty" }] },
     failed: { status: "failed", error: "No export folder is set. Set LAKEN_EXPORT_DIR in .env.local to the absolute path of the game's folder, then restart Laken." },
   } satisfies CompleteFixtures<typeof exportSlotsMachine>),

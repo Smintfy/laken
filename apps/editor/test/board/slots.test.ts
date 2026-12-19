@@ -6,10 +6,10 @@ import { findSlot, settleSlots, slotHeld, slotsByNode, withSlot } from "../../sr
 import { art, board, id } from "./support.ts";
 
 const preview = { asset: "desk", w: 1, h: 1, png: new Uint8Array([1]) };
-const empty = (name: string): Slot => ({ name: toSlotName(name), fill: null });
-const filled = (name: string, node: string, asset = name): Slot => ({ name: toSlotName(name), fill: { kind: "art", node: id(node), asset, kept: null } });
+const empty = (name: string): Slot => ({ name: toSlotName(name), kind: "art", fill: null });
+const filled = (name: string, node: string, asset = name): Slot => ({ name: toSlotName(name), kind: "art", fill: { kind: "art", node: id(node), asset, kept: null } });
 const kept = { title: "old desk", source: `sprite("desk", "1")`, preview: null };
-const copied = (name: string, node: string, asset = name): Slot => ({ name: toSlotName(name), fill: { kind: "art", node: id(node), asset, kept } });
+const copied = (name: string, node: string, asset = name): Slot => ({ name: toSlotName(name), kind: "art", fill: { kind: "art", node: id(node), asset, kept } });
 
 test("a slot name is a file name Laken writes: no leading dot, no separators, at most 64 characters", () => {
   assert.equal(toSlotName("worker walk-2.v1"), "worker walk-2.v1");
@@ -29,7 +29,7 @@ test("slots keep slot-name order as they come: numbers by value, case ignored; a
   assert.deepEqual(slots.map((s) => s.name), ["Chair", "chair_1", "desk", "desk2", "desk10"]);
   assert.deepEqual(withSlot(slots, filled("DESK", "n")).map((s) => s.name), ["Chair", "chair_1", "DESK", "desk2", "desk10"]);
   const doc: BoardDoc = { ...board(), slots };
-  assert.deepEqual([findSlot(doc, "CHAIR"), findSlot(doc, "lamp")], [empty("Chair"), undefined]);
+  assert.deepEqual([findSlot(doc, "CHAIR", "art"), findSlot(doc, "CHAIR", "sound"), findSlot(doc, "lamp", "art")], [empty("Chair"), undefined, undefined]);
 });
 
 test("a fill reads its node's art while the node is on the board, else the copy it kept, else nothing", () => {
@@ -51,7 +51,7 @@ test("settling a restored board gives each slot whose node is leaving a copy of 
   const live: BoardDoc = { ...board([art("desk", { title: "a desk v2", source: "v2", preview })], [art("lamp")]), slots: [filled("desk", "desk")] };
   const restored: BoardDoc = { ...board([art("lamp")]), slots: [copied("desk", "desk"), filled("light", "lamp")] };
   const settled = settleSlots(restored, live);
-  assert.deepEqual(settled.slots, [{ name: "desk", fill: { kind: "art", node: "desk", asset: "desk", kept: { title: "a desk v2", source: "v2", preview } } }, filled("light", "lamp")]);
+  assert.deepEqual(settled.slots, [{ name: "desk", kind: "art", fill: { kind: "art", node: "desk", asset: "desk", kept: { title: "a desk v2", source: "v2", preview } } }, filled("light", "lamp")]);
   assert.equal(settled.nodes, restored.nodes);
   assert.equal(settleSlots(live, restored), live);
 });

@@ -860,7 +860,7 @@ test("read_slots gives the export folder and each slot: empty, an asset of a nod
   await call(board, "prompt", { from: null, text: "a chef", wait_seconds: 0 });
   const busy = nodeIds(board)[2];
   board.store.changeSlots([
-    { type: "slot/add", name: toSlotName("chair") },
+    { type: "slot/add", name: toSlotName("chair"), kind: "art" },
     { type: "slot/fill", name: toSlotName("worker_walk"), node: office, asset: "walk" },
     { type: "slot/fill", name: toSlotName("old_desk"), node: old, asset: "desk" },
     { type: "slot/fill", name: toSlotName("chef"), node: busy, asset: "chef" },
@@ -871,10 +871,10 @@ test("read_slots gives the export folder and each slot: empty, an asset of a nod
     error: false,
     content: [[
       `Assets of "Untitled": 4 slots, 3 filled, 1 empty. Export folder: assets/office, inside LAKEN_EXPORT_DIR.`,
-      "chair: empty.",
-      `chef: chef of art ${busy} "a chef", which is still painting.`,
-      `old_desk: desk of deleted node ${old} "an old desk" (Laken keeps a copy of its art).`,
-      `worker_walk: walk of art ${office} "an office".`,
+      "chair (art): empty.",
+      `chef (art): chef of art ${busy} "a chef", which is still painting.`,
+      `old_desk (art): desk of deleted node ${old} "an old desk" (Laken keeps a copy of its art).`,
+      `worker_walk (art): walk of art ${office} "an office".`,
     ].join("\n")],
   });
   board.runs.stop(busy);
@@ -883,11 +883,11 @@ test("read_slots gives the export folder and each slot: empty, an asset of a nod
 test("add_slots adds empty slots in one step and names those already there, whatever their case", async () => {
   const board = await setup();
   await call(board, "add_slots", { names: ["lamp"] });
-  assert.deepEqual(read(await call(board, "add_slots", { names: ["desk", "Chair", "DESK", "LAMP"] })), { error: false, content: ["Added 2 slots: desk, Chair. Already in Assets: lamp."] });
+  assert.deepEqual(read(await call(board, "add_slots", { names: ["desk", "Chair", "DESK", "LAMP"] })), { error: false, content: ["Added 2 art slots: desk, Chair. Already in Assets as art slots: lamp."] });
   assert.deepEqual(slotsOn(board), [["Chair", null], ["desk", null], ["lamp", null]]);
   board.store.undo();
   assert.deepEqual(slotsOn(board), [["lamp", null]]);
-  assert.deepEqual(read(await call(board, "add_slots", { names: ["lamp"] })), { error: false, content: ["Already in Assets: lamp."] });
+  assert.deepEqual(read(await call(board, "add_slots", { names: ["lamp"] })), { error: false, content: ["Already in Assets as art slots: lamp."] });
   assert.throws(() => parseCall({ tool: "add_slots", input: { names: ["desk", "../desk"] } }), /must match pattern/);
 });
 
@@ -1009,7 +1009,7 @@ test("a sound fills a slot as one WAV, which export_slots writes named after the
   await call(board, "fill_slot", { name: "desk", node: office });
   assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["pickup", ["sound", coin, false]]]);
   const length = `${Number(wavSeconds(wavOf(board, coin)).toFixed(2))} s`;
-  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").slice(1), [`desk: desk of art ${office} "an office".`, `pickup: sound ${coin} "Coin Pickup!", written as pickup.wav.`]);
+  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").slice(1), [`desk (art): desk of art ${office} "an office".`, `pickup (sound): sound ${coin} "Coin Pickup!", written as pickup.wav.`]);
   const out = await call(board, "export_slots", {});
   assert.deepEqual(read(out), { error: false, content: [`sprite desk 2x2\nsound pickup.wav ${length}`] });
   assert.deepEqual(out.files?.map((f) => f.path), ["desk.png", "pickup.wav"]);
@@ -1017,9 +1017,34 @@ test("a sound fills a slot as one WAV, which export_slots writes named after the
   const { header, nodes } = board_(await call(board, "read_board", {}));
   assert.deepEqual([header.slots, nodes.map((n) => [n.id, n.slots])], [2, [[coin, ["pickup"]], [office, ["desk"]]]]);
   board.store.remove([coin]);
-  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").at(-1), `pickup: the sound of deleted node ${coin} "Coin Pickup!" (Laken keeps a copy of its WAV), written as pickup.wav.`);
+  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").at(-1), `pickup (sound): the sound of deleted node ${coin} "Coin Pickup!" (Laken keeps a copy of its WAV), written as pickup.wav.`);
   const kept = await call(board, "export_slots", { names: ["pickup"] });
   assert.deepEqual([read(kept).content, kept.files?.map((f) => f.path)], [[`sound pickup.wav ${length}`], ["pickup.wav"]]);
+});
+
+test("an art slot and a sound slot share a name: each node fills its own kind, a refusal names the slot, clear_slots narrows by kind, and both export", async () => {
+  const board = await setup();
+  const coin = await writeBeep(board, "coin");
+  const laser = await writeBeep(board, "laser");
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  assert.deepEqual(read(await call(board, "add_slots", { names: ["desk", "jump"], kind: "sound" })), { error: false, content: ["Added 2 sound slots: desk, jump."] });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: office })), { error: false, content: [`desk holds desk of art ${office} "an office".`] });
+  assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["jump", null]]);
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: coin })), { error: false, content: [`desk (sound) holds sound ${coin} "coin", written as desk.wav.`] });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "desk", node: laser })).content, [
+    `Nothing was filled: desk (sound) holds sound ${coin} "coin", written as desk.wav. To put sound ${laser} "laser", written as desk.wav there instead, call again with replace: true; that node stays on the board.`,
+  ]);
+  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").slice(1), [
+    `desk (art): desk of art ${office} "an office".`,
+    `desk (sound): sound ${coin} "coin", written as desk.wav.`,
+    "jump (sound): empty.",
+  ]);
+  const out = await call(board, "export_slots", { names: ["DESK"] });
+  assert.deepEqual([out.files?.map((f) => f.path), out.files?.[1].bytes === wavOf(board, coin)], [["desk.png", "desk.wav"], true]);
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["desk"], kind: "sound" })), { error: false, content: ["Emptied 1 slot: desk (sound). The nodes behind them stay on the board."] });
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["jump"], kind: "art" })).content, ["Nothing was changed: jump is not an art slot in Assets. Call read_slots for the slots there are."]);
+  assert.deepEqual(read(await call(board, "clear_slots", { names: ["desk", "jump"], remove: true })), { error: false, content: ["Removed 3 slots: desk (art), desk (sound), jump. The nodes behind them stay on the board."] });
+  assert.deepEqual(slotsOn(board), []);
 });
 
 test("export gives a sound's WAV under the name asked for or one made from its title, and refuses assets for a sound or a name for art", async () => {

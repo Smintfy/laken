@@ -273,9 +273,35 @@ export interface SoundFill<T extends TakeFields = SoundTake> {
 /** A slot's fill, with a kept sound's take as `T` has it: in full on the host, without its WAV in a tab. */
 export type SlotFill<T extends TakeFields = SoundTake> = ArtFill | SoundFill<T>;
 
-export interface Slot<T extends TakeFields = SoundTake> {
+/** What a slot holds: art or a sound. An empty slot keeps its kind, so one art slot and one sound slot may share a name. */
+export type SlotKind = SlotFill["kind"];
+
+export const SLOT_KINDS = ["art", "sound"] as const satisfies ReadonlyArray<SlotKind>;
+
+export interface ArtSlot {
   name: SlotName;
-  fill: SlotFill<T> | null;
+  kind: "art";
+  fill: ArtFill | null;
+}
+
+export interface SoundSlot<T extends TakeFields = SoundTake> {
+  name: SlotName;
+  kind: "sound";
+  fill: SoundFill<T> | null;
+}
+
+/** A slot is its name, any case, together with its kind: two slots of one kind never share a name. */
+export type Slot<T extends TakeFields = SoundTake> = ArtSlot | SoundSlot<T>;
+
+export interface SlotRef {
+  name: SlotName;
+  kind: SlotKind;
+}
+
+/** Slots asked for by name: the one of `kind`, or every slot of that name when it is left out. */
+export interface SlotPick {
+  name: SlotName;
+  kind?: SlotKind;
 }
 
 export interface BoardDoc<F extends Form = FullForm> {

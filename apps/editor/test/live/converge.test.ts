@@ -82,7 +82,7 @@ test("two tabs and an agent working at once all end on the host's board, and eve
           case 8: tab.redo(); break;
           case 9: case 18: runs[i].prompt(next() < 0.5 ? anyArt ?? null : null, { text: `draw ${step}`, variations: next() < 0.3 ? 2 : 1 }); break;
           case 10: if (nodes.length > 1) { tab.tidy(nodes.slice(0, 2).map((n) => n.id)); } break;
-          default: tab.changeSlots([{ type: "slot/add", name: toSlotName(`s${step}`) }]); break;
+          default: tab.changeSlots([{ type: "slot/add", name: toSlotName(`s${step}`), kind: next() < 0.5 ? "art" : "sound" }]); break;
         }
       }
       await pause(Math.floor(next() * 3));

@@ -1,18 +1,19 @@
 import { slotNameSchema } from "../../lib/board/doc.ts";
-import type { BoardDoc, Form, NodeId, Slot, SlotName, SlotTake, SoundNode, TakeFields } from "../../lib/board/doc.ts";
-import { findSlot, slotHeld, soundSlotName } from "../../lib/board/slots.ts";
+import type { BoardDoc, Form, NodeId, Slot, SlotKind, SlotName, SlotTake, SoundNode, TakeFields } from "../../lib/board/doc.ts";
+import { fillTarget, findSlot, slotHeld, slotLabel, soundSlotName } from "../../lib/board/slots.ts";
 
 /** A slot to fill: art names one of its assets, and a sound, one file, names none. */
 export type Fill = { name: SlotName; node: NodeId; asset?: string };
 
 export type NameCheck = { ok: true; name: SlotName } | { ok: false; why: string | null };
 
-export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, self?: Slot<TakeFields>): NameCheck {
+/** Whether `typed` can name a slot of `kind`: a slot of the other kind may share it. */
+export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, kind: SlotKind, self?: Slot<TakeFields>): NameCheck {
   const name = typed.trim();
   if (name === "") { return { ok: false, why: null }; }
   const parsed = slotNameSchema.safeParse(name);
   if (!parsed.success) { return { ok: false, why: name.length > 64 ? "Use at most 64 characters" : "Use letters, digits, _, -, . and spaces, not starting with a dot" }; }
-  const other = findSlot(doc, name);
+  const other = findSlot(doc, name, kind);
   if (other !== undefined && other !== self) { return { ok: false, why: `${other.name} is already in Assets` }; }
   return { ok: true, name: parsed.data };
 }
@@ -38,7 +39,7 @@ export const ADD_LABEL: Record<AddChoice["does"], string> = { new: "New", fills:
 
 export function addChoices<F extends Form>(doc: BoardDoc<F>, node: NodeId, assets: ReadonlyArray<string>): Array<AddChoice> {
   return assets.map((asset): AddChoice => {
-    const slot = findSlot(doc, asset);
+    const slot = fillTarget(doc, asset, "art");
     if (slot === undefined) {
       const name = slotNameSchema.safeParse(asset);
       return name.success ? { asset, slot: name.data, does: "new" } : { asset, does: "rename" };
@@ -52,7 +53,7 @@ export function addChoices<F extends Form>(doc: BoardDoc<F>, node: NodeId, asset
 /** The one slot a sound offers: named after its title, and what adding it there does. */
 export function soundChoice<F extends Form>(doc: BoardDoc<F>, node: SoundNode<F>): { slot: SlotName; does: Exclude<AddChoice["does"], "rename"> } {
   const name = soundSlotName(node.data.title);
-  const slot = findSlot(doc, name);
+  const slot = fillTarget(doc, name, "sound");
   if (slot === undefined) { return { slot: name, does: "new" }; }
   if (slot.fill === null) { return { slot: slot.name, does: "fills" }; }
   return { slot: slot.name, does: slot.fill.node === node.id ? "added" : "replaces" };
@@ -72,12 +73,14 @@ export function replaceQuestion<F extends Form>(doc: BoardDoc<F>, fills: Readonl
   const replaced: Array<string> = [];
   const lines: Array<string> = [];
   for (const { name, node, asset } of fills) {
-    const slot = findSlot(doc, name);
+    const kind = doc.nodes[node]?.kind;
+    const slot = kind === "art" || kind === "sound" ? fillTarget(doc, name, kind) : undefined;
     const held = slot?.fill ? slotHeld(doc, slot.fill) : null;
     if (!slot?.fill || held === null || (slot.fill.node === node && (slot.fill.kind === "sound" || slot.fill.asset === asset))) { continue; }
     const what = slot.fill.kind === "sound" || slot.fill.asset === slot.name ? `“${held.title}”` : `${slot.fill.asset} of “${held.title}”`;
-    replaced.push(slot.name);
-    lines.push(held.node ? `${slot.name} holds ${what} now, and the board keeps that node.` : `${slot.name} holds a copy of ${what}, whose node was deleted. Undo brings the copy back.`);
+    const label = slotLabel(doc, slot);
+    replaced.push(label);
+    lines.push(held.node ? `${label} holds ${what} now, and the board keeps that node.` : `${label} holds a copy of ${what}, whose node was deleted. Undo brings the copy back.`);
   }
   return replaced.length === 0 ? null : { title: `Replace ${nameList(replaced)}?`, text: lines.join(" ") };
 }

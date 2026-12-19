@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "fields": [
     "edges[].from.node: string",
     "edges[].from.port: string",
@@ -80,6 +80,7 @@
     "slots[].fill.kind: string",
     "slots[].fill.node: string",
     "slots[].fill: null",
+    "slots[].kind: string",
     "slots[].name: string",
     "title: string",
     "turns[].id: string",

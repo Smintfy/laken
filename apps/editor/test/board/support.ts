@@ -4,6 +4,7 @@ import { soundDefinitionSchema } from "@laken/sound/core/schema";
 import type { ArtData, ArtNode, BoardDoc, Edge, NodeId, PageId, PaletteData, PaletteNode, SoundData, SoundNode, SoundTake, StyleData, StyleNode } from "../../src/lib/board/doc.ts";
 import { NO_COLORS } from "../../src/lib/board/palette.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
+import { slotKey } from "../../src/lib/board/slots.ts";
 import { parseBoard } from "../../src/lib/board/storage.ts";
 import type { BoardStorage } from "../../src/lib/board/storage.ts";
 
@@ -91,8 +92,8 @@ export function keptStorage(): BoardStorage {
         turns.delete(nid);
         wavs.delete(nid);
       }
-      for (const name of writes.unslot) { slots.delete(name); }
-      for (const slot of writes.slots) { slots.set(slot.name, structuredClone(slot)); }
+      for (const ref of writes.unslot) { slots.delete(slotKey(ref)); }
+      for (const slot of writes.slots) { slots.set(slotKey(slot), structuredClone(slot)); }
     },
   };
 }
