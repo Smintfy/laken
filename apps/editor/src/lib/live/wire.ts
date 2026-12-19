@@ -4,7 +4,7 @@ import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
 import type { CardForm, DocDelta, ViewDoc } from "../board/delta.ts";
-import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
+import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
 import { paletteColorsSchema } from "../board/palette.ts";
 import type { Counted } from "../board/palette.ts";
@@ -105,7 +105,7 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("destination") }),
   z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
   z.object({ kind: z.literal("colors"), project: projectIdSchema, nodes: ids.min(1).max(200) }),
-  z.object({ kind: z.literal("sound"), project: projectIdSchema, take: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("sound"), project: projectIdSchema, take: takeIdSchema }),
 ]);
 export type Ask = z.infer<typeof askSchema>;
 

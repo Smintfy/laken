@@ -117,6 +117,8 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     changed(text, (json) => { json.slots[3].fill.kept.take.wav = "not base64!"; }),
     changed(text, (json) => { delete json.slots[3].fill.kept.take.wav; }),
     changed(text, (json) => { json.slots[2].fill.kind = "art"; }),
+    changed(text, (json) => { json.slots[3].fill.kept.take.id = "../../outside"; }),
+    changed(text, (json) => { json.nodes[6].data.take.id = "a".repeat(65); }),
   ].map(decodeProject);
   assert.deepEqual(refusals, [
     { ok: false, error: "This file is not a Laken project." },
@@ -149,6 +151,8 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     { ok: false, error: "The file is damaged at slots[3].fill.kept.take.wav." },
     { ok: false, error: "The file is damaged at slots[3].fill." },
     { ok: false, error: "The file is damaged at slots[2].fill." },
+    { ok: false, error: "The file is damaged at slots[3].fill.kept.take.id." },
+    { ok: false, error: "The file is damaged at nodes[6].data.take.id." },
   ]);
 });
 

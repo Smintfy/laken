@@ -7,6 +7,8 @@ import type { ArtColors, PaletteColors } from "./palette.ts";
 
 export const nodeIdSchema = z.string().min(1).brand<"NodeId">();
 export const edgeIdSchema = z.string().min(1).brand<"EdgeId">();
+/** A take's id. It names the file a slot keeps a deleted sound's WAV in, so it is held to what can name one. */
+export const takeIdSchema = z.string().regex(/^[\dA-Za-z][\w-]{0,63}$/);
 export type NodeId = z.infer<typeof nodeIdSchema>;
 export type EdgeId = z.infer<typeof edgeIdSchema>;
 

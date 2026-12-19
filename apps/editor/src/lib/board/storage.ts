@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { soundDefinitionSchema } from "@laken/sound/core/schema";
 import type { SoundFacts } from "@laken/sound/core/stats";
-import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema, talks } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema, takeIdSchema, talks } from "./doc.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
 import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Said, Slot, SlotFill, SlotName, SoundOf, StoredTake, TalkingNode, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
@@ -224,7 +224,7 @@ const factsSchema = z.object({
 export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
   const later = <T extends z.ZodType>(schema: T, fallback: z.util.NoUndefined<z.output<T>>) => (from === "storage" ? schema.catch(fallback) : schema.default(fallback));
   const preview = z.object({ asset: z.string(), w: z.number(), h: z.number(), png }).nullable();
-  const takeSchema = z.object({ id: z.string().min(1), definition: soundDefinitionSchema, facts: factsSchema, wav: png.optional() });
+  const takeSchema = z.object({ id: takeIdSchema, definition: soundDefinitionSchema, facts: factsSchema, wav: png.optional() });
   const kinds = {
     art: z.object({
       id: nodeIdSchema,
