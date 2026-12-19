@@ -15,6 +15,7 @@ for (const row of TABLE) {
     const wav = readWav(sound.wav);
     assert.deepEqual({ riff: wav.riff, format: wav.format, channels: wav.channels, sampleRate: wav.sampleRate, byteRate: wav.byteRate, bits: wav.bits }, { riff: "RIFF", format: 1, channels: 1, sampleRate: 44_100, byteRate: 88_200, bits: 16 });
     assert.equal(wav.samples.length, Math.round(sound.seconds * 44_100), "seconds counts the WAV's samples");
+    assert.equal(sound.wav.buffer.byteLength, sound.wav.byteLength, "the WAV's buffer holds the file and nothing else");
     assert.equal(sound.silent, false);
     assert.ok(sound.rms > 0.001, `rms ${sound.rms}`);
     const [shortest, longest] = row.ends;

@@ -110,7 +110,8 @@ export function createSoundRenderer({ timeoutMs = 10_000 }: SoundRendererOptions
       const reply = replySchema.safeParse(data);
       if (!reply.success || reply.data.id !== current?.id) { crash("the sound renderer sent a message it could not have sent"); return; }
       const answer = reply.data;
-      settle(answer.ok ? (job) => job.resolve(answer.value) : (job) => job.reject(new SoundRenderError(answer.error)));
+      // IPC hands the WAV over as a view into a larger buffer: the copy's buffer is the file and nothing else.
+      settle(answer.ok ? (job) => job.resolve({ ...answer.value, wav: answer.value.wav.slice() }) : (job) => job.reject(new SoundRenderError(answer.error)));
     });
     started.on("error", (error) => crash(`the sound renderer failed: ${error.message}`));
     started.on("exit", (code, signal) => crash(`the sound renderer stopped (${signal ?? `exit code ${code}`})`));
