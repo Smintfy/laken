@@ -83,6 +83,14 @@ export function replaceQuestion<F extends Form>(doc: BoardDoc<F>, fills: Readonl
 }
 
 export const THUMB = 32;
+const THUMB_BARS = THUMB / 2;
+
+/** The outline in fewer bars, each the loudest of those it covers, so a thumb's bars stay whole pixels. */
+export function coarseOutline(outline: ReadonlyArray<number>, bars = THUMB_BARS): ReadonlyArray<number> {
+  if (outline.length <= bars) { return outline; }
+  return Array.from({ length: bars }, (_, i) => Math.max(...outline.slice(Math.floor((i * outline.length) / bars), Math.floor(((i + 1) * outline.length) / bars))));
+}
+
 
 export function thumbSize(w: number, h: number): { width: number; height: number } {
   const fit = THUMB / Math.max(w, h);

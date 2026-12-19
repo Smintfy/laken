@@ -21,7 +21,7 @@ import { InputGroup, InputGroupInput } from "@laken/ui/components/ui/input-group
 import type { CardForm, ViewDoc } from "@/lib/board/delta";
 import type { ArtNode, NodeId, Slot, SlotName, SoundNode, TakeFields } from "@/lib/board/doc";
 import { slotHeld } from "@/lib/board/slots";
-import { NamesNote, useExportedNames } from "./add-to-assets";
+import { NamesNote, soundNotReady, useExportedNames } from "./add-to-assets";
 import { PaintingDots } from "./painting-dots";
 import { SlotThumb, SoundThumb } from "./slot-thumb";
 import { SLOT_MARK, checkSlotName, slotFill } from "./slot-view";
@@ -189,7 +189,7 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
                 <PackagePlus />
                 Fill from selection
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-52">{selected && <FillItems slot={slot} node={selected} onFill={onFill} />}</DropdownMenuSubContent>
+              <DropdownMenuSubContent className="w-52">{selected && <FillItems slot={slot} node={selected} working={working(selected.id)} onFill={onFill} />}</DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuItem
               data-testid="slot-rename"
@@ -219,17 +219,17 @@ export function SlotRow({ doc, slot, working, selected, canExport, onExport, onF
   );
 }
 
-function FillItems({ slot, node, onFill }: { slot: Slot<TakeFields>; node: Filler; onFill: (fills: ReadonlyArray<Fill>) => void }) {
-  return node.kind === "art" ? <FillArtItems slot={slot} node={node} onFill={onFill} /> : <FillSoundItem slot={slot} node={node} onFill={onFill} />;
+function FillItems({ slot, node, working, onFill }: { slot: Slot<TakeFields>; node: Filler; working: boolean; onFill: (fills: ReadonlyArray<Fill>) => void }) {
+  return node.kind === "art" ? <FillArtItems slot={slot} node={node} onFill={onFill} /> : <FillSoundItem slot={slot} node={node} working={working} onFill={onFill} />;
 }
 
-function FillSoundItem({ slot, node, onFill }: { slot: Slot<TakeFields>; node: SoundNode<CardForm>; onFill: (fills: ReadonlyArray<Fill>) => void }) {
+function FillSoundItem({ slot, node, working, onFill }: { slot: Slot<TakeFields>; node: SoundNode<CardForm>; working: boolean; onFill: (fills: ReadonlyArray<Fill>) => void }) {
   const holds = slot.fill?.node === node.id;
-  const { title, take } = node.data;
+  const why = soundNotReady(node, working);
   return (
-    <DropdownMenuItem data-testid="fill-sound-item" disabled={holds || take === null} onClick={() => onFill([{ name: slot.name, node: node.id }])}>
-      <span className="min-w-0 truncate">{title}</span>
-      <DropdownMenuShortcut className="tracking-normal">{holds ? "In slot" : take === null ? "No sound yet" : ".wav"}</DropdownMenuShortcut>
+    <DropdownMenuItem data-testid="fill-sound-item" disabled={holds || why !== null} onClick={() => onFill([{ name: slot.name, node: node.id }])}>
+      <span className="min-w-0 truncate">{node.data.title}</span>
+      <DropdownMenuShortcut className="tracking-normal">{holds ? "In slot" : (why ?? ".wav")}</DropdownMenuShortcut>
     </DropdownMenuItem>
   );
 }

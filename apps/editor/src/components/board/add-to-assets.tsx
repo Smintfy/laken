@@ -36,7 +36,7 @@ import { soundSlotName } from "@/lib/board/slots";
 import { download } from "../download";
 import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion, soundChoice } from "./slot-view";
 import type { Fill } from "./slot-view";
-import { getBoard, useBoardSnapshot } from "./use-board";
+import { getBoard, useBoardSnapshot, useRuns } from "./use-board";
 
 export type ExportedNames = { status: "building" } | { status: "failed" } | { status: "built"; names: Array<string> };
 
@@ -142,16 +142,23 @@ export function AddToAssets({ node }: { node: ArtNode<CardForm> | SoundNode<Card
   );
 }
 
+/** Why a sound cannot fill a slot yet, in a menu's few words, or null. */
+export function soundNotReady(node: SoundNode<CardForm>, working: boolean): string | null {
+  if (working) { return "Still working"; }
+  return node.data.take === null ? "No sound yet" : null;
+}
+
 function AddSoundItem({ node, onAdd }: { node: SoundNode<CardForm>; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
   const { doc } = useBoardSnapshot();
+  const runs = useRuns();
   const { slot, does } = soundChoice(doc, node);
-  const blank = node.data.take === null;
+  const why = soundNotReady(node, runs.get(node.id)?.state.status === "working");
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel>Add to Assets</DropdownMenuLabel>
-      <DropdownMenuItem data-testid="add-asset-item" data-asset={slot} disabled={blank || does === "added"} onClick={() => onAdd([{ name: slot, node: node.id }])}>
+      <DropdownMenuItem data-testid="add-asset-item" data-asset={slot} disabled={why !== null || does === "added"} onClick={() => onAdd([{ name: slot, node: node.id }])}>
         <span className="min-w-0 truncate">{slot}.wav</span>
-        <DropdownMenuShortcut className="tracking-normal">{blank ? "No sound yet" : ADD_LABEL[does]}</DropdownMenuShortcut>
+        <DropdownMenuShortcut className="tracking-normal">{why ?? ADD_LABEL[does]}</DropdownMenuShortcut>
       </DropdownMenuItem>
     </DropdownMenuGroup>
   );

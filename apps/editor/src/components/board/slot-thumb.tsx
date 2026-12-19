@@ -8,7 +8,7 @@ import type { CardForm } from "@/lib/board/delta";
 import type { TakeFields } from "@/lib/board/doc";
 import type { SlotHeld } from "@/lib/board/slots";
 import { cn } from "@laken/ui/lib/utils";
-import { pngSize, thumbSize } from "./slot-view";
+import { coarseOutline, pngSize, thumbSize } from "./slot-view";
 import { Waveform } from "./sound-node";
 import type { CardPlayback } from "./sound-playback";
 import { getBoard } from "./use-board";
@@ -61,7 +61,6 @@ export function SlotThumb({ art, asset }: { art: ArtHeld | null; asset: string |
 }
 
 const PLAYING_ICON = { loading: Loader, playing: Stop } as const;
-
 /** A sound slot's thumb: its waveform, and the play state over it while it loads or plays. */
 export function SoundThumb({ take, playback }: { take: TakeFields | null; playback: CardPlayback }) {
   const Icon = playback.status === "loading" || playback.status === "playing" ? PLAYING_ICON[playback.status] : Play;
@@ -70,7 +69,7 @@ export function SoundThumb({ take, playback }: { take: TakeFields | null; playba
     <span className={cn("relative grid size-8 shrink-0 place-items-center overflow-hidden border", take === null ? "border-dashed border-faint" : "border-ink bg-well")}>
       {take !== null && (
         <span className={cn("flex size-full", busy && "opacity-30")}>
-          <Waveform outline={take.facts.outline} clips={take.facts.clips} testId="slot-wave" />
+          <Waveform outline={coarseOutline(take.facts.outline)} clips={take.facts.clips} testId="slot-wave" />
         </span>
       )}
       {take !== null && <Icon className={cn("absolute", !busy && "hidden group-hover/thumb:block group-focus-visible/thumb:block")} />}

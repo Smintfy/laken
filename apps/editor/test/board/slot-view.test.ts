@@ -4,7 +4,7 @@ import { toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc, SoundNode } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
-import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotFill, soundChoice, thumbSize } from "../../src/components/board/slot-view.ts";
+import { addChoices, checkSlotName, coarseOutline, fillOf, nameList, pngSize, replaceQuestion, slotFill, soundChoice, thumbSize } from "../../src/components/board/slot-view.ts";
 import { inProcessClient } from "../support/in-process.ts";
 import { art, board, id, sound, take } from "./support.ts";
 
@@ -123,4 +123,10 @@ test("a thumbnail enlarges art that fits by a whole number and fits larger art, 
   const { client } = inProcessClient();
   const png = await client.exportAsset(`use("pico8")\nsprite("bar", "8b8")`, "bar", "png", 1);
   assert.deepEqual(pngSize(png.bytes), { w: 3, h: 1 });
+});
+
+test("a sound's thumb draws its outline in 16 bars, each the loudest of the four it covers", () => {
+  const outline = Array.from({ length: 64 }, (_, i) => (i % 4 === 1 ? 1 - i / 64 : 0));
+  assert.deepEqual(coarseOutline(outline), Array.from({ length: 16 }, (_, i) => 1 - (4 * i + 1) / 64));
+  assert.deepEqual(coarseOutline([0.5, 0.25]), [0.5, 0.25]);
 });
