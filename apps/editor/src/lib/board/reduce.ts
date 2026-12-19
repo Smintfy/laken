@@ -1,6 +1,6 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
 import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, Slot, SlotName, StyleData } from "./doc.ts";
-import { canConnect, inputSpec, inputTaken } from "./graph.ts";
+import { canConnect, inputSpec, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
 import { builtOn } from "./thread.ts";
@@ -39,6 +39,7 @@ function checkNewEdge(doc: BoardDoc, edge: Edge): void {
   if (output.type !== input.type) { throw new Error(`edge ${edge.id} joins ${output.type} to ${input.type}`); }
   if (inputTaken(doc.edges, edge.from, edge.to, input)) { throw new Error(`edge ${edge.id} leads into '${edge.to.port}', which is already connected`); }
   if (from.page !== to.page) { throw new Error(`edge ${edge.id} joins page ${from.page} to page ${to.page}`); }
+  if (reaches(doc.edges, edge.to.node, edge.from.node)) { throw new Error(`edge ${edge.id} would make a loop`); }
 }
 
 function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {

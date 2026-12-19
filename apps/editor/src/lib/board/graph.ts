@@ -51,12 +51,12 @@ export function inputTaken(edges: ReadonlyArray<Edge>, from: PortRef, to: PortRe
   return edges.some((e) => e.to.node === to.node && e.to.port === to.port && (!input.multiple || (e.from.node === from.node && e.from.port === from.port)));
 }
 
-function reaches<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId, to: NodeId): boolean {
+export function reaches(edges: ReadonlyArray<Edge>, from: NodeId, to: NodeId): boolean {
   const queue = [from];
   const seen = new Set(queue);
   for (const at of queue) {
     if (at === to) { return true; }
-    for (const edge of doc.edges) {
+    for (const edge of edges) {
       if (edge.from.node === at && !seen.has(edge.to.node)) {
         seen.add(edge.to.node);
         queue.push(edge.to.node);
@@ -75,7 +75,7 @@ export function canConnect<A extends ArtFields>(doc: BoardDoc<A>, from: PortRef,
   if (input.lineage) { return { ok: false, reason: `'${to.port}' is set when the node is made and cannot be rewired` }; }
   if (output.type !== input.type) { return { ok: false, reason: `'${from.port}' gives ${output.type}, but '${to.port}' takes ${input.type}` }; }
   if (inputTaken(doc.edges, from, to, input)) { return { ok: false, reason: `'${to.port}' is already connected` }; }
-  if (reaches(doc, to.node, from.node)) { return { ok: false, reason: "that would make a loop" }; }
+  if (reaches(doc.edges, to.node, from.node)) { return { ok: false, reason: "that would make a loop" }; }
   return { ok: true };
 }
 
