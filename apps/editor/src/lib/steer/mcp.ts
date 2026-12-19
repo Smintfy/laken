@@ -10,10 +10,10 @@ import type { Desk } from "./steer.ts";
 
 const INSTRUCTIONS = [
   "Laken is a studio for a game's pixel art and sound effects, on a node board, running on the user's machine. It needs no browser tab: the user may have one open on the project, or none.",
-  "Every prompt makes new art nodes, and Laken's own model (Claude Opus unless you name another) draws them by writing an art file: you steer it.",
+  "Every prompt makes new nodes, art or sounds, and Laken's own model (Claude Opus unless you name another) makes them, art by writing an art file and a sound by writing its definition: you steer it. For a new piece it decides from the prompt whether the user wants a picture or a sound, unless kind says which.",
   "You do not draw yourself unless the user explicitly asks you to draw it yourself, or by hand. Only then read draw_guide and use draw.",
   "Each prompt spends the user's credits with the model's provider: Anthropic for Claude, OpenRouter for the others.",
-  "Sound effects work the other way: Laken's model makes none, and you write each one yourself with write_sound, as a JSON definition Laken renders once and keeps in a sound node. Read sound_guide before your first. Make art for what the game shows and a sound for what it plays.",
+  "write_sound writes a sound yourself, with no model call, as a JSON definition Laken renders once and keeps in a sound node. Read sound_guide before your first. Make art for what the game shows and a sound for what it plays.",
   "Work in a loop: read_board for the nodes and their ids, prompt (it waits for the drawing), look at the previews, then prompt again from the best node, and remove what is not worth keeping.",
   "Use the ids that read_board, prompt, duplicate, draw and write_sound give.",
   "Check art without spending credits: look as text or stats, compare two nodes, assets, frames or versions, and validate sizes, palettes, baselines, loops and head jumps.",

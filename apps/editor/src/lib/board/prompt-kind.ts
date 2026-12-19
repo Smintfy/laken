@@ -1,7 +1,8 @@
 import { newNodeId } from "./doc.ts";
 import type { BoardDoc, Form, NodeId, SoundNode, TalkingKind } from "./doc.ts";
 
-export type PromptKind = TalkingKind;
+export const PROMPT_KINDS = ["art", "sound"] as const satisfies ReadonlyArray<TalkingKind>;
+export type PromptKind = (typeof PROMPT_KINDS)[number];
 
 /**
  * What a prompt makes. Art from art, a component or a palette, or with art or a palette brought in or

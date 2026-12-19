@@ -12,7 +12,9 @@ import type { ModelCatalog } from "../agent/models.ts";
 import { paletteCode } from "../agent/palette-note.ts";
 import { attachedProblem, promptPalette } from "../board/attach.ts";
 import type { AgentBoard as Board, AgentRuns as Runs, AgentStore as BoardStore, BoardSnapshot } from "../board/agent-board.ts";
-import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotName } from "../board/doc.ts";
+import type { ArtNode, ArtVersion, BoardDoc, BoardNode, NodeId, PageId, SlotName, SoundNode } from "../board/doc.ts";
+import { isBlankSound } from "../board/doc.ts";
+import { planPrompt } from "../board/prompt-kind.ts";
 import { findPage, promptPage } from "../board/pages.ts";
 import { NO_COLORS, hexSchema, hexesIn, linkedArt, linkedPalette, mostUsed, rewritten, startsFromPalette, withColors } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
@@ -53,7 +55,7 @@ const text = (lines: ReadonlyArray<string>) => ({ type: "text" as const, text: l
 const answer = (...lines: Array<string>): SteerResult => ({ content: [text(lines)] });
 const refuse = (reason: string): SteerResult => ({ content: [text([reason])], isError: true });
 
-const SOUND_WORKS = "For a sound, write_sound gives it a new take, look gives its facts and definition, and duplicate, remove, move_to_page and show work on it.";
+const SOUND_WORKS = "For a sound, prompt makes sounds from it, write_sound writes one, look gives its facts and definition, and duplicate, remove, move_to_page and show work on it.";
 
 const forSound = (node: BoardNode) => (node.kind === "sound" ? ` ${SOUND_WORKS}` : "");
 
@@ -225,7 +227,7 @@ async function reports(board: Board, ids: ReadonlyArray<NodeId>, want: Want): Pr
     if (!node) { return { blocks: [text([`Node ${id} is no longer on the board.`])], parts: [] }; }
     if (node.kind === "style") { return { blocks: [text([styleLine(node)])], parts: [] }; }
     if (node.kind === "palette") { return { blocks: [text(paletteLines(board.store.getSnapshot().doc, node))], parts: [] }; }
-    if (node.kind === "sound") { return { blocks: [text(soundLines(node))], parts: [] }; }
+    if (node.kind === "sound") { return { blocks: [text(soundLines(node, artStatus(node.data, board.runs.getSnapshot().get(id)?.state)))], parts: [] }; }
     return artReport(board, node, want, sheet ? (unique.length > 1 ? id.slice(0, 8) : "") : null);
   }));
   const parts = each.flatMap((r) => r.parts);
@@ -709,27 +711,43 @@ async function exportSlots(board: Board, { names }: SteerInput<"export_slots">):
   };
 }
 
+/** A sound a prompt made keeps what its conversation said: write_sound writes a new sound from it, as draw does with prompted art. */
+const prompted = (node: SoundNode) => node.data.turn.length > 0;
+
 async function writeSound(board: Board, { id, page, title, definition }: SteerInput<"write_sound">): Promise<SteerResult> {
-  const { store } = board;
+  const { store, runs } = board;
   const { doc } = store.getSnapshot();
   if (id !== undefined && page !== undefined) { return refuse("page places a new sound. To put this sound on another page, use move_to_page."); }
   const refused = missing(doc, id === undefined ? [] : [id]) ?? missingPage(doc, page);
   if (refused) { return refused; }
-  const target = id === undefined ? null : doc.nodes[id];
-  if (target !== null && target.kind !== "sound") {
-    return refuse(`Nothing was written: ${named(target)} is not a sound. Give the id of a sound node, or leave id out to make a new one.`);
+  const given = id === undefined ? null : doc.nodes[id];
+  if (given !== null && given.kind !== "sound") {
+    return refuse(`Nothing was written: ${named(given)} is not a sound. Give the id of a sound node, or leave id out to make a new one.`);
   }
+  const target = given?.kind === "sound" ? given : null;
+  const busy = (node: SoundNode) => working(runs.getSnapshot(), node.id) ? refuse(`Nothing was written: ${named(node)} is still working, and write_sound never changes a sound a prompt made. Call look with wait_seconds to wait for it, then write_sound with its id makes a new sound from it.`) : null;
+  const waiting = target === null ? null : busy(target);
+  if (waiting) { return waiting; }
   const heard = await board.sounds.take(definition);
   if (!heard.ok) {
     const { problems } = heard;
     return refuse([`Nothing was written: ${problems.length === 1 ? "one problem" : `${problems.length} problems`}. Fix ${problems.length === 1 ? "it" : "each one"} and call write_sound again.`, ...problems.map((problem) => `- ${problem}`)].join("\n"));
   }
-  if (target !== null && store.getSnapshot().doc.nodes[target.id]?.kind !== "sound") { return refuse(`Nothing was written: ${named(target)} was removed while its sound rendered.`); }
-  const made = store.writeSound({ id, page, title, take: heard.take });
+  const found = target === null ? null : store.getSnapshot().doc.nodes[target.id];
+  const now = found?.kind === "sound" ? found : null;
+  if (target !== null && now === null) { return refuse(`Nothing was written: ${named(target)} was removed while its sound rendered.`); }
+  if (now) {
+    const late = busy(now);
+    if (late) { return late; }
+  }
+  const from = now && prompted(now) ? now : null;
+  const into = from === null ? id : store.branch(from.id, title ?? from.data.title, 1, [], undefined, "sound")[0];
+  const made = store.writeSound({ id: into, page, title: from === null ? title : undefined, take: heard.take });
   await store.flush();
   const after = store.getSnapshot().doc;
   const node = after.nodes[made];
-  return answer(`${target === null ? `Made ${named(node)}${onPageText(after, node.page)}` : `Changed ${named(node)}`}: ${factsLine(heard.take.facts)}`);
+  const done = target === null ? `Made ${named(node)}${onPageText(after, node.page)}` : from === null ? `Changed ${named(node)}` : `Made ${named(node)} from ${named(from)}, which a prompt made and stays as it was`;
+  return answer(`${done}: ${factsLine(heard.take.facts)}`);
 }
 
 async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
@@ -752,17 +770,19 @@ async function run(desk: Desk, call: SteerCall): Promise<SteerAnswer> {
     }
 
     case "prompt": {
-      const { from, text: prompt, attached = [], model = DEFAULT_MODEL, effort, variations, page: given, wait_seconds } = call.input;
+      const { from, text: prompt, attached = [], kind, model = DEFAULT_MODEL, effort, variations, page: given, wait_seconds } = call.input;
       const refused = missing(doc, from === null ? [] : [from]) ?? missingPage(doc, given);
       if (refused) { return refused; }
       const off = offPage(doc, from, given);
       if (off !== null) { return refuse(`The prompt was not sent: ${off}.`); }
       const page = promptPage(store.getSnapshot(), from, given);
-      const problem = attachedProblem(doc, from, attached, page);
+      const plan = planPrompt(doc, from, { kind, attached }, isBlankSound);
+      if ("problem" in plan) { return refuse(`The prompt was not sent: ${plan.problem}.`); }
+      const problem = attachedProblem(doc, from, attached, page, plan.made);
       if (problem !== null) { return refuse(`The prompt was not sent: ${problem}.`); }
       const { label } = MODELS[model];
       const runsAt = effort === undefined ? undefined : effortFor((await desk.catalog())[model], effort);
-      const made = runs.prompt(from, { text: prompt, attached, model, effort: runsAt, variations, page });
+      const made = runs.prompt(from, { text: prompt, attached, kind, model, effort: runsAt, variations, page });
       await settled(runs, made, wait_seconds);
       await store.flush();
       const origin = from === null ? "" : ` from ${named(doc.nodes[from])}`;

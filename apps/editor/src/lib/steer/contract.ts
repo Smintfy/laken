@@ -3,6 +3,7 @@ import { CHECKS } from "@laken/engine/core/validate";
 import { ART_FILE, EFFORTS, MAX_ATTACHED_NODES, MAX_COLOR_NAME, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_SOUND_TITLE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { DEFAULT_MODEL, MODELS, MODEL_IDS } from "../agent/models.ts";
 import { nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
+import { PROMPT_KINDS } from "../board/prompt-kind.ts";
 import { revSchema } from "../board/revision.ts";
 import { MAX_VERSIONS } from "../board/versions.ts";
 import { projectIdSchema } from "../board/projects.ts";
@@ -75,7 +76,7 @@ export const STEER_TOOLS = {
       "the component it is a new piece of; style; palette; uses), offPalette with a palette (how many colors its file writes that " +
       "the palette lacks, or counting, or unreadable), the slots it fills, the assets it exports and its build errors. A palette's " +
       "line gives how many colors it holds, and with normal detail each one. A sound's line gives its length in seconds and " +
-      "clips: true when it clips, or blank: true before it has a take. Links " +
+      "clips: true when it clips, or blank: true before it has a sound, and for a sound a prompt made, its status. Links " +
       "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
       "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
       "these ids, and work on the open project.",
@@ -101,8 +102,11 @@ export const STEER_TOOLS = {
   },
   prompt: {
     description:
-      "Send a prompt to the model that draws in Laken, as the user does at the composer. It makes 1 to 4 new art nodes and never " +
-      "changes an existing one. It never makes a sound, and cannot be sent from one: write_sound writes sounds. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
+      "Send a prompt to Laken's model, as the user does at the composer. It makes 1 to 4 new nodes, art or sounds, and never " +
+      "changes an existing one, except that a prompt from a blank sound fills it. A prompt from an art node, a component or a " +
+      "palette makes art, and one from a sound makes sounds, each linked to it. For a new piece, from null or a style with " +
+      "nothing but a style attached, Laken's model decides from the text whether the user wants a picture or a sound, unless " +
+      "kind says which. Each node is its own run, paid from the user's account with the model's provider (Anthropic for " +
       "Claude, OpenRouter for the others). A node still working cannot be prompted from. The call " +
       "waits up to wait_seconds for the model, then names the nodes it made and reports each one as look does. A node still " +
       "working then is reported as working: call look with wait_seconds to keep waiting for it. The new nodes go on the page " +
@@ -111,17 +115,22 @@ export const STEER_TOOLS = {
     input: z.object({
       from: node.nullable().describe(
         "An art node to build on (its art and conversation carry over), a component to make a new piece from (its art carries over, " +
-        "its conversation does not), a style node to draw a new piece in, a palette to draw a new piece with, or null for a new piece.",
+        "its conversation does not), a sound to build on (its sound and conversation carry over; a blank sound is filled in place), " +
+        "a style node to make a new piece in, a palette to draw a new piece with, or null for a new piece.",
       ),
-      text: z.string().trim().min(1).describe("What to draw or change, in the user's words."),
-      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, at most one style and at most one palette.`),
+      text: z.string().trim().min(1).describe("What to draw, make or change, in the user's words."),
+      attached: z.array(node).max(MAX_ATTACHED_NODES).optional().describe(`Up to ${MAX_ATTACHED_NODES} other nodes of the same page to bring in: art nodes for the model to use, at most one style and at most one palette. A prompt for a sound brings in only a style.`),
+      kind: z.enum(PROMPT_KINDS).optional().describe(
+        "What the new nodes are: art or sound. Left out, a new piece is what Laken's model makes of the text. A prompt from an " +
+        "art node, a component or a palette makes art and one from a sound makes a sound, so a kind that says otherwise is refused.",
+      ),
       page: page.optional().describe("The page the new nodes go on. With from, it must be from's page. The page the user has open when left out."),
-      model: z.enum(MODEL_IDS).optional().describe(`The model that draws: ${modelList}. ${DEFAULT_MODEL} when left out.`),
+      model: z.enum(MODEL_IDS).optional().describe(`The model that runs: ${modelList}. ${DEFAULT_MODEL} when left out.`),
       effort: z.enum(EFFORTS).optional().describe(
         "How hard the model thinks. Higher is slower and costs more. Each model offers its own efforts: one it lacks runs at the " +
         "model's default, and the answer says so. The model's default when left out.",
       ),
-      variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own take on the prompt. 1 when left out."),
+      variations: z.literal(VARIATIONS).optional().describe("How many nodes to make, each its own run of the prompt. 1 when left out."),
       wait_seconds: wait(120).describe("How long to wait for the new nodes before answering."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -132,7 +141,7 @@ export const STEER_TOOLS = {
       "size, build errors, then its main asset or the assets you name, shown as `as` says. An image is upscaled with a pixel grid, " +
       "a checkerboard where pixels are transparent, and rulers numbering the art pixels; an animated asset shows its frames as " +
       "tiles labelled #n, every frame when they fit and the frames that differ most when they do not. Each image comes after a " +
-      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a sound: its length, peak, RMS and whether it clips, then its definition as JSON to change and write again, and no image. For a palette: how many art nodes are linked, and the two statements a file ` +
+      `caption saying what it shows. With source, also ${ART_FILE}, or part of it, with line numbers. For a style node: its title and text. For a sound: how its last prompt went when a prompt made it, its length, peak, RMS and whether it clips, then its definition as JSON to change and write again, and no image. For a palette: how many art nodes are linked, and the two statements a file ` +
       "drawn with it starts with, which give each color its key. Art linked to a palette gets one more line: its colors outside it. With " +
       "wait_seconds, it first waits up to that long for nodes still working.",
     input: z.object({
@@ -256,7 +265,7 @@ export const STEER_TOOLS = {
   duplicate: {
     description:
       "Copy nodes, each whole: an art copy keeps its art, its history and the conversation it was built on, so a prompt from it " +
-      "carries on; a style or palette copy keeps what it holds, and a sound copy its take, the same WAV, rendered again never. Copies are linked only among themselves and go near the originals, below them when there is room. " +
+      "carries on; a style or palette copy keeps what it holds, and a sound copy its sound, the same WAV, rendered again never. Copies are linked only among themselves and go near the originals, below them when there is room. " +
       "Returns the copies' ids.",
     input: z.object({ nodes: nodes(50) }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -411,19 +420,21 @@ export const STEER_TOOLS = {
   },
   write_sound: {
     description:
-      "Write a sound effect yourself. Laken's model draws art but makes no sounds: a sound is a JSON definition you write, " +
-      "which Laken checks, renders once into a WAV (mono, 44100 Hz, 16-bit, at most 5 seconds) and keeps in a sound node, so it " +
-      "sounds the same every time it plays. Read sound_guide before your first: it gives every field, range and limit, how " +
-      "long a sound comes out and worked examples. Without id it makes a sound node on the page named or the one the user has " +
-      "open, and that page opens; with id it gives that sound node a new take, in place of the one it had. Answers with the " +
+      "Write a sound effect yourself, with no model call: a sound is a JSON definition you write, which Laken checks, renders " +
+      "once into a WAV (mono, 44100 Hz, 16-bit, at most 5 seconds) and keeps in a sound node, so it sounds the same every time " +
+      "it plays. Read sound_guide before your first: it gives every field, range and limit, how long a sound comes out and " +
+      "worked examples. Without id it makes a sound node on the page named or the one the user has open, and that page opens. " +
+      "With the id of a sound no prompt made, it writes that node in place, in place of the sound it had. With the id of a " +
+      "sound a prompt made, it leaves that node as it is and makes a new sound node from it, linked to it, as draw does with " +
+      "prompted art. Answers with the " +
       "node and, in one line, what the render measured: its length, peak, RMS and whether it clips. A definition that does not " +
       "fit is refused with each problem as `path: what is wrong`, and a silent render is refused: neither stores anything. A " +
       "render that clips is stored, and the answer says so: lower a gain and write it again. Make a sound for what the game " +
-      "plays, and art, with prompt, for what it shows.",
+      "plays and art for what it shows: prompt has Laken's model make either.",
     input: z.object({
-      id: node.optional().describe("The sound node to give this take. Leave it out to make a new sound node."),
+      id: node.optional().describe("The sound node to write: in place when no prompt made it, else into a new sound node made from it. Leave it out to make a new sound node."),
       page: page.optional().describe("For a new sound: the page it goes on. The page the user has open when left out."),
-      title: z.string().max(MAX_SOUND_TITLE).optional().describe("A short name for the sound, such as the game event it plays on. A new sound is named Sound when left out."),
+      title: z.string().max(MAX_SOUND_TITLE).optional().describe("A short name for the sound, such as the game event it plays on. A new sound is named Sound, or after the sound it is made from, when left out."),
       definition: z.record(z.string(), z.unknown()).describe(
         "The sound as sound_guide describes it: one layer ({ source, filter, envelope, gain, delay, lfo, effects }) or several " +
         "({ layers: [...], effects }). Laken checks it when the call runs and reports every problem.",

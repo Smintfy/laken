@@ -5,6 +5,7 @@ import { FIRST_PAGE_ID, newNodeId } from "./doc.ts";
 import type { NodeId, PageId, Position, SlotName, SoundTake, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
 import type { PaletteColors } from "./palette.ts";
+import type { PromptKind } from "./prompt-kind.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
 import type { Prompt, Run, Runs } from "./runs.ts";
 import type { Actor, Asker, BoardStore, Committed, StoreSnapshot } from "./store.ts";
@@ -180,8 +181,8 @@ export class AgentStore {
     this.follow(() => this.store.linkPalette(arts, palette, this.asker()));
   }
 
-  branch(from: NodeId | null, title: string, count: number, attached: ReadonlyArray<NodeId> = [], page?: PageId): Array<NodeId> {
-    return this.made(this.follow(() => this.store.branch(from, title, Array.from({ length: count }, newNodeId), attached, this.asker(), page)));
+  branch(from: NodeId | null, title: string, count: number, attached: ReadonlyArray<NodeId> = [], page?: PageId, made: PromptKind = "art"): Array<NodeId> {
+    return this.made(this.follow(() => this.store.branch(from, title, Array.from({ length: count }, newNodeId), attached, this.asker(), page, made)));
   }
 
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {

@@ -143,14 +143,14 @@ Laken works out the length from the definition, renders that long, then trims th
 3. The longest layer, plus the tails of the sound's own effects, plus 0.05 s for filters to ring, is how long Laken renders, but never more than 5 seconds. A tail cut off at 5 seconds gets a short fade.
 4. Everything after the last sample louder than -54 dBFS is trimmed, so the file ends where the sound becomes inaudible. A layer with a decay of 0.3 s and no release usually still sounds when its source stops at 0.4 s, so its file is about 0.4 s long and ends with Laken's short fade.
 
-## What Laken tells you about a take
+## What Laken tells you about a sound
 
 `write_sound` answers with the facts it measured from the render:
 
 - **length**: seconds, after the trim.
 - **peak**: the loudest sample, before the WAV's 16-bit clamp, and in dBFS (0 dBFS is full scale).
 - **RMS**: the average loudness, and in dBFS. Two sounds with the same peak can have very different RMS: a click is mostly silence.
-- **clips**: some sample went past full scale. Laken stores the take, but those samples are clamped in the WAV and sound harsh. Lower a gain and write it again.
+- **clips**: some sample went past full scale. Laken stores the sound, but those samples are clamped in the WAV and sound harsh. Lower a gain and write it again.
 - **silent**: no sample reaches -54 dBFS. Laken stores nothing and says so.
 
 `look` on a sound node gives these facts and the definition as JSON, so you can change one value and write it again.

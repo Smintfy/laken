@@ -6,8 +6,11 @@ import { after, test } from "node:test";
 import { createSoundRenderer } from "@laken/sound/runtime/client";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { decodeProject } from "../../src/lib/board/project-file.ts";
+import { factsLine } from "../../src/lib/board/sound-facts.ts";
 import type { StoredBoard } from "../../src/lib/board/storage.ts";
 import { LiveStore, ask } from "../../src/lib/live/client.ts";
+import { callTool, say, scripted } from "../board/chat.ts";
+import type { Reply } from "../board/chat.ts";
 import { converged, direct, ready, world } from "../live/world.ts";
 import { call, idsIn } from "./mcp-call.ts";
 
@@ -37,8 +40,9 @@ const wavOf = (board: StoredBoard | null | undefined, id: NodeId) => {
   return node?.kind === "sound" ? node.data.take?.wav : undefined;
 };
 
-async function soundWorld() {
-  const made = await world({ renderer, exportDir });
+async function soundWorld(...replies: Array<Reply>) {
+  const script = scripted(...replies);
+  const made = await world({ renderer, exportDir, transport: script.transport });
   const tabs = ["a", "b"].map((session) => new LiveStore(direct(made.host), session, made.project));
   await Promise.all(tabs.map(ready));
   const both = () => converged(made.room, made.engine, tabs);
@@ -46,8 +50,23 @@ async function soundWorld() {
     for (const tab of tabs) { await tab.close(); }
     await made.host.close();
   };
-  return { ...made, tabs, both, end };
+  const sound = (id: NodeId) => {
+    const node = made.room.board.store.getSnapshot().doc.nodes[id];
+    assert.ok(node?.kind === "sound", `${id} is a sound`);
+    return node;
+  };
+  const line = async (id: NodeId, detail: "compact" | "normal" | "full") => {
+    const listed = (await call(made.host, "read_board", { detail })).content[0].split("\n").find((l) => l.startsWith(`{"id":"${id}"`));
+    assert.ok(listed, `read_board lists ${id}`);
+    const record: unknown = JSON.parse(listed);
+    assert.ok(typeof record === "object" && record !== null);
+    return record;
+  };
+  return { ...made, tabs, both, end, script, sound, line };
 }
+
+const TONE = { source: { type: "sine", frequency: 440 }, envelope: { decay: 0.2 }, gain: 0.5 };
+const LOWER = { source: { type: "sine", frequency: 220 }, envelope: { decay: 0.3 }, gain: 0.5 };
 
 test("write_sound renders with the host's renderer child; both tabs see the card without its WAV, and the ask gives a mono 16-bit 44.1 kHz WAV of the length reported", async () => {
   const { host, room, tabs: [a, b], both, end } = await soundWorld();
@@ -138,10 +157,109 @@ test("write_sound with id gives a sound node a new take in place; read_board lis
   assert.equal(looked.content.length, 1, "look on a sound is text only");
   for (const [tool, args] of [["history", { node: blank }], ["export", { node: blank }], ["fill_slot", { name: "door", node: blank }], ["compare", { a: { node: blank }, b: { node: blank, rev: "x" } }]] as const) {
     const refused = await call(host, tool, args);
-    assert.ok(refused.error && refused.content[0].includes("For a sound, write_sound gives it a new take"), `${tool}: ${refused.content[0]}`);
+    assert.ok(refused.error && refused.content[0].includes("For a sound, prompt makes sounds from it, write_sound writes one"), `${tool}: ${refused.content[0]}`);
   }
   const drawn = await call(host, "draw", { node: blank, source: "x" });
   assert.ok(drawn.error && drawn.content[0].includes("is a sound, and draw writes art. For a sound"), drawn.content[0]);
+  await end();
+});
+
+test("prompt with kind sound makes a sound its model writes, reported as look does, and a prompt from it makes a new sound linked to it, with its conversation and its definition", async () => {
+  const { host, script, sound, line, end } = await soundWorld(callTool("write_sound", { definition: TONE }), say("A short beep."), callTool("write_sound", { definition: LOWER }, "call-2"), say("Lower and longer."));
+  const first = await call(host, "prompt", { from: null, text: "a coin pickup", kind: "sound", wait_seconds: 5 });
+  const [coin] = idsIn(first.content[0]);
+  const take = sound(coin).data.take;
+  assert.ok(take);
+  assert.deepEqual(first, {
+    error: false,
+    content: [`Made 1 node with Claude Opus 5.5: ${coin}.`, [`sound ${coin} "a coin pickup": done. ${factsLine(take.facts)}`, "Claude Opus 5.5: A short beep.", "Its definition:", JSON.stringify(TONE)].join("\n")],
+  });
+  assert.deepEqual(script.asks, [{ kind: "sound" }, { kind: "sound" }]);
+
+  const second = await call(host, "prompt", { from: coin, text: "lower", wait_seconds: 5 });
+  const [lower] = idsIn(second.content[0]).filter((id) => id !== coin);
+  assert.equal(second.content[0], `Made 1 node from sound ${coin} "a coin pickup" with Claude Opus 5.5: ${lower}.`);
+  assert.deepEqual([sound(lower).data.take?.definition, sound(coin).data.take], [LOWER, take], "the new sound holds the new definition, and the one it came from is as it was");
+  const asked = script.requests[2];
+  assert.deepEqual(asked.slice(0, 2).map((m) => m.role), ["user", "assistant"], "the conversation of the sound it comes from carries over");
+  assert.deepEqual(asked.at(-1)?.parts.map((p) => p.type), ["data-sound", "text"], "the prompt carries the sound it starts from");
+
+  assert.deepEqual(await line(lower, "full"), { id: lower, kind: "sound", title: "lower", status: "done", seconds: Number(sound(lower).data.take?.facts.seconds.toFixed(3)), parent: coin, model: "Claude Opus 5.5", reply: "Lower and longer.", peak: Number(sound(lower).data.take?.facts.peak.toFixed(3)), rms: Number(sound(lower).data.take?.facts.rms.toFixed(3)), at: [Math.round(sound(lower).position.x), Math.round(sound(lower).position.y)] });
+  assert.deepEqual(Object.keys(await line(lower, "compact")), ["id", "kind", "title", "status", "seconds", "parent"]);
+  await end();
+});
+
+test("a new piece prompted over MCP with no kind turns into a sound when its model asks, and the answer reports a sound", async () => {
+  const { host, script, sound, end } = await soundWorld(callTool("make_sound", {}), callTool("write_sound", { definition: TONE }, "call-2"), say("A beep."));
+  const prompted = await call(host, "prompt", { from: null, text: "a coin pickup sound", wait_seconds: 5 });
+  const [id] = idsIn(prompted.content[0]);
+  assert.deepEqual([sound(id).data.take?.definition, prompted.content[1].split("\n")[0].startsWith(`sound ${id} "a coin pickup sound": done. `)], [TONE, true]);
+  assert.deepEqual(script.asks, [{ kind: "art", handOff: true }, { kind: "sound" }, { kind: "sound" }]);
+  await end();
+});
+
+test("a prompt from a blank sound fills it in place, and a failed run reads as failed in look and read_board", async () => {
+  const { host, tabs: [a], both, sound, line, end } = await soundWorld(callTool("write_sound", { definition: TONE }), say("A beep."), new Error("overloaded"));
+  const blank = a.addSound();
+  await both();
+  const filled = await call(host, "prompt", { from: blank, text: "a door creak", wait_seconds: 5 });
+  assert.equal(filled.content[0], `Made 1 node from sound ${blank} "Sound" with Claude Opus 5.5: ${blank}.`);
+  assert.deepEqual([sound(blank).data.title, sound(blank).data.take?.definition], ["a door creak", TONE]);
+
+  const failed = await call(host, "prompt", { from: null, text: "a thud", kind: "sound", wait_seconds: 5 });
+  const [thud] = idsIn(failed.content[0]);
+  assert.equal(failed.content[1], `sound ${thud} "a thud": failed: overloaded. No sound yet. A prompt or write_sound from it makes a new sound.`);
+  const record = await line(thud, "normal");
+  assert.ok("status" in record && "error" in record && "blank" in record);
+  assert.deepEqual([record.status, record.error, record.blank], ["failed", "overloaded", true]);
+  await end();
+});
+
+test("prompt refuses a kind its from contradicts, and a prompt for a sound that brings in anything but a style, and sends nothing", async () => {
+  const { host, room, script, tabs: [a], both, end } = await soundWorld();
+  const art = idsIn((await call(host, "draw", { title: "lamp", source: `use("pico8")\nsprite("lamp", "8")` })).content[0])[0];
+  const [palette] = idsIn((await call(host, "write_palette", { title: "night", colors: ["#000000", "#ffffff"] })).content[0]);
+  const [style] = idsIn((await call(host, "write_style", { text: "soft and low" })).content[0]);
+  const blank = a.addSound();
+  await both();
+  const before = room.board.store.getSnapshot().doc;
+  const refusals: Array<[object, string]> = [
+    [{ from: blank, kind: "art" }, "a prompt from a sound makes a sound, not art"],
+    [{ from: art, kind: "sound" }, "a prompt from an art node makes art. Send a prompt for a sound from a sound, a style or nothing"],
+    [{ from: palette, kind: "sound" }, "a prompt from a palette makes art. Send a prompt for a sound from a sound, a style or nothing"],
+    [{ from: blank, attached: [art] }, `a prompt for a sound brings in only a style, and ${art} is an art node`],
+    [{ from: null, kind: "sound", attached: [style, palette] }, `a prompt for a sound brings in only a style, and ${palette} is a palette`],
+    [{ from: null, attached: [blank] }, `a sound node cannot be brought into a prompt, and ${blank} is a sound`],
+  ];
+  for (const [args, why] of refusals) {
+    const refused = await call(host, "prompt", { from: null, text: "a chime", ...args });
+    assert.deepEqual(refused, { error: true, content: [`The prompt was not sent: ${why}.`] }, JSON.stringify(args));
+  }
+  assert.equal(room.board.store.getSnapshot().doc, before, "no node was made");
+  assert.deepEqual(script.requests, [], "no request was sent");
+  await end();
+});
+
+test("write_sound with the id of a sound a prompt made makes a new sound from it and leaves it as it was, and refuses one still working", async () => {
+  const { host, room, sound, line, end } = await soundWorld(callTool("write_sound", { definition: TONE }), say("A beep."), "hang");
+  const [made] = idsIn((await call(host, "prompt", { from: null, text: "a coin", kind: "sound", wait_seconds: 5 })).content[0]);
+  const take = sound(made).data.take;
+  const wrote = await call(host, "write_sound", { id: made, definition: LOWER });
+  const [copy] = idsIn(wrote.content[0]);
+  assert.match(wrote.content[0], new RegExp(`^Made sound ${copy} "a coin" from sound ${made} "a coin", which a prompt made and stays as it was: [\\d.]+ s long`));
+  assert.deepEqual([sound(made).data.take, sound(copy).data.take?.definition, sound(copy).data.turn], [take, LOWER, []]);
+  const record = await line(copy, "normal");
+  assert.ok("parent" in record);
+  assert.equal(record.parent, made);
+
+  const [busy] = idsIn((await call(host, "prompt", { from: null, text: "a thud", kind: "sound", wait_seconds: 0 })).content[0]);
+  const looked = await call(host, "look", { nodes: [busy] });
+  assert.deepEqual(looked.content, [[`sound ${busy} "a thud": working.`, "Still working. Call look with wait_seconds to wait for it."].join("\n")]);
+  const before = room.board.store.getSnapshot().doc;
+  const refused = await call(host, "write_sound", { id: busy, definition: TONE });
+  assert.deepEqual(refused, { error: true, content: [`Nothing was written: sound ${busy} "a thud" is still working, and write_sound never changes a sound a prompt made. Call look with wait_seconds to wait for it, then write_sound with its id makes a new sound from it.`] });
+  assert.equal(room.board.store.getSnapshot().doc, before);
+  await call(host, "remove", { nodes: [busy] });
   await end();
 });
 

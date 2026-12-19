@@ -1,7 +1,6 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
 import { ART_FILE } from "../agent/config.ts";
 import { paletteCode } from "../agent/palette-note.ts";
-import type { SoundFacts } from "@laken/sound/core/stats";
 import type { ArtNode, BoardDoc, BoardNode, Form, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, SoundNode, StyleNode } from "../board/doc.ts";
 import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
@@ -43,11 +42,15 @@ export function named(node: BoardNode<Form>): string {
 
 const rounded = (value: number, places: number) => Number(value.toFixed(places));
 
-/** A sound node for look: its facts and its definition as JSON, or that it is blank. */
-export function soundLines<F extends Form>(node: SoundNode<F> & { data: { take: { definition: unknown; facts: SoundFacts } | null } }): Array<string> {
+/** A sound node for look: how its last prompt went when a prompt made it, then its facts and its definition as JSON, or that it is blank. */
+export function soundLines(node: SoundNode, status: ArtStatus): Array<string> {
+  if (status.kind === "working") { return [`${named(node)}: working.`, "Still working. Call look with wait_seconds to wait for it."]; }
   const { take } = node.data;
-  if (take === null) { return [`${named(node)}: blank, no take yet. write_sound with id: ${node.id} gives it one.`]; }
-  return [`${named(node)}: ${factsLine(take.facts)}`, "Its definition:", JSON.stringify(take.definition)];
+  const run = status.kind === "unprompted" ? "" : `${statusText(status)}. `;
+  const said = status.kind === "done" ? [`${status.model}: ${status.reply}`] : [];
+  if (take !== null) { return [`${named(node)}: ${run}${factsLine(take.facts)}`, ...said, "Its definition:", JSON.stringify(take.definition)]; }
+  const fill = status.kind === "unprompted" ? `write_sound with id: ${node.id} writes one, or a prompt from it makes one.` : "A prompt or write_sound from it makes a new sound.";
+  return [`${named(node)}: ${run}No sound yet. ${fill}`, ...said];
 }
 
 export function artHeader(node: ArtNode, status: ArtStatus, built = node.data.built): string {
@@ -58,8 +61,8 @@ export function styleLine(node: StyleNode): string {
   return `${named(node)}: ${JSON.stringify(node.data.text)}`;
 }
 
-/** The prompt that made an art node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
-export function promptText(node: ArtNode): string | null {
+/** The prompt that made an art or sound node, as the user typed it. Null when no prompt made it, or the prompt was only references. */
+export function promptText(node: ArtNode | SoundNode): string | null {
   return lastPrompt(node.data.turn);
 }
 
@@ -155,13 +158,19 @@ interface SoundRecord {
   kind: "sound";
   page?: PageId;
   title: string;
-  /** No take yet: write_sound fills it. */
+  /** How its last prompt went, for a sound with a conversation. */
+  status?: ArtStatus["kind"];
+  error?: string;
+  /** No sound yet: write_sound or a prompt from it fills it. */
   blank?: true;
   seconds?: number;
-  /** Some sample of the take went past full scale and is clamped in its WAV. */
+  /** Some sample of the sound went past full scale and is clamped in its WAV. */
   clips?: true;
   parent?: NodeId;
   style?: NodeId;
+  prompt?: string;
+  model?: string;
+  reply?: string;
   peak?: number;
   rms?: number;
   at?: [number, number];
@@ -298,16 +307,24 @@ const RECORD: { [K in NodeKind]: (doc: BoardDoc, node: NodeOfKind<K>, sources: S
     const { x, y } = node.position;
     return { id: node.id, kind: "style", page: node.page, title: cut(node.data.title, compact?.title), text: cut(node.data.text, compact?.text), ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }) };
   },
-  sound: (doc, node, _sources, detail) => {
+  sound: (doc, node, { runs }, detail) => {
     const { x, y } = node.position;
     const { title, take } = node.data;
+    const compact = detail === "compact" ? COMPACT : undefined;
     const parent = baseOf(doc, node.id);
     const [style] = into(doc, node.id, "style");
+    const status = artStatus(node.data, runs.get(node.id)?.state);
+    const prompt = promptText(node);
     return {
-      id: node.id, kind: "sound", page: node.page, title: cut(title, detail === "compact" ? COMPACT.title : undefined),
+      id: node.id, kind: "sound", page: node.page, title: cut(title, compact?.title),
+      ...(status.kind !== "unprompted" && { status: status.kind }),
+      ...(status.kind === "failed" && { error: cut(status.error, compact?.error) }),
       ...(take === null ? { blank: true as const } : { seconds: rounded(take.facts.seconds, 3), ...(take.facts.clips && { clips: true as const }) }),
       ...(parent !== null && { parent }),
       ...(style && { style }),
+      ...(detail === "full" && prompt !== null && prompt !== title && { prompt }),
+      ...(detail === "full" && "model" in status && { model: status.model }),
+      ...(detail === "full" && status.kind === "done" && { reply: status.reply }),
       ...(detail === "full" && take !== null && { peak: rounded(take.facts.peak, 3), rms: rounded(take.facts.rms, 3) }),
       ...(detail === "full" && { at: [Math.round(x), Math.round(y)] }),
     };
