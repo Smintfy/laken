@@ -1,0 +1,13 @@
+{
+  "source": {
+    "type": "square",
+    "frequency": {
+      "start": 260,
+      "end": 780
+    }
+  },
+  "envelope": {
+    "decay": 0.18
+  },
+  "gain": 0.35
+}

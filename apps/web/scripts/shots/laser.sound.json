@@ -1,0 +1,70 @@
+{
+  "layers": [
+    {
+      "source": {
+        "type": "square",
+        "frequency": {
+          "start": 1800,
+          "end": 180
+        }
+      },
+      "filter": {
+        "type": "lowpass",
+        "frequency": 4000
+      },
+      "envelope": {
+        "decay": 0.22
+      },
+      "gain": 0.35
+    },
+    {
+      "source": {
+        "type": "sawtooth",
+        "frequency": {
+          "start": 1200,
+          "end": 120
+        },
+        "detune": 15
+      },
+      "filter": {
+        "type": "lowpass",
+        "frequency": 3000
+      },
+      "envelope": {
+        "decay": 0.18
+      },
+      "gain": 0.2
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "highpass",
+        "frequency": 3000
+      },
+      "envelope": {
+        "decay": 0.02
+      },
+      "gain": 0.15
+    }
+  ],
+  "effects": [
+    {
+      "type": "delay",
+      "time": 0.07,
+      "feedback": 0.25,
+      "feedbackFilter": {
+        "type": "lowpass",
+        "frequency": 2500
+      },
+      "mix": 0.2
+    },
+    {
+      "type": "compressor",
+      "threshold": -10,
+      "ratio": 4
+    }
+  ]
+}

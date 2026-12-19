@@ -84,8 +84,9 @@ The script needs Google Chrome. A run takes about 30 seconds, spends no credits 
 2. It starts that package in an empty temporary folder, on a free port.
 3. It answers for Anthropic from a local stand-in. The stand-in sends `scripts/shots/chest.art.txt`, the art file that Claude Opus 5.5 wrote for the prompt in `content/getting-started.md`.
 4. It drives Chrome through the steps of "Make your first node" and saves a picture at each one.
+5. It writes 3 sounds with the `write_sound` tool, as an agent does, from `scripts/shots/*.sound.json`: the definitions that Claude Opus 5.5 wrote for a coin, a jump and a laser shot. Then it takes the pictures in `content/sound-effects.md`. Writing a sound needs no model.
 
-Each picture is 680 CSS pixels wide, the width of the text on a docs page, and is saved at twice that size as `name@2x.png`. The page then shows the editor at its own size. At any other scale the pixel type blurs.
+Each picture is at most 680 CSS pixels wide, the width of the text on a docs page, and is saved at twice that size as `name@2x.png`. The page then shows the editor at its own size. At any other scale the pixel type blurs.
 
 A page names a picture by its path from `content/`, such as `../public/shots/first-node-done@2x.png`, so GitHub shows the picture too. `test/docs.test.ts` fails when a picture is missing, is not a PNG, is wider than 680 CSS pixels or has no alt text.
 

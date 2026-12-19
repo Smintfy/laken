@@ -17,6 +17,8 @@ const OUT = path.join(import.meta.dirname, "../public/shots");
 /** The prompt that getting-started.md tells the reader to type, and the art file a model wrote for it. */
 const PROMPT = "A treasure chest with a gold lock, 16x16, that opens in four frames";
 const CHEST = readFileSync(path.join(import.meta.dirname, "shots/chest.art.txt"), "utf8");
+/** A sound definition that Claude Opus 5.5 wrote, as JSON text, which sound-effects.md shows through write_sound. */
+const sound = (name: "coin" | "jump" | "laser") => readFileSync(path.join(import.meta.dirname, `shots/${name}.sound.json`), "utf8");
 
 /**
  * The docs' article column in CSS pixels. Each picture is this wide and saved at twice the size, so
@@ -32,6 +34,8 @@ const STUDIO_SHOWN = 490;
 const PAINTING_AT = "0:11";
 /** The chest's last frame, with the lid up. */
 const LAST_FRAME = "3/3";
+/** Where the coin sound's card is moved to on the board, below its toolbar and above the composer. */
+const SOUND_TOP = 80;
 
 const id = (name: string) => `[data-testid="${name}"]`;
 
@@ -102,6 +106,23 @@ async function freePort(): Promise<number> {
   const port = await listening(server);
   await new Promise((done) => { server.close(done); });
   return port;
+}
+
+/** Calls one of Laken's MCP tools, as an agent does, and gives back the first node id its answer names. */
+async function mcp(editor: string, name: string, args: string): Promise<string> {
+  const response = await fetch(`${editor}/api/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":${JSON.stringify(name)},"arguments":${args}}}`,
+  });
+  const text = await response.text();
+  if (!response.ok || !text.includes('"result"') || /"isError":\s*true/.test(text)) { throw new Error(`${name}: ${text}`); }
+  return /[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}/.exec(text)?.[0] ?? "";
+}
+
+/** Waits until nothing on the page moves: every finite animation and transition has ended. */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
 }
 
 // The pictures show the editor as it is now, so the package is built again first.
@@ -190,6 +211,65 @@ try {
     }
     if (tries === 40) { throw new Error(`the studio never held frame ${LAST_FRAME} for a picture`); }
   }
+  await page.close();
+
+  const sounds = await open(browser, editor, BOARD_WINDOW);
+  await sounds.locator(id("composer")).waitFor();
+  const coin = await mcp(editor, "write_sound", `{"title":"coin","definition":${sound("coin")}}`);
+  const jump = await mcp(editor, "write_sound", `{"title":"jump","definition":${sound("jump")}}`);
+  const laser = await mcp(editor, "write_sound", `{"title":"laser","definition":${sound("laser")}}`);
+  const coinNode = `.react-flow__node[data-id="${coin}"]`;
+  await sounds.locator(coinNode).waitFor();
+  const tools = await box(sounds, id("tool-column"));
+  const middle = (tools.x + tools.width + BOARD_WINDOW.width) / 2;
+  await sounds.mouse.move(middle, BOARD_WINDOW.height / 2);
+  for (let tries = 1; ; tries++) {
+    const placed = await box(sounds, coinNode);
+    const dx = Math.round(placed.x + placed.width / 2 - middle);
+    const dy = Math.round(placed.y - SOUND_TOP);
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) { break; }
+    if (tries === 10) { throw new Error(`the coin sound is ${dx}, ${dy} px from where its pictures want it`); }
+    await sounds.mouse.wheel(dx, dy);
+    await sounds.waitForFunction(([selector, x, y]) => {
+      const moved = document.querySelector(selector)?.getBoundingClientRect();
+      return moved !== undefined && (moved.x !== x || moved.y !== y);
+    }, [coinNode, placed.x, placed.y] as const);
+    await settled(sounds);
+  }
+  await sounds.locator(`${coinNode} ${id("sound-wave")}`).click();
+  await sounds.locator(id("node-add-assets")).waitFor();
+  await settled(sounds);
+  const toolbar = await box(sounds, id("node-add-assets"));
+  const card = await box(sounds, coinNode);
+  const dock = await box(sounds, id("prompt-dock"));
+  if (card.y + card.height + MARGIN > dock.y) { throw new Error("the composer covers the coin sound"); }
+  const around = (top: number, bottom: number): Clip => ({ x: Math.round(card.x + card.width / 2 - COLUMN / 2), y: Math.round(top), width: COLUMN, height: Math.round(bottom - top) });
+  await save(sounds, "sound-node", around(toolbar.y - MARGIN, card.y + card.height + MARGIN));
+
+  await sounds.locator(id("node-add-assets")).click();
+  await sounds.locator(id("add-asset-item")).waitFor();
+  await settled(sounds);
+  const item = await box(sounds, id("add-asset-item"));
+  await save(sounds, "sound-add-to-assets", around(toolbar.y - MARGIN, item.y + item.height + 2 * MARGIN));
+  await sounds.locator(id("add-asset-item")).click();
+
+  await sounds.keyboard.press("Escape");
+  const chest = await sounds.locator(".react-flow__node").filter({ has: sounds.locator(id("art-node")) }).getAttribute("data-id");
+  await mcp(editor, "fill_slot", JSON.stringify({ name: "chest", node: chest }));
+  await mcp(editor, "fill_slot", JSON.stringify({ name: "jump", node: jump }));
+  await mcp(editor, "fill_slot", JSON.stringify({ name: "laser", node: laser }));
+  await sounds.keyboard.press("Escape");
+  await sounds.locator(id("sidebar-tab-assets")).click();
+  await sounds.locator(`${id("slot-row")}[data-slot="laser"] ${id("slot-wave")}`).waitFor();
+  await sounds.mouse.click(BOARD_WINDOW.width - 40, BOARD_WINDOW.height / 2);
+  await settled(sounds);
+  const sidebar = await box(sounds, `aside${id("sidebar")}`);
+  const rows = await sounds.locator(id("slot-row")).all();
+  const last = await rows.at(-1)?.boundingBox();
+  const assets = await box(sounds, id("assets-panel"));
+  if (last === null || last === undefined) { throw new Error("the Assets panel has no rows"); }
+  const width = Math.min(COLUMN, Math.round(sidebar.width));
+  await save(sounds, "sound-assets", { x: Math.round(sidebar.x), y: Math.round(assets.y), width, height: Math.round(last.y + last.height + MARGIN - assets.y) });
 } finally {
   await browser?.close();
   laken.kill("SIGTERM");

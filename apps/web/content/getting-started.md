@@ -42,7 +42,7 @@ Open http://127.0.0.1:3217 in your browser. To use another port, see [Configurat
 
 ## Make your first node
 
-Each prompt makes a node on the board, and the node holds the art.
+Each prompt makes a node on the board, and the node holds the art. A prompt for a sound, such as `A coin pickup sound`, makes a sound node instead: see [Make sound effects](sound-effects.md).
 
 1. Click the composer, the text box at the bottom of the board, and type what you want to draw:
 
@@ -68,5 +68,6 @@ Each prompt makes a node on the board, and the node holds the art.
 
 - [Build a scene from nodes](build-a-scene.md) to change an asset and to bring several nodes into one prompt.
 - [Keep art on one palette](palettes.md) so that all your art uses the same colors.
+- [Make sound effects](sound-effects.md) for your game.
 - [Connect an agent](connect-an-agent.md) to steer the board from a coding agent.
 - [Export art into your game](export-art.md) when an asset is ready.
