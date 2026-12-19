@@ -57,6 +57,7 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `read_board` | Lists your projects, the pages of the open board and one line per node. It can narrow to a search, your selection, one branch, one page, or what changed since an earlier read. |
 | `open_project` | Opens another of your projects. A visible Laken tab follows. |
 | `prompt` | Asks Laken's drawing model for 1 to 4 new art nodes. It never changes an existing node. |
+| `retry` | Continues a node whose run failed, was stopped or was cut off, in place. The node keeps its art and its conversation. |
 | `look` | Shows nodes as previews, as rows of palette keys, or as stats, with build errors and optionally the art file's source. |
 | `compare` | Counts the pixels that differ between 2 nodes, assets, frames or versions, and shows the changes in magenta. |
 | `validate` | Checks sizes across directions, colors outside the palette or a palette node, figures that leave their baseline, loops that jump, and heads that move apart from the body. |
@@ -78,7 +79,7 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `clear_slots` | Empties slots, or removes them. |
 | `export_slots` | Writes the files of the Assets panel's slots into your game. |
 
-Only `prompt` spends credits. It draws with Claude Opus unless the agent passes `model`. Every other tool runs on your machine with no model.
+Only `prompt` and `retry` spend credits. `prompt` draws with Claude Opus unless the agent passes `model`, and `retry` keeps the model of the run before. Every other tool runs on your machine with no model.
 
 [Export art into your game](export-art.md) covers `export`, the slots and the files they write.
 
