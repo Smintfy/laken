@@ -8,7 +8,12 @@ import { paletteColorsSchema } from "../../src/lib/board/palette.ts";
 import { artStatus } from "../../src/lib/board/status.ts";
 import { diffBoards, parseBoard } from "../../src/lib/board/storage.ts";
 import { thread } from "../../src/lib/board/thread.ts";
-import { CAT, callTool, say, setup, until, writeArt } from "./chat.ts";
+import type { ChatTransport } from "ai";
+import { agentBoard } from "../../src/lib/board/agent-board.ts";
+import { createBoard } from "../../src/lib/board/board.ts";
+import { inProcessClient } from "../support/in-process.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
+import { CAT, callTool, say, scripted, setup, until, writeArt } from "./chat.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 const TONE = { source: { type: "sine", frequency: 440 }, envelope: { decay: 0.2 }, gain: 0.5 };
@@ -34,6 +39,8 @@ function cardStatus(doc: BoardDoc, id: NodeId) {
   const card = lightDoc(doc).nodes[id];
   return card.kind === "sound" || card.kind === "art" ? artStatus(card.data, undefined) : null;
 }
+
+const state = (doc: BoardDoc) => ({ doc, viewports: {}, page: FIRST_PAGE_ID });
 
 function reloaded(doc: BoardDoc): BoardDoc {
   const writes = diffBoards({ doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID }, { doc, viewports: {}, page: FIRST_PAGE_ID });
@@ -179,8 +186,36 @@ test("undo after a hand-off takes the node away as it takes a prompted art node,
   const turned = docs.findIndex((doc) => doc.nodes[id]?.kind === "sound");
   const delta = diffDocs(docs[turned - 1], docs[turned]);
   assert.deepEqual([delta?.added.map((n) => [n.id, n.kind]), delta?.patched, delta?.removed], [[[id, "sound"]], [], []]);
+  const sound = soundOf(store.getSnapshot().doc, id);
+  const held = store.getSnapshot().doc;
+  store.undo();
+  const undone = store.getSnapshot().doc;
+  assert.equal(undone.nodes[id], undefined);
+  assert.deepEqual(diffBoards(state(held), state(undone))?.remove, [id], "the save drops the node and with it its WAV");
+  store.redo();
+  assert.equal(store.getSnapshot().doc.nodes[id], sound, "redo brings back the sound with its take, never the blank art it started as");
+  const writes = diffBoards(state(undone), state(store.getSnapshot().doc));
+  assert.deepEqual([writes?.nodes.map((n) => [n.id, n.kind]), writes?.wavs], [[[id, "sound"]], [{ id, wav: sound.data.take?.wav }]], "the save writes the sound and its WAV again");
+});
+
+test("undo and redo of a step made while a new piece worked, before it turned into a sound, keep it a sound with its take", async () => {
+  const script = scripted(callTool("make_sound", {}), callTool("write_sound", { definition: TONE }, "call-2"), say("A beep."));
+  const gate = Promise.withResolvers<void>();
+  const transport: ChatTransport<StudioUIMessage> = { ...script.transport, sendMessages: async (options) => { await gate.promise; return script.transport.sendMessages(options); } };
+  const { runs, store } = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, renderer: standInRenderer().renderer, transport, images: { fetch: async () => CAT, pixels: async () => { throw new Error("no pixels"); } }, lingerMs: 0 }));
+  await until(() => store.getSnapshot().ready);
+  const [id] = runs.prompt(null, { text: "a beep" });
+  const look = store.addStyle();
+  gate.resolve();
+  await until(() => runs.getSnapshot().size === 0);
+  const sound = soundOf(store.getSnapshot().doc, id);
+  assert.ok(sound.data.take);
+  store.undo();
+  assert.deepEqual([store.getSnapshot().doc.nodes[look], store.getSnapshot().doc.nodes[id]], [undefined, sound], "undo of the style keeps the sound, though the board before the style held blank art");
   store.undo();
   assert.equal(store.getSnapshot().doc.nodes[id], undefined);
   store.redo();
-  assert.equal(store.getSnapshot().doc.nodes[id]?.kind, "sound");
+  assert.deepEqual(store.getSnapshot().doc.nodes[id], sound);
+  store.redo();
+  assert.deepEqual([store.getSnapshot().doc.nodes[look]?.kind, store.getSnapshot().doc.nodes[id]], ["style", sound]);
 });
