@@ -1,15 +1,20 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName, SoundData, SoundFields } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Said, Slot, SlotName, SoundData, SoundFields, SoundNode, TakeFields } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
 
 export type ArtCard = ArtFields & { digest: TurnDigest };
 
-/** What a tab holds: an art node without its conversation and versions, a sound without its definition and WAV, which a tab asks for only to play it. */
+export type SoundCard = SoundFields & { digest: TurnDigest };
+
+/** What a tab holds: a talking node with a digest of its turn in place of its conversation, art without its versions, a sound without its definition and WAV, which a tab asks for only to play it. */
 export interface CardForm extends Form {
   art: ArtCard;
-  sound: SoundFields;
+  sound: SoundCard;
 }
+
+/** The tab's reading of a blank sound, the same as the host's: no take and no turn. */
+export const isBlankSoundCard = (node: BoardNode<CardForm> | undefined): node is SoundNode<CardForm> => node?.kind === "sound" && node.data.take === null && node.data.digest.messages === 0;
 
 export type ViewDoc = BoardDoc<CardForm>;
 
@@ -20,6 +25,7 @@ export interface DocDelta<F extends Form = FullForm> {
   exportFolder?: string;
   pages?: ReadonlyArray<Page>;
   edges?: ReadonlyArray<Edge>;
+  /** Nodes new to the board, and nodes that replace one of another kind under the same id, whole. */
   added: ReadonlyArray<BoardNode<F>>;
   patched: ReadonlyArray<NodePatch<F>>;
   removed: ReadonlyArray<NodeId>;
@@ -58,7 +64,7 @@ export function diffDocs<F extends Form>(before: BoardDoc<F>, after: BoardDoc<F>
   for (const node of Object.values(after.nodes)) {
     const was = before.nodes[node.id];
     if (was === node) { continue; }
-    if (was === undefined) {
+    if (was === undefined || was.kind !== node.kind) {
       added.push(node);
       continue;
     }
@@ -115,8 +121,10 @@ export function cardOf(art: ArtData): ArtCard {
   return { title, source, component, unseen, preview, built, lastRun, wrote, colors, digest: turnDigest(turn) };
 }
 
-function soundCard({ title, take }: SoundData): SoundFields {
-  return { title, take: take && { id: take.id, facts: take.facts } };
+const heardOf = (take: TakeFields | null): TakeFields | null => take && { id: take.id, facts: take.facts };
+
+export function soundCard({ title, take, lastRun, turn }: SoundData): SoundCard {
+  return { title, take: heardOf(take), lastRun, digest: turnDigest(turn) };
 }
 
 const cards = new WeakMap<BoardNode, BoardNode<CardForm>>();
@@ -137,28 +145,35 @@ export function lightDoc(doc: BoardDoc): ViewDoc {
   return { ...doc, nodes };
 }
 
-function lightArt(patch: Partial<ArtData>): Partial<ArtCard> | undefined {
-  const { turn, inherited: _inherited, versions: _versions, ...rest } = patch;
-  const light: Partial<ArtCard> = turn === undefined ? rest : { ...rest, digest: turnDigest(turn) };
-  return Object.keys(light).length > 0 ? light : undefined;
+function lightSaid<D extends Partial<Said>>(patch: D): Omit<D, keyof Said> & { digest?: TurnDigest } {
+  const { turn, inherited: _inherited, ...rest } = patch;
+  return turn === undefined ? rest : { ...rest, digest: turnDigest(turn) };
+}
+
+const filled = <T extends object>(data: T): T | undefined => (Object.keys(data).length > 0 ? data : undefined);
+
+function lightPatch(patch: NodePatch): NodePatch<CardForm> | null {
+  switch (patch.kind) {
+    case "art": {
+      const { data, ...at } = patch;
+      const { versions: _versions, ...rest } = data ?? {};
+      const light = filled(lightSaid(rest));
+      return at.page !== undefined || at.position !== undefined || light ? { ...at, ...(light && { data: light }) } : null;
+    }
+    case "sound": {
+      const { data, ...at } = patch;
+      const { take, ...rest } = data ?? {};
+      const light = filled({ ...lightSaid(rest), ...(take !== undefined && { take: heardOf(take) }) });
+      return at.page !== undefined || at.position !== undefined || light ? { ...at, ...(light && { data: light }) } : null;
+    }
+    case "style":
+    case "palette":
+      return patch;
+  }
 }
 
 export function lighten(delta: DocDelta): DocDelta<CardForm> | null {
-  const patched: Array<NodePatch<CardForm>> = [];
-  for (const patch of delta.patched) {
-    if (patch.kind === "sound") {
-      const { data, ...at } = patch;
-      patched.push(data?.take === undefined ? patch : { ...at, data: { ...data, take: data.take && { id: data.take.id, facts: data.take.facts } } });
-      continue;
-    }
-    if (patch.kind !== "art") {
-      patched.push(patch);
-      continue;
-    }
-    const data = patch.data && lightArt(patch.data);
-    const { data: _data, ...at } = patch;
-    if (at.page !== undefined || at.position !== undefined || data) { patched.push({ ...at, ...(data && { data }) }); }
-  }
+  const patched = delta.patched.flatMap((patch) => lightPatch(patch) ?? []);
   const light: DocDelta<CardForm> = { ...delta, added: delta.added.map(lightNode), patched };
   return isEmpty(light) ? null : light;
 }

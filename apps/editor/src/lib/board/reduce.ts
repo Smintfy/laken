@@ -1,5 +1,5 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, Slot, SlotName, SoundTake, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, RunRecord, Said, Slot, SlotName, SoundTake, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
@@ -10,6 +10,8 @@ export type BoardAction =
   | { type: "node/add"; node: BoardNode; edges?: ReadonlyArray<Edge> }
   | { type: "node/move"; id: NodeId; position: Position }
   | { type: "art/patch"; id: NodeId; patch: Partial<Omit<ArtData, keyof ArtStructure>> }
+  | { type: "run/patch"; id: NodeId; patch: Partial<Pick<Said, "turn">> & { lastRun?: RunRecord } }
+  | { type: "art/sound"; id: NodeId }
   | { type: "art/component"; id: NodeId; component: boolean }
   | { type: "style/patch"; id: NodeId; patch: Partial<StyleData> }
   | { type: "palette/patch"; id: NodeId; patch: Partial<PaletteData> }
@@ -49,7 +51,10 @@ function cutEdges(doc: BoardDoc, cut: (edge: Edge) => boolean): BoardDoc {
   const nodes = { ...doc.nodes };
   for (const edge of gone) {
     const node = doc.nodes[edge.to.node];
-    if (node.kind === "art" && inputSpec(node, edge.to.port)?.lineage) { nodes[node.id] = { ...node, data: { ...node.data, inherited: builtOn(doc, node.id) } }; }
+    if (!inputSpec(node, edge.to.port)?.lineage) { continue; }
+    const inherited = builtOn(doc, node.id);
+    if (node.kind === "art") { nodes[node.id] = { ...node, data: { ...node.data, inherited } }; }
+    if (node.kind === "sound") { nodes[node.id] = { ...node, data: { ...node.data, inherited } }; }
   }
   return { ...doc, nodes, edges: doc.edges.filter((e) => !gone.has(e)) };
 }
@@ -70,6 +75,25 @@ function checkSlotName(doc: BoardDoc, name: SlotName, slot?: Slot): void {
 function patched<D extends object>(data: D, patch: Partial<NoInfer<D>>): D | null {
   const before = new Map(Object.entries(data));
   return Object.entries(patch).every(([key, value]) => before.get(key) === value) ? null : { ...data, ...patch };
+}
+
+/**
+ * The blank sound a run turns blank art `id` into, keeping its id, page, place, title and conversation.
+ * Only art that holds nothing a sound cannot keep turns: no source or versions, not a component, in
+ * no slot, and wired to nothing but a style.
+ */
+function soundFrom(doc: BoardDoc, id: NodeId): BoardNode {
+  const node = doc.nodes[id];
+  if (node?.kind !== "art") { throw new Error(`node ${id} is not an art node on the board`); }
+  const { title, source, versions, component, turn, inherited, lastRun } = node.data;
+  const why = source !== "" ? "it has art"
+    : versions.length > 0 ? "it keeps versions"
+    : component ? "it is a component"
+    : doc.slots.some((slot) => slot.fill?.node === id) ? "it fills a slot"
+    : doc.edges.some((e) => e.from.node === id || (e.to.node === id && e.to.port !== "style")) ? "it is linked to other nodes"
+    : null;
+  if (why !== null) { throw new Error(`art ${id} cannot become a sound: ${why}`); }
+  return { id, kind: "sound", page: node.page, position: node.position, data: { title, take: null, lastRun, turn, inherited } };
 }
 
 export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
@@ -104,6 +128,22 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       const data = patched(node.data, action.patch);
       return data ? withNode(doc, { ...node, data }) : doc;
     }
+
+    case "run/patch": {
+      const node = doc.nodes[action.id];
+      if (node?.kind === "art") {
+        const data = patched(node.data, action.patch);
+        return data ? withNode(doc, { ...node, data }) : doc;
+      }
+      if (node?.kind === "sound") {
+        const data = patched(node.data, action.patch);
+        return data ? withNode(doc, { ...node, data }) : doc;
+      }
+      return doc;
+    }
+
+    case "art/sound":
+      return withNode(doc, soundFrom(doc, action.id));
 
     case "art/component": {
       const node = doc.nodes[action.id];

@@ -59,7 +59,7 @@ test("write_sound renders with the host's renderer child; both tabs see the card
   const node = room.board.store.getSnapshot().doc.nodes[id];
   assert.ok(node.kind === "sound" && node.data.take);
   const { take } = node.data;
-  for (const tab of [a, b]) { assert.deepEqual(tab.getSnapshot().doc.nodes[id].data, { title: "coin", take: { id: take.id, facts: take.facts } }); }
+  for (const tab of [a, b]) { assert.deepEqual(tab.getSnapshot().doc.nodes[id].data, { title: "coin", take: { id: take.id, facts: take.facts }, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } }); }
   const asked = await a.soundOf(id);
   assert.deepEqual(asked.wav, take.wav);
   assert.deepEqual(wavFormat(asked.wav), { channels: 1, rate: 44_100, bits: 16, samples: Math.round(take.facts.seconds * 44_100) });
@@ -142,8 +142,6 @@ test("write_sound with id gives a sound node a new take in place; read_board lis
   }
   const drawn = await call(host, "draw", { node: blank, source: "x" });
   assert.ok(drawn.error && drawn.content[0].includes("is a sound, and draw writes art. For a sound"), drawn.content[0]);
-  const prompted = await call(host, "prompt", { from: blank, text: "make it louder", wait_seconds: 0 });
-  assert.deepEqual(prompted, { error: true, content: ["The prompt was not sent: a prompt cannot be sent from a sound node yet; an outside agent changes its take with write_sound."] });
   await end();
 });
 

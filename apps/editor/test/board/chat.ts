@@ -19,6 +19,14 @@ export const writeArt = (source: string): Array<UIMessageChunk> => [
   { type: "finish", finishReason: "tool-calls" },
 ];
 
+export const callTool = (toolName: string, input: unknown, toolCallId = "call-1"): Array<UIMessageChunk> => [
+  { type: "start" },
+  { type: "start-step" },
+  { type: "tool-input-available", toolCallId, toolName, input },
+  { type: "finish-step" },
+  { type: "finish", finishReason: "tool-calls" },
+];
+
 export const say = (text: string): Array<UIMessageChunk> => [
   { type: "start" },
   { type: "start-step" },
@@ -31,10 +39,12 @@ export const say = (text: string): Array<UIMessageChunk> => [
 
 export function scripted(...replies: Array<Reply>) {
   const requests: Array<Array<StudioUIMessage>> = [];
+  const asks: Array<unknown> = [];
   const aborted = Promise.withResolvers<void>();
   const transport: ChatTransport<StudioUIMessage> = {
-    sendMessages: async ({ messages, abortSignal }) => {
+    sendMessages: async ({ messages, abortSignal, body }) => {
       requests.push(structuredClone(messages));
+      asks.push(body !== undefined && "ask" in body ? body.ask : undefined);
       const reply = replies.shift() ?? new Error("no more replies");
       if (reply instanceof Error) { throw reply; }
       return new ReadableStream<UIMessageChunk>({
@@ -53,7 +63,7 @@ export function scripted(...replies: Array<Reply>) {
     },
     reconnectToStream: async () => null,
   };
-  return { transport, requests, aborted: aborted.promise };
+  return { transport, requests, asks, aborted: aborted.promise };
 }
 
 const TRACED = { w: 24, h: 24, data: Uint8ClampedArray.from({ length: 24 * 24 * 4 }, (_, i) => { const x = (i >> 2) % 24, y = (i >> 2) / 24; return i % 4 === 3 ? 255 : x >= 8 && x < 16 && y >= 8 && y < 16 ? [226, 88, 94][i % 4] : 100; }) };
@@ -61,7 +71,7 @@ const TRACED = { w: 24, h: 24, data: Uint8ClampedArray.from({ length: 24 * 24 * 
 export const CAT: ReferenceImage = { source: "https://example.com/cat.png", w: 32, h: 32, scale: 24, mediaType: "image/png", data: "iVBORw0KGgo=" };
 
 export async function setup(...replies: Array<Reply>) {
-  const { transport, requests, aborted } = scripted(...replies);
+  const { transport, requests, asks, aborted } = scripted(...replies);
   const fetched: Array<string> = [];
   const fetchImage = async (url: string) => {
     fetched.push(url);
@@ -74,5 +84,5 @@ export async function setup(...replies: Array<Reply>) {
     if (found !== undefined && found.kind !== "art") { throw new Error(`node ${id} is a ${found.kind} node`); }
     return found;
   };
-  return { ...board, requests, aborted, node, fetched };
+  return { ...board, requests, asks, aborted, node, fetched };
 }

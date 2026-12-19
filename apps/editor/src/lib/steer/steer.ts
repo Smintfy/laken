@@ -22,12 +22,13 @@ import type { ProjectEntry, ProjectId } from "../board/projects.ts";
 import type { Run } from "../board/runs.ts";
 import { exportedNames, slotFiles } from "../board/slot-files.ts";
 import { findSlot, sameSlotName } from "../board/slots.ts";
+import { factsLine } from "../board/sound-facts.ts";
 import { artStatus } from "../board/status.ts";
 import type { ArtStudio } from "../studio/art-studio.ts";
 import { mainAsset } from "../studio/selection.ts";
 import type { SteerCall, SteerInput, SteerResult, SteerAnswer } from "./contract.ts";
 import { definitionsOf, recall, remember } from "./memory.ts";
-import { artHeader, checkLine, factsLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, soundLines, styleLine } from "./outline.ts";
+import { artHeader, checkLine, fillText, named, paletteCheckText, paletteLines, plural, readBoard, slotsOutline, soundLines, styleLine } from "./outline.ts";
 
 type Content = SteerResult["content"];
 

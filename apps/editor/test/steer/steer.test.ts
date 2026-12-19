@@ -74,12 +74,12 @@ test("a prompt goes to the model named, at the effort asked for when the model o
   const lacking = read(await call(desk, "prompt", { from: null, text: "a slime", model: "openai/gpt-6-luna", effort: "max", wait_seconds: 5 }));
   const [first] = nodeIds(board);
   assert.deepEqual(lacking.content[0], `Made 1 node with GPT-6 Luna: ${first}.\nGPT-6 Luna does not offer effort max, so it ran at effort medium.`);
-  assert.deepEqual(board.requests[0].at(-1)?.metadata, { model: "openai/gpt-6-luna", effort: "medium" });
+  assert.deepEqual(board.requests[0].at(-1)?.metadata, { undecided: true, model: "openai/gpt-6-luna", effort: "medium" });
   assert.deepEqual(lacking.content[1], `art ${first} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nGPT-6 Luna: A red slime.\nAssets: sprite slime 2x2.`);
   const offered = read(await call(desk, "prompt", { from: null, text: "a slime", effort: "low", wait_seconds: 5 }));
   const second = nodeIds(board)[1];
   assert.deepEqual(offered.content[0], `Made 1 node with Claude Opus 5.5: ${second}.`);
-  assert.deepEqual(board.requests[2].at(-1)?.metadata, { model: "claude", effort: "low" });
+  assert.deepEqual(board.requests[2].at(-1)?.metadata, { undecided: true, model: "claude", effort: "low" });
 });
 
 test("read_board lists the projects, and open_project opens another one for the tools to work on", async () => {

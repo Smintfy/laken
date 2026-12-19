@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
-import { applyDelta } from "../board/delta.ts";
+import { applyDelta, isBlankSoundCard } from "../board/delta.ts";
 import type { CardForm, ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
 import type { BoardNode, NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
 import type { Counted, PaletteColors } from "../board/palette.ts";
 import type { ProjectId } from "../board/projects.ts";
+import { planPrompt, promptIds } from "../board/prompt-kind.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
 import type { Prompt, RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
@@ -621,7 +622,8 @@ export class LiveRuns {
   };
 
   prompt(from: NodeId | null, prompt: Prompt): Array<NodeId> {
-    const ids = Array.from({ length: prompt.variations ?? 1 }, () => newNodeId());
+    const plan = planPrompt(this.store.getSnapshot().doc, from, { kind: prompt.kind, attached: prompt.attached, references: prompt.references?.length }, isBlankSoundCard);
+    const ids = "problem" in plan ? Array.from({ length: prompt.variations ?? 1 }, () => newNodeId()) : promptIds(plan, prompt.variations ?? 1);
     this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
     return ids;
   }

@@ -101,7 +101,7 @@ test("a prompt of several from a style draws a piece wired from it for each, eve
   const pieces = runs.prompt(look, { text: "a chef", variations: 2 });
   await until(() => runs.getSnapshot().size === 0);
   const style = { type: "data-style", data: { title: "Kairosoft", text: "16x16" } };
-  assert.deepEqual(requests.map((r) => r.map((m) => [m.parts, m.metadata])), [1, 2].map((index) => [[[style, { type: "text", text: "a chef" }], { variation: { index, of: 2 } }]]));
+  assert.deepEqual(requests.map((r) => r.map((m) => [m.parts, m.metadata])), [1, 2].map((index) => [[[style, { type: "text", text: "a chef" }], { undecided: true, variation: { index, of: 2 } }]]));
   const { doc, view } = store.getSnapshot();
   assert.deepEqual([doc.edges.map((e) => [e.from, e.to]), pieces.map((p) => doc.nodes[p].position), view], [
     pieces.map((p) => [{ node: look, port: "style" }, { node: p, port: "style" }]),
@@ -332,7 +332,7 @@ test("a prompt's model and effort ride on its message through every step of the 
   const { runs, store, requests, node } = await setup(writeArt(SLIME), say("A slime."), say("Fine."));
   const [id] = runs.prompt(null, { text: "think hard", model: "openai/gpt-6-luna", effort: "max" });
   await until(() => runs.getSnapshot().size === 0);
-  const sent = { model: "openai/gpt-6-luna", effort: "max" };
+  const sent = { undecided: true, model: "openai/gpt-6-luna", effort: "max" };
   assert.deepEqual(requests.map((request) => request.map((m) => m.metadata)), [[sent], [sent, undefined]]);
   assert.deepEqual(node(id).data.turn[0].metadata, sent);
 

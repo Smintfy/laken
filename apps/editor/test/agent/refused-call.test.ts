@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { convertToModelMessages, readUIMessageStream, streamText, toUIMessageStream } from "ai";
 import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { parseStudioMessages } from "../../src/lib/agent/messages.ts";
-import { studioTools } from "../../src/lib/agent/tools.ts";
+import { artTools, studioTools } from "../../src/lib/agent/tools.ts";
 import type { StudioUIMessage } from "../../src/lib/agent/tools.ts";
 
 const user: StudioUIMessage = { id: "u1", role: "user", parts: [{ type: "text", text: "fix the eye" }] };
@@ -20,7 +20,7 @@ async function replyCalling(toolName: string, input: unknown, streamed: boolean)
       ]),
     }),
   });
-  const result = streamText({ model, messages: await convertToModelMessages([user]), tools: studioTools });
+  const result = streamText({ model, messages: await convertToModelMessages([user]), tools: artTools });
   let reply: StudioUIMessage | undefined;
   for await (const message of readUIMessageStream<StudioUIMessage>({ stream: toUIMessageStream({ stream: result.stream, redactToolErrors: false }) })) { reply = message; }
   assert.ok(reply);

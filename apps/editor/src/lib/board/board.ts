@@ -20,8 +20,9 @@ export function createBoard({ storage, client, renderer, transport, images, ling
 }) {
   const store = new BoardStore(storage);
   const studios = new Studios(store, client, lingerMs);
-  const runs = new Runs(store, studios, transport, images);
-  return { store, studios, runs, colorCounts: new ColorCounts(store, client), client, sounds: new Sounds(renderer) };
+  const sounds = new Sounds(renderer);
+  const runs = new Runs(store, studios, transport, images, sounds);
+  return { store, studios, runs, colorCounts: new ColorCounts(store, client), client, sounds };
 }
 
 export type Board = ReturnType<typeof createBoard>;

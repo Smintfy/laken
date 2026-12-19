@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { soundDefinitionSchema } from "@laken/sound/core/schema";
 import type { SoundFacts } from "@laken/sound/core/stats";
-import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
+import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema, talks } from "./doc.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Slot, SlotFill, SlotName, SoundOf, StoredTake, Viewport } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Said, Slot, SlotFill, SlotName, SoundOf, StoredTake, TalkingNode, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
@@ -11,9 +11,18 @@ import { cutAcrossPages, reduce } from "./reduce.ts";
 import { artColorsSchema, paletteColorsSchema } from "./palette.ts";
 import { compareSlotNames, sameSlotName } from "./slots.ts";
 
-type Said = Pick<ArtData, "turn" | "inherited" | "versions">;
+/** What a node keeps apart from its record, in its turn file: its conversation, and for art its versions. */
+type Kept = Said & Partial<Pick<ArtData, "versions">>;
 
-/** A node as its record is written: an art node without its conversation and versions, a sound without its WAV, which is written beside it. */
+export type TurnRecord = { id: NodeId } & Kept;
+
+/** A talking node's turn file. */
+export function turnRecord(node: TalkingNode): TurnRecord {
+  const { turn, inherited } = node.data;
+  return node.kind === "art" ? { id: node.id, turn, inherited, versions: node.data.versions } : { id: node.id, turn, inherited };
+}
+
+/** A node as its record is written: a talking node without its conversation, art without its versions, a sound without its WAV, which is written beside it. */
 export interface StoredForm extends Form {
   art: ArtFields;
   sound: SoundOf<StoredTake>;
@@ -44,7 +53,7 @@ export interface StoredBoard {
 export interface BoardWrites {
   meta?: BoardMeta;
   nodes: Array<StoredNode>;
-  turns: Array<{ id: NodeId } & Said>;
+  turns: Array<TurnRecord>;
   remove: Array<NodeId>;
   slots: Array<Slot>;
   unslot: Array<SlotName>;
@@ -70,8 +79,8 @@ export function storedNode(node: BoardNode): StoredNode {
       return { ...node, data: { title, source, component, unseen, preview, built, lastRun, wrote, colors } };
     }
     case "sound": {
-      const { title, take } = node.data;
-      return { ...node, data: { title, take: take && { id: take.id, definition: take.definition, facts: take.facts } } };
+      const { title, take, lastRun } = node.data;
+      return { ...node, data: { title, take: take && { id: take.id, definition: take.definition, facts: take.facts }, lastRun } };
     }
     case "style":
     case "palette":
@@ -93,7 +102,7 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
     ? { title, edges, pages, viewports: listedViews(pages, viewports), page, exportFolder }
     : undefined;
   const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [...(delta?.removed ?? [])], slots: [...(delta?.slots ?? [])], unslot: [...(delta?.unslot ?? [])], wavs: [] };
-  const said = (node: BoardNode) => node.kind === "art" && writes.turns.push({ id: node.id, turn: node.data.turn, inherited: node.data.inherited, versions: node.data.versions });
+  const said = (node: BoardNode) => talks(node) && writes.turns.push(turnRecord(node));
   const heard = (node: BoardNode) => node.kind === "sound" && node.data.take !== null && writes.wavs.push({ id: node.id, wav: node.data.take.wav });
   for (const node of delta?.added ?? []) {
     writes.nodes.push(storedNode(node));
@@ -103,7 +112,7 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
   for (const patch of delta?.patched ?? []) {
     const node = next.doc.nodes[patch.id];
     writes.nodes.push(storedNode(node));
-    if (patch.kind === "art" && patch.data && ("turn" in patch.data || "inherited" in patch.data || "versions" in patch.data)) { said(node); }
+    if (patch.data && ("turn" in patch.data || "inherited" in patch.data || "versions" in patch.data)) { said(node); }
     if (patch.kind === "sound" && patch.data && "take" in patch.data) { heard(node); }
   }
   return writes;
@@ -235,6 +244,7 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
       data: z.object({
         title: z.string(),
         take: z.object({ id: z.string().min(1), definition: soundDefinitionSchema, facts: factsSchema, wav: png.optional() }).nullable(),
+        lastRun: later(runRecord.nullable(), null),
       }),
     }),
   } satisfies KindRecords;
@@ -272,11 +282,13 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: 
 
 type RawBoard = { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown>; wavs?: ReadonlyMap<string, Uint8Array> };
 
+const UNSAID: Kept = { turn: [], inherited: [], versions: [] };
+
 /** A sound whose take lost its WAV reads as blank: the WAV is the take, and it is never rendered again. */
-function heardNode(node: NodeOfKind<"sound", RecordForm>, wavs: ReadonlyMap<string, Uint8Array>): BoardNode {
-  const { take } = node.data;
+function heardNode(node: NodeOfKind<"sound", RecordForm>, wavs: ReadonlyMap<string, Uint8Array>, { turn, inherited }: Kept): BoardNode {
+  const { take, title, lastRun } = node.data;
   const wav = take?.wav ?? wavs.get(node.id);
-  return { ...node, data: { title: node.data.title, take: take && wav ? { id: take.id, definition: take.definition, facts: take.facts, wav } : null } };
+  return { ...node, data: { title, take: take && wav ? { id: take.id, definition: take.definition, facts: take.facts, wav } : null, lastRun, turn, inherited } };
 }
 
 export function parseBoard(raw: RawBoard, records: BoardRecords = STORED): StoredBoard | null {
@@ -287,7 +299,7 @@ export function parseBoard(raw: RawBoard, records: BoardRecords = STORED): Store
 export function parseBoardRecords(raw: RawBoard, records: BoardRecords = STORED): StoredBoard {
   const meta = metaSchema.safeParse(raw.meta ?? {}).data ?? NO_META;
   const { pages, viewports, page } = metaPages(meta, raw.meta);
-  const said = new Map<NodeId, Said>();
+  const said = new Map<NodeId, Kept>();
   for (const record of raw.turns) {
     const parsed = records.turn.safeParse(record);
     if (!parsed.success) { continue; }
@@ -300,8 +312,9 @@ export function parseBoardRecords(raw: RawBoard, records: BoardRecords = STORED)
     const parsed = records.node.safeParse(record);
     if (!parsed.success || doc.nodes[parsed.data.id]) { continue; }
     const stored = findPage(doc, parsed.data.page) ? parsed.data : { ...parsed.data, page: pages[0].id };
-    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, ...(said.get(stored.id) ?? { turn: [], inherited: [], versions: [] }) } }
-      : stored.kind === "sound" ? heardNode(stored, raw.wavs ?? new Map())
+    const kept = said.get(stored.id) ?? UNSAID;
+    const node: BoardNode = stored.kind === "art" ? { ...stored, data: { ...stored.data, turn: kept.turn, inherited: kept.inherited, versions: kept.versions ?? [] } }
+      : stored.kind === "sound" ? heardNode(stored, raw.wavs ?? new Map(), kept)
       : stored;
     doc = reduce(doc, { type: "node/add", node });
   }

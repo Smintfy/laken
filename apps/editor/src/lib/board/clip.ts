@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
-import { nodeIdSchema } from "./doc.ts";
+import { nodeIdSchema, talks } from "./doc.ts";
 import type { BoardDoc, BoardNode, Edge, NodeId } from "./doc.ts";
 import { baseOf, upstreamFirst } from "./graph.ts";
 import { nodeInJson } from "./project-file.ts";
@@ -23,7 +23,9 @@ export function clipOf(doc: BoardDoc, ids: ReadonlyArray<NodeId>): Clip {
   const nodes = order.map((id): BoardNode => {
     const node = doc.nodes[id];
     const parent = baseOf(doc, id);
-    return node.kind === "art" && parent !== null && !taken.has(parent) ? { ...node, data: { ...node.data, inherited: builtOn(doc, id) } } : node;
+    if (parent === null || taken.has(parent)) { return node; }
+    const inherited = builtOn(doc, id);
+    return node.kind === "art" ? { ...node, data: { ...node.data, inherited } } : node.kind === "sound" ? { ...node, data: { ...node.data, inherited } } : node;
   });
   return { nodes, edges: doc.edges.filter((e) => taken.has(e.from.node) && taken.has(e.to.node)) };
 }
@@ -59,7 +61,7 @@ export function encodeClip(clip: Clip): string {
     const { preview } = stored.data;
     return { ...stored, data: { ...stored.data, preview: { ...preview, png: base64(preview.png) } } };
   });
-  const turns = clip.nodes.flatMap((n) => (n.kind === "art" ? [{ id: n.id, turn: n.data.turn, inherited: n.data.inherited }] : []));
+  const turns = clip.nodes.flatMap((n) => (talks(n) ? [{ id: n.id, turn: n.data.turn, inherited: n.data.inherited }] : []));
   return JSON.stringify({ ...MARK, edges: clip.edges, nodes, turns });
 }
 

@@ -4,7 +4,7 @@ import { tool } from "ai";
 import type { InferUITools, UIMessage } from "ai";
 import { z } from "zod";
 import { paletteColorSchema } from "../board/palette.ts";
-import { ART_FILE, EFFORTS, MAX_ATTACHED_SOURCE, MAX_ATTACHED_TITLE, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS, WEB_SEARCHES } from "./config.ts";
+import { ART_FILE, EFFORTS, MAX_ATTACHED_SOURCE, MAX_ATTACHED_TITLE, MAX_PALETTE_COLORS, MAX_PALETTE_TITLE, MAX_PREVIEWS, MAX_REFERENCE_BYTES, MAX_REFERENCE_SOURCE, MAX_SOUND_TITLE, MAX_STYLE_TEXT, MAX_STYLE_TITLE, VARIATIONS, WEB_SEARCHES } from "./config.ts";
 
 const preview = z.object({
   name: z.string(),
@@ -59,6 +59,13 @@ const attachedArt = z.object({
 });
 export type AttachedArt = z.infer<typeof attachedArt>;
 
+const soundNote = z.object({
+  title: z.string().max(MAX_SOUND_TITLE),
+  definition: z.record(z.string(), z.unknown()),
+  facts: z.object({ seconds: z.number(), peak: z.number(), rms: z.number(), clips: z.boolean() }),
+});
+export type SoundNote = z.infer<typeof soundNote>;
+
 const artOutput = z.object({
   report: z.string(),
   /** Assets in the file after this change. */
@@ -110,7 +117,8 @@ const content = (text: Array<string>, previews: Array<PreviewOutput>) => ({
   value: [...text.flatMap((t) => (t ? [{ type: "text" as const, text: t }] : [])), ...previews.flatMap(previewParts)],
 });
 
-export const studioTools = {
+/** The tools of an art request, in the order the model is given them. */
+export const artTools = {
   write_art: tool({
     description:
       `Replace the whole of ${ART_FILE} with new source and build it. Use it to start a piece or to restructure one. ` +
@@ -198,10 +206,50 @@ export const studioTools = {
   web_search: anthropicTools.webSearch_20250305({ maxUses: WEB_SEARCHES }),
 };
 
+/** Offered beside the art tools only while a new piece with nothing to build on holds no art. */
+export const handOffTools = {
+  make_sound: tool({
+    description:
+      "Turn this new piece into a sound effect. Call it first, before you draw anything, when the user is asking for a sound " +
+      "effect or a jingle, something the game plays rather than shows. Laken turns the node into a blank sound node, and the " +
+      "next step gives you the guide and the tool to write the sound. Never call it for a picture, even a picture of something " +
+      "that makes a noise.",
+    inputSchema: z.object({}),
+    outputSchema: z.string(),
+  }),
+};
+
+/** The tools of a sound request. */
+export const soundTools = {
+  write_sound: tool({
+    description:
+      "Write the sound: Laken checks the definition, renders it once into a WAV and keeps it in this sound node, in place of " +
+      "the sound it held. Returns what the render measured, in one line: its length, peak, RMS and whether it clips. A " +
+      "definition that does not fit fails with each problem as `path: what is wrong`, and a silent render fails: neither " +
+      "stores anything.",
+    inputSchema: z.object({
+      definition: z.record(z.string(), z.unknown()).describe(
+        "The sound as the guide describes it: one layer ({ source, filter, envelope, gain, delay, lfo, effects }) or several ({ layers: [...], effects }).",
+      ),
+    }),
+    outputSchema: z.string(),
+  }),
+};
+
+/** Every tool a conversation may hold a call to: a node's history can span art and sound requests. */
+export const studioTools = { ...artTools, ...handOffTools, ...soundTools };
+
 export type StudioTools = InferUITools<typeof studioTools>;
 export type StudioToolName = keyof StudioTools;
 /** The tools the browser runs. Anthropic runs the others and returns their results in the same reply. */
 export type ClientToolName = { [N in StudioToolName]: (typeof studioTools)[N] extends { isProviderExecuted: true } ? never : N }[StudioToolName];
+
+/** What one request is for, which picks its system prompt and tools: an art node, offered the hand-off to a sound or not, or a sound node. */
+export const runAskSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("art"), handOff: z.boolean() }),
+  z.object({ kind: z.literal("sound") }),
+]);
+export type RunAsk = z.infer<typeof runAskSchema>;
 
 export const studioMetadata = z.object({
   /** On user messages: the art file has content the assistant has not seen (hand edits, another file, an earlier session). */
@@ -210,6 +258,8 @@ export const studioMetadata = z.object({
   effort: z.enum(EFFORTS).optional(),
   /** On user messages: the model the prompt was sent to. Any string, so a prompt to a model Laken no longer offers still parses. */
   model: z.string().max(100).optional(),
+  /** On user messages: the prompt starts a new piece that may be art or a sound, for the model to decide. */
+  undecided: z.boolean().optional(),
   /** On user messages: the prompt was sent as `of` runs, and this is run `index`, counted from 1. */
   variation: z.object({ index: z.number().int().min(1), of: z.number().int().min(2).max(Math.max(...VARIATIONS)) })
     .refine((v) => v.index <= v.of, "a variation's index is at most its count").optional(),
@@ -218,7 +268,7 @@ export const studioMetadata = z.object({
 });
 export type StudioMetadata = z.infer<typeof studioMetadata>;
 
-export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; palette: PaletteNote; art: AttachedArt; component: AttachedArt };
-export const studioDataSchemas = { reference: referenceImage, style: styleNote, palette: paletteNote, art: attachedArt, component: attachedArt };
+export type StudioDataTypes = { reference: ReferenceImage; style: StyleNote; palette: PaletteNote; art: AttachedArt; component: AttachedArt; sound: SoundNote };
+export const studioDataSchemas = { reference: referenceImage, style: styleNote, palette: paletteNote, art: attachedArt, component: attachedArt, sound: soundNote };
 
 export type StudioUIMessage = UIMessage<StudioMetadata, StudioDataTypes, StudioTools>;

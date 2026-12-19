@@ -4,23 +4,28 @@ import type { ChatTransport } from "ai";
 import { MAX_ATTACHED_TITLE } from "../agent/config.ts";
 import type { Effort, Variations } from "../agent/config.ts";
 import { createToolRunner, hostWhile } from "../agent/execute.ts";
-import type { ImageAccess } from "../agent/execute.ts";
+import type { ImageAccess, SoundHost } from "../agent/execute.ts";
 import { lastPaletteTold, shownReferences } from "../agent/messages.ts";
 import { paletteNote } from "../agent/palette-note.ts";
 import type { ModelId } from "../agent/models.ts";
-import type { AttachedArt, PaletteNote, ReferenceImage, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
-import { SOUND_PROMPT_WAITS, promptAttachments, promptPalette } from "./attach.ts";
-import { newNodeId } from "./doc.ts";
-import type { ArtNode, BoardDoc, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
+import type { AttachedArt, PaletteNote, ReferenceImage, RunAsk, SoundNote, StudioMetadata, StudioUIMessage, StyleNote } from "../agent/tools.ts";
+import { attachedProblem, promptAttachments, promptPalette } from "./attach.ts";
+import { isBlankSound } from "./doc.ts";
+import type { ArtNode, BoardDoc, BoardNode, NodeId, PageId, RunRecord, StyleNode } from "./doc.ts";
 import { addingTo, promptPage } from "./pages.ts";
 import { sameColors, startsFromPalette } from "./palette.ts";
+import { planPrompt, promptIds } from "./prompt-kind.ts";
+import type { PromptKind } from "./prompt-kind.ts";
+import { factsLine } from "./sound-facts.ts";
+import type { Sounds } from "./sounds.ts";
 import type { Asker, BoardStore, Committed } from "./store.ts";
 import type { StudioLease, Studios } from "./studios.ts";
 import { thread } from "./thread.ts";
 
 export type RunState = { status: "working"; since: number } | { status: "failed"; error: string };
 
-export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations; page?: PageId };
+/** `kind` says what a new piece is; left out, the model decides. A prompt from a node makes what that node makes. */
+export type Prompt = { text: string; references?: ReadonlyArray<ReferenceImage>; attached?: ReadonlyArray<NodeId>; model?: ModelId; effort?: Effort; variations?: Variations; page?: PageId; kind?: PromptKind };
 
 export type Run = {
   chat: Chat<StudioUIMessage>;
@@ -32,6 +37,8 @@ interface Entry {
   run: Run;
   live: boolean;
   lease: StudioLease;
+  /** The run started a new piece the model may turn into a sound. */
+  undecided: boolean;
   error?: string;
 }
 
@@ -48,17 +55,25 @@ const artFile = ({ data }: ArtNode): Array<AttachedArt> => (data.source === "" ?
 
 type Start = { component: ArtNode | null; history: Array<StudioUIMessage>; unseen: boolean };
 
+/** A sound starts from the conversation of the sound it comes from; a blank it fills, or a new one, from none. */
+function soundStart(doc: BoardDoc, parent: BoardNode | undefined, fill: NodeId | null): Start {
+  return { component: null, history: parent?.kind === "sound" && fill === null ? thread(doc, parent.id) : [], unseen: false };
+}
+
+const wiredStyles = (doc: BoardDoc, id: NodeId): Array<BoardNode> => doc.edges.flatMap((e) => (e.to.node === id && e.to.port === "style" ? [doc.nodes[e.from.node]] : []));
+
 function startFrom(doc: BoardDoc, art: ArtNode | undefined): Start {
   if (art === undefined) { return { component: null, history: [], unseen: false }; }
   if (art.data.component) { return { component: art, history: [], unseen: false }; }
   return { component: null, history: thread(doc, art.id), unseen: art.data.unseen };
 }
 
-type PromptContent = { style: StyleNote | null; palette: PaletteNote | null; component: ArtNode | null; files: ReadonlyArray<AttachedArt>; references: ReadonlyArray<ReferenceImage>; text: string };
+type PromptContent = { style: StyleNote | null; palette: PaletteNote | null; component: ArtNode | null; files: ReadonlyArray<AttachedArt>; references: ReadonlyArray<ReferenceImage>; sound: SoundNote | null; text: string };
 
-function promptParts({ style, palette, component, files, references, text }: PromptContent): StudioUIMessage["parts"] {
+function promptParts({ style, palette, component, files, references, sound, text }: PromptContent): StudioUIMessage["parts"] {
   return [
     ...(style ? [{ type: "data-style" as const, data: style }] : []),
+    ...(sound ? [{ type: "data-sound" as const, data: sound }] : []),
     ...(palette ? [{ type: "data-palette" as const, data: palette }] : []),
     ...(component ? artFile(component) : []).map((data) => ({ type: "data-component" as const, data })),
     ...files.map((data) => ({ type: "data-art" as const, data })),
@@ -75,12 +90,14 @@ export class Runs {
   private readonly studios: Studios;
   private readonly transport: ChatTransport<StudioUIMessage>;
   private readonly images: ImageAccess;
+  private readonly sounds: Sounds;
 
-  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>, images: ImageAccess) {
+  constructor(store: BoardStore, studios: Studios, transport: ChatTransport<StudioUIMessage>, images: ImageAccess, sounds: Sounds) {
     this.store = store;
     this.studios = studios;
     this.transport = transport;
     this.images = images;
+    this.sounds = sounds;
     store.subscribe(() => this.dropOrphans());
   }
 
@@ -91,44 +108,90 @@ export class Runs {
 
   getSnapshot = (): ReadonlyMap<NodeId, Run> => this.snapshot;
 
-  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1, page: given }: Prompt, asker: Asker, ids: ReadonlyArray<NodeId> = Array.from({ length: variations }, newNodeId)): Committed<Array<NodeId>> {
-    if (ids.length !== variations) { throw new Error(`${ids.length} ids were given for ${variations} variations`); }
+  prompt(from: NodeId | null, { text, references = [], attached = [], model, effort, variations = 1, page: given, kind }: Prompt, asker: Asker, ids?: ReadonlyArray<NodeId>): Committed<Array<NodeId>> {
     if (from !== null && this.runs.get(from)?.run.state.status === "working") { throw new Error(`node ${from} is still working`); }
     const { doc } = this.store.getSnapshot();
     const page = addingTo(doc, promptPage({ doc, page: asker.page }, from, given));
+    const plan = planPrompt(doc, from, { kind, attached, references: references.length }, isBlankSound);
+    if ("problem" in plan) { throw new Error(plan.problem); }
+    const named = ids ?? promptIds(plan, variations);
+    if (named.length !== variations) { throw new Error(`${named.length} ids were given for ${variations} variations`); }
+    if (plan.made === "sound" && plan.fill !== null && named[0] !== plan.fill) { throw new Error(`a prompt from blank sound ${plan.fill} runs its first variation in it, so its first id is ${plan.fill}`); }
+    const making = plan.made === "sound" ? attachedProblem(doc, from, attached, page, "sound") : null;
+    if (making !== null) { throw new Error(making); }
     const parent = from === null ? undefined : doc.nodes[from];
-    if (parent?.kind === "sound") { throw new Error(SOUND_PROMPT_WAITS); }
-    const { component, history, unseen } = startFrom(doc, parent?.kind === "art" ? parent : undefined);
+    const { component, history, unseen } = plan.made === "sound" ? soundStart(doc, parent, plan.fill) : startFrom(doc, parent?.kind === "art" ? parent : undefined);
     const brought = promptAttachments(doc, from, attached, page);
-    const look = [parent, ...brought].find((node): node is StyleNode => node?.kind === "style");
+    const look = [parent, ...brought, ...(plan.made === "sound" && plan.fill !== null ? wiredStyles(doc, plan.fill) : [])].find((node): node is StyleNode => node?.kind === "style");
     const style = look && look.data.text.trim() !== "" ? { title: look.data.title, text: look.data.text.trim() } : null;
     const files = brought.flatMap((node) => (node.kind === "art" ? artFile(node) : []));
-    const palette = promptPalette(doc, from, attached, page);
+    const palette = plan.made === "art" ? promptPalette(doc, from, attached, page) : null;
     const seeded = startsFromPalette(parent?.kind === "art" ? parent.data.source : "", palette);
     const note = palette && paletteNote(palette.data, seeded);
     const told = note !== null && !seeded && sameColors(lastPaletteTold(history)?.colors, note.colors);
-    const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), ids, attached, asker, page);
-    const parts = promptParts({ style, palette: told ? null : note, component, files, references, text });
-    ids.forEach((id, i) => {
+    const sound = parent?.kind === "sound" && parent.data.take !== null ? { title: parent.data.title, definition: parent.data.take.definition, facts: parent.data.take.facts } : null;
+    const made = this.store.branch(from, text || (references.length === 1 ? "From a reference" : `From ${references.length} references`), named, attached, asker, page, plan.made);
+    const parts = promptParts({ style, palette: told ? null : note, component, files, references, sound, text });
+    const undecided = plan.made === "art" && plan.undecided;
+    named.forEach((id, i) => {
       const metadata: StudioMetadata = {
         ...(unseen && { artChanged: true }),
+        ...(undecided && { undecided: true }),
         ...(model && { model }),
         ...(effort && { effort }),
         ...(variations > 1 && { variation: { index: i + 1, of: variations } }),
       };
-      this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined });
+      this.start(id, [...history], { parts, metadata: Object.keys(metadata).length > 0 ? metadata : undefined }, undecided);
     });
     return made;
   }
 
-  private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">): void {
+  /** What a request from run `id` is for, read from its node as it is now. */
+  private ask(id: NodeId, entry: Entry): RunAsk {
+    const node = this.store.getSnapshot().doc.nodes[id];
+    if (node?.kind === "sound") { return { kind: "sound" }; }
+    return { kind: "art", handOff: entry.undecided && node?.kind === "art" && node.data.source === "" && node.data.versions.length === 0 };
+  }
+
+  /** `entry` is read when a tool runs: the run's entry is made after its tool runner. */
+  private soundHost(id: NodeId, entry: () => Entry): SoundHost {
+    const closed = "This conversation was closed before the change was made.";
+    return {
+      write: async (definition) => {
+        const heard = await this.sounds.take(definition);
+        if (!heard.ok) { return heard; }
+        if (!entry().live) { throw new Error(closed); }
+        if (this.store.getSnapshot().doc.nodes[id]?.kind !== "sound") { return { ok: false, problems: ["this node is not a sound, so the sound has nowhere to go"] }; }
+        this.store.dispatch({ type: "sound/take", id, take: heard.take });
+        return { ok: true, text: `Stored the sound: ${factsLine(heard.take.facts)}` };
+      },
+      becomeSound: () => {
+        if (!entry().live) { return { ok: false, reason: closed }; }
+        if (this.store.getSnapshot().doc.nodes[id]?.kind === "sound") { return { ok: true, text: "This piece is a sound already. Write it with write_sound." }; }
+        const asked = this.ask(id, entry());
+        if (asked.kind !== "art" || !asked.handOff) { return { ok: false, reason: "This piece was asked for as art, or already holds art, so it stays art." }; }
+        try {
+          this.store.dispatch({ type: "art/sound", id });
+        } catch (error) {
+          return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        }
+        return { ok: true, text: "This piece is now a sound node, with no sound yet. Write it with write_sound: the next step gives you the tool and the guide." };
+      },
+    };
+  }
+
+  private start(id: NodeId, history: Array<StudioUIMessage>, message: Pick<StudioUIMessage, "parts" | "metadata">, undecided: boolean): void {
     const lease = this.studios.acquire(id);
-    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) });
+    const runTool = createToolRunner(hostWhile(lease.studio.host, () => entry.live), { ...this.images, shown: () => shownReferences(chat.messages) }, this.soundHost(id, () => entry));
+    const asking: ChatTransport<StudioUIMessage> = {
+      sendMessages: (options) => this.transport.sendMessages({ ...options, body: { ...options.body, ask: this.ask(id, entry) } }),
+      reconnectToStream: (options) => this.transport.reconnectToStream(options),
+    };
 
     const chat: Chat<StudioUIMessage> = new Chat<StudioUIMessage>({
       id,
       messages: history,
-      transport: this.transport,
+      transport: asking,
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       onToolCall: async ({ toolCall }) => {
         // The chat never hands over a call Anthropic runs; naming web_search tells the compiler so.
@@ -161,7 +224,7 @@ export class Runs {
     });
 
     const started = Date.now();
-    const entry: Entry = { run: { chat, state: { status: "working", since: started }, turnStart: history.length }, live: true, lease };
+    const entry: Entry = { run: { chat, state: { status: "working", since: started }, turnStart: history.length }, live: true, lease, undecided };
     this.runs.set(id, entry);
     this.publish();
     void chat.sendMessage(message);
@@ -190,11 +253,11 @@ export class Runs {
   }
 
   private writeTurn(entry: Entry, id: NodeId, messages: Array<StudioUIMessage>): void {
-    this.store.dispatch({ type: "art/patch", id, patch: { turn: messages.slice(entry.run.turnStart) } });
+    this.store.dispatch({ type: "run/patch", id, patch: { turn: messages.slice(entry.run.turnStart) } });
   }
 
   private record(id: NodeId, lastRun: RunRecord): void {
-    this.store.dispatch({ type: "art/patch", id, patch: { lastRun } });
+    this.store.dispatch({ type: "run/patch", id, patch: { lastRun } });
   }
 
   private fail(entry: Entry, error: string): void {

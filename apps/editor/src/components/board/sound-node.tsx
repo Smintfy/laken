@@ -8,7 +8,7 @@ import { Loader, Play, Stop, TriangleAlert } from "@laken/ui/components/icons";
 import { Button } from "@laken/ui/components/ui/button";
 import { MAX_SOUND_TITLE } from "@/lib/agent/config";
 import { DEFAULT_SOUND_TITLE, toNodeId } from "@/lib/board/doc";
-import { decibels } from "@/lib/steer/outline";
+import { decibels } from "@/lib/board/sound-facts";
 import { cn } from "@laken/ui/lib/utils";
 import type { SoundFlowNode } from "./flow";
 import { NodeFrame } from "./node-frame";

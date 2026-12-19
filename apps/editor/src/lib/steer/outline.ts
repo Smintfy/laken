@@ -10,6 +10,7 @@ import type { PaletteCheck } from "../board/palette.ts";
 import { revOf } from "../board/revision.ts";
 import type { Rev } from "../board/revision.ts";
 import type { Run } from "../board/runs.ts";
+import { factsLine } from "../board/sound-facts.ts";
 import { slotsByNode } from "../board/slots.ts";
 import { artStatus, lastPrompt } from "../board/status.ts";
 import type { ArtStatus } from "../board/status.ts";
@@ -40,15 +41,7 @@ export function named(node: BoardNode<Form>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
 }
 
-export const decibels = (level: number) => (level <= 0 ? "-inf" : (20 * Math.log10(level)).toFixed(1));
-
 const rounded = (value: number, places: number) => Number(value.toFixed(places));
-
-/** A take's facts in one line: its length, peak and RMS, and whether it clips. */
-export function factsLine({ seconds, peak, rms, clips }: SoundFacts): string {
-  const clipping = clips ? "it clips: some samples went past full scale and are clamped in the WAV, so lower a gain" : "no clipping";
-  return `${rounded(seconds, 3)} s long, peak ${rounded(peak, 3)} (${decibels(peak)} dBFS), RMS ${rounded(rms, 3)} (${decibels(rms)} dBFS), ${clipping}.`;
-}
 
 /** A sound node for look: its facts and its definition as JSON, or that it is blank. */
 export function soundLines<F extends Form>(node: SoundNode<F> & { data: { take: { definition: unknown; facts: SoundFacts } | null } }): Array<string> {

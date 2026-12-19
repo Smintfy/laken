@@ -6,12 +6,13 @@ import { DEFAULT_MODEL, isModelId } from "./models.ts";
 import type { ModelId } from "./models.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
 import { paletteNoteText } from "./palette-note.ts";
-import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, SoundNote, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import { factsLine } from "../board/sound-facts.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art"]),
+  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art", "data-sound"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -172,16 +173,29 @@ const attachedArtText = ({ title, source }: AttachedArt) =>
   `definitions you need into ${ART_FILE}, keeping their pixels and colors, and rename asset names that clash with ones already there.]\n` +
   `\`\`\`js\n${source}\n\`\`\``;
 
-export function variationNote(index: number, of: number): string {
+export const ART_READING = "such as the composition, pose, palette, proportions or mood";
+
+export const SOUND_READING = "such as the source, pitch, envelope, length or texture";
+
+export const NEW_PIECE_NOTE =
+  "[Studio note: This prompt starts a new piece with nothing to build on, and the piece can be a picture or a sound. If the user " +
+  "is asking for a sound effect or a jingle, something the game plays rather than shows, call make_sound first and draw nothing. " +
+  "Otherwise draw as usual.]";
+
+const soundText = ({ title, definition, facts }: SoundNote) =>
+  `[Sound "${title}" from the user's board, which this prompt starts from. Its definition as it is now, which may differ from ` +
+  `the last one written in this conversation:\n\`\`\`json\n${JSON.stringify(definition)}\n\`\`\`\nWhat its render measured: ${factsLine(facts)}]`;
+
+export function variationNote(index: number, of: number, choices = ART_READING): string {
   const reading = index === 1
     ? "give the most direct reading of the request."
     : "keep everything the user asked for, but take a different reading from the most direct one in at least one major choice " +
-      "the request leaves open, such as the composition, pose, palette, proportions or mood.";
+      `the request leaves open, ${choices}.`;
   return `[Studio note: The user asked for ${of} variations of this request. Each is worked on in its own conversation from the same ` +
     `starting point, and none can see the others. This is variation ${index} of ${of}: ${reading}]`;
 }
 
-export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioUIMessage> {
+export function withStudioNotes(messages: Array<StudioUIMessage>, choices = ART_READING): Array<StudioUIMessage> {
   return messages.map((m) => {
     if (m.role !== "user") { return m; }
     const parts = m.parts.flatMap((part): Array<Part> => {
@@ -194,14 +208,16 @@ export function withStudioNotes(messages: Array<StudioUIMessage>): Array<StudioU
           return [{ type: "text", text: componentText(part.data) }];
         case "data-art":
           return [{ type: "text", text: attachedArtText(part.data) }];
+        case "data-sound":
+          return [{ type: "text", text: soundText(part.data) }];
         case "data-reference":
           return [{ type: "text", text: referenceCaption(part.data) }, part];
         default:
           return [part];
       }
     });
-    const { artChanged, variation } = m.metadata ?? {};
-    const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of)] : [])];
+    const { artChanged, undecided, variation } = m.metadata ?? {};
+    const notes = [...(artChanged ? [ART_CHANGED_NOTE] : []), ...(undecided ? [NEW_PIECE_NOTE] : []), ...(variation ? [variationNote(variation.index, variation.of, choices)] : [])];
     return { ...m, parts: [...parts, ...notes.map((text): Part => ({ type: "text", text }))] };
   });
 }

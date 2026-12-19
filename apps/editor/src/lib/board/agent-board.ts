@@ -164,6 +164,10 @@ export class AgentStore {
     return this.made(this.follow(() => this.store.addStyle(this.asker(), undefined, page)));
   }
 
+  addSound(seed: { page?: PageId; title?: string } = {}): NodeId {
+    return this.made(this.follow(() => this.store.addSound(this.asker(), seed)));
+  }
+
   writeSound(write: { id?: NodeId; page?: PageId; title?: string; take: SoundTake }): NodeId {
     return this.made(this.follow(() => this.store.writeSound(this.asker(), write)));
   }

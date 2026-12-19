@@ -22,7 +22,7 @@ export function palette(name: string, data: Partial<PaletteData> = {}, position 
 }
 
 export function sound(name: string, data: Partial<SoundData> = {}, position = { x: 0, y: 0 }, page: PageId = FIRST_PAGE_ID): SoundNode {
-  return { id: id(name), kind: "sound", page, position, data: { title: name, take: null, ...data } };
+  return { id: id(name), kind: "sound", page, position, data: { title: name, take: null, lastRun: null, turn: [], inherited: [], ...data } };
 }
 
 /** A take whose WAV is a few made-up bytes, not a render: only the host renders. */

@@ -67,7 +67,7 @@ test("a tab's card of a sound holds its take's id and facts, never its definitio
   const card = lightDoc(boardOf(heard)).nodes[heard.id];
   const { take } = heard.data;
   assert.ok(take);
-  assert.deepEqual(card.kind === "sound" && card.data, { title: "coin", take: { id: take.id, facts: take.facts } });
+  assert.deepEqual(card.kind === "sound" && card.data, { title: "coin", take: { id: take.id, facts: take.facts }, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } });
 });
 
 test("every kind of node is written to storage and to a project file, and read back the same", () => {

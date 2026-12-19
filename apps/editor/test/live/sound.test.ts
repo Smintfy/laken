@@ -51,7 +51,7 @@ test("a sound an agent writes shows in both tabs as a card without its WAV, and 
   const { take } = heard;
   for (const tab of [a, b]) {
     const card = tab.getSnapshot().doc.nodes[id];
-    assert.deepEqual(card.kind === "sound" && card.data, { title: "beep", take: { id: take.id, facts: take.facts } });
+    assert.deepEqual(card.kind === "sound" && card.data, { title: "beep", take: { id: take.id, facts: take.facts }, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } });
   }
   const asked = await b.soundOf(id);
   assert.deepEqual(asked, { take: take.id, wav: take.wav });
@@ -99,7 +99,7 @@ test("a tab adds a blank sound and renames it, both tabs agree, and undo after a
   const { a, b, agent, room, both, end } = await pair();
   const id = a.addSound();
   await both();
-  assert.deepEqual(b.getSnapshot().doc.nodes[id].data, { title: "Sound", take: null });
+  assert.deepEqual(b.getSnapshot().doc.nodes[id].data, { title: "Sound", take: null, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } });
   b.dispatch({ type: "sound/rename", id, title: "door" });
   b.seal();
   await both();

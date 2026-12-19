@@ -2,6 +2,7 @@ import type { Board } from "../lib/board/board.ts";
 import { clipOf, decodeClip, decodeKept } from "../lib/board/clip.ts";
 import type { Clip } from "../lib/board/clip.ts";
 import { diffDocs, lightDoc, lighten } from "../lib/board/delta.ts";
+import { talks } from "../lib/board/doc.ts";
 import type { NodeId } from "../lib/board/doc.ts";
 import type { Run, RunState } from "../lib/board/runs.ts";
 import type { Asker, StoreSnapshot } from "../lib/board/store.ts";
@@ -134,8 +135,8 @@ export class Room {
     const now = () => {
       const run = runs.getSnapshot().get(node);
       if (run) { return { messages: run.chat.messages.slice(run.turnStart), reading: run.chat.status === "submitted" }; }
-      const art = store.getSnapshot().doc.nodes[node];
-      return { messages: art?.kind === "art" ? art.data.turn : [], reading: false };
+      const said = store.getSnapshot().doc.nodes[node];
+      return { messages: said !== undefined && talks(said) ? said.data.turn : [], reading: false };
     };
     const flush = () => {
       timer = undefined;
@@ -149,8 +150,8 @@ export class Room {
     const changed = () => { timer ??= setTimeout(flush, TURN_MS); };
     let seen: { turn: unknown; chat: Run["chat"] | null; stops: Array<() => void> } = { turn: null, chat: null, stops: [] };
     const look = () => {
-      const art = store.getSnapshot().doc.nodes[node];
-      const turn = art?.kind === "art" ? art.data.turn : null;
+      const said = store.getSnapshot().doc.nodes[node];
+      const turn = said !== undefined && talks(said) ? said.data.turn : null;
       const chat = runs.getSnapshot().get(node)?.chat ?? null;
       if (turn === seen.turn && chat === seen.chat) { return; }
       if (chat !== seen.chat) { for (const stop of seen.stops) { stop(); } }

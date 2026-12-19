@@ -52,6 +52,8 @@ export interface InputSpec extends PortSpec {
 export interface KindSpec {
   inputs: ReadonlyArray<InputSpec>;
   outputs: ReadonlyArray<PortSpec>;
+  /** The kind holds a conversation with Laken's model: a turn, the conversation it inherited, and its last run. */
+  conversation: boolean;
 }
 
 export interface ArtPreview {
@@ -74,11 +76,15 @@ export interface ArtVersion {
   at: number | null;
 }
 
-export interface ArtData {
-  title: string;
-  source: string;
+/** A node's conversation: its own turn, and what it was built on, kept when its parent goes. Stored apart from its record. */
+export interface Said {
   turn: ReadonlyArray<StudioUIMessage>;
   inherited: ReadonlyArray<StudioUIMessage>;
+}
+
+export interface ArtData extends Said {
+  title: string;
+  source: string;
   component: boolean;
   unseen: boolean;
   preview: ArtPreview | null;
@@ -124,11 +130,12 @@ export interface SoundTake extends StoredTake {
 export interface SoundOf<T extends TakeFields> {
   title: string;
   take: T | null;
+  lastRun: RunRecord | null;
 }
 
 export type SoundFields = SoundOf<TakeFields>;
 
-export type SoundData = SoundOf<SoundTake>;
+export type SoundData = SoundOf<SoundTake> & Said;
 
 /** What each kind's data holds in one form of the board: in full on the host, as stored, or as a tab's card. Kinds missing here hold the same data in every form. */
 export interface Form {
@@ -170,7 +177,14 @@ export type PaletteNode = NodeOfKind<"palette">;
 
 export type SoundNode<F extends Form = FullForm> = NodeOfKind<"sound", F>;
 
-export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
+/** The kinds a prompt runs in: each holds a conversation. */
+export type TalkingKind = "art" | "sound";
+
+export type TalkingNode<F extends Form = FullForm> = { [K in TalkingKind]: NodeOfKind<K, F> }[TalkingKind];
+
+type KindTable = { readonly [K in NodeKind]: KindSpec & { conversation: K extends TalkingKind ? true : false } };
+
+export const KINDS: KindTable = {
   art: {
     inputs: [
       { id: "base", type: "art", lineage: true },
@@ -180,14 +194,17 @@ export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
       { id: "uses", type: "art", multiple: true },
     ],
     outputs: [{ id: "art", type: "art" }],
+    conversation: true,
   },
   style: {
     inputs: [],
     outputs: [{ id: "style", type: "style" }],
+    conversation: false,
   },
   palette: {
     inputs: [],
     outputs: [{ id: "palette", type: "palette" }],
+    conversation: false,
   },
   sound: {
     inputs: [
@@ -195,8 +212,16 @@ export const KINDS: Readonly<Record<NodeKind, KindSpec>> = {
       { id: "style", type: "style" },
     ],
     outputs: [{ id: "sound", type: "sound" }],
+    conversation: true,
   },
 };
+
+export const blankSound = (title: string): SoundData => ({ title, take: null, lastRun: null, turn: [], inherited: [] });
+
+export const talks = <F extends Form>(node: BoardNode<F>): node is TalkingNode<F> => KINDS[node.kind].conversation;
+
+/** A sound node a prompt fills in place: it holds no take and has no turn of its own. A tab reads the same from a card's digest. */
+export const isBlankSound = (node: BoardNode | undefined): node is SoundNode => node?.kind === "sound" && node.data.take === null && node.data.turn.length === 0;
 
 export interface PortRef {
   node: NodeId;

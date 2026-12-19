@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { base64, fromBase64 } from "../agent/reference.ts";
-import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema } from "./doc.ts";
+import { DEFAULT_BOARD_TITLE, exportFolderSchema, pageIdSchema, talks } from "./doc.ts";
 import type { ArtPreview, Slot } from "./doc.ts";
 import { boardRecords, edgeSchema, pageSchema, parseBoardRecords, viewportSchema, writesFor } from "./storage.ts";
 import type { StoredBoard, StoredNode } from "./storage.ts";
@@ -88,7 +88,7 @@ function firstLost<T>(records: ReadonlyArray<T>, key: (record: T) => string, kep
 const ids = (records: ReadonlyArray<{ id: string }>): ReadonlySet<string> => new Set(records.map((r) => r.id));
 
 function lostAt(file: ProjectFile, board: StoredBoard): string | null {
-  const art = new Set(board.nodes.flatMap((n) => (n.kind === "art" ? [n.id] : [])));
+  const talking = new Set(board.nodes.flatMap((n) => (talks(n) ? [n.id] : [])));
   const slots = new Map(board.slots.map((slot) => [slot.name, slot]));
   if (file.version !== 1) {
     const pages = ids(board.pages);
@@ -107,9 +107,9 @@ function lostAt(file: ProjectFile, board: StoredBoard): string | null {
   if (unheard !== -1) { return `nodes[${unheard}].data.take.wav`; }
   const edge = firstLost(file.edges, (e) => e.id, ids(board.edges));
   if (edge !== -1) { return `edges[${edge}]`; }
-  const turn = firstLost(file.turns, (t) => t.id, art);
+  const turn = firstLost(file.turns, (t) => t.id, talking);
   if (turn !== -1) { return `turns[${turn}]`; }
-  if (file.turns.length !== art.size) { return "turns"; }
+  if (file.turns.length !== talking.size) { return "turns"; }
   const slot = firstLost(file.slots, (s) => s.name, new Set(slots.keys()));
   if (slot !== -1) { return `slots[${slot}]`; }
   const emptied = file.slots.findIndex((s) => s.fill !== null && slots.get(s.name)?.fill === null);

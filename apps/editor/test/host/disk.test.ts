@@ -244,7 +244,7 @@ test("a sound whose WAV file is missing loads blank, keeping its title and place
   await storage.write(writesFor(storedBoard({ doc: reduce(EMPTY_BOARD, { type: "node/add", node }), viewports: {}, page: FIRST_PAGE_ID })));
   await rm(join(dir, "sounds", "door.wav"));
   const back = await fileBoardStorage(dir).load() ?? assert.fail("no board");
-  assert.deepEqual(back.nodes, [{ ...node, data: { title: "creak", take: null } }]);
+  assert.deepEqual(back.nodes, [{ ...node, data: { ...node.data, take: null } }]);
 });
 
 test("a folder saved before pages that cannot be written still opens", async (t) => {

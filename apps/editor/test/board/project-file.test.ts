@@ -56,7 +56,7 @@ test("a project file is plain JSON that reads back as the project it was written
   const json = JSON.parse(text);
   assert.deepEqual(
     [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[2].fill.kept.preview.png, json.turns.length, json.nodes[6].data.take.wav, json.nodes[7].data.take],
-    ["project", 4, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 3, "UklGRgk=", null],
+    ["project", 4, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 5, "UklGRgk=", null],
   );
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
@@ -146,6 +146,7 @@ test("a file saved before pages reads back with every node on one page, open at 
     delete json.page;
     delete json.viewports;
     json.nodes.length = 4;
+    json.turns.length = 3;
     json.edges.length = 3;
     for (const node of json.nodes) { delete node.page; }
   });
@@ -167,7 +168,7 @@ test("a file saved before components reads every art node as none; a mark that i
 
 test("a file of version 2 reads back with its art's colors not counted; colors that do not fit are damage", () => {
   const text = encodeProject(game);
-  const v2 = decodeProject(changed(text, (json) => { json.version = 2; for (const node of json.nodes) { delete node.data.colors; } json.nodes.length = 5; json.edges.length = 3; }));
+  const v2 = decodeProject(changed(text, (json) => { json.version = 2; for (const node of json.nodes) { delete node.data.colors; } json.nodes.length = 5; json.turns.length = 3; json.edges.length = 3; }));
   assert.deepEqual(v2.ok && v2.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.colors : n.kind]), [["desk", null], ["red_desk", null], ["look", "style"], ["chair", null], ["menus", "style"]]);
   assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.colors = { of: "x", counted: "lots" }; })), { ok: false, error: "The file is damaged at nodes[0].data.colors.counted." });
   assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[5].data.colors[1].hex = "#8CCF63"; })), { ok: false, error: "The file is damaged at nodes[5].data.colors[1].hex." });
@@ -175,7 +176,7 @@ test("a file of version 2 reads back with its art's colors not counted; colors t
 
 test("a file of version 3, from before sounds, reads back as it was written", () => {
   const text = encodeProject(game);
-  const v3 = changed(text, (json) => { json.version = 3; json.nodes.length = 6; });
+  const v3 = changed(text, (json) => { json.version = 3; json.nodes.length = 6; json.turns.length = 3; });
   assert.deepEqual(decodeProject(v3), { ok: true, board: { ...game, nodes: game.nodes.slice(0, 6) } });
 });
 
