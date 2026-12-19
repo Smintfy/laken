@@ -43,11 +43,11 @@ test("projects list in title order, each under the title its board has", async (
 
 test("a project a browser kept is made under its id from its file, and the folder's own export is that file again", async () => {
   const folders = fileProjects(fresh());
-  const doc = session(24, 120).at(-1) ?? assert.fail("no doc");
+  const doc = session(61, 120).at(-1) ?? assert.fail("no doc");
   const last = doc.pages.at(-1)?.id ?? assert.fail("no page");
   const board = asRead({ ...storedBoard({ doc, viewports: { [FIRST_PAGE_ID]: { x: 3, y: 4, zoom: 2 }, [last]: { x: -8, y: 0, zoom: 0.5 } }, page: last }), title: "Garden" });
   assert.ok(board.nodes.length > 3 && board.slots.length > 0, "a board with something on it");
-  assert.ok(new Set(board.nodes.map((node) => node.page)).size > 1 && board.nodes.some((node) => node.kind === "art" && node.data.component) && board.nodes.some((node) => node.kind === "sound" && node.data.take !== null), "with nodes on several pages, a component and a sound");
+  assert.ok(new Set(board.nodes.map((node) => node.page)).size > 1 && board.nodes.some((node) => node.kind === "art" && node.data.component) && board.nodes.some((node) => node.kind === "sound" && node.data.take !== null) && board.slots.some((slot) => slot.fill?.kind === "sound"), "with nodes on several pages, a component, a sound and a sound's slot");
   const file = encodeProject(board);
   assert.deepEqual(await folders.adopt(cats, file), { kind: "adopted", title: "Garden" });
   const loaded = await folders.board(cats).load() ?? assert.fail("no board");
@@ -81,8 +81,8 @@ test("a removed project moves whole into the trash, and its board saves nothing 
   assert.deepEqual(await folders.open(), [{ id: dogs, title: "Dogs" }]);
   const [trashed, ...more] = await readdir(join(dir, "trash"));
   assert.deepEqual([trashed.startsWith(`${cats}-`), more], [true, []]);
-  assert.deepEqual((await readdir(join(dir, "trash", trashed))).toSorted(), ["nodes", "project.json", "sounds", "turns", "view.json"]);
-  await assert.rejects(board.write({ nodes: [art("b")], turns: [], remove: [], slots: [], unslot: [], wavs: [] }), /is gone/);
+  assert.deepEqual((await readdir(join(dir, "trash", trashed))).toSorted(), ["kept", "nodes", "project.json", "sounds", "turns", "view.json"]);
+  await assert.rejects(board.write({ nodes: [art("b")], turns: [], remove: [], slots: [], unslot: [], wavs: [], keptWavs: [], unkeep: [] }), /is gone/);
 });
 
 test("the project open last is kept; a desk file that does not fit names none", async () => {

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyDelta, diffDocs, lightDoc, lighten } from "../../src/lib/board/delta.ts";
-import { EMPTY_BOARD, FIRST_PAGE, toPageId } from "../../src/lib/board/doc.ts";
+import { EMPTY_BOARD, FIRST_PAGE, toPageId, toSlotName } from "../../src/lib/board/doc.ts";
 import type { BoardDoc } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { session } from "./sessions.ts";
-import { art, id, say } from "./support.ts";
+import { art, id, say, sound, take } from "./support.ts";
 
 test("a board's delta applied to it gives the next board, and applied twice gives the same", () => {
   for (let seed = 1; seed <= 40; seed++) {
@@ -62,4 +62,13 @@ test("a tab is sent a page that was added or renamed with all the pages, a node'
   const marked = reduce(moved, { type: "art/component", id: id("a"), component: true });
   assert.deepEqual(sent(moved, marked)?.patched, [{ id: id("a"), kind: "art", data: { component: true } }]);
   assert.deepEqual(lightDoc(marked).nodes[id("a")], { id: id("a"), kind: "art", page: "ui", position: { x: 0, y: 0 }, data: { title: "a", source: "big art", component: true, unseen: false, preview: null, built: null, lastRun: null, wrote: null, colors: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } } });
+});
+
+test("a tab is sent a sound's slot, and the copy a deleted sound keeps, with the take's id and facts and never its WAV", () => {
+  const beep = take("t1");
+  const doc = reduce(reduce(EMPTY_BOARD, { type: "node/add", node: sound("coin", { take: beep }) }), { type: "slot/fill", name: toSlotName("coin"), node: id("coin") });
+  const gone = reduce(doc, { type: "node/remove", id: id("coin") });
+  const kept = { kind: "sound", node: id("coin"), kept: { title: "coin", take: { id: "t1", facts: beep.facts } } };
+  assert.deepEqual(sent(doc, gone)?.slots, [{ name: "coin", fill: kept }]);
+  assert.deepEqual(lightDoc(gone).slots, [{ name: "coin", fill: kept }]);
 });

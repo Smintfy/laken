@@ -1,12 +1,13 @@
 import { slotNameSchema } from "../../lib/board/doc.ts";
-import type { BoardDoc, Form, NodeId, Slot, SlotName } from "../../lib/board/doc.ts";
-import { findSlot, slotArt } from "../../lib/board/slots.ts";
+import type { BoardDoc, Form, NodeId, Slot, SlotName, SlotTake, SoundNode, TakeFields } from "../../lib/board/doc.ts";
+import { findSlot, slotHeld, soundSlotName } from "../../lib/board/slots.ts";
 
-export type Fill = { name: SlotName; node: NodeId; asset: string };
+/** A slot to fill: art names one of its assets, and a sound, one file, names none. */
+export type Fill = { name: SlotName; node: NodeId; asset?: string };
 
 export type NameCheck = { ok: true; name: SlotName } | { ok: false; why: string | null };
 
-export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, self?: Slot): NameCheck {
+export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, self?: Slot<TakeFields>): NameCheck {
   const name = typed.trim();
   if (name === "") { return { ok: false, why: null }; }
   const parsed = slotNameSchema.safeParse(name);
@@ -16,18 +17,19 @@ export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, s
   return { ok: true, name: parsed.data };
 }
 
-export type SlotStatus = "filled" | "painting" | "empty" | "kept" | "lost";
+export type SlotStatus = "filled" | "painting" | "working" | "empty" | "kept" | "lost";
 
-export const SLOT_MARK: Record<SlotStatus, string | null> = { filled: null, painting: "Painting", empty: "Empty", kept: "Kept", lost: "Lost" };
+export const SLOT_MARK: Record<SlotStatus, string | null> = { filled: null, painting: "Painting", working: "Working", empty: "Empty", kept: "Kept", lost: "Lost" };
 
-export function slotFill<F extends Form>(doc: BoardDoc<F>, slot: Slot, painting: (id: NodeId) => boolean): { status: SlotStatus; from: string | null } {
+export function slotFill<F extends Form>(doc: BoardDoc<F>, slot: Slot<SlotTake<F>>, working: (id: NodeId) => boolean): { status: SlotStatus; from: string | null } {
   const { fill } = slot;
   if (fill === null) { return { status: "empty", from: null }; }
-  const art = slotArt(doc, fill);
-  if (art === null) { return { status: "lost", from: null }; }
-  if (art.node === null) { return { status: "kept", from: `Kept from deleted “${art.title}”` }; }
-  const from = fill.asset === slot.name ? art.title : `${fill.asset} · ${art.title}`;
-  return { status: painting(art.node.id) ? "painting" : "filled", from };
+  const held = slotHeld(doc, fill);
+  if (held === null) { return { status: "lost", from: null }; }
+  if (held.node === null) { return { status: "kept", from: `Kept from deleted “${held.title}”` }; }
+  if (held.kind === "sound") { return { status: working(held.node.id) ? "working" : held.take === null ? "empty" : "filled", from: held.title }; }
+  const from = fill.kind === "art" && fill.asset !== slot.name ? `${fill.asset} · ${held.title}` : held.title;
+  return { status: working(held.node.id) ? "painting" : "filled", from };
 }
 
 export type AddChoice = { asset: string; does: "rename" } | { asset: string; slot: SlotName; does: "new" | "fills" | "added" | "replaces" };
@@ -43,8 +45,17 @@ export function addChoices<F extends Form>(doc: BoardDoc<F>, node: NodeId, asset
     }
     const { fill } = slot;
     if (fill === null) { return { asset, slot: slot.name, does: "fills" }; }
-    return { asset, slot: slot.name, does: fill.node === node && fill.asset === asset ? "added" : "replaces" };
+    return { asset, slot: slot.name, does: fill.node === node && fill.kind === "art" && fill.asset === asset ? "added" : "replaces" };
   });
+}
+
+/** The one slot a sound offers: named after its title, and what adding it there does. */
+export function soundChoice<F extends Form>(doc: BoardDoc<F>, node: SoundNode<F>): { slot: SlotName; does: Exclude<AddChoice["does"], "rename"> } {
+  const name = soundSlotName(node.data.title);
+  const slot = findSlot(doc, name);
+  if (slot === undefined) { return { slot: name, does: "new" }; }
+  if (slot.fill === null) { return { slot: slot.name, does: "fills" }; }
+  return { slot: slot.name, does: slot.fill.node === node.id ? "added" : "replaces" };
 }
 
 export function fillOf(choice: AddChoice, node: NodeId): Fill | null {
@@ -62,11 +73,11 @@ export function replaceQuestion<F extends Form>(doc: BoardDoc<F>, fills: Readonl
   const lines: Array<string> = [];
   for (const { name, node, asset } of fills) {
     const slot = findSlot(doc, name);
-    const art = slot?.fill ? slotArt(doc, slot.fill) : null;
-    if (!slot?.fill || art === null || (slot.fill.node === node && slot.fill.asset === asset)) { continue; }
-    const what = slot.fill.asset === slot.name ? `“${art.title}”` : `${slot.fill.asset} of “${art.title}”`;
+    const held = slot?.fill ? slotHeld(doc, slot.fill) : null;
+    if (!slot?.fill || held === null || (slot.fill.node === node && (slot.fill.kind === "sound" || slot.fill.asset === asset))) { continue; }
+    const what = slot.fill.kind === "sound" || slot.fill.asset === slot.name ? `“${held.title}”` : `${slot.fill.asset} of “${held.title}”`;
     replaced.push(slot.name);
-    lines.push(art.node ? `${slot.name} holds ${what} now, and the board keeps that node.` : `${slot.name} holds a copy of ${what}, whose node was deleted. Undo brings the copy back.`);
+    lines.push(held.node ? `${slot.name} holds ${what} now, and the board keeps that node.` : `${slot.name} holds a copy of ${what}, whose node was deleted. Undo brings the copy back.`);
   }
   return replaced.length === 0 ? null : { title: `Replace ${nameList(replaced)}?`, text: lines.join(" ") };
 }

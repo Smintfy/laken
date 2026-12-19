@@ -9,7 +9,7 @@ import { dependents, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { cutAcrossPages, reduce } from "./reduce.ts";
 import { artColorsSchema, paletteColorsSchema } from "./palette.ts";
-import { compareSlotNames, sameSlotName } from "./slots.ts";
+import { compareSlotNames, keptTakes, sameSlotName } from "./slots.ts";
 
 /** What a node keeps apart from its record, in its turn file: its conversation, and for art its versions. */
 type Kept = Said & Partial<Pick<ArtData, "versions">>;
@@ -59,6 +59,9 @@ export interface BoardWrites {
   unslot: Array<SlotName>;
   /** The WAV of each sound node whose take is new: a node only moved or renamed writes none. */
   wavs: Array<{ id: NodeId; wav: Uint8Array }>;
+  /** The WAV of each take a slot newly keeps a copy of, by take id, and the takes no slot keeps any more. */
+  keptWavs: Array<{ take: string; wav: Uint8Array }>;
+  unkeep: Array<string>;
 }
 
 export interface BoardStorage {
@@ -101,7 +104,12 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
   const meta = looked || delta?.title !== undefined || delta?.exportFolder !== undefined || delta?.edges !== undefined || delta?.pages !== undefined
     ? { title, edges, pages, viewports: listedViews(pages, viewports), page, exportFolder }
     : undefined;
-  const writes: BoardWrites = { meta, nodes: [], turns: [], remove: [...(delta?.removed ?? [])], slots: [...(delta?.slots ?? [])], unslot: [...(delta?.unslot ?? [])], wavs: [] };
+  const kept = keptTakes(saved.doc.slots), keeps = keptTakes(next.doc.slots);
+  const writes: BoardWrites = {
+    meta, nodes: [], turns: [], remove: [...(delta?.removed ?? [])], slots: [...(delta?.slots ?? [])], unslot: [...(delta?.unslot ?? [])], wavs: [],
+    keptWavs: [...keeps].flatMap(([take, wav]) => (kept.has(take) ? [] : [{ take, wav }])),
+    unkeep: [...kept.keys()].filter((take) => !keeps.has(take)),
+  };
   const said = (node: BoardNode) => talks(node) && writes.turns.push(turnRecord(node));
   const heard = (node: BoardNode) => node.kind === "sound" && node.data.take !== null && writes.wavs.push({ id: node.id, wav: node.data.take.wav });
   for (const node of delta?.added ?? []) {
@@ -121,7 +129,7 @@ export function diffBoards(saved: BoardState, next: BoardState): BoardWrites | n
 export function writesFor(board: StoredBoard): BoardWrites {
   const writes = diffBoards({ doc: EMPTY_BOARD, viewports: {}, page: FIRST_PAGE_ID }, boardState(board));
   const { title, edges, pages, viewports, page, exportFolder } = board;
-  return { nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [], ...writes, meta: { title, edges, pages, viewports, page, exportFolder } };
+  return { nodes: [], turns: [], remove: [], slots: [], unslot: [], wavs: [], keptWavs: [], unkeep: [], ...writes, meta: { title, edges, pages, viewports, page, exportFolder } };
 }
 
 export function emptyBoard(title: string): StoredBoard {
@@ -216,6 +224,7 @@ const factsSchema = z.object({
 export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
   const later = <T extends z.ZodType>(schema: T, fallback: z.util.NoUndefined<z.output<T>>) => (from === "storage" ? schema.catch(fallback) : schema.default(fallback));
   const preview = z.object({ asset: z.string(), w: z.number(), h: z.number(), png }).nullable();
+  const takeSchema = z.object({ id: z.string().min(1), definition: soundDefinitionSchema, facts: factsSchema, wav: png.optional() });
   const kinds = {
     art: z.object({
       id: nodeIdSchema,
@@ -243,7 +252,7 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
       position,
       data: z.object({
         title: z.string(),
-        take: z.object({ id: z.string().min(1), definition: soundDefinitionSchema, facts: factsSchema, wav: png.optional() }).nullable(),
+        take: takeSchema.nullable(),
         lastRun: later(runRecord.nullable(), null),
       }),
     }),
@@ -253,22 +262,35 @@ export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file
     turn: z.object({ id: nodeIdSchema, turn: messages, inherited: messages.default([]), versions: later(z.array(versionSchema), []) }),
     slot: z.object({
       name: slotNameSchema,
-      fill: z.object({
-        node: nodeIdSchema,
-        asset: z.string().min(1),
-        kept: z.object({ title: z.string(), source: z.string(), preview }).nullable(),
-      }).nullable(),
+      fill: z.union([
+        z.object({
+          kind: later(z.literal("art"), "art"),
+          node: nodeIdSchema,
+          asset: z.string().min(1),
+          kept: z.object({ title: z.string(), source: z.string(), preview }).nullable(),
+        }),
+        z.object({
+          kind: z.literal("sound"),
+          node: nodeIdSchema,
+          kept: z.object({ title: z.string(), take: takeSchema }).nullable(),
+        }),
+      ]).nullable(),
     }),
   };
 }
 export type BoardRecords = ReturnType<typeof boardRecords>;
 const STORED = boardRecords(z.instanceof(Uint8Array), "storage");
 
-function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: BoardRecords["slot"]): Array<Slot> {
-  const settled = (fill: SlotFill): SlotFill | null => {
+/** The slots as read. A fill whose node is still here follows it; a deleted node's copy stays, and a kept sound needs its WAV, in its take or among `keptWavs`. */
+function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: BoardRecords["slot"], keptWavs: ReadonlyMap<string, Uint8Array>): Array<Slot> {
+  type Read = NonNullable<z.output<BoardRecords["slot"]>["fill"]>;
+  const settled = (fill: Read): SlotFill | null => {
     const node = doc.nodes[fill.node];
-    if (node === undefined) { return fill.kept && fill; }
-    return node.kind === "art" ? { ...fill, kept: null } : null;
+    if (node !== undefined) { return node.kind === fill.kind ? { ...fill, kept: null } : null; }
+    if (fill.kind === "art" || fill.kept === null) { return fill.kind === "art" ? fill.kept && fill : null; }
+    const { title, take } = fill.kept;
+    const wav = take.wav ?? keptWavs.get(take.id);
+    return wav === undefined ? null : { kind: "sound", node: fill.node, kept: { title, take: { id: take.id, definition: take.definition, facts: take.facts, wav } } };
   };
   const slots: Array<Slot> = [];
   for (const record of records) {
@@ -280,7 +302,7 @@ function parseSlots(records: ReadonlyArray<unknown>, doc: BoardDoc, slotSchema: 
   return slots.sort((a, b) => compareSlotNames(a.name, b.name));
 }
 
-type RawBoard = { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown>; wavs?: ReadonlyMap<string, Uint8Array> };
+type RawBoard = { meta: unknown; nodes: Array<unknown>; turns: Array<unknown>; slots: Array<unknown>; wavs?: ReadonlyMap<string, Uint8Array>; keptWavs?: ReadonlyMap<string, Uint8Array> };
 
 const UNSAID: Kept = { turn: [], inherited: [], versions: [] };
 
@@ -335,7 +357,7 @@ export function parseBoardRecords(raw: RawBoard, records: BoardRecords = STORED)
     const fits = input && output && output.type === input.type && !edges.some((e) => e.id === edge.id) && !inputTaken(edges, edge.from, edge.to, input);
     if (fits && !reaches(edges, edge.to.node, edge.from.node)) { edges.push(edge); }
   }
-  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc, records.slot) });
+  doc = cutAcrossPages({ ...doc, edges, slots: parseSlots(raw.slots, doc, records.slot, raw.keptWavs ?? new Map()) });
   for (const id of [...orphans, ...dependents(doc, orphans)]) { doc = reduce(doc, { type: "node/remove", id }); }
 
   return { title: doc.title, edges: [...doc.edges], nodes: Object.values(doc.nodes), slots: [...doc.slots], exportFolder: meta.exportFolder, pages, viewports, page };

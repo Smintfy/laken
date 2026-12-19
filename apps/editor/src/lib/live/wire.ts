@@ -16,7 +16,7 @@ import type { StoreSnapshot } from "../board/store.ts";
 import type { Intent } from "../board/view.ts";
 import type { TurnPatch } from "./turn.ts";
 
-export const WIRE = 6;
+export const WIRE = 7;
 
 const position = z.object({ x: z.number(), y: z.number() });
 const ids = z.array(nodeIdSchema);
@@ -40,7 +40,7 @@ export function fieldKey(write: FieldWrite): string {
 
 const slotAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("slot/add"), name: slotNameSchema }),
-  z.object({ type: z.literal("slot/fill"), name: slotNameSchema, node: nodeIdSchema, asset: z.string().min(1) }),
+  z.object({ type: z.literal("slot/fill"), name: slotNameSchema, node: nodeIdSchema, asset: z.string().min(1).optional() }),
   z.object({ type: z.literal("slot/clear"), name: slotNameSchema }),
   z.object({ type: z.literal("slot/remove"), name: slotNameSchema }),
   z.object({ type: z.literal("slot/rename"), name: slotNameSchema, to: slotNameSchema }),
@@ -105,7 +105,7 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("destination") }),
   z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
   z.object({ kind: z.literal("colors"), project: projectIdSchema, nodes: ids.min(1).max(200) }),
-  z.object({ kind: z.literal("sound"), project: projectIdSchema, node: nodeIdSchema }),
+  z.object({ kind: z.literal("sound"), project: projectIdSchema, take: z.string().min(1).max(64) }),
 ]);
 export type Ask = z.infer<typeof askSchema>;
 
@@ -128,7 +128,7 @@ export interface AskAnswers {
   destination: Destination;
   export: SlotsExported;
   colors: { counts: Array<Counted | null> };
-  /** A sound node's WAV and the id of the take it is, which a tab keeps it by. */
+  /** The WAV of a take, a sound node's or a slot's kept copy, which a tab keeps by take id. */
   sound: { take: string; wav: Uint8Array };
 }
 

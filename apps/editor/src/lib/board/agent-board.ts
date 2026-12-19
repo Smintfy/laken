@@ -201,7 +201,7 @@ export class AgentStore {
     this.follow(() => this.store.changeSlots(actions, this.asker()));
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>): void {
     this.follow(() => this.store.fillSlots(fills, this.asker()));
   }
 

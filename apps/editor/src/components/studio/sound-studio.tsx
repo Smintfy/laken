@@ -3,12 +3,14 @@
 import type { ReactNode } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 
-import { ArrowLeft, History, Loader, Play, Stop, TriangleAlert } from "@laken/ui/components/icons";
+import { ArrowLeft, Download, History, Loader, Play, Stop, TriangleAlert } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { getBoard, useBoardSnapshot, useRuns } from "@/components/board/use-board";
+import { saveWav } from "@/components/board/add-to-assets";
 import { Elapsed, RunOutcome } from "@/components/board/node-status";
 import { NO_SOUND, soundFace } from "@/components/board/run-outcome";
-import { Waveform, Working, soundLength, soundReadout } from "@/components/board/sound-node";
+import { Waveform, Working, soundReadout } from "@/components/board/sound-node";
+import { soundLength } from "@/lib/board/sound-facts";
 import { cardPlayback } from "@/components/board/sound-playback";
 import { useSoundPlayer } from "@/components/board/sound-player";
 import { Button } from "@laken/ui/components/ui/button";
@@ -74,6 +76,10 @@ export function SoundStudio({ id, historyOpen, onHistoryOpenChange, dock, alert 
         >
           <History />
         </Hint>
+        <Button className="ml-1" data-testid="sound-export" disabled={take === null || sound === null} onClick={() => take && sound && void saveWav(take.id, sound.title)}>
+          <Download data-icon="inline-start" />
+          Export .wav
+        </Button>
       </header>
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" {...layout}>
         {historyOpen && (

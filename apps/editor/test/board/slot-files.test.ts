@@ -7,7 +7,7 @@ import type { BoardAction } from "../../src/lib/board/reduce.ts";
 import { slotFiles } from "../../src/lib/board/slot-files.ts";
 import type { SlotFiles } from "../../src/lib/board/slot-files.ts";
 import { inProcessClient } from "../support/in-process.ts";
-import { art, board, id } from "./support.ts";
+import { art, board, id, sound, take } from "./support.ts";
 
 const OFFICE = [
   `use("pico8")`,
@@ -75,4 +75,21 @@ test("of two slots that would write one file, case ignored, the later writes non
     lines: ["sprite desk 2x1", "sprite lamp 1x1"],
     skipped: [{ slot: "DESK_n", why: "writes DESK_n.png, which desk writes too" }],
   });
+});
+
+test("a sound's slot writes its WAV as is, named after the slot, and a deleted sound's slot writes the copy it kept; a sound still working waits", async () => {
+  const actions: Array<BoardAction> = [
+    { type: "node/add", node: sound("coin", { take: take("t1", undefined, new Uint8Array([82, 73, 70, 70, 9])) }) },
+    { type: "node/add", node: sound("laser", { take: take("t2", undefined, new Uint8Array([82, 73, 70, 70, 8])) }) },
+    { type: "slot/fill", name: toSlotName("pickup"), node: id("coin") },
+    { type: "slot/fill", name: toSlotName("zap"), node: id("laser") },
+    { type: "node/remove", id: id("laser") },
+    { type: "export/folder", folder: "sfx" },
+  ];
+  const doc = actions.reduce(reduce, office());
+  const { client } = inProcessClient();
+  const out = await slotFiles(client, doc, () => false);
+  assert.deepEqual(out.files.map((f) => [f.path, [...f.bytes]]), [["sfx/pickup.wav", [82, 73, 70, 70, 9]], ["sfx/zap.wav", [82, 73, 70, 70, 8]]]);
+  assert.deepEqual([out.lines, out.skipped], [["sound pickup.wav 0.3 s", "sound zap.wav 0.3 s"], []]);
+  assert.deepEqual(await exported(doc, ["pickup"], (node) => node === "coin"), { files: [], lines: [], skipped: [{ slot: "pickup", why: "is still working" }] });
 });

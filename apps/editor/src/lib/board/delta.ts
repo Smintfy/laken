@@ -1,4 +1,4 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Said, Slot, SlotName, SoundData, SoundFields, SoundNode, TakeFields } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Said, Slot, SlotName, SlotTake, SoundData, SoundFields, SoundNode, TakeFields } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
@@ -29,7 +29,7 @@ export interface DocDelta<F extends Form = FullForm> {
   added: ReadonlyArray<BoardNode<F>>;
   patched: ReadonlyArray<NodePatch<F>>;
   removed: ReadonlyArray<NodeId>;
-  slots: ReadonlyArray<Slot>;
+  slots: ReadonlyArray<Slot<SlotTake<F>>>;
   unslot: ReadonlyArray<SlotName>;
 }
 
@@ -139,10 +139,18 @@ function lightNode(node: BoardNode): BoardNode<CardForm> {
   return card;
 }
 
+/** A slot as a tab holds it: a kept sound without its definition and WAV. */
+function lightSlot(slot: Slot): Slot<TakeFields> {
+  const { fill } = slot;
+  if (fill?.kind !== "sound" || fill.kept === null) { return slot; }
+  const { title, take } = fill.kept;
+  return { ...slot, fill: { ...fill, kept: { title, take: { id: take.id, facts: take.facts } } } };
+}
+
 export function lightDoc(doc: BoardDoc): ViewDoc {
   const nodes: Record<NodeId, BoardNode<CardForm>> = {};
   for (const node of Object.values(doc.nodes)) { nodes[node.id] = lightNode(node); }
-  return { ...doc, nodes };
+  return { ...doc, nodes, slots: doc.slots.map(lightSlot) };
 }
 
 function lightSaid<D extends Partial<Said>>(patch: D): Omit<D, keyof Said> & { digest?: TurnDigest } {
@@ -174,6 +182,6 @@ function lightPatch(patch: NodePatch): NodePatch<CardForm> | null {
 
 export function lighten(delta: DocDelta): DocDelta<CardForm> | null {
   const patched = delta.patched.flatMap((patch) => lightPatch(patch) ?? []);
-  const light: DocDelta<CardForm> = { ...delta, added: delta.added.map(lightNode), patched };
+  const light: DocDelta<CardForm> = { ...delta, added: delta.added.map(lightNode), patched, slots: delta.slots.map(lightSlot) };
   return isEmpty(light) ? null : light;
 }

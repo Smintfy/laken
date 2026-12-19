@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -79,7 +79,7 @@ test("write_sound renders with the host's renderer child; both tabs see the card
   assert.ok(node.kind === "sound" && node.data.take);
   const { take } = node.data;
   for (const tab of [a, b]) { assert.deepEqual(tab.getSnapshot().doc.nodes[id].data, { title: "coin", take: { id: take.id, facts: take.facts }, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } }); }
-  const asked = await a.soundOf(id);
+  const asked = await a.soundOf(take.id);
   assert.deepEqual(asked.wav, take.wav);
   assert.deepEqual(wavFormat(asked.wav), { channels: 1, rate: 44_100, bits: 16, samples: Math.round(take.facts.seconds * 44_100) });
   assert.match(wrote.content[0], new RegExp(`: ${Number(take.facts.seconds.toFixed(3))} s long`), "the answer reports the length of the WAV");
@@ -139,7 +139,7 @@ test("write_sound refuses a definition that does not fit, a silent one and an ar
   await end();
 });
 
-test("write_sound with id gives a sound node a new take in place; read_board lists it, look gives its facts and definition, and art tools refuse it with what works", async () => {
+test("write_sound with id gives a sound node a new take in place; read_board lists it, look gives its facts and definition, fill_slot and export take its WAV, and art tools refuse it with what works", async () => {
   const { host, room, tabs: [a], both, end } = await soundWorld();
   const blank = a.addSound();
   await both();
@@ -155,7 +155,11 @@ test("write_sound with id gives a sound node a new take in place; read_board lis
   const looked = await call(host, "look", { nodes: [blank] });
   assert.deepEqual(looked.content[0].split("\n").slice(1), ["Its definition:", JSON.stringify(node.data.take.definition)]);
   assert.equal(looked.content.length, 1, "look on a sound is text only");
-  for (const [tool, args] of [["history", { node: blank }], ["export", { node: blank }], ["fill_slot", { name: "door", node: blank }], ["compare", { a: { node: blank }, b: { node: blank, rev: "x" } }]] as const) {
+  assert.deepEqual(await call(host, "fill_slot", { name: "door", node: blank }), { error: false, content: [`door holds sound ${blank} "door", written as door.wav.`] });
+  const exported = await call(host, "export", { node: blank });
+  assert.deepEqual([exported.error, exported.content[0]], [false, `sound door.wav ${Number(node.data.take.facts.seconds.toFixed(2))} s`]);
+  assert.deepEqual(new Uint8Array(await readFile(join(exportDir, "door.wav"))), node.data.take.wav);
+  for (const [tool, args] of [["history", { node: blank }], ["compare", { a: { node: blank }, b: { node: blank, rev: "x" } }]] as const) {
     const refused = await call(host, tool, args);
     assert.ok(refused.error && refused.content[0].includes("For a sound, prompt makes sounds from it, write_sound writes one"), `${tool}: ${refused.content[0]}`);
   }
@@ -269,5 +273,45 @@ test("sound_guide returns the guide to sound definitions", async () => {
   const { host, end } = await soundWorld();
   const guide = await call(host, "sound_guide", {});
   assert.deepEqual([guide.error, guide.content[0].split("\n")[0]], [false, "# Writing a sound for Laken"]);
+  await end();
+});
+
+test("a sound in a slot exports its WAV byte for byte; deleted, its slot keeps a copy on disk that a tab plays, exports and a project file carries, and undo makes the slot follow the node again", async () => {
+  const { host, project, room, folders, dir: data, tabs: [a], both, end, sound } = await soundWorld();
+  room.board.store.dispatch({ type: "export/folder", folder: "slot-sounds" });
+  const [id] = idsIn((await call(host, "write_sound", { title: "Coin Pickup", definition: TONE })).content[0]);
+  const take = sound(id).data.take ?? assert.fail("the sound holds a take");
+  assert.deepEqual(await call(host, "fill_slot", { name: "pickup", node: id }), { error: false, content: [`pickup holds sound ${id} "Coin Pickup", written as pickup.wav.`] });
+  const written = join(exportDir, "slot-sounds", "pickup.wav");
+  const exported = async () => {
+    await rm(written, { force: true });
+    const out = await call(host, "export_slots", { names: ["pickup"] });
+    assert.equal(out.error, false, out.content.join("\n"));
+    return new Uint8Array(await readFile(written));
+  };
+  assert.deepEqual(await exported(), take.wav, "export_slots writes the stored WAV");
+
+  a.remove([id]);
+  await both();
+  const slot = a.getSnapshot().doc.slots[0];
+  assert.deepEqual(slot.fill, { kind: "sound", node: id, kept: { title: "Coin Pickup", take: { id: take.id, facts: take.facts } } }, "the tab sees the kept copy without its WAV");
+  assert.deepEqual((await a.soundOf(take.id)).wav, take.wav, "the tab plays the kept copy");
+  assert.deepEqual(await exported(), take.wav, "the kept copy exports the same bytes");
+  await room.board.store.flush();
+  const dir = join(data, "projects", project);
+  assert.deepEqual(await readdir(join(dir, "kept")), [`${take.id}.wav`]);
+  assert.deepEqual(new Uint8Array(await readFile(join(dir, "kept", `${take.id}.wav`))), take.wav);
+
+  const { text } = await ask(direct(host), { kind: "file", project, page: room.board.store.getSnapshot().doc.pages[0].id, viewports: {} });
+  const { id: imported } = await ask(direct(host), { kind: "import", file: text });
+  const back = await folders.board(imported).load();
+  const fill = back?.slots[0]?.fill;
+  assert.deepEqual(fill?.kind === "sound" && fill.kept?.take.wav, take.wav, "the imported project keeps the copy's bytes");
+
+  a.undo();
+  await both();
+  assert.deepEqual(a.getSnapshot().doc.slots[0].fill, { kind: "sound", node: id, kept: null }, "undo makes the slot follow the node again");
+  await room.board.store.flush();
+  assert.deepEqual(await readdir(join(dir, "kept")), [], "the copy's WAV goes when no slot keeps it");
   await end();
 });

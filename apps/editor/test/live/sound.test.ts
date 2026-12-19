@@ -53,7 +53,7 @@ test("a sound an agent writes shows in both tabs as a card without its WAV, and 
     const card = tab.getSnapshot().doc.nodes[id];
     assert.deepEqual(card.kind === "sound" && card.data, { title: "beep", take: { id: take.id, facts: take.facts }, lastRun: null, digest: { messages: 0, model: "Claude Opus 5.5", reply: null, prompt: null } });
   }
-  const asked = await b.soundOf(id);
+  const asked = await b.soundOf(take.id);
   assert.deepEqual(asked, { take: take.id, wav: take.wav });
   assert.deepEqual(format(asked.wav), { riff: "RIFF", wave: "WAVE", channels: 1, rate: 44_100, bits: 16, seconds: take.facts.seconds });
   assert.equal(hostTake(room, id), take);

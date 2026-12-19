@@ -246,15 +246,34 @@ export interface KeptArt {
   preview: ArtPreview | null;
 }
 
-export interface SlotFill {
+/** The take a sound has in form `F`: in full on the host, so a slot's kept copy holds the WAV itself. */
+export type SlotTake<F extends Form = FullForm> = NonNullable<F["sound"]["take"]>;
+
+/** What a slot keeps of a deleted sound: its title and its take, never rendered again. */
+export interface KeptSound<T extends TakeFields = SoundTake> {
+  title: string;
+  take: T;
+}
+
+export interface ArtFill {
+  kind: "art";
   node: NodeId;
   asset: string;
   kept: KeptArt | null;
 }
 
-export interface Slot {
+export interface SoundFill<T extends TakeFields = SoundTake> {
+  kind: "sound";
+  node: NodeId;
+  kept: KeptSound<T> | null;
+}
+
+/** A slot's fill, with a kept sound's take as `T` has it: in full on the host, without its WAV in a tab. */
+export type SlotFill<T extends TakeFields = SoundTake> = ArtFill | SoundFill<T>;
+
+export interface Slot<T extends TakeFields = SoundTake> {
   name: SlotName;
-  fill: SlotFill | null;
+  fill: SlotFill<T> | null;
 }
 
 export interface BoardDoc<F extends Form = FullForm> {
@@ -262,7 +281,7 @@ export interface BoardDoc<F extends Form = FullForm> {
   pages: ReadonlyArray<Page>;
   nodes: Readonly<Record<NodeId, BoardNode<F>>>;
   edges: ReadonlyArray<Edge>;
-  slots: ReadonlyArray<Slot>;
+  slots: ReadonlyArray<Slot<SlotTake<F>>>;
   exportFolder: string;
 }
 

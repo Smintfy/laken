@@ -1,5 +1,5 @@
 import { KINDS, exportFolderSchema } from "./doc.ts";
-import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, RunRecord, Said, Slot, SlotName, SoundTake, StyleData } from "./doc.ts";
+import type { ArtData, ArtStructure, BoardDoc, BoardNode, Edge, EdgeId, NodeId, Page, PageId, PaletteData, Position, RunRecord, Said, Slot, SlotFill, SlotName, SoundTake, StyleData } from "./doc.ts";
 import { canConnect, inputSpec, inputTaken, reaches } from "./graph.ts";
 import { findPage } from "./pages.ts";
 import { findSlot, keepCopies, withSlot } from "./slots.ts";
@@ -25,7 +25,7 @@ export type BoardAction =
   | { type: "edge/add"; edge: Edge }
   | { type: "edge/remove"; id: EdgeId }
   | { type: "slot/add"; name: SlotName }
-  | { type: "slot/fill"; name: SlotName; node: NodeId; asset: string }
+  | { type: "slot/fill"; name: SlotName; node: NodeId; asset?: string }
   | { type: "slot/clear"; name: SlotName }
   | { type: "slot/remove"; name: SlotName }
   | { type: "slot/rename"; name: SlotName; to: SlotName }
@@ -71,6 +71,19 @@ function withNode(doc: BoardDoc, node: BoardNode): BoardDoc {
 function checkSlotName(doc: BoardDoc, name: SlotName, slot?: Slot): void {
   const other = findSlot(doc, name);
   if (other && other !== slot) { throw new Error(`slot ${other.name} is already in Assets, and ${name} would write the same files`); }
+}
+
+/** The fill node `id` gives a slot: art names one of its assets, and a sound, which is one file, names none and must hold a take. */
+function fillFor(doc: BoardDoc, id: NodeId, asset: string | undefined): SlotFill {
+  const node = doc.nodes[id];
+  if (node?.kind === "art") {
+    if (asset === undefined) { throw new Error(`art ${id} fills a slot with one of its assets, and none was named`); }
+    return { kind: "art", node: id, asset, kept: null };
+  }
+  if (node?.kind !== "sound") { throw new Error(`node ${id} is not an art or sound node on the board`); }
+  if (asset !== undefined) { throw new Error(`sound ${id} is one file and has no asset ${asset}`); }
+  if (node.data.take === null) { throw new Error(`sound ${id} holds no sound yet`); }
+  return { kind: "sound", node: id, kept: null };
 }
 
 function patched<D extends object>(data: D, patch: Partial<NoInfer<D>>): D | null {
@@ -191,7 +204,7 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
       const cut = cutEdges(doc, (e) => e.from.node === action.id || e.to.node === action.id);
       const nodes: Record<NodeId, BoardNode> = {};
       for (const node of Object.values(cut.nodes)) { if (node.id !== action.id) { nodes[node.id] = node; } }
-      return { ...cut, nodes, slots: gone.kind === "art" ? keepCopies(doc.slots, gone) : doc.slots };
+      return { ...cut, nodes, slots: keepCopies(doc.slots, gone) };
     }
 
     case "node/page": {
@@ -248,12 +261,12 @@ export function reduce(doc: BoardDoc, action: BoardAction): BoardDoc {
     }
 
     case "slot/fill": {
-      const { name, node, asset } = action;
-      if (doc.nodes[node]?.kind !== "art") { throw new Error(`node ${node} is not an art node on the board`); }
+      const { name, node: id, asset } = action;
+      const fill = fillFor(doc, id, asset);
       const slot = findSlot(doc, name);
       if (slot?.name !== name) { checkSlotName(doc, name); }
-      if (slot?.fill?.node === node && slot.fill.asset === asset) { return doc; }
-      return { ...doc, slots: withSlot(doc.slots, { name, fill: { node, asset, kept: null } }) };
+      if (slot?.fill?.node === id && (slot.fill.kind === "sound" || slot.fill.asset === asset)) { return doc; }
+      return { ...doc, slots: withSlot(doc.slots, { name, fill }) };
     }
 
     case "slot/clear": {

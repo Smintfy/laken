@@ -27,7 +27,7 @@ import { linkedPalette } from "@/lib/board/palette";
 import { activeNode, opens } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@laken/ui/lib/utils";
-import { AddToAssets } from "./add-to-assets";
+import { AddToAssets, DownloadSound } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { paletteFromSelection } from "./palette-actions";
 import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
@@ -49,6 +49,7 @@ export function SelectionToolbar() {
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
   const art = node?.kind === "art" ? node : null;
+  const sound = node?.kind === "sound" ? node : null;
   const prompt = art?.data.digest.prompt ?? null;
   const marking = art?.data.component ? "Remove component" : "Make component";
   const project = projects.status === "open" ? projects.projects.find((p) => p.id === projects.current) : undefined;
@@ -95,6 +96,8 @@ export function SelectionToolbar() {
           </Hint>
         )}
         {art !== null && <AddToAssets node={art} />}
+        {sound !== null && <AddToAssets node={sound} />}
+        {sound !== null && <DownloadSound node={sound} />}
         <PaletteMenu doc={doc} page={page} selected={selected} />
         <IslandSeparator />
         <DropdownMenu>

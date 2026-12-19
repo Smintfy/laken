@@ -808,7 +808,7 @@ test("export refuses a node not on the board, a style, a node still working, and
   const refusals = await Promise.all([{ node: "gone" }, { node: look }, { node: busy }, { node: broken }].map((input) => call(board, "export", input)));
   assert.deepEqual(refusals.map((r) => ({ ...read(r), files: r.files })), [
     { error: true, content: ["Node gone is not on the board. Call read_board for the nodes it has."], files: undefined },
-    { error: true, content: [`Nothing was exported: style ${look} "Kairosoft" is a style, which has no art. Export an art node.`], files: undefined },
+    { error: true, content: [`Nothing was exported: style ${look} "Kairosoft" is a style, which has no files. Export an art or sound node.`], files: undefined },
     { error: true, content: [`Nothing was exported: art ${busy} "a slime" is still working. Call look with wait_seconds to wait for it, then export it.`], files: undefined },
     { error: true, content: ["Nothing was exported: art.js did not load: art.js:1:17: Unexpected end of input"], files: undefined },
   ]);
@@ -817,7 +817,7 @@ test("export refuses a node not on the board, a style, a node still working, and
 
 const OFFICE = `use("pico8")\nsprite("desk", "44\\n44")\nanim("walk", { w: 1, h: 1, frames: 2 }, (c) => c.px(0, 0, c.frame ? "8" : "7"))\nsheet("all", ["desk", "walk"])`;
 
-const slotsOn = (board: Board) => board.store.getSnapshot().doc.slots.map((s) => [s.name, s.fill && [s.fill.asset, s.fill.node, s.fill.kept !== null]]);
+const slotsOn = (board: Board) => board.store.getSnapshot().doc.slots.map((s) => [s.name, s.fill && [s.fill.kind === "art" ? s.fill.asset : "sound", s.fill.node, s.fill.kept !== null]]);
 
 test("read_slots gives the export folder and each slot: empty, an asset of a node, a deleted node's kept copy, or a node still painting", async () => {
   const board = await setup("hang");
@@ -908,7 +908,7 @@ test("fill_slot refuses an asset the art does not have, naming those it has, a s
     `Nothing was filled: art ${office} "an office" has no asset or sheet chair. Its art has desk, walk, all; give one of them as asset.`,
     `Nothing was filled: art ${office} "an office" has no asset or sheet _leg. Its art has desk, walk, all; give one of them as asset.`,
     `Nothing was filled: art ${broken} "broken" has not built. Call look on it for its errors.`,
-    `Nothing was filled: style ${look} "Kairosoft" is a style, which has no art. Fill the slot from an art node.`,
+    `Nothing was filled: style ${look} "Kairosoft" is a style, which has no files. Fill the slot from an art or sound node.`,
     `Nothing was filled: art ${busy} "a chef" is still working. Call look with wait_seconds to wait for it, then fill the slot.`,
     "Node gone is not on the board. Call read_board for the nodes it has.",
   ]);
@@ -950,4 +950,71 @@ test("export_slots builds each slot's files named after it, inside the project's
 test("export_slots with no slots says how to make them", async () => {
   const board = await setup();
   assert.deepEqual(read(await call(board, "export_slots", {})), { error: true, content: ["Nothing was exported: the Assets panel has no slots yet. Make them with add_slots or fill_slot."] });
+});
+
+const BEEP = { source: { type: "sine", frequency: 440 }, envelope: { decay: 0.2 }, gain: 0.5 };
+
+async function writeBeep(board: Board, title: string): Promise<NodeId> {
+  const wrote = read(await call(board, "write_sound", { title, definition: BEEP }));
+  const id = /^Made sound ([\da-f-]{36})/.exec(wrote.content[0])?.[1] ?? assert.fail(wrote.content[0]);
+  return nodeIds(board).find((n) => n === id) ?? assert.fail(`sound ${id} is not on the board`);
+}
+
+const wavSeconds = (wav: Uint8Array) => new DataView(wav.buffer, wav.byteOffset).getUint32(40, true) / 2 / 44_100;
+
+const wavOf = (board: Board, id: NodeId) => {
+  const node = board.store.getSnapshot().doc.nodes[id];
+  return node?.kind === "sound" && node.data.take ? node.data.take.wav : assert.fail(`node ${id} holds no sound`);
+};
+
+test("a sound fills a slot as one WAV, which export_slots writes named after the slot, and read_slots and read_board name it", async () => {
+  const board = await setup();
+  const coin = await writeBeep(board, "Coin Pickup!");
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "pickup", node: coin })), { error: false, content: [`pickup holds sound ${coin} "Coin Pickup!", written as pickup.wav.`] });
+  assert.deepEqual(read(await call(board, "fill_slot", { name: "pickup", node: coin })), { error: false, content: [`pickup already holds sound ${coin} "Coin Pickup!", written as pickup.wav.`] });
+  await call(board, "fill_slot", { name: "desk", node: office });
+  assert.deepEqual(slotsOn(board), [["desk", ["desk", office, false]], ["pickup", ["sound", coin, false]]]);
+  const length = `${Number(wavSeconds(wavOf(board, coin)).toFixed(2))} s`;
+  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").slice(1), [`desk: desk of art ${office} "an office".`, `pickup: sound ${coin} "Coin Pickup!", written as pickup.wav.`]);
+  const out = await call(board, "export_slots", {});
+  assert.deepEqual(read(out), { error: false, content: [`sprite desk 2x2\nsound pickup.wav ${length}`] });
+  assert.deepEqual(out.files?.map((f) => f.path), ["desk.png", "pickup.wav"]);
+  assert.equal(out.files?.[1].bytes, wavOf(board, coin));
+  const { header, nodes } = board_(await call(board, "read_board", {}));
+  assert.deepEqual([header.slots, nodes.map((n) => [n.id, n.slots])], [2, [[coin, ["pickup"]], [office, ["desk"]]]]);
+  board.store.remove([coin]);
+  assert.deepEqual(read(await call(board, "read_slots", {})).content[0].split("\n").at(-1), `pickup: the sound of deleted node ${coin} "Coin Pickup!" (Laken keeps a copy of its WAV), written as pickup.wav.`);
+  const kept = await call(board, "export_slots", { names: ["pickup"] });
+  assert.deepEqual([read(kept).content, kept.files?.map((f) => f.path)], [[`sound pickup.wav ${length}`], ["pickup.wav"]]);
+});
+
+test("export gives a sound's WAV under the name asked for or one made from its title, and refuses assets for a sound or a name for art", async () => {
+  const board = await setup();
+  const coin = await writeBeep(board, "Coin Pickup!");
+  const office = board.store.addArt({ title: "an office", source: OFFICE });
+  const titled = await call(board, "export", { node: coin });
+  assert.deepEqual([titled.files?.map((f) => f.path), titled.files?.[0].bytes === wavOf(board, coin)], [["coin_pickup.wav"], true]);
+  assert.match(read(titled).content[0], /^sound coin_pickup\.wav [\d.]+ s$/);
+  const named = await call(board, "export", { node: coin, name: "coin" });
+  assert.deepEqual(named.files?.map((f) => f.path), ["coin.wav"]);
+  assert.deepEqual(read(await call(board, "export", { node: coin, assets: ["coin"] })).content, [`Nothing was exported: sound ${coin} "Coin Pickup!" is a sound, one WAV with no assets. Leave assets out, and give name to choose the file's name.`]);
+  assert.deepEqual(read(await call(board, "export", { node: office, name: "desk" })).content, ["Nothing was exported: name is for a sound's WAV. Art files are named after their assets; to name them otherwise, put the asset in a slot with fill_slot."]);
+});
+
+test("fill_slot and export refuse a sound with no sound yet, a sound still working, and an asset for a sound, saying why", async () => {
+  const board = await setup("hang");
+  const blank = board.store.addSound({ title: "silence" });
+  const coin = await writeBeep(board, "coin");
+  await call(board, "prompt", { from: coin, text: "lower", wait_seconds: 0 });
+  const busy = nodeIds(board).find((id) => id !== blank && id !== coin) ?? assert.fail("the prompt made no node");
+  const fills = await Promise.all([{ name: "a", node: blank }, { name: "b", node: busy }, { name: "c", node: coin, asset: "coin" }].map(async (input) => read(await call(board, "fill_slot", input)).content[0]));
+  assert.deepEqual(fills, [
+    `Nothing was filled: sound ${blank} "silence" holds no sound yet. write_sound or a prompt from it fills it first.`,
+    `Nothing was filled: sound ${busy} "lower" is still working. Call look with wait_seconds to wait for it, then fill the slot.`,
+    `Nothing was filled: sound ${coin} "coin" is a sound, one WAV with no assets. Leave asset out.`,
+  ]);
+  assert.deepEqual(read(await call(board, "export", { node: blank })).content, [`Nothing was exported: sound ${blank} "silence" holds no sound yet. write_sound or a prompt from it fills it.`]);
+  assert.deepEqual(slotsOn(board), []);
+  board.runs.stop(busy);
 });

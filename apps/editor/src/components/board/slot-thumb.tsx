@@ -3,9 +3,14 @@
 import { useEffect, useState } from "react";
 import type { EngineClientApi } from "@laken/engine/runtime/client";
 
-import type { SlotArt } from "@/lib/board/slots";
+import { Loader, Play, Stop } from "@laken/ui/components/icons";
+import type { CardForm } from "@/lib/board/delta";
+import type { TakeFields } from "@/lib/board/doc";
+import type { SlotHeld } from "@/lib/board/slots";
 import { cn } from "@laken/ui/lib/utils";
 import { pngSize, thumbSize } from "./slot-view";
+import { Waveform } from "./sound-node";
+import type { CardPlayback } from "./sound-playback";
 import { getBoard } from "./use-board";
 import { usePreviewRef } from "./use-preview-ref";
 
@@ -24,7 +29,9 @@ function madePng(client: Pick<EngineClientApi, "exportAsset">, source: string, a
   return png;
 }
 
-export function SlotThumb({ art, asset }: { art: SlotArt | null; asset: string | null }) {
+type ArtHeld = Extract<SlotHeld<CardForm>, { kind: "art" }>;
+
+export function SlotThumb({ art, asset }: { art: ArtHeld | null; asset: string | null }) {
   const preview = art?.preview?.asset === asset ? art.preview : null;
   const source = preview === null && art !== null ? art.source : null;
   const [loaded, setLoaded] = useState<Uint8Array | null>(null);
@@ -49,6 +56,24 @@ export function SlotThumb({ art, asset }: { art: SlotArt | null; asset: string |
         // oxlint-disable-next-line nextjs/no-img-element
         <img ref={ref} alt="" style={size} className="max-w-none [image-rendering:pixelated]" />
       )}
+    </span>
+  );
+}
+
+const PLAYING_ICON = { loading: Loader, playing: Stop } as const;
+
+/** A sound slot's thumb: its waveform, and the play state over it while it loads or plays. */
+export function SoundThumb({ take, playback }: { take: TakeFields | null; playback: CardPlayback }) {
+  const Icon = playback.status === "loading" || playback.status === "playing" ? PLAYING_ICON[playback.status] : Play;
+  const busy = playback.status === "loading" || playback.status === "playing";
+  return (
+    <span className={cn("relative grid size-8 shrink-0 place-items-center overflow-hidden border", take === null ? "border-dashed border-faint" : "border-ink bg-well")}>
+      {take !== null && (
+        <span className={cn("flex size-full", busy && "opacity-30")}>
+          <Waveform outline={take.facts.outline} clips={take.facts.clips} testId="slot-wave" />
+        </span>
+      )}
+      {take !== null && <Icon className={cn("absolute", !busy && "hidden group-hover/thumb:block group-focus-visible/thumb:block")} />}
     </span>
   );
 }

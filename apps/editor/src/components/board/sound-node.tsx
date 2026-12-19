@@ -8,7 +8,7 @@ import { Loader, Play, Stop, TriangleAlert } from "@laken/ui/components/icons";
 import { Button } from "@laken/ui/components/ui/button";
 import { MAX_SOUND_TITLE } from "@/lib/agent/config";
 import { DEFAULT_SOUND_TITLE, toNodeId } from "@/lib/board/doc";
-import { decibels } from "@/lib/board/sound-facts";
+import { decibels, soundLength } from "@/lib/board/sound-facts";
 import { cn } from "@laken/ui/lib/utils";
 import type { SoundFlowNode } from "./flow";
 import { NodeFrame } from "./node-frame";
@@ -22,11 +22,9 @@ import type { CardPlayback } from "./sound-playback";
 import { useSoundPlayer } from "./sound-player";
 import { getBoard, useRuns } from "./use-board";
 
-export const soundLength = (seconds: number) => `${Number(seconds.toFixed(2))} s`;
-
 export const soundReadout = ({ seconds, peak, rms }: SoundFacts) => `${Number(seconds.toFixed(3))} s · peak ${decibels(peak)} dBFS · RMS ${decibels(rms)} dBFS`;
 
-export function Waveform({ outline, clips }: { outline: ReadonlyArray<number>; clips: boolean }) {
+export function Waveform({ outline, clips, testId = "sound-wave" }: { outline: ReadonlyArray<number>; clips: boolean; testId?: string }) {
   return (
     <svg
       className="size-full"
@@ -34,7 +32,7 @@ export function Waveform({ outline, clips }: { outline: ReadonlyArray<number>; c
       preserveAspectRatio="none"
       shapeRendering="crispEdges"
       aria-hidden
-      data-testid="sound-wave"
+      data-testid={testId}
     >
       <rect x={0} y={0.995} width={outline.length} height={0.01} className="fill-faint" />
       {outline.map((level, i) => (

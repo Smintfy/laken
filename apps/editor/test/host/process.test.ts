@@ -198,7 +198,9 @@ test("two tabs over HTTP end on the same board, with a sound an agent wrote, whi
   const renderers = soundChildrenOf(shared.child.pid);
   assert.equal(renderers.length, 1, "the host renders in one sound child");
   await Promise.race([when(() => isDeepStrictEqual(a.getSnapshot().doc, b.getSnapshot().doc) && a.getSnapshot().doc.nodes[sound] !== undefined, [a.subscribe, b.subscribe]), deadline(15_000)]);
-  const heard = await a.soundOf(sound);
+  const card = a.getSnapshot().doc.nodes[sound];
+  const take = card.kind === "sound" && card.data.take ? card.data.take.id : assert.fail("the sound holds a take");
+  const heard = await a.soundOf(take);
   const board = a.getSnapshot().doc;
   assert.deepEqual(b.getSnapshot().doc, board);
   assert.deepEqual([board.title, board.nodes[piece].position, built()], ["Garden", { x: 30, y: 60 }, true]);
@@ -211,7 +213,7 @@ test("two tabs over HTTP end on the same board, with a sound an agent wrote, whi
   const later = open(await served(again), "c", project);
   await ready(later);
   assert.deepEqual(later.getSnapshot().doc, board);
-  assert.deepEqual(await later.soundOf(sound), heard, "the WAV read from disk is the one rendered");
+  assert.deepEqual(await later.soundOf(take), heard, "the WAV read from disk is the one rendered");
   await later.close();
 });
 

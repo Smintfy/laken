@@ -300,8 +300,8 @@ export class LiveStore {
     return (await ask(this.link, { kind: "colors", project: this.project, nodes: [...nodes] })).counts;
   }
 
-  soundOf(node: NodeId): Promise<AskAnswers["sound"]> {
-    return ask(this.link, { kind: "sound", project: this.project, node });
+  soundOf(take: string): Promise<AskAnswers["sound"]> {
+    return ask(this.link, { kind: "sound", project: this.project, take });
   }
 
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
@@ -333,7 +333,7 @@ export class LiveStore {
     this.send({ kind: "slots", actions: [...actions] });
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>): void {
     this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })));
   }
 

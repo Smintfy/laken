@@ -26,7 +26,7 @@ const node = nodeIdSchema.describe("A node id, as read_board gives it.");
 const nodes = (max: number) => z.array(node).min(1).max(max);
 const page = pageIdSchema.describe("A page id, as read_board gives it.");
 const slotName = slotNameSchema.describe(
-  "A slot's name: the name the game loads the asset by, and the name of every file the slot exports. Letters, digits, _, -, . " +
+  "A slot's name: the name the game loads the asset or sound by, and the name of every file the slot exports. Letters, digits, _, -, . " +
   "and spaces, not starting with a dot, at most 64 characters.",
 );
 const slotNames = z.array(slotName).min(1).max(MAX_SLOTS);
@@ -76,7 +76,7 @@ export const STEER_TOOLS = {
       "the component it is a new piece of; style; palette; uses), offPalette with a palette (how many colors its file writes that " +
       "the palette lacks, or counting, or unreadable), the slots it fills, the assets it exports and its build errors. A palette's " +
       "line gives how many colors it holds, and with normal detail each one. A sound's line gives its length in seconds and " +
-      "clips: true when it clips, or blank: true before it has a sound, and for a sound a prompt made, its status. Links " +
+      "clips: true when it clips, or blank: true before it has a sound, the slots it fills, and for a sound a prompt made, its status. Links " +
       "join nodes of one page only. A prompt from a component makes a new piece, not its next version: the piece's art starts as " +
       "a copy of the component's, and the component's conversation does not carry over. Call this first: the other tools take " +
       "these ids, and work on the open project.",
@@ -358,30 +358,32 @@ export const STEER_TOOLS = {
   },
   export: {
     description:
-      "Write an art node's files into the user's game: into the folder the user set as LAKEN_EXPORT_DIR, or dir inside it. " +
-      "Files are named after their assets and sit side by side: a PNG for each sprite and scene; for each anim a strip of its " +
+      "Write an art or sound node's files into the user's game: into the folder the user set as LAKEN_EXPORT_DIR, or dir inside it. " +
+      "Art files are named after their assets and sit side by side: a PNG for each sprite and scene; for each anim a strip of its " +
       "frames as a PNG, with its frame data in .lua (a table the game loads with love.filesystem.load or require) and in .json " +
-      "(Aseprite style); each sheet the same way; layer PNGs and normal maps where the art makes them. A file of the same name " +
-      "is replaced. With assets, only those assets and sheets. Returns the paths written and any build errors.",
+      "(Aseprite style); each sheet the same way; layer PNGs and normal maps where the art makes them. A sound writes its WAV, " +
+      "exactly as Laken stores it, as `<name>.wav`. A file of the same name is replaced. With assets, only those assets and " +
+      "sheets. Returns the paths written and any build errors.",
     input: z.object({
-      node: node.describe("The art node to export, as read_board gives it."),
-      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("Only these assets and sheets, by name, instead of every one the art exports."),
+      node: node.describe("The art or sound node to export, as read_board gives it."),
+      assets: z.array(z.string().min(1)).max(MAX_PREVIEWS).optional().describe("For art: only these assets and sheets, by name, instead of every one the art exports."),
+      name: slotNameSchema.optional().describe("For a sound: the WAV's name, without .wav. The sound's title in lower case, with _ for spaces and other characters, when left out."),
       dir: z.string().optional().describe("A folder inside the export folder to write into, such as assets/sprites. It is made when missing."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   read_slots: {
     description:
-      "Read the open project's Assets panel: the named slots the user's game loads its art by, and the folder inside " +
-      "LAKEN_EXPORT_DIR they export to. One line per slot: its name, then empty, or the asset or sheet of the art node behind " +
-      "it, or of a deleted node whose art Laken keeps a copy of, and whether that node is still painting. A slot follows its " +
-      "node: the next export writes the art the node has then.",
+      "Read the open project's Assets panel: the named slots the user's game loads its art and sounds by, and the folder inside " +
+      "LAKEN_EXPORT_DIR they export to. One line per slot: its name, then empty; or the asset or sheet of the art node behind " +
+      "it; or the sound node behind it and the WAV it writes, `<slot>.wav`; or the same of a deleted node Laken keeps a copy of; " +
+      "and whether that node is still working. A slot follows its node: the next export writes what the node holds then.",
     input: z.object({}),
     annotations: { readOnlyHint: true },
   },
   add_slots: {
     description:
-      "Add empty slots to the open project's Assets panel, named as the game loads them, for art still to be made. A name already " +
+      "Add empty slots to the open project's Assets panel, named as the game loads them, for art or sounds still to be made. A name already " +
       "there, in any case, stays as it is: names that differ only in case would write one file. Returns the slots added and those " +
       "already there.",
     input: z.object({ names: slotNames }),
@@ -389,21 +391,22 @@ export const STEER_TOOLS = {
   },
   fill_slot: {
     description:
-      "Put an asset or sheet of an art node behind a slot of the Assets panel, as the user's Add to Assets does, making the slot " +
-      "when it is missing. The slot follows the node, so changes to its art reach the game at the next export. The slot's files " +
-      "are named after the slot, even when the asset has another name. A slot that holds other art is refused unless replace is " +
-      "set; the board keeps the node it held.",
+      "Put an asset or sheet of an art node, or a sound node, behind a slot of the Assets panel, as the user's Add to Assets " +
+      "does, making the slot when it is missing. The slot follows the node, so changes to it reach the game at the next export. " +
+      "The slot's files are named after the slot, even when the asset has another name; a sound's is `<slot>.wav`. A sound " +
+      "must hold a sound and not be working. A slot that holds something else is refused unless replace is set; the board " +
+      "keeps the node it held.",
     input: z.object({
       name: slotName,
-      node: node.describe("The art node, as read_board gives it."),
-      asset: z.string().min(1).optional().describe("The asset or sheet of the node's art file, by name. The slot's name when left out."),
-      replace: z.boolean().optional().describe("Put this art in place of the art the slot holds now."),
+      node: node.describe("The art or sound node, as read_board gives it."),
+      asset: z.string().min(1).optional().describe("For art: the asset or sheet of the node's art file, by name. The slot's name when left out. A sound has none."),
+      replace: z.boolean().optional().describe("Put this node in place of what the slot holds now."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   clear_slots: {
     description:
-      "Empty slots of the Assets panel, or with remove take the slots away. The art nodes behind them stay on the board. Returns " +
+      "Empty slots of the Assets panel, or with remove take the slots away. The art and sound nodes behind them stay on the board. Returns " +
       "the slots changed.",
     input: z.object({ names: slotNames, remove: z.boolean().optional().describe("Take the slots away instead of emptying them.") }),
     annotations: { readOnlyHint: false, destructiveHint: true },
@@ -413,7 +416,8 @@ export const STEER_TOOLS = {
       "Write the Assets panel's slots into the user's game: into the project's export folder inside the folder the user set as " +
       "LAKEN_EXPORT_DIR (read_slots names it). Each slot's files are named after the slot, as export names them after assets: an " +
       "anim's strip, its .lua and .json frame data, and its tag and frame names all follow the slot; a sheet's frames keep their " +
-      "own names. A file of the same name is replaced. Without names, every filled slot. Returns the paths written and each slot " +
+      "own names. A sound slot writes `<slot>.wav`, the WAV exactly as Laken stores it. A file of the same name is replaced. " +
+      "Without names, every filled slot. Returns the paths written and each slot " +
       "skipped, with why.",
     input: z.object({ names: slotNames.optional().describe("Only these slots, instead of every one.") }),
     annotations: { readOnlyHint: false, destructiveHint: false },

@@ -45,10 +45,10 @@ export function AssetsPanel() {
   const [adding, setAdding] = useState(false);
   const notice = exportSlotsNotice(exported);
 
-  const painting = (id: NodeId) => runs.get(id)?.state.status === "working";
+  const working = (id: NodeId) => runs.get(id)?.state.status === "working";
   const active = activeNode(view);
   const node = active === null ? undefined : doc.nodes[active];
-  const selected = node?.kind === "art" ? node : null;
+  const selected = node?.kind === "art" || node?.kind === "sound" ? node : null;
   const filled = doc.slots.some((s) => s.fill !== null);
   const exporting = exported.status === "exporting";
   const canExport = destination?.ok === true && !exporting;
@@ -90,7 +90,7 @@ export function AssetsPanel() {
             key={slot.name}
             doc={doc}
             slot={slot}
-            painting={painting}
+            working={working}
             selected={selected}
             canExport={canExport}
             onExport={() => dispatchExport({ type: "export", names: [slot.name] })}

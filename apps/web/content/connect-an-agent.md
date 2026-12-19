@@ -71,12 +71,12 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `draw` | Writes an art node's file directly, with no model. The agent uses it only when you ask it to draw by hand. |
 | `draw_guide` | Returns the guide to the language that art files are written in. The agent reads it before `draw`. |
 | `history` | Lists the last 20 versions of a node's art and restores one. |
-| `export` | Writes one art node's files into your game. |
-| `read_slots` | Lists the slots in the project's Assets panel and what fills each one. |
+| `export` | Writes the files of one art node, or the WAV of one sound, into your game. |
+| `read_slots` | Lists the slots in the project's Assets panel and the art or sound that fills each one. |
 | `add_slots` | Adds empty slots to the Assets panel. |
-| `fill_slot` | Puts an asset or sheet of an art node into a slot. |
+| `fill_slot` | Puts an asset or sheet of an art node, or a sound, into a slot. |
 | `clear_slots` | Empties slots, or removes them. |
-| `export_slots` | Writes the files of the Assets panel's slots into your game. |
+| `export_slots` | Writes the files of the Assets panel's slots into your game. A sound's slot writes one `.wav` file. |
 | `write_sound` | Writes a sound effect as JSON, with no model. Laken checks it, renders it once into a WAV and reports its length, peak and whether it clips. It makes a new sound node, or changes a sound that no prompt made. With a sound that a prompt made, it makes a new sound linked to it. |
 | `sound_guide` | Returns the guide to the sound definitions `write_sound` renders. The agent reads it before its first sound. |
 

@@ -407,7 +407,7 @@ export class BoardStore {
     this.commit(actions, "step", asker);
   }
 
-  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset: string }>, asker: Asker): void {
+  fillSlots(fills: ReadonlyArray<{ name: SlotName; node: NodeId; asset?: string }>, asker: Asker): void {
     this.changeSlots(fills.map((fill): SlotAction => ({ type: "slot/fill", ...fill })), asker);
   }
 

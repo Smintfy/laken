@@ -7,7 +7,7 @@ import type { StoredBoard, StoredNode } from "./storage.ts";
 
 export const PROJECT_FILE_EXTENSION = ".laken.json";
 
-const VERSION = 4;
+const VERSION = 5;
 const KIND = "project";
 
 const inBase64 = (preview: ArtPreview | null) => preview && { ...preview, png: base64(preview.png) };
@@ -22,7 +22,14 @@ export function nodeInJson(node: StoredNode, wav?: Uint8Array) {
   }
 }
 
-export const slotInJson = (slot: Slot) => (slot.fill?.kept ? { ...slot, fill: { ...slot.fill, kept: { ...slot.fill.kept, preview: inBase64(slot.fill.kept.preview) } } } : slot);
+/** A slot's record as JSON. A kept sound's take carries its WAV in a project file; a folder keeps it beside the record, by take id. */
+export function slotInJson(slot: Slot, withWav: boolean) {
+  const { fill } = slot;
+  if (fill === null || fill.kept === null) { return slot; }
+  if (fill.kind === "art") { return { ...slot, fill: { ...fill, kept: { ...fill.kept, preview: inBase64(fill.kept.preview) } } }; }
+  const { title, take: { id, definition, facts, wav } } = fill.kept;
+  return { ...slot, fill: { ...fill, kept: { title, take: { id, definition, facts, ...(withWav && { wav: base64(wav) }) } } } };
+}
 
 export const jsonRecords = (from: "storage" | "file") => boardRecords(z.base64().transform(fromBase64), from);
 
@@ -41,7 +48,7 @@ export function encodeProject(board: StoredBoard): string {
     edges,
     nodes: nodes.map((node) => nodeInJson(node, heard.get(node.id))),
     turns,
-    slots: slots.map(slotInJson),
+    slots: slots.map((slot) => slotInJson(slot, true)),
   }, null, 2);
 }
 
@@ -64,7 +71,7 @@ const board = {
 };
 const fileSchema = z.discriminatedUnion("version", [
   z.object({ ...board, version: z.literal(1), viewport: viewportSchema.nullable() }),
-  z.object({ ...board, version: z.union([z.literal(2), z.literal(3), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
+  z.object({ ...board, version: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(VERSION)]), pages: z.array(pageSchema).min(1), page: pageIdSchema, viewports: z.record(pageIdSchema, viewportSchema) }),
 ]);
 
 const PROJECT_START = /^\s*\{\s*"laken"\s*:\s*"project"/;

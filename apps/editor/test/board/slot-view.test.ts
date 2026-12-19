@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toSlotName } from "../../src/lib/board/doc.ts";
-import type { BoardDoc } from "../../src/lib/board/doc.ts";
+import type { BoardDoc, SoundNode } from "../../src/lib/board/doc.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import type { BoardAction } from "../../src/lib/board/reduce.ts";
-import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotFill, thumbSize } from "../../src/components/board/slot-view.ts";
+import { addChoices, checkSlotName, fillOf, nameList, pngSize, replaceQuestion, slotFill, soundChoice, thumbSize } from "../../src/components/board/slot-view.ts";
 import { inProcessClient } from "../support/in-process.ts";
-import { art, board, id } from "./support.ts";
+import { art, board, id, sound, take } from "./support.ts";
 
 const fill = (name: string, node: string, asset = name): BoardAction => ({ type: "slot/fill", name: toSlotName(name), node: id(node), asset });
 const office = (...actions: Array<BoardAction>): BoardDoc =>
@@ -45,7 +45,7 @@ test("a slot's fill says it is empty, names the art and the asset when it differ
     ["desk", { status: "kept", from: "Kept from deleted “Office v2”" }],
     ["worker_lamp", { status: "filled", from: "lamp · A lamp" }],
   ]);
-  const lost: BoardDoc = { ...doc, slots: [{ name: toSlotName("rug"), fill: { node: id("gone"), asset: "rug", kept: null } }] };
+  const lost: BoardDoc = { ...doc, slots: [{ name: toSlotName("rug"), fill: { kind: "art", node: id("gone"), asset: "rug", kept: null } }] };
   assert.deepEqual(fills(lost, notPainting), [["rug", { status: "lost", from: null }]]);
 });
 
@@ -78,6 +78,34 @@ test("replacing asks about each slot that holds other art, saying the board keep
   });
   const other = office(fill("chair", "office", "seat"));
   assert.deepEqual(ask(other, ["chair"]), { title: "Replace chair?", text: "chair holds seat of “Office v2” now, and the board keeps that node." });
+});
+
+const SOUNDS = (...actions: Array<BoardAction>): BoardDoc =>
+  [sound("coin", { title: "Coin Pickup!", take: take("t1") }), sound("laser", { take: take("t2") })]
+    .map((node): BoardAction => ({ type: "node/add", node }))
+    .concat(actions)
+    .reduce(reduce, board([art("office", { title: "Office v2" })]));
+const soundNode = (doc: BoardDoc, name: string): SoundNode => { const node = doc.nodes[id(name)]; return node.kind === "sound" ? node : assert.fail(`${name} is no sound`); };
+const coinIn = (doc: BoardDoc) => soundChoice(doc, soundNode(doc, "coin"));
+
+test("a sound offers one slot named from its title, new, filling an empty one, added, or replacing another sound or art", () => {
+  assert.deepEqual(coinIn(SOUNDS()), { slot: "coin_pickup", does: "new" });
+  assert.deepEqual(coinIn(SOUNDS({ type: "slot/add", name: toSlotName("Coin_Pickup") })), { slot: "Coin_Pickup", does: "fills" });
+  assert.deepEqual(coinIn(SOUNDS({ type: "slot/fill", name: toSlotName("coin_pickup"), node: id("coin") })), { slot: "coin_pickup", does: "added" });
+  assert.deepEqual(coinIn(SOUNDS({ type: "slot/fill", name: toSlotName("coin_pickup"), node: id("laser") })), { slot: "coin_pickup", does: "replaces" });
+  const held = SOUNDS({ type: "slot/fill", name: toSlotName("coin_pickup"), node: id("laser") }, fill("desk", "office"));
+  assert.deepEqual(replaceQuestion(held, [{ name: toSlotName("coin_pickup"), node: id("coin") }, { name: toSlotName("desk"), node: id("coin") }]), {
+    title: "Replace coin_pickup and desk?",
+    text: "coin_pickup holds “laser” now, and the board keeps that node. desk holds “Office v2” now, and the board keeps that node.",
+  });
+  assert.deepEqual(replaceQuestion(held, [{ name: toSlotName("coin_pickup"), node: id("laser") }]), null);
+});
+
+test("a sound's slot says the sound's title, working while a prompt runs, and the copy a deleted sound left", () => {
+  const doc = SOUNDS({ type: "slot/fill", name: toSlotName("pickup"), node: id("coin") });
+  assert.deepEqual(fills(doc, notPainting), [["pickup", { status: "filled", from: "Coin Pickup!" }]]);
+  assert.deepEqual(fills(doc, (n) => n === "coin"), [["pickup", { status: "working", from: "Coin Pickup!" }]]);
+  assert.deepEqual(fills(reduce(doc, { type: "node/remove", id: id("coin") }), notPainting), [["pickup", { status: "kept", from: "Kept from deleted “Coin Pickup!”" }]]);
 });
 
 test("a list of names reads as words, and stops naming after three", () => {

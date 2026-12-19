@@ -43,9 +43,11 @@ const game: StoredBoard = {
   viewports: { [FIRST_PAGE_ID]: { x: 10, y: -20, zoom: 1.5 }, [toPageId("ui")]: { x: 0, y: 0, zoom: 1 } },
   edges: [baseEdge("desk", "red_desk"), styleEdge("look", "chair"), usesEdge("desk", "chair"), paletteEdge("lantern", "chair")],
   slots: [
-    { name: toSlotName("chair"), fill: { node: id("chair"), asset: "chair", kept: null } },
-    { name: toSlotName("desk"), fill: { node: id("desk"), asset: "desk", kept: null } },
-    { name: toSlotName("lamp"), fill: { node: id("lamp"), asset: "lamp", kept: { title: "lamp", source: "lamp src", preview: { asset: "lamp", w: 1, h: 1, png: png(9) } } } },
+    { name: toSlotName("chair"), fill: { kind: "art", node: id("chair"), asset: "chair", kept: null } },
+    { name: toSlotName("desk"), fill: { kind: "art", node: id("desk"), asset: "desk", kept: null } },
+    { name: toSlotName("door"), fill: { kind: "sound", node: id("door"), kept: null } },
+    { name: toSlotName("gong"), fill: { kind: "sound", node: id("gong"), kept: { title: "big gong", take: take("t2", undefined, new Uint8Array([82, 73, 70, 70, 7])) } } },
+    { name: toSlotName("lamp"), fill: { kind: "art", node: id("lamp"), asset: "lamp", kept: { title: "lamp", source: "lamp src", preview: { asset: "lamp", w: 1, h: 1, png: png(9) } } } },
     { name: toSlotName("window"), fill: null },
   ],
   exportFolder: "assets/sprites",
@@ -55,8 +57,8 @@ test("a project file is plain JSON that reads back as the project it was written
   const text = encodeProject(game);
   const json = JSON.parse(text);
   assert.deepEqual(
-    [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[2].fill.kept.preview.png, json.turns.length, json.nodes[6].data.take.wav, json.nodes[7].data.take],
-    ["project", 4, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 5, "UklGRgk=", null],
+    [json.laken, json.version, json.title, json.exportFolder, json.page, json.pages[1], json.nodes[4].page, json.nodes[0].data.preview.png, json.slots[4].fill.kept.preview.png, json.turns.length, json.nodes[6].data.take.wav, json.nodes[7].data.take, json.slots[2].fill, json.slots[3].fill.kept.take.wav],
+    ["project", 5, "Startup Story", "assets/sprites", "ui", { id: "ui", title: "UI" }, "ui", "iVBORwEC", "iVBORwk=", 5, "UklGRgk=", null, { kind: "sound", node: "door", kept: null }, "UklGRgc="],
   );
   assert.deepEqual(decodeProject(text), { ok: true, board: game });
 });
@@ -76,13 +78,19 @@ const changed = (text: string, change: (json: any) => void) => {
   return JSON.stringify(json);
 };
 
+const beforeSoundSlots = (json: { slots: Array<{ fill: { kind?: string } | null }> }) => {
+  json.slots = json.slots.filter((slot) => slot.fill?.kind !== "sound");
+  for (const slot of json.slots) { if (slot.fill) { delete slot.fill.kind; } }
+};
+const artSlots = game.slots.filter((slot) => slot.fill?.kind !== "sound");
+
 test("a file that is not a project, from a newer Laken, or damaged is refused with a sentence, and gives no board", () => {
   const text = encodeProject(game);
   const refusals = [
     "a sprite sheet, not JSON",
     JSON.stringify({ laken: "nodes", version: 1, edges: [], nodes: [], turns: [] }),
     JSON.stringify([1, 2]),
-    changed(text, (json) => { json.version = 5; }),
+    changed(text, (json) => { json.version = 6; }),
     text.slice(0, text.length / 2),
     changed(text, (json) => { json.nodes[1].data.source = 5; }),
     changed(text, (json) => { json.nodes[0].data.preview.png = "not base64!"; }),
@@ -106,6 +114,9 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     changed(text, (json) => { delete json.viewports; }),
     changed(text, (json) => { json.nodes[6].data.take.wav = "not base64!"; }),
     changed(text, (json) => { json.nodes[6].data.take.definition = { source: { type: "kazoo" } }; }),
+    changed(text, (json) => { json.slots[3].fill.kept.take.wav = "not base64!"; }),
+    changed(text, (json) => { delete json.slots[3].fill.kept.take.wav; }),
+    changed(text, (json) => { json.slots[2].fill.kind = "art"; }),
   ].map(decodeProject);
   assert.deepEqual(refusals, [
     { ok: false, error: "This file is not a Laken project." },
@@ -135,12 +146,16 @@ test("a file that is not a project, from a newer Laken, or damaged is refused wi
     { ok: false, error: "The file is damaged at viewports." },
     { ok: false, error: "The file is damaged at nodes[6].data.take.wav." },
     { ok: false, error: "The file is damaged at nodes[6].data.take.definition." },
+    { ok: false, error: "The file is damaged at slots[3].fill.kept.take.wav." },
+    { ok: false, error: "The file is damaged at slots[3].fill." },
+    { ok: false, error: "The file is damaged at slots[2].fill." },
   ]);
 });
 
 test("a file saved before pages reads back with every node on one page, open at the view the file kept", () => {
   const v1 = changed(encodeProject(game), (json) => {
     json.version = 1;
+    beforeSoundSlots(json);
     json.viewport = { x: 10, y: -20, zoom: 1.5 };
     delete json.pages;
     delete json.page;
@@ -168,7 +183,7 @@ test("a file saved before components reads every art node as none; a mark that i
 
 test("a file of version 2 reads back with its art's colors not counted; colors that do not fit are damage", () => {
   const text = encodeProject(game);
-  const v2 = decodeProject(changed(text, (json) => { json.version = 2; for (const node of json.nodes) { delete node.data.colors; } json.nodes.length = 5; json.turns.length = 3; json.edges.length = 3; }));
+  const v2 = decodeProject(changed(text, (json) => { json.version = 2; beforeSoundSlots(json); for (const node of json.nodes) { delete node.data.colors; } json.nodes.length = 5; json.turns.length = 3; json.edges.length = 3; }));
   assert.deepEqual(v2.ok && v2.board.nodes.map((n) => [n.id, n.kind === "art" ? n.data.colors : n.kind]), [["desk", null], ["red_desk", null], ["look", "style"], ["chair", null], ["menus", "style"]]);
   assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[0].data.colors = { of: "x", counted: "lots" }; })), { ok: false, error: "The file is damaged at nodes[0].data.colors.counted." });
   assert.deepEqual(decodeProject(changed(text, (json) => { json.nodes[5].data.colors[1].hex = "#8CCF63"; })), { ok: false, error: "The file is damaged at nodes[5].data.colors[1].hex." });
@@ -176,8 +191,13 @@ test("a file of version 2 reads back with its art's colors not counted; colors t
 
 test("a file of version 3, from before sounds, reads back as it was written", () => {
   const text = encodeProject(game);
-  const v3 = changed(text, (json) => { json.version = 3; json.nodes.length = 6; json.turns.length = 3; });
-  assert.deepEqual(decodeProject(v3), { ok: true, board: { ...game, nodes: game.nodes.slice(0, 6) } });
+  const v3 = changed(text, (json) => { json.version = 3; beforeSoundSlots(json); json.nodes.length = 6; json.turns.length = 3; });
+  assert.deepEqual(decodeProject(v3), { ok: true, board: { ...game, nodes: game.nodes.slice(0, 6), slots: artSlots } });
+});
+
+test("a file of version 4, from before sound slots, reads its art slots without a kind as art", () => {
+  const v4 = changed(encodeProject(game), (json) => { json.version = 4; beforeSoundSlots(json); });
+  assert.deepEqual(decodeProject(v4), { ok: true, board: { ...game, slots: artSlots } });
 });
 
 test("an imported title is the file's, or the first number free after it", () => {
@@ -232,7 +252,7 @@ test("importing the file of a project still stored makes a second project with i
   assert.deepEqual([...idsOf(imported)].filter((x) => idsOf(game).has(x)), []);
   assert.deepEqual(
     [await listed(), imported.slots.map((s) => s.fill && (imported.nodes.find((n) => n.id === s.fill?.node)?.data.title ?? "no node"))],
-    [[{ id: source, title: "Startup Story" }, { id: copy, title: "Startup Story 2" }], ["chair", "desk", "no node", null]],
+    [[{ id: source, title: "Startup Story" }, { id: copy, title: "Startup Story 2" }], ["chair", "desk", "door creak", "no node", "no node", null]],
   );
   await host.close();
 });

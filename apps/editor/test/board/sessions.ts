@@ -26,7 +26,7 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
   const name = toSlotName(pick(["hero", "Hero", "tiles", "door"]));
   const somePage = (): PageId => pick(doc.pages).id;
   const later = doc.pages.slice(1);
-  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component", "palette", "link", "colors", "counted", "sound", "take", "retitle"])) {
+  switch (pick(["add", "add", "child", "style", "move", "title", "source", "turn", "versions", "preview", "text", "remove", "edge", "unedge", "rename", "folder", "slot", "fill", "fillSound", "fillSound", "clear", "unslot", "reslot", "page", "repage", "unpage", "topage", "component", "palette", "link", "colors", "counted", "sound", "take", "retitle"])) {
     case "add": return { type: "node/add", node: art(`a${n}`, {}, undefined, somePage()) };
     case "child": {
       const parent = someArt();
@@ -77,6 +77,10 @@ function anyAction(doc: BoardDoc, next: () => number, n: number): BoardAction {
     case "folder": return { type: "export/folder", folder: pick(["", "assets", "assets/sprites"]) };
     case "slot": return { type: "slot/add", name };
     case "fill": return { type: "slot/fill", name, node: someArt(), asset: "a" };
+    case "fillSound": {
+      const heard = ids.filter((nid) => { const node = doc.nodes[nid]; return node.kind === "sound" && node.data.take !== null; });
+      return { type: "slot/fill", name, node: heard.length > 0 ? pick(heard) : id("none") };
+    }
     case "clear": return { type: "slot/clear", name };
     case "unslot": return { type: "slot/remove", name };
     default: return { type: "slot/rename", name, to: toSlotName(`${name}2`) };

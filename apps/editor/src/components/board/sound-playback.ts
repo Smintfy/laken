@@ -17,7 +17,7 @@ export type PlaybackEvent =
 
 export interface Playback {
   /** Fetches and decodes the take, once: it is kept by take id. */
-  load(node: NodeId, take: string): Promise<void>;
+  load(take: string): Promise<void>;
   /** Starts the decoded take and calls `ended` when it stops by itself. Returns what stops it early. */
   play(take: string, ended: () => void): () => void;
 }
@@ -57,9 +57,9 @@ export const playbackMachine = defineReducerMachine<PlaybackState, PlaybackEvent
         loaded: ({ node, take }) => ({ status: "playing", node, take }),
         fail: ({ node }, { error }) => ({ status: "failed", node, error }),
       },
-      effect: ({ node, take }, send, input) => {
+      effect: ({ take }, send, input) => {
         let live = true;
-        input().load(node, take).then(
+        input().load(take).then(
           () => { if (live) { send({ type: "loaded" }); } },
           (error: unknown) => { if (live) { send({ type: "fail", error: `Could not play: ${messageOf(error)}` }); } },
         );
@@ -75,7 +75,7 @@ export const playbackMachine = defineReducerMachine<PlaybackState, PlaybackEvent
 });
 
 /** Fetches each take's WAV from the host once, decodes it, and plays it through one AudioContext made on the first play. */
-export function webPlayback(fetchWav: (node: NodeId) => Promise<{ take: string; wav: Uint8Array }>): Playback {
+export function webPlayback(fetchWav: (take: string) => Promise<{ wav: Uint8Array }>): Playback {
   let context: AudioContext | null = null;
   const decoded = new Map<string, Promise<AudioBuffer>>();
   const kept = new Map<string, AudioBuffer>();
@@ -84,14 +84,13 @@ export function webPlayback(fetchWav: (node: NodeId) => Promise<{ take: string; 
     return context;
   };
   return {
-    load(node, take) {
+    load(take) {
       const playing = audio();
       // A context made outside a click starts suspended; it plays once resumed from one.
       if (playing.state === "suspended") { void playing.resume(); }
       let buffer = decoded.get(take);
       if (buffer === undefined) {
-        buffer = fetchWav(node).then(async ({ take: got, wav }) => {
-          if (got !== take) { throw new Error("the sound changed while it loaded. Press play again"); }
+        buffer = fetchWav(take).then(async ({ wav }) => {
           const bytes = new Uint8Array(wav);
           const done = await playing.decodeAudioData(bytes.buffer);
           kept.set(take, done);

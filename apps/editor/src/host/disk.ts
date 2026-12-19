@@ -8,7 +8,7 @@ import { compareSlotNames } from "../lib/board/slots.ts";
 import { pathNames } from "../lib/file-name.ts";
 
 const KIND = "project-folder";
-const VERSION = 4;
+const VERSION = 5;
 
 const PROJECT = "project.json";
 const VIEW = "view.json";
@@ -17,7 +17,8 @@ const JOURNAL = "journal.json";
 const NODES = "nodes";
 const TURNS = "turns";
 const SOUNDS = "sounds";
-const FOLDERS = [NODES, TURNS, SOUNDS];
+const KEPT = "kept";
+const FOLDERS = [NODES, TURNS, SOUNDS, KEPT];
 const TEMP = ".tmp";
 
 const STEM = /^[\dA-Za-z][\w-]{0,127}$/;
@@ -111,7 +112,7 @@ export async function names(dir: string): Promise<Array<string>> {
   }
 }
 
-/** Each sound's WAV, by node id: a sound's record says what it is, and its WAV sits beside it as a file any player opens. */
+/** Each WAV in `dir`, by its file's stem: a sound's by node id, a slot's kept copy by take id. A record says what each is, and the WAV sits beside it as a file any player opens. */
 async function readWavs(dir: string): Promise<Map<string, Uint8Array>> {
   const files = (await names(dir)).filter((name) => name.endsWith(".wav") && isStem(name.slice(0, -".wav".length)));
   const read = await each(files, async (name) => {
@@ -144,16 +145,20 @@ function files(writes: BoardWrites, stored: ReadonlyArray<unknown>): { put: Map<
   for (const node of writes.nodes) { put.set(`${NODES}/${stem(node.id)}.json`, JSON.stringify(nodeInJson(node))); }
   for (const turn of writes.turns) { put.set(`${TURNS}/${stem(turn.id)}.json`, JSON.stringify(turn)); }
   for (const { id, wav } of writes.wavs) { put.set(`${SOUNDS}/${stem(id)}.wav`, wav); }
+  for (const { take, wav } of writes.keptWavs) { put.set(`${KEPT}/${stem(take)}.wav`, wav); }
   if (writes.slots.length > 0 || writes.unslot.length > 0) {
     const gone = new Set<string>([...writes.unslot, ...writes.slots.map((slot) => slot.name)]);
     const kept = stored.flatMap((record) => {
       const name = named.safeParse(record).data?.name;
       return name === undefined || gone.has(name) ? [] : [{ name, record }];
     });
-    const slots = [...kept, ...writes.slots.map((slot) => ({ name: slot.name, record: slotInJson(slot) }))];
+    const slots = [...kept, ...writes.slots.map((slot) => ({ name: slot.name, record: slotInJson(slot, false) }))];
     put.set(SLOTS, JSON.stringify(slots.toSorted((a, b) => compareSlotNames(a.name, b.name)).map((slot) => slot.record)));
   }
-  const unlinks = writes.remove.flatMap((id) => [`${NODES}/${stem(id)}.json`, `${TURNS}/${stem(id)}.json`, `${SOUNDS}/${stem(id)}.wav`]);
+  const unlinks = [
+    ...writes.remove.flatMap((id) => [`${NODES}/${stem(id)}.json`, `${TURNS}/${stem(id)}.json`, `${SOUNDS}/${stem(id)}.wav`]),
+    ...writes.unkeep.map((take) => `${KEPT}/${stem(take)}.wav`),
+  ];
   return { put, unlinks };
 }
 
@@ -221,9 +226,11 @@ export function fileBoardStorage(dir: string): BoardStorage {
       const project = await readJson(join(dir, PROJECT), z.looseObject({}));
       const mark = markSchema.safeParse(project);
       if (mark.success && mark.data.version > VERSION) { throw new NewerFolderError(dir); }
-      const [nodes, turns, slots, view, wavs] = await Promise.all([readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema), readWavs(join(dir, SOUNDS))]);
+      const [nodes, turns, slots, view, wavs, keptWavs] = await Promise.all([
+        readRecords(join(dir, NODES)), readRecords(join(dir, TURNS)), readJson(join(dir, SLOTS), listed), readJson(join(dir, VIEW), viewSchema), readWavs(join(dir, SOUNDS)), readWavs(join(dir, KEPT)),
+      ]);
       const meta = project && { ...project, ...view };
-      const board = parseBoard({ meta, nodes, turns, slots: slots ?? [], wavs }, RECORDS);
+      const board = parseBoard({ meta, nodes, turns, slots: slots ?? [], wavs, keptWavs }, RECORDS);
       older = board !== null && mark.success && mark.data.version < VERSION ? { title: board.title, edges: board.edges, pages: board.pages, viewports: board.viewports, page: board.page, exportFolder: board.exportFolder } : null;
       return board;
     },

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { messageOf } from "@laken/engine/core/errors";
 
-import { PackagePlus } from "@laken/ui/components/icons";
+import { Download, PackagePlus } from "@laken/ui/components/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,9 +30,11 @@ import {
 } from "@laken/ui/components/ui/dropdown-menu";
 import { Spinner } from "@laken/ui/components/ui/spinner";
 import type { CardForm } from "@/lib/board/delta";
-import type { ArtNode } from "@/lib/board/doc";
+import type { ArtNode, SoundNode } from "@/lib/board/doc";
 import { exportedNames } from "@/lib/board/slot-files";
-import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion } from "./slot-view";
+import { soundSlotName } from "@/lib/board/slots";
+import { download } from "../download";
+import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion, soundChoice } from "./slot-view";
 import type { Fill } from "./slot-view";
 import { getBoard, useBoardSnapshot } from "./use-board";
 
@@ -123,7 +125,7 @@ function sayAdded(fills: ReadonlyArray<Fill>) {
   toast.success(`Added ${nameList(fills.map((f) => f.name))} to Assets`);
 }
 
-export function AddToAssets({ node }: { node: ArtNode<CardForm> }) {
+export function AddToAssets({ node }: { node: ArtNode<CardForm> | SoundNode<CardForm> }) {
   const { fill, dialog } = useFillSlots(sayAdded);
   return (
     <>
@@ -132,11 +134,49 @@ export function AddToAssets({ node }: { node: ArtNode<CardForm> }) {
           <PackagePlus />
         </Hint>
         <DropdownMenuContent align="start" className="w-60">
-          <AddItems node={node} onAdd={fill} />
+          {node.kind === "art" ? <AddItems node={node} onAdd={fill} /> : <AddSoundItem node={node} onAdd={fill} />}
         </DropdownMenuContent>
       </DropdownMenu>
       {dialog}
     </>
+  );
+}
+
+function AddSoundItem({ node, onAdd }: { node: SoundNode<CardForm>; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
+  const { doc } = useBoardSnapshot();
+  const { slot, does } = soundChoice(doc, node);
+  const blank = node.data.take === null;
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Add to Assets</DropdownMenuLabel>
+      <DropdownMenuItem data-testid="add-asset-item" data-asset={slot} disabled={blank || does === "added"} onClick={() => onAdd([{ name: slot, node: node.id }])}>
+        <span className="min-w-0 truncate">{slot}.wav</span>
+        <DropdownMenuShortcut className="tracking-normal">{blank ? "No sound yet" : ADD_LABEL[does]}</DropdownMenuShortcut>
+      </DropdownMenuItem>
+    </DropdownMenuGroup>
+  );
+}
+
+/** Saves a sound's WAV from the browser, named as Add to Assets names it. */
+export async function saveWav(take: string, title: string): Promise<void> {
+  try {
+    const { wav } = await getBoard().store.soundOf(take);
+    download(new Blob([new Uint8Array(wav)], { type: "audio/wav" }), `${soundSlotName(title)}.wav`);
+  } catch (error) {
+    toast.error(`Could not save the sound: ${messageOf(error)}`);
+  }
+}
+
+export function DownloadSound({ node }: { node: SoundNode<CardForm> }) {
+  const { take, title } = node.data;
+  return (
+    <Hint
+      label="Save .wav"
+      side="top"
+      render={<Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Save .wav" data-testid="node-save-wav" disabled={take === null} onClick={() => take && void saveWav(take.id, title)} />}
+    >
+      <Download />
+    </Hint>
   );
 }
 

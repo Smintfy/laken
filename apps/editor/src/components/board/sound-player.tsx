@@ -16,7 +16,7 @@ const IDLE: Player = { state: { status: "idle" }, toggle: () => {} };
 const PlayerContext = createContext<Player>(IDLE);
 
 export function SoundPlayer({ children }: { children: ReactNode }) {
-  const [playback] = useState(() => webPlayback((node) => getBoard().store.soundOf(node)));
+  const [playback] = useState(() => webPlayback((take) => getBoard().store.soundOf(take)));
   const [state, send] = useMachineReducer(playbackMachine, { status: "idle" }, { input: playback });
   const player = useMemo<Player>(() => ({ state, toggle: (node, take) => { for (const event of togglesFor(state, node, take)) { send(event); } } }), [state, send]);
   return <PlayerContext value={player}>{children}</PlayerContext>;

@@ -4,6 +4,7 @@ import type { ModelCatalog } from "../lib/agent/models.ts";
 import type { Board } from "../lib/board/board.ts";
 import { DEFAULT_BOARD_TITLE, nodeIdSchema } from "../lib/board/doc.ts";
 import { decodeProject, encodeProject } from "../lib/board/project-file.ts";
+import { takeWav } from "../lib/board/slots.ts";
 import { freeTitle, listOrder, newProjectId, projectIdSchema } from "../lib/board/projects.ts";
 import type { ProjectEntry, ProjectId } from "../lib/board/projects.ts";
 import { emptyBoard, freshIds, storedBoard } from "../lib/board/storage.ts";
@@ -376,9 +377,9 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
       case "sound": {
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
-        const node = opened.board.store.getSnapshot().doc.nodes[asked.node];
-        if (node?.kind !== "sound" || node.data.take === null) { return refuse(`node ${asked.node} holds no sound`, 404); }
-        return json({ take: node.data.take.id, wav: node.data.take.wav } satisfies AskAnswers["sound"]);
+        const wav = takeWav(opened.board.store.getSnapshot().doc, asked.take);
+        if (wav === null) { return refuse(`no sound on the board or in Assets is take ${asked.take}`, 404); }
+        return json({ take: asked.take, wav } satisfies AskAnswers["sound"]);
       }
       case "file": {
         const opened = await present(asked.project);
