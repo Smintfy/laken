@@ -49,12 +49,14 @@
     "smoke": "node scripts/smoke.ts"
   },
   "dependencies": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "node-web-audio-api": "2.3.0"
   },
   "devDependencies": {
     "@laken/editor": "workspace:*",
     "@laken/engine": "workspace:*",
     "@laken/oxlint-config": "workspace:*",
+    "@laken/sound": "workspace:*",
     "@laken/tsconfig": "workspace:*",
     "@types/node": "^20",
     "esbuild": "0.28.2",

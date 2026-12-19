@@ -379,6 +379,9 @@ importers:
 
   packages/laken:
     dependencies:
+      node-web-audio-api:
+        specifier: 2.3.0
+        version: 2.3.0
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@20.19.43)
@@ -392,6 +395,9 @@ importers:
       '@laken/oxlint-config':
         specifier: workspace:*
         version: link:../oxlint-config
+      '@laken/sound':
+        specifier: workspace:*
+        version: link:../sound
       '@laken/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
