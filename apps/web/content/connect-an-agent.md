@@ -57,6 +57,7 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `read_board` | Lists your projects, the pages of the open board and one line per node. It can narrow to a search, your selection, one branch, one page, or what changed since an earlier read. |
 | `open_project` | Opens another of your projects. A visible Laken tab follows. |
 | `prompt` | Asks Laken's model for 1 to 4 new nodes, art or sounds. A prompt from art makes art, and a prompt from a sound makes sounds. For a new piece, the model decides from the prompt, or the agent passes `kind`. It never changes an existing node, except that it fills a blank sound. |
+| `retry` | Continues a node whose run failed, was stopped or was cut off, in place. The node keeps its art and its conversation. |
 | `look` | Shows nodes as previews, as rows of palette keys, or as stats, with build errors and optionally the art file's source. For a sound, it gives how its prompt went, its length and loudness, and its definition. |
 | `compare` | Counts the pixels that differ between 2 nodes, assets, frames or versions, and shows the changes in magenta. |
 | `validate` | Checks sizes across directions, colors outside the palette or a palette node, figures that leave their baseline, loops that jump, and heads that move apart from the body. |
@@ -80,7 +81,7 @@ The agent works on the project that is open in Laken. `open_project` switches to
 | `write_sound` | Writes a sound effect as JSON, with no model. Laken checks it, renders it once into a WAV and reports its length, peak and whether it clips. It makes a new sound node, or changes a sound that no prompt made. With a sound that a prompt made, it makes a new sound linked to it. |
 | `sound_guide` | Returns the guide to the sound definitions `write_sound` renders. The agent reads it before its first sound. |
 
-Only `prompt` spends credits. It runs Claude Opus unless the agent passes `model`. Every other tool runs on your machine with no model.
+Only `prompt` and `retry` spend credits. `prompt` runs Claude Opus unless the agent passes `model`, and `retry` keeps the model of the run before. Every other tool runs on your machine with no model.
 
 [Export art into your game](export-art.md) covers `export`, the slots and the files they write.
 

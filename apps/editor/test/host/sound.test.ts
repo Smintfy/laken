@@ -214,7 +214,7 @@ test("a prompt from a blank sound fills it in place, and a failed run reads as f
 
   const failed = await call(host, "prompt", { from: null, text: "a thud", kind: "sound", wait_seconds: 5 });
   const [thud] = idsIn(failed.content[0]);
-  assert.equal(failed.content[1], `sound ${thud} "a thud": failed: overloaded. No sound yet. A prompt or write_sound from it makes a new sound.`);
+  assert.equal(failed.content[1], `sound ${thud} "a thud": failed (retry continues it): overloaded. No sound yet. A prompt or write_sound from it makes a new sound.`);
   const record = await line(thud, "normal");
   assert.ok("status" in record && "error" in record && "blank" in record);
   assert.deepEqual([record.status, record.error, record.blank], ["failed", "overloaded", true]);

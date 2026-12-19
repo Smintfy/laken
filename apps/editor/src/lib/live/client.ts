@@ -8,7 +8,7 @@ import type { Counted, PaletteColors } from "../board/palette.ts";
 import type { ProjectId } from "../board/projects.ts";
 import { planPrompt, promptIds } from "../board/prompt-kind.ts";
 import type { BoardAction, SlotAction } from "../board/reduce.ts";
-import type { Prompt, RunState } from "../board/runs.ts";
+import type { Prompt, Retry, RunState } from "../board/runs.ts";
 import type { StoreSnapshot } from "../board/store.ts";
 import { BOARD_VIEW, FIRST_SIGHT, lookAfter, sameView, surviving } from "../board/view.ts";
 import type { BoardView, Intent, Look } from "../board/view.ts";
@@ -629,6 +629,10 @@ export class LiveRuns {
     const ids = "problem" in plan ? Array.from({ length: prompt.variations ?? 1 }, () => newNodeId()) : promptIds(plan, prompt.variations ?? 1);
     this.store.send({ kind: "prompt", from, prompt: { ...prompt, references: prompt.references && [...prompt.references], attached: prompt.attached && [...prompt.attached] }, ids });
     return ids;
+  }
+
+  retry(id: NodeId, retry: Retry = {}): void {
+    this.store.send({ kind: "retry", node: id, ...retry });
   }
 
   stop(id: NodeId): void {

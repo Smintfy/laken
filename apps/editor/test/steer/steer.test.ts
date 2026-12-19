@@ -108,7 +108,40 @@ test("a prompt that outlasts its wait reports the node still working, and the ru
 
   assert.deepEqual(read(await call(board, "prompt", { from: id, text: "bigger" })), { error: true, content: [`Laken could not do this: node ${id} is still working.`] });
   board.runs.stop(id);
-  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": stopped (before Claude Opus 5.5 answered). 0 assets, 0 errors.\nrev ${revOf("")}\nAssets: none.`] });
+  assert.deepEqual(read(await call(board, "look", { nodes: [id] })), { error: false, content: [`art ${id} "a slime": stopped (before Claude Opus 5.5 answered; retry continues it). 0 assets, 0 errors.\nrev ${revOf("")}\nAssets: none.`] });
+});
+
+test("retry continues a failed node in place with the model of the run before, and reports it as look does", async () => {
+  const board = await setup(writeArt(SLIME), new Error(JSON.stringify({ error: "Overloaded" })), say("Done."));
+  const failed = read(await call(board, "prompt", { from: null, text: "a slime", model: "openai/gpt-6-luna", wait_seconds: 5 }));
+  const [id] = nodeIds(board);
+  assert.deepEqual(failed.content[1], `art ${id} "a slime": failed (retry continues it): Overloaded. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nAssets: sprite slime 2x2.`);
+  assert.deepEqual(readBuilt(await call(board, "retry", { node: id, text: "finish it", wait_seconds: 5 })), {
+    error: false,
+    content: [
+      `Retried art ${id} "a slime" with GPT-6 Luna.`,
+      `art ${id} "a slime": done. 1 assets, 0 errors.\nrev ${revOf(SLIME)}\nGPT-6 Luna: Done.\nAssets: sprite slime 2x2.`,
+      "slime: 2x2; shown at 16x, rulers in art pixels",
+      "image/png iVBORw0KGgo",
+    ],
+  });
+  assert.deepEqual([nodeIds(board), board.requests[2].at(-1)?.parts, board.requests[2].at(-1)?.metadata], [
+    [id],
+    [{ type: "data-retry", data: { after: "failed", error: "Overloaded" } }, { type: "text", text: "finish it" }],
+    { model: "openai/gpt-6-luna" },
+  ]);
+});
+
+test("retry refuses a node whose run finished, a style, and a node not on the board, and sends nothing", async () => {
+  const board = await setup(say("A slime."));
+  await call(board, "prompt", { from: null, text: "a slime", wait_seconds: 5 });
+  const [id] = nodeIds(board);
+  await call(board, "write_style", { title: "Kairosoft", text: "16x16" });
+  const style = lastStyle(board);
+  assert.deepEqual(read(await call(board, "retry", { node: id })), { error: true, content: [`art ${id} "a slime" was not retried: its run finished; prompt from it to change its art.`] });
+  assert.deepEqual(read(await call(board, "retry", { node: style })), { error: true, content: [`style ${style} "Kairosoft" was not retried: only art nodes run.`] });
+  assert.deepEqual(read(await call(board, "retry", { node: "gone" })), { error: true, content: ["Node gone is not on the board. Call read_board for the nodes it has."] });
+  assert.equal(board.requests.length, 1);
 });
 
 test("a prompt that names a node not on the board, or brings in two styles, is not sent", async () => {

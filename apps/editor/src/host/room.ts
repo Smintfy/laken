@@ -219,6 +219,7 @@ export class Room {
       case "redo": return store.redo(asker);
       case "seal": store.seal(); return null;
       case "prompt": return runs.prompt(command.from, command.prompt, asker, command.ids).intent;
+      case "retry": runs.retry(command.node, command); return null;
       case "stop": runs.stop(command.node); return null;
       case "dismiss": runs.dismiss(command.node); return null;
     }

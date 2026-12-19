@@ -3,7 +3,7 @@
 import { NodeToolbar, Position } from "@xyflow/react";
 import { toast } from "sonner";
 
-import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Plus, Swatches, Trash } from "@laken/ui/components/icons";
+import { ArrowRight, Broom, ClipboardCopy, Component, Copy, Ellipsis, Expand, Files, MessageText, Play, Plus, Swatches, Trash } from "@laken/ui/components/icons";
 import { Hint } from "@/components/editor/hint";
 import { Island, IslandSeparator } from "@laken/ui/components/island";
 import { Button } from "@laken/ui/components/ui/button";
@@ -20,17 +20,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
-import type { ViewDoc } from "@/lib/board/delta";
-import type { NodeId, PageId } from "@/lib/board/doc";
+import type { CardForm, ViewDoc } from "@/lib/board/delta";
+import type { ArtNode, NodeId, PageId } from "@/lib/board/doc";
 import { findPage, nextPageTitle } from "@/lib/board/pages";
 import { linkedPalette } from "@/lib/board/palette";
+import { artStatus, retryable } from "@/lib/board/status";
 import { activeNode, opens } from "@/lib/board/view";
 import { nodeContext, plural } from "@/lib/steer/outline";
 import { cn } from "@laken/ui/lib/utils";
 import { AddToAssets, DownloadSound } from "./add-to-assets";
 import { copyNodes } from "./node-clipboard";
 import { paletteFromSelection } from "./palette-actions";
-import { getBoard, useBoardSnapshot, useProjects } from "./use-board";
+import { getBoard, useBoardSnapshot, useProjects, useRuns } from "./use-board";
 
 const OFFSET = 10;
 
@@ -68,6 +69,7 @@ export function SelectionToolbar() {
             <Broom />
           </Hint>
         )}
+        {art !== null && <RetryButton node={art} />}
         {node !== undefined && opens(node.kind) && (
           <Hint label="Open" side="top" render={<Button variant="ghost" size="icon" aria-label="Open" data-testid="node-open" onClick={() => store.focus(node.id)} />}>
             <Expand />
@@ -153,6 +155,17 @@ export function SelectionToolbar() {
         </DropdownMenu>
       </Island>
     </NodeToolbar>
+  );
+}
+
+function RetryButton({ node }: { node: ArtNode<CardForm> }) {
+  const { runs } = getBoard();
+  const run = useRuns().get(node.id);
+  if (!retryable(artStatus(node.data, run?.state)).ok) { return null; }
+  return (
+    <Hint label="Retry" side="top" render={<Button variant="ghost" size="icon" aria-label="Retry" data-testid="node-retry" onClick={() => runs.retry(node.id)} />}>
+      <Play />
+    </Hint>
   );
 }
 

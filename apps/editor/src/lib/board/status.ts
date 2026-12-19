@@ -1,5 +1,5 @@
 import { DEFAULT_MODEL, MODELS, isModelId } from "../agent/models.ts";
-import type { StudioUIMessage } from "../agent/tools.ts";
+import type { RetryNote, StudioUIMessage } from "../agent/tools.ts";
 import type { ArtData } from "./doc.ts";
 import type { RunState } from "./runs.ts";
 
@@ -31,7 +31,7 @@ function finalReply(turn: ReadonlyArray<StudioUIMessage>): string | null {
 }
 
 export function lastPrompt(turn: ReadonlyArray<StudioUIMessage>): string | null {
-  const parts = turn.findLast((m) => m.role === "user")?.parts ?? [];
+  const parts = turn.findLast((m) => m.role === "user" && !m.parts.some((p) => p.type === "data-retry"))?.parts ?? [];
   const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n").trim();
   return text === "" ? null : text;
 }
@@ -57,4 +57,21 @@ export function artStatus(art: Pick<ArtData, "lastRun" | "turn"> | { lastRun: Ar
   }
   if (messages === 0) { return { kind: "unprompted" }; }
   return reply === null ? { kind: "unfinished", model } : { kind: "done", model, reply };
+}
+
+export function retryable(status: ArtStatus): { ok: true; after: RetryNote } | { ok: false; reason: string } {
+  switch (status.kind) {
+    case "failed":
+      return { ok: true, after: { after: "failed", error: status.error } };
+    case "stopped":
+    case "interrupted":
+      return { ok: true, after: { after: status.kind } };
+    case "working":
+      return { ok: false, reason: "it is still working" };
+    case "done":
+    case "unfinished":
+      return { ok: false, reason: "its run finished; prompt from it to change its art" };
+    case "unprompted":
+      return { ok: false, reason: "no prompt made it, so it has no run to retry" };
+  }
 }

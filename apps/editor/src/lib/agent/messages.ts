@@ -6,13 +6,13 @@ import { DEFAULT_MODEL, isModelId } from "./models.ts";
 import type { ModelId } from "./models.ts";
 import { referenceCaption, referenceFile, studioDataSchemas, studioMetadata, studioTools } from "./tools.ts";
 import { paletteNoteText } from "./palette-note.ts";
-import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, SoundNote, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
+import type { AttachedArt, PaletteNote, PreviewOutput, ReferenceImage, RetryNote, SoundNote, StudioDataTypes, StudioUIMessage, StyleNote } from "./tools.ts";
 import { factsLine } from "../board/sound-facts.ts";
 
 type Part = StudioUIMessage["parts"][number];
 
 const PARTS: Record<string, ReadonlySet<string>> = {
-  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art", "data-sound"]),
+  user: new Set(["text", "data-reference", "data-style", "data-palette", "data-component", "data-art", "data-sound", "data-retry"]),
   assistant: new Set(["text", "reasoning", "step-start", "custom", "dynamic-tool", ...Object.keys(studioTools).map((name) => `tool-${name}`)]),
 };
 /** Provider records the Anthropic stream adds to every reply, and to one served by a fallback model. */
@@ -195,6 +195,12 @@ export function variationNote(index: number, of: number, choices = ART_READING):
     `starting point, and none can see the others. This is variation ${index} of ${of}: ${reading}]`;
 }
 
+export function retryNote(retry: RetryNote): string {
+  const ended = retry.after === "failed" ? `ended on an error: ${retry.error}` : retry.after === "stopped" ? "was stopped by the user before you answered." : "was cut off when Laken stopped, before you answered.";
+  return `[Studio note: Your previous attempt at this request ${ended}\nThe user asked you to carry on. ${ART_FILE} may hold work from that attempt: ` +
+    "call read_art to see it as it is now, then carry on from where your work stopped instead of starting over.]";
+}
+
 export function withStudioNotes(messages: Array<StudioUIMessage>, choices = ART_READING): Array<StudioUIMessage> {
   return messages.map((m) => {
     if (m.role !== "user") { return m; }
@@ -210,6 +216,8 @@ export function withStudioNotes(messages: Array<StudioUIMessage>, choices = ART_
           return [{ type: "text", text: attachedArtText(part.data) }];
         case "data-sound":
           return [{ type: "text", text: soundText(part.data) }];
+        case "data-retry":
+          return [{ type: "text", text: retryNote(part.data) }];
         case "data-reference":
           return [{ type: "text", text: referenceCaption(part.data) }, part];
         default:
