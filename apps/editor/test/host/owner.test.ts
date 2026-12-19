@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { fork, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { z } from "zod";
+import { names } from "../../src/host/disk.ts";
+import { own } from "../../src/host/owner.ts";
+import type { Owned } from "../../src/host/owner.ts";
 
 const root = await mkdtemp(join(tmpdir(), "laken-owner-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -47,6 +51,9 @@ interface Round {
 }
 
 const rounds: Array<Round> = [];
+const held = join(root, "held");
+let first: Owned;
+let second: string;
 before(async () => {
   for (let round = 0; round < ROUNDS; round++) {
     const data = await leftByADeadOwner(`round-${round}`);
@@ -56,9 +63,28 @@ before(async () => {
     rounds.push({ said: said.toSorted(), owners: started.filter((_, i) => said[i] === "owned").map((host) => host.pid), record: await ownerPid(data) });
     for (const host of hosts.splice(0)) { host.kill("SIGKILL"); }
   }
+  first = await own(held, "http://127.0.0.1:2");
+  second = await startAt(held, 0).said;
 });
 
 test("of the hosts that start within a millisecond on a folder whose owner died, one takes it and the others are told it is held", () => {
   const oneOwner = { said: [...Array.from({ length: HOSTS - 1 }, () => "held"), "owned"] };
   assert.deepEqual(rounds.map(({ said, owners, record }) => ({ said, owner: owners.length === 1 && owners[0] === record })), rounds.map(() => ({ ...oneOwner, owner: true })));
+});
+
+test("a host that died while it took a folder over does not keep the next host out, and nothing of either is left once that host lets go", async () => {
+  const data = await leftByADeadOwner("died-taking-over");
+  await mkdir(join(data, "owner.taking.tmp"));
+  await writeFile(join(data, "owner.taking.tmp", `${A_HOST_THAT_DIED}-1.json`), JSON.stringify({ pid: A_HOST_THAT_DIED, url: "http://127.0.0.1:1", root: data, started: 1 }));
+  const owned = await own(data, "http://127.0.0.1:2");
+  assert.deepEqual([owned.kind, await ownerPid(data), existsSync(join(data, "owner.taking.tmp"))], ["owned", process.pid, false]);
+  if (owned.kind === "owned") { await owned.release(); }
+  assert.deepEqual(await names(data), []);
+});
+
+test("a host is told who holds a folder that a running host owns, and a record that is not one is taken over", async () => {
+  assert.deepEqual([first.kind, second], ["owned", "held"]);
+  if (first.kind === "owned") { await first.release(); }
+  await writeFile(join(held, "owner.json"), "{ not a record");
+  assert.deepEqual([(await own(held, "http://127.0.0.1:3")).kind, await ownerPid(held)], ["owned", process.pid]);
 });

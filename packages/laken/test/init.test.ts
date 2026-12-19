@@ -42,7 +42,7 @@ let untracked: Array<string>;
 
 // One of each kind of file the host writes under .laken (apps/editor/src/host/disk.ts, projects.ts, owner.ts).
 const WRITTEN = [
-  "owner.json", "owner.4242.tmp", "desk.json", "adopted.json", "trash/p-1700000000000/project.json",
+  "owner.json", "owner.4242.tmp", "owner.4242.taking.tmp/4242-1700000000000.json", "owner.taking.tmp/4242-1700000000000.json", "desk.json", "adopted.json", "trash/p-1700000000000/project.json",
   "projects/p/project.json", "projects/p/view.json", "projects/p/slots.json", "projects/p/journal.json",
   "projects/p/nodes/n.json", "projects/p/nodes/n.json.b1.tmp", "projects/p/turns/t.json", "projects/.q.u1.tmp/project.json",
 ];
