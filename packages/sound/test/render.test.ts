@@ -26,9 +26,9 @@ for (const row of TABLE) {
   });
 }
 
-test("trailing silence is trimmed: a blip with no tail ends when its oscillator stops, not at the estimate's margin", async () => {
+test("trailing silence is trimmed: a blip with no tail ends by the time its oscillator stops, not at the estimate's margin", async () => {
   const sound = await renderer.render({ source: { type: "square", frequency: { start: 260, end: 640 } }, envelope: { attack: 0.005, decay: 0.16 }, gain: 0.28 });
-  assert.equal(sound.wav.length, 44 + 2 * Math.round(0.265 * 44_100));
+  assert.ok(sound.seconds > 0.258 && sound.seconds <= 0.265, `${sound.seconds} s: the envelope falls under -54 dB a few ms before the oscillator stops at 0.265 s, far short of the 0.315 s estimate`);
 });
 
 test("a sound cut by the five-second cap fades to zero at its end instead of clicking", async () => {
@@ -60,6 +60,12 @@ test("a zero-gain definition reports silent, and its WAV holds no samples, thoug
   const sound = await renderer.render({ source: { type: "noise" }, gain: 0 });
   assert.deepEqual({ silent: sound.silent, seconds: sound.seconds, peak: sound.peak, rms: sound.rms, clips: sound.clips, bytes: sound.wav.length }, { silent: true, seconds: 0, peak: 0, rms: 0, clips: false, bytes: 44 });
   assert.deepEqual(sound.outline, Array.from({ length: 64 }, () => 0));
+});
+
+test("sixteen zero-gain layers in phase still report silent, though each leaves the package's -80 dB floor", async () => {
+  const hushed = { source: { type: "square", frequency: 220 }, envelope: { decay: 0.1 }, gain: 0 };
+  const sound = await renderer.render({ layers: Array.from({ length: 16 }, () => hushed) });
+  assert.deepEqual({ silent: sound.silent, seconds: sound.seconds, bytes: sound.wav.length }, { silent: true, seconds: 0, bytes: 44 });
 });
 
 test("noise renders differently each time, so a render is a record, not a recipe", async () => {

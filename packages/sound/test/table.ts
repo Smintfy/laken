@@ -44,13 +44,13 @@ export const TABLE: ReadonlyArray<Row> = [
     name: "pink noise through a peaking filter, a filter.gain LFO and a compressor",
     definition: { source: { type: "noise", color: "pink" }, filter: { type: "peaking", frequency: 2000, gain: 12, resonance: 1.5 }, envelope: env(0.2), gain: 0.8, lfo: { type: "sine", frequency: 4, depth: 6, target: "filter.gain" }, effects: [{ type: "compressor", threshold: -30, ratio: 8 }] },
     ends: [0.25, 0.32],
-    why: "its noise stops at 0.3 s, though the fading noise can dip under -60 dB a little sooner, and the peaking filter rings on briefly",
+    why: "its noise stops at 0.3 s, though the fading noise can dip under -54 dB a little sooner, and the peaking filter rings on briefly",
   },
   {
     name: "brown noise through low and high shelves, a filter.detune LFO and an EQ",
     definition: { source: { type: "noise", color: "brown" }, filter: [{ type: "lowshelf", frequency: 300, gain: 6 }, { type: "highshelf", frequency: 3000, gain: -6 }], envelope: env(0.2), gain: 0.9, lfo: { type: "triangle", frequency: 2, depth: 100, target: "filter.detune" }, effects: [{ type: "eq", bands: [{ type: "peaking", frequency: 500, gain: 4, Q: 2 }, { type: "highshelf", frequency: 6000, gain: -10 }] }] },
     ends: [0.25, 0.32],
-    why: "its noise stops at 0.3 s, though the fading noise can dip under -60 dB a little sooner, and the shelves ring on briefly",
+    why: "its noise stops at 0.3 s, though the fading noise can dip under -54 dB a little sooner, and the shelves ring on briefly",
   },
   {
     name: "wavetable with a gain stage and vibrato",
@@ -68,12 +68,12 @@ export const TABLE: ReadonlyArray<Row> = [
     name: "a blip through reverb",
     definition: { source: { type: "triangle", frequency: 880 }, envelope: env(0.08), gain: 0.5, effects: [{ type: "reverb", decay: 0.8, preDelay: 0.02, damping: 0.4, roomSize: 1.2, mix: 0.5 }] },
     ends: [0.6, 1.21],
-    why: "the reverb tail far outlasts the 0.18 s blip, and its random impulse falls under -60 dB before the 1.21 s estimate",
+    why: "the reverb tail far outlasts the 0.18 s blip, and its random impulse falls under -54 dB before the 1.21 s estimate",
   },
   {
     name: "a blip through a delay with a filter in its feedback",
     definition: { source: { type: "square", frequency: 660 }, envelope: env(0.05), gain: 0.3, effects: [{ type: "delay", time: 0.12, feedback: 0.5, mix: 0.5, feedbackFilter: { type: "lowpass", frequency: 2000, Q: 0.7 } }] },
-    ends: [1, 1.52],
-    why: "echoes every 0.12 s at half volume fall under -60 dB after about eight repeats, before the 1.52 s estimate",
+    ends: [0.85, 1.52],
+    why: "echoes every 0.12 s at half volume fall under -54 dB after about seven repeats, before the 1.52 s estimate",
   },
 ];

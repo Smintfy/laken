@@ -73,7 +73,8 @@ test("a field given the wrong kind of value says what it expected", () => {
 });
 
 test("too many layers, effects or harmonics are refused with the limit", () => {
-  assert.deepEqual(problems({ layers: Array.from({ length: 9 }, () => blip()) }), ["layers: Too big: expected array to have <=8 items"]);
+  assert.deepEqual(problems({ layers: Array.from({ length: 16 }, () => blip()) }), [], "a jingle of sixteen notes, one layer each, is allowed");
+  assert.deepEqual(problems({ layers: Array.from({ length: 17 }, () => blip()) }), ["layers: Too big: expected array to have <=16 items"]);
   assert.deepEqual(problems(blip({ effects: Array.from({ length: 9 }, () => ({ type: "gain", value: 1 })) })), ["effects: Too big: expected array to have <=8 items"]);
   assert.deepEqual(problems({ source: { type: "wavetable", frequency: 220, harmonics: Array.from({ length: 65 }, () => 0.5) } }), ["source.harmonics: Too big: expected array to have <=64 items"]);
 });

@@ -4,7 +4,7 @@ import { layerEnd } from "./length.ts";
 export const SAMPLE_RATE = 44_100;
 export const MAX_SECONDS = 5;
 
-export const LIMITS = { layers: 8, effects: 8, filters: 4, lfos: 4, harmonics: 64, eqBands: 8 } as const;
+export const LIMITS = { layers: 16, effects: 8, filters: 4, lfos: 4, harmonics: 64, eqBands: 8 } as const;
 
 const between = (min: number, max: number) => z.number().min(min).max(max);
 const audible = between(20, 20_000);

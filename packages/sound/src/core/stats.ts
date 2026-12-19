@@ -2,18 +2,16 @@ import { SAMPLE_RATE } from "./schema.ts";
 
 export const OUTLINE_POINTS = 64;
 /**
- * -60 dBFS. @web-kits/audio holds every envelope at 0.0001 (-80 dBFS) rather than zero, even at zero
- * gain, so "silent" must sit above that floor, with room for eight layers of it.
+ * -54 dBFS. @web-kits/audio holds every envelope at 0.0001 (-80 dBFS) rather than zero, even at zero
+ * gain, so "silent" must sit above that floor summed over LIMITS.layers (16) layers in phase: 0.0016.
  */
-export const SILENT_BELOW = 0.001;
+export const SILENT_BELOW = 0.002;
 const FADE_SECONDS = 0.02;
 
 /** What a render made: the WAV as stored and exported, and facts read from its samples before the 16-bit clamp. */
 export interface SoundRender {
-  /** Mono, 44100 Hz, 16-bit PCM. */
   wav: Uint8Array<ArrayBuffer>;
   seconds: number;
-  /** The largest absolute sample. */
   peak: number;
   rms: number;
   /** Some sample went past 1, so the WAV holds it clamped. */
@@ -36,8 +34,13 @@ function lastHeard(samples: Float32Array): number {
 /**
  * The samples a render keeps: trailing silence trimmed, so the file ends when the sound does, and a
  * short fade where the render stopped a sound that could still be heard, so it ends without a click.
+ * Throws when a sample is NaN or Infinity, which no WAV can hold.
  */
 export function shape(rendered: Float32Array): Float32Array {
+  const broken = rendered.findIndex((sample) => !Number.isFinite(sample));
+  if (broken !== -1) {
+    throw new Error(`the sound broke down: from ${(broken / SAMPLE_RATE).toFixed(3)} s its samples are not numbers (NaN or Infinity). Lower the most extreme value in it, such as a filter's resonance or gain, an FM depth or a feedback, and render it again`);
+  }
   const end = lastHeard(rendered) + 1;
   const kept = rendered.slice(0, end);
   const fade = Math.round(FADE_SECONDS * SAMPLE_RATE);
