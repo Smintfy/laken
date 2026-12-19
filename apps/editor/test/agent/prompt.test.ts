@@ -11,7 +11,7 @@ import { paletteColorSchema } from "../../src/lib/board/palette.ts";
 
 test("system prompt carries the studio guide and the three DSL docs, in order", () => {
   const prompt = systemPrompt();
-  const headings = ["# How the studio works", "# Styles", "# Palettes", "# Nodes brought into a prompt", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting", "## Normal maps (relief)"];
+  const headings = ["# How the studio works", "# Sounds", "# Styles", "# Palettes", "# Nodes brought into a prompt", "# Reference images", "# Running and exporting", "# Pixel art as code", "## Essentials", "# DSL reference", "### Items (run in order)", "## Animation", "# Lighting", "## Normal maps (relief)"];
   const at = headings.map((heading) => prompt.indexOf(`\n${heading}\n`));
   assert.deepEqual(headings.filter((_, i) => at[i] < 0), [], "missing headings");
   assert.deepEqual(at, [...at].sort((a, b) => a - b), "headings out of order");
@@ -464,6 +464,12 @@ test("for a model on OpenRouter, a search Claude ran becomes a note of what it f
 });
 
 const section = (prompt: string, heading: string) => prompt.slice(prompt.indexOf(`\n${heading}\n`), prompt.indexOf("\n# ", prompt.indexOf(`\n${heading}\n`) + 1));
+
+test("the sounds section sends a request for a sound to a prompt with nothing selected, unless a note offers make_sound", () => {
+  const sounds = section(systemPrompt(), "# Sounds");
+  assert.ok(sounds.includes("say in a line that this node holds art and that a prompt with nothing selected can make a sound"));
+  assert.ok(sounds.includes("The one exception is a studio note that offers make_sound"));
+});
 
 test("the palettes section says how to keep and move a palette's two statements, and names no color", () => {
   const palettes = section(systemPrompt(), "# Palettes");

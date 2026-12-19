@@ -180,7 +180,7 @@ export const SOUND_READING = "such as the source, pitch, envelope, length or tex
 export const NEW_PIECE_NOTE =
   "[Studio note: This prompt starts a new piece with nothing to build on, and the piece can be a picture or a sound. If the user " +
   "is asking for a sound effect or a jingle, something the game plays rather than shows, call make_sound first and draw nothing. " +
-  "Otherwise draw as usual.]";
+  "Otherwise draw as usual. The choice is made once, at this prompt: after it the piece stays what it is, and the user gets the other kind by sending a new prompt with nothing selected.]";
 
 const soundText = ({ title, definition, facts }: SoundNote) =>
   `[Sound "${title}" from the user's board, which this prompt starts from. Its definition as it is now, which may differ from ` +

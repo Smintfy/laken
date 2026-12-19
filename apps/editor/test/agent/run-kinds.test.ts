@@ -82,7 +82,7 @@ test("after make_sound the next request is a sound's: the sound guide and none o
   assert.deepEqual([sound.includes(soundGuide.trim()), sound.includes(engineGuide.trim().slice(0, 200)), sound.includes("write_art")], [true, false, false]);
   const shown = calls[1].prompt.slice(1).map((m) => [m.role, typeof m.content === "string" ? [m.content] : m.content.map((part) => (part.type === "text" ? `text:${part.text}` : part.type === "tool-call" || part.type === "tool-result" ? `${part.type}:${part.toolName}` : part.type))]);
   assert.deepEqual(shown, [
-    ["user", ["text:a coin sound", `text:[Studio note: This prompt starts a new piece with nothing to build on, and the piece can be a picture or a sound. If the user is asking for a sound effect or a jingle, something the game plays rather than shows, call make_sound first and draw nothing. Otherwise draw as usual.]`]],
+    ["user", ["text:a coin sound", `text:[Studio note: This prompt starts a new piece with nothing to build on, and the piece can be a picture or a sound. If the user is asking for a sound effect or a jingle, something the game plays rather than shows, call make_sound first and draw nothing. Otherwise draw as usual. The choice is made once, at this prompt: after it the piece stays what it is, and the user gets the other kind by sending a new prompt with nothing selected.]`]],
     ["assistant", ["tool-call:make_sound"]],
     ["tool", ["tool-result:make_sound"]],
   ]);
