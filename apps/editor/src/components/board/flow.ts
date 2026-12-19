@@ -5,8 +5,8 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtCard, CardForm, ViewDoc } from "../../lib/board/delta.ts";
-import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, SoundFields, StyleData } from "../../lib/board/doc.ts";
+import type { ArtCard, CardForm, SoundCard, ViewDoc } from "../../lib/board/delta.ts";
+import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { paletteCheck } from "../../lib/board/palette.ts";
 import type { PaletteCheck } from "../../lib/board/palette.ts";
@@ -23,7 +23,7 @@ const UNLINKED: PaletteMark = { check: { kind: "unlinked" }, title: "" };
 export type ArtFlowNode = FlowNode<{ art: ArtCard; mark: PaletteMark } & CardData, "art">;
 export type StyleFlowNode = FlowNode<{ style: StyleData } & CardData, "style">;
 export type PaletteFlowNode = FlowNode<{ palette: PaletteData; linked: number } & CardData, "palette">;
-export type SoundFlowNode = FlowNode<{ sound: SoundFields } & CardData, "sound">;
+export type SoundFlowNode = FlowNode<{ sound: SoundCard } & CardData, "sound">;
 
 type Links = { mark: PaletteMark; linked: number };
 export type BoardFlowNode = ArtFlowNode | StyleFlowNode | PaletteFlowNode | SoundFlowNode;
