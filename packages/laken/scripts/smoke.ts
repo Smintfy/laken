@@ -1,17 +1,15 @@
-// Proves a built tarball in an empty game folder outside the repo: install, render a sound, serve,
-// steer over MCP, stop. Spends no model credits. It cleans up after itself.
+// Proves a built tarball in an empty game folder outside the repo: install, serve, steer over MCP,
+// render a sound, stop. Spends no model credits. It cleans up after itself.
 //   node scripts/smoke.ts <laken.tgz> [npm|pnpm|npx] [--stop sigterm|ctrl-c]
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, SpawnSyncOptions } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { build } from "esbuild";
 import { z } from "zod";
 import { PACKAGE } from "../src/args.ts";
-import { REQUIRE_BANNER, packaged } from "./package-modules.ts";
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { stop: { type: "string", default: "sigterm" } } });
 const [tarballArg, via = "npm"] = positionals;
@@ -90,37 +88,6 @@ const snapshot = (dir: string) => files(dir).map((path) => {
 
 function chmodTree(dir: string, writable: boolean): void {
   run("chmod", ["-R", writable ? "u+w" : "a-w", dir], { cwd: root });
-}
-
-/** The host's sound client as the package compiles it, which renders a jump and names the child it ran. */
-const SOUND_PROBE = `
-import { spawnSync } from "node:child_process";
-import { createSoundRenderer } from "@laken/sound/runtime/client";
-const renderer = createSoundRenderer();
-const sound = await renderer.render({ source: { type: "square", frequency: { start: 260, end: 640 } }, envelope: { attack: 0.005, decay: 0.16 }, gain: 0.28 });
-const child = spawnSync("ps", ["-A", "-ww", "-o", "ppid=,args="], { encoding: "utf8" }).stdout.split("\\n").map((line) => line.trim()).find((line) => line.startsWith(process.pid + " ") && line.includes("sound-child.js"));
-renderer.dispose();
-const view = new DataView(sound.wav.buffer, sound.wav.byteOffset, sound.wav.byteLength);
-console.log(JSON.stringify({ riff: String.fromCharCode(...sound.wav.subarray(0, 4)), channels: view.getUint16(22, true), rate: view.getUint32(24, true), bits: view.getUint16(34, true), seconds: sound.seconds, silent: sound.silent, child: child?.slice(child.indexOf(" ") + 1) }));
-`;
-const probeSchema = z.object({ riff: z.string(), channels: z.number(), rate: z.number(), bits: z.number(), seconds: z.number(), silent: z.boolean(), child: z.string() });
-
-/** The sound child renders a WAV from the package's own dist/, beside the node-web-audio-api npm installed, under the grants the host gives it. */
-async function renderSound(pkg: string): Promise<void> {
-  const probe = join(pkg, "dist/sound-probe.js");
-  await build({ stdin: { contents: SOUND_PROBE, resolveDir: dirname(import.meta.dirname), sourcefile: "sound-probe.ts", loader: "ts" }, outfile: probe, bundle: true, platform: "node", format: "esm", target: "node26", plugins: [packaged], banner: REQUIRE_BANNER, logLevel: "warning" });
-  try {
-    const out = probeSchema.parse(JSON.parse(run(process.execPath, [probe])));
-    expect(out.riff === "RIFF" && out.channels === 1 && out.rate === 44_100 && out.bits === 16 && !out.silent && Math.abs(out.seconds - 0.265) < 0.001, `the sound child rendered ${JSON.stringify(out)}`);
-    const childFile = join(pkg, "dist/sound-child.js");
-    const flags = out.child.split(" ").filter((arg) => arg.startsWith("--") && !arg.startsWith("--disable-warning"));
-    const reads = flags.filter((flag) => flag.startsWith("--allow-fs-read=")).map((flag) => flag.slice("--allow-fs-read=".length));
-    expect(flags.filter((flag) => !flag.startsWith("--allow-fs-read=")).join(" ") === "--permission --allow-addons --max-old-space-size=256", `the sound child runs with ${flags.join(" ")}`);
-    expect(reads[0] === childFile && reads.slice(1).every((path) => path.startsWith(root)) && reads.some((path) => path.endsWith("/node-web-audio-api")) && out.child.endsWith(` ${childFile}`), `the sound child runs as ${out.child}`);
-    ok(`the sound child renders a ${out.seconds} s mono 44100 Hz 16-bit WAV, running as: ${out.child}`);
-  } finally {
-    rmSync(probe);
-  }
 }
 
 const answerSchema = z.object({ result: z.object({ content: z.array(z.object({ type: z.string(), text: z.string().optional() })), isError: z.boolean().optional() }) });
@@ -244,7 +211,6 @@ async function smoke(): Promise<void> {
   const sharp = run(process.execPath, ["--input-type=module", "-e", probe]);
   expect(sharp.startsWith("PNG "), `sharp did not encode a PNG beside the host: ${sharp}`);
   ok(`the host's sharp ${sharp.trim().slice(4)} encodes a PNG on this machine`);
-  await renderSound(pkg);
   const port = await freePort();
   const [command, ...args] = bin;
   const made = run(command, [...args, "init", "-p", String(port)]);
@@ -291,10 +257,21 @@ async function smoke(): Promise<void> {
   expect(!exported.isError && existsSync(join(game, "a.png")), `export: ${exported.text}`);
   ok("MCP export wrote a.png into the game folder");
 
+  const sound = await mcp(port, "write_sound", { title: "jump", definition: { source: { type: "square", frequency: { start: 260, end: 640 } }, envelope: { attack: 0.005, decay: 0.16 }, gain: 0.28 } });
+  const [, soundId, length] = /^Made sound ([\da-f-]{36}) "jump": (0\.2\d*) s long, peak [\d.]+ \(-[\d.]+ dBFS\), RMS [\d.]+ \(-[\d.]+ dBFS\), no clipping\.$/.exec(sound.text) ?? [];
+  expect(!sound.isError && soundId !== undefined, `write_sound: ${sound.text}`);
+  ok(`MCP write_sound made ${soundId}: ${sound.text.slice(sound.text.indexOf(": ") + 2)}`);
+  const heard = await mcp(port, "look", { nodes: [soundId] });
+  expect(!heard.isError && heard.text.includes(`${length} s long`) && heard.text.includes('"type":"square"'), `look: ${heard.text}`);
+  ok("MCP look reads the sound's facts and definition");
+
   const projects = join(game, ".laken/projects");
   const nodeFiles = existsSync(projects) ? readdirSync(projects).filter((p) => existsSync(join(projects, p, "nodes", `${id}.json`))) : [];
   expect(nodeFiles.length === 1, `no node file for ${id} under ${projects}`);
-  ok(`the project is in ${join(game, ".laken")}`);
+  const wav = readFileSync(join(projects, nodeFiles[0], "sounds", `${soundId}.wav`));
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  expect(wav.subarray(0, 4).toString("latin1") === "RIFF" && view.getUint16(22, true) === 1 && view.getUint32(24, true) === 44_100 && view.getUint16(34, true) === 16, "the sound's WAV is not a mono 44100 Hz 16-bit RIFF");
+  ok(`the project is in ${join(game, ".laken")}, the sound's WAV beside its node (${wav.byteLength} bytes, mono 44100 Hz 16-bit)`);
   expect(readdirSync(join(root, "outside")).length === 0, `laken wrote into ${join(root, "outside")}: ${readdirSync(join(root, "outside")).join(", ")}`);
   ok("wrote nothing outside the game folder");
 
@@ -308,6 +285,14 @@ async function smoke(): Promise<void> {
   const grants = child.args.split(" ").filter((arg) => arg.startsWith("--allow-fs"));
   expect(grants.length === 1 && grants[0] === `--allow-fs-read=${childFile}` && child.args.endsWith(` ${childFile}`), `the child runs as ${child.args}`);
   ok(`the engine child runs as: ${child.args}`);
+  const soundChild = processes().find((p) => p.ppid === owner.pid && p.args.includes("sound-child.js"));
+  expect(soundChild !== undefined, "no sound child runs");
+  const soundFile = join(pkg, "dist/sound-child.js");
+  const soundFlags = soundChild.args.split(" ").filter((arg) => arg.startsWith("--") && !arg.startsWith("--disable-warning"));
+  const reads = soundFlags.filter((flag) => flag.startsWith("--allow-fs-read=")).map((flag) => flag.slice("--allow-fs-read=".length));
+  expect(soundFlags.filter((flag) => !flag.startsWith("--allow-fs-read=")).join(" ") === "--permission --allow-addons --max-old-space-size=256", `the sound child runs with ${soundFlags.join(" ")}`);
+  expect(reads[0] === soundFile && reads.slice(1).every((path) => path.startsWith(root)) && reads.some((path) => path.endsWith("/node-web-audio-api")) && soundChild.args.endsWith(` ${soundFile}`), `the sound child runs as ${soundChild.args}`);
+  ok(`the sound child runs as: ${soundChild.args}`);
 
   const chunks = join(pkg, "server/apps/editor/.next-package/static/chunks");
   const worker = readdirSync(chunks).find((name) => name.startsWith("turbopack-worker-"));

@@ -88,7 +88,8 @@ async function compile(): Promise<Metafile> {
   expect(strays.length === 0, `child.js may hold only the engine and acorn and fflate, and holds ${strays.join(", ")}`);
   const soundStrays = inputsOf(metafile, "sound-child.js").filter((input) => !input.startsWith(join(SOUND, "src")) && !/\/node_modules\/\.pnpm\/(@web-kits\+audio|zod)@/.test(input));
   expect(soundStrays.length === 0, `sound-child.js may hold only the sound package and @web-kits/audio and zod, and holds ${soundStrays.join(", ")}`);
-  expect(!host.includes(join(SOUND, "src/runtime/client.ts")) || (host.includes(join(SOUND, "src/runtime/child-entry.package.ts")) && !host.includes(join(SOUND, "src/runtime/child-entry.ts"))), "host.js does not take its sound child from child-entry.package.ts");
+  expect(host.includes(join(SOUND, "src/runtime/child-entry.package.ts")) && !host.includes(join(SOUND, "src/runtime/child-entry.ts")), "host.js does not take its sound child from child-entry.package.ts");
+  expect(host.includes(join(SOUND, "src/docs/guide.md")), "host.js does not inline the sound guide");
   return metafile;
 }
 
