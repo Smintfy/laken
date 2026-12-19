@@ -4,6 +4,7 @@ import { createBoard } from "../../src/lib/board/board.ts";
 import { agentBoard } from "../../src/lib/board/agent-board.ts";
 import type { NodeId } from "../../src/lib/board/doc.ts";
 import { inProcessClient } from "../support/in-process.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
 
 export const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 export const until = async (done: () => boolean) => { for (let i = 0; !done(); i++) { if (i > 500) { throw new Error("timed out"); } await pause(2); } };
@@ -66,7 +67,7 @@ export async function setup(...replies: Array<Reply>) {
     fetched.push(url);
     return CAT;
   };
-  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 }));
+  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, renderer: standInRenderer().renderer, transport, images: { fetch: fetchImage, pixels: async () => TRACED }, lingerMs: 0 }));
   await until(() => board.store.getSnapshot().ready);
   const node = (id: NodeId) => {
     const found = board.store.getSnapshot().doc.nodes[id];

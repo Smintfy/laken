@@ -105,6 +105,7 @@ export const askSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("destination") }),
   z.object({ kind: z.literal("export"), project: projectIdSchema, names: z.array(slotNameSchema).nullable() }),
   z.object({ kind: z.literal("colors"), project: projectIdSchema, nodes: ids.min(1).max(200) }),
+  z.object({ kind: z.literal("sound"), project: projectIdSchema, node: nodeIdSchema }),
 ]);
 export type Ask = z.infer<typeof askSchema>;
 
@@ -127,6 +128,8 @@ export interface AskAnswers {
   destination: Destination;
   export: SlotsExported;
   colors: { counts: Array<Counted | null> };
+  /** A sound node's WAV and the id of the take it is, which a tab keeps it by. */
+  sound: { take: string; wav: Uint8Array };
 }
 
 export const opsBodySchema = z.object({

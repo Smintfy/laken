@@ -15,7 +15,11 @@ export default defineConfig({
               message: "This runs on the host. A tab reaches it through the live link (src/lib/live).",
             },
             {
-              group: ["@/lib/board/{store,runs,studios,reduce,board,agent-board}", "../board/{store,runs,studios,reduce,board,agent-board}.ts"],
+              group: ["@laken/sound/runtime/*"],
+              message: "Only the host renders sound. A tab may import @laken/sound/core/* and asks the host for a WAV.",
+            },
+            {
+              group: ["@/lib/board/{store,runs,studios,reduce,board,agent-board,sounds}", "../board/{store,runs,studios,reduce,board,agent-board,sounds}.ts"],
               allowTypeImports: true,
               message: "The host runs the board. A tab may import this module's types only.",
             },

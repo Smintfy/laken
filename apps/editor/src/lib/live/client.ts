@@ -298,6 +298,10 @@ export class LiveStore {
     return (await ask(this.link, { kind: "colors", project: this.project, nodes: [...nodes] })).counts;
   }
 
+  soundOf(node: NodeId): Promise<AskAnswers["sound"]> {
+    return ask(this.link, { kind: "sound", project: this.project, node });
+  }
+
   duplicate(ids: ReadonlyArray<NodeId>): Array<NodeId> {
     const originals = [...new Set(ids)];
     const copies = originals.map(() => newNodeId());

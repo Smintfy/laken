@@ -171,7 +171,7 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
     let agent = agents.get(opened);
     if (agent === undefined) {
       const store = new AgentStore(opened.board.store, { kind: "agent" }, (intent) => opened.follow(intent));
-      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, colorCounts: opened.board.colorCounts, client: opened.board.client }, took: null };
+      agent = { board: { store, runs: new AgentRuns(opened.board.runs, store), studios: opened.board.studios, colorCounts: opened.board.colorCounts, client: opened.board.client, sounds: opened.board.sounds }, took: null };
       agents.set(opened, agent);
     }
     const look = opened.presence();
@@ -372,6 +372,13 @@ export function createHost({ folders, makeBoard, epoch = crypto.randomUUID(), ca
         const opened = await present(asked.project);
         if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
         return json({ counts: await opened.board.colorCounts.of(asked.nodes) } satisfies AskAnswers["colors"]);
+      }
+      case "sound": {
+        const opened = await present(asked.project);
+        if (opened === null) { return refuse(`project ${asked.project} is gone`, 404); }
+        const node = opened.board.store.getSnapshot().doc.nodes[asked.node];
+        if (node?.kind !== "sound" || node.data.take === null) { return refuse(`node ${asked.node} holds no sound`, 404); }
+        return json({ take: node.data.take.id, wav: node.data.take.wav } satisfies AskAnswers["sound"]);
       }
       case "file": {
         const opened = await present(asked.project);

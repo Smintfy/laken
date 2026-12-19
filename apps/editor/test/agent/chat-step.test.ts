@@ -7,6 +7,7 @@ import { createBoard } from "../../src/lib/board/board.ts";
 import { agentBoard } from "../../src/lib/board/agent-board.ts";
 import { inProcessClient } from "../support/in-process.ts";
 import { CAT, until } from "../board/chat.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
 
 const SLIME = `use("pico8")\nsprite("slime", "8b\\nb8")`;
 
@@ -35,7 +36,7 @@ function drawingModel() {
 
 test("a run with the in-process transport goes through every step of a turn in this process, with no route", async () => {
   const model = drawingModel();
-  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, transport: inProcessTransport(model), images: { fetch: async () => CAT, pixels: async () => { throw new Error("no pixels"); } }, lingerMs: 0 }));
+  const board = agentBoard(createBoard({ storage: { load: async () => null, write: async () => {} }, client: inProcessClient().client, renderer: standInRenderer().renderer, transport: inProcessTransport(model), images: { fetch: async () => CAT, pixels: async () => { throw new Error("no pixels"); } }, lingerMs: 0 }));
   await until(() => board.store.getSnapshot().ready);
   const [id] = board.runs.prompt(null, { text: "draw a slime" });
   await until(() => board.runs.getSnapshot().size === 0);

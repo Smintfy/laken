@@ -2,7 +2,7 @@ import type { Board } from "./board.ts";
 import type { Clip } from "./clip.ts";
 import type { ColorCounts } from "./color-counts.ts";
 import { FIRST_PAGE_ID, newNodeId } from "./doc.ts";
-import type { NodeId, PageId, Position, SlotName, Viewport } from "./doc.ts";
+import type { NodeId, PageId, Position, SlotName, SoundTake, Viewport } from "./doc.ts";
 import { findPage } from "./pages.ts";
 import type { PaletteColors } from "./palette.ts";
 import type { BoardAction, SlotAction } from "./reduce.ts";
@@ -164,6 +164,10 @@ export class AgentStore {
     return this.made(this.follow(() => this.store.addStyle(this.asker(), undefined, page)));
   }
 
+  writeSound(write: { id?: NodeId; page?: PageId; title?: string; take: SoundTake }): NodeId {
+    return this.made(this.follow(() => this.store.writeSound(this.asker(), write)));
+  }
+
   addPalette(seed: { page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): NodeId {
     return this.made(this.follow(() => this.store.addPalette(this.asker(), seed)));
   }
@@ -272,9 +276,10 @@ export interface AgentBoard {
   studios: Studios;
   colorCounts: Pick<ColorCounts, "settled" | "of">;
   client: Board["client"];
+  sounds: Board["sounds"];
 }
 
 export function agentBoard(board: Board): AgentBoard {
   const store = new AgentStore(board.store);
-  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, colorCounts: board.colorCounts, client: board.client };
+  return { store, runs: new AgentRuns(board.runs, store), studios: board.studios, colorCounts: board.colorCounts, client: board.client, sounds: board.sounds };
 }

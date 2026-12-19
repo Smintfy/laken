@@ -3,7 +3,7 @@ import { SOUND_PROMPT_WAITS, promptAttachments, promptPalette } from "./attach.t
 import { clipOf } from "./clip.ts";
 import type { Clip } from "./clip.ts";
 import { DEFAULT_PALETTE_TITLE, DEFAULT_SOUND_TITLE, DEFAULT_STYLE_TITLE, EMPTY_BOARD, FIRST_PAGE_ID, artStructure, newEdgeId, newNodeId, newPageId } from "./doc.ts";
-import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, SoundNode, Viewport } from "./doc.ts";
+import type { ArtData, ArtNode, BoardDoc, BoardNode, NodeId, PageId, PaletteNode, PortRef, Position, SlotName, SoundNode, SoundTake, Viewport } from "./doc.ts";
 import { placeChildren, placeCopies, placeInSight, placeLeftOf, placeShape, placeShapeInSight, tidied } from "./graph.ts";
 import { History } from "./history.ts";
 import type { Entry } from "./history.ts";
@@ -239,13 +239,22 @@ export class BoardStore {
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "style" } };
   }
 
-  addSound(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string } = {}): Committed<NodeId> {
+  addSound(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; take?: SoundTake } = {}): Committed<NodeId> {
     const { doc } = this.snapshot;
-    const { id = newNodeId(), title = DEFAULT_SOUND_TITLE } = seed;
+    const { id = newNodeId(), title = DEFAULT_SOUND_TITLE, take = null } = seed;
     const on = addingTo(doc, seed.page ?? asker.page);
-    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1)[0], data: { title, take: null } };
+    const node: SoundNode = { id, kind: "sound", page: on, position: placeInSight(onPage(doc, on), asker.sight, 1)[0], data: { title, take } };
     this.commit([{ type: "node/add", node }], "step", asker);
     return { value: id, intent: { kind: "made", ids: [id], from: null, nodeKind: "sound" } };
+  }
+
+  /** Stores a rendered take: in the sound node `id`, or in a new sound node when there is no `id`. */
+  writeSound(asker: Asker, { id, page, title, take }: { id?: NodeId; page?: PageId; title?: string; take: SoundTake }): Committed<NodeId> {
+    if (id === undefined) { return this.addSound(asker, { page, title, take }); }
+    const node = this.snapshot.doc.nodes[id];
+    if (node?.kind !== "sound") { throw new Error(node === undefined ? `node ${id} is not on the board` : `node ${id} is a ${node.kind} node, not a sound`); }
+    this.commit([{ type: "sound/take", id, take }, ...(title === undefined ? [] : [{ type: "sound/rename" as const, id, title }])], "step", asker);
+    return { value: id, intent: { kind: "shown", ids: [id] } };
   }
 
   addPalette(asker: Asker, seed: { id?: NodeId; page?: PageId; title?: string; colors?: PaletteColors; link?: ReadonlyArray<NodeId> } = {}): Committed<NodeId> {

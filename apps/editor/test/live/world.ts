@@ -19,6 +19,8 @@ import type { ProjectFolders } from "../../src/host/projects.ts";
 import type { LiveStore, Link } from "../../src/lib/live/client.ts";
 import { pause, say, writeArt } from "../board/chat.ts";
 import { inProcessClient } from "../support/in-process.ts";
+import { standInRenderer } from "../support/sound-stand-in.ts";
+import type { SoundRendering } from "../../src/lib/board/sounds.ts";
 
 const root = await mkdtemp(join(tmpdir(), "laken-live-"));
 after(() => rm(root, { recursive: true, force: true }));
@@ -54,11 +56,11 @@ export function model() {
   return { transport, wrote, asked, hold, release };
 }
 
-export async function world({ exportDir, transport, wrap = (made) => made }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage>; wrap?: (folders: ProjectFolders) => ProjectFolders } = {}) {
+export async function world({ exportDir, transport, renderer = standInRenderer().renderer, wrap = (made) => made }: { exportDir?: string; transport?: ChatTransport<StudioUIMessage>; renderer?: SoundRendering; wrap?: (folders: ProjectFolders) => ProjectFolders } = {}) {
   const folders = fileProjects(join(root, `w${worlds++}`));
   const drawer = model();
   const engine = inProcessClient();
-  const host = createHost({ folders: wrap(folders), exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
+  const host = createHost({ folders: wrap(folders), exportDir, makeBoard: (storage) => createBoard({ storage, client: engine.client, renderer, transport: transport ?? drawer.transport, images: serverImages, lingerMs: 0 }) });
   const [{ id: project }] = await host.projects();
   const room = await host.room(project);
   return { host, project, room, drawer, engine, folders };

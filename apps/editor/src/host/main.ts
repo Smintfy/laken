@@ -3,6 +3,7 @@ import type { FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { createChildEngineClient } from "@laken/engine/runtime/child-client";
+import { createSoundRenderer } from "@laken/sound/runtime/client";
 import { inProcessTransport } from "../lib/agent/chat-step.ts";
 import { STATIC_CATALOG, fetchCatalog } from "../lib/agent/models.ts";
 import type { ModelCatalog } from "../lib/agent/models.ts";
@@ -50,9 +51,10 @@ async function catalog(): Promise<ModelCatalog> {
 }
 
 const engine = createChildEngineClient();
+const renderer = createSoundRenderer();
 const host = createHost({
   folders: fileProjects(root),
-  makeBoard: (storage) => createBoard({ storage, client: engine, transport: inProcessTransport(), images: serverImages }),
+  makeBoard: (storage) => createBoard({ storage, client: engine, renderer, transport: inProcessTransport(), images: serverImages }),
   catalog,
   exportDir: process.env.LAKEN_EXPORT_DIR,
 });
@@ -66,6 +68,7 @@ function end(code: number): void {
     await host.close();
     await served.close();
     engine.dispose();
+    renderer.dispose();
     await release();
     process.exit(code);
   })();
