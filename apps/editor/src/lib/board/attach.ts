@@ -26,6 +26,17 @@ export function toggleAttached<F extends Form>(doc: BoardDoc<F>, from: NodeId | 
   return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : here;
 }
 
+export const SOUND_REFERENCES = "A prompt for a sound takes no reference images.";
+
+/** Why the user cannot bring node `id` into a prompt from `from`, in words they see; null when it can, or is left out without a word. */
+export function attachRefusal<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, id: NodeId): string | null {
+  const node = doc.nodes[id];
+  if (node === undefined || id === from) { return null; }
+  if (node.kind === "sound") { return "A sound cannot be brought into a prompt."; }
+  if (fromSound(doc, from) && !broughtToSound(node.kind)) { return `A prompt for a sound brings in only a style, not ${node.kind === "art" ? "art" : `a ${node.kind}`}.`; }
+  return null;
+}
+
 /** Why `attached` cannot be brought into a prompt from `from`, or null. `making` is what the prompt makes when it is known. */
 export function attachedProblem<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId, making?: PromptKind): string | null {
   const gone = attached.filter((id) => doc.nodes[id] === undefined);

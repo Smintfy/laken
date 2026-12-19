@@ -29,7 +29,7 @@ import { ToggleGroup, ToggleGroupItem } from "@laken/ui/components/ui/toggle-gro
 import { TooltipProvider } from "@laken/ui/components/ui/tooltip";
 import { AGENT } from "@/lib/agent/config";
 import { DEFAULT_MODEL } from "@/lib/agent/models";
-import { toggleAttached } from "@/lib/board/attach";
+import { attachRefusal, toggleAttached } from "@/lib/board/attach";
 import type { NodeId } from "@/lib/board/doc";
 import { promptPage } from "@/lib/board/pages";
 import type { LiveProjectsSnapshot } from "@/lib/live/projects";
@@ -96,7 +96,7 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   }, [store]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const dock = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1 });
+  const [draft, setDraft] = useState<PromptDraft>({ text: "", references: [], attached: [], model: DEFAULT_MODEL, effort: AGENT.effort, variations: 1, refused: null });
   const [tool, setTool] = useState<BoardTool>("select");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("components");
@@ -113,11 +113,13 @@ function LoadedBoard({ snapshot, projects }: { snapshot: LiveSnapshot; projects:
   function toggleInPrompt(id: NodeId) {
     const current = store.getSnapshot();
     const active = activeNode(current.view);
-    setDraft((d) => ({ ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)) }));
+    const refused = draft.attached.includes(id) ? null : attachRefusal(current.doc, active, id);
+    setDraft((d) => (refused !== null ? { ...d, refused } : { ...d, attached: toggleAttached(current.doc, active, d.attached, id, promptPage(current, active)), refused: null }));
   }
 
   function letGoOfActive() {
     const active = activeNode(store.getSnapshot().view);
+    if (draft.refused !== null) { setDraft((d) => ({ ...d, refused: null })); }
     if (active !== null && draft.attached.includes(active)) { toggleInPrompt(active); }
   }
 

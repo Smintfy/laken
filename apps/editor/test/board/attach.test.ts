@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attachedProblem, promptAttachments, promptPalette, toggleAttached } from "../../src/lib/board/attach.ts";
+import { attachRefusal, attachedProblem, promptAttachments, promptPalette, toggleAttached } from "../../src/lib/board/attach.ts";
 import { reduce } from "../../src/lib/board/reduce.ts";
 import { FIRST_PAGE_ID as P1, toPageId } from "../../src/lib/board/doc.ts";
-import { art, board, id, palette, paletteEdge, style } from "./support.ts";
+import { art, board, id, palette, paletteEdge, sound, style } from "./support.ts";
 
 const doc = [style("look"), style("other")].reduce(
   (next, node) => reduce(next, { type: "node/add", node }),
@@ -97,4 +97,15 @@ test("a prompt brings in one palette, a palette from another page is not brought
   assert.equal(paletteId(promptPalette(painted, null, ids("far"), P1)), null);
   assert.equal(attachedProblem(painted, id("road"), ids("dusk"), P1), "the prompt is sent from palette road, so it brings in no other palette");
   assert.equal(attachedProblem(painted, null, ids("road", "dusk"), P1), "a prompt brings in one palette at most, and road and dusk are all palettes");
+});
+
+test("the user is told why a sound is not brought into a prompt, and why a prompt from a sound brings in only a style", () => {
+  const heard = [sound("beep"), sound("door"), palette("night")].reduce((next, node) => reduce(next, { type: "node/add", node }), doc);
+  assert.equal(attachRefusal(heard, id("room"), id("beep")), "A sound cannot be brought into a prompt.");
+  assert.equal(attachRefusal(heard, null, id("beep")), "A sound cannot be brought into a prompt.");
+  assert.equal(attachRefusal(heard, id("beep"), id("desk")), "A prompt for a sound brings in only a style, not art.");
+  assert.equal(attachRefusal(heard, id("beep"), id("night")), "A prompt for a sound brings in only a style, not a palette.");
+  assert.deepEqual([attachRefusal(heard, id("beep"), id("look")), attachRefusal(heard, id("beep"), id("beep")), attachRefusal(heard, id("room"), id("desk")), attachRefusal(heard, id("room"), id("gone"))], [null, null, null, null]);
+  assert.deepEqual(toggleAttached(heard, id("beep"), [], id("look"), P1), ids("look"));
+  assert.deepEqual(toggleAttached(heard, id("beep"), [], id("desk"), P1), []);
 });
