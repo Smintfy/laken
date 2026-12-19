@@ -1,15 +1,15 @@
 import { MAX_ATTACHED_NODES } from "../agent/config.ts";
-import type { ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, PageId, PaletteNode } from "./doc.ts";
+import type { BoardDoc, BoardNode, Form, NodeId, NodeKind, PageId, PaletteNode } from "./doc.ts";
 import { findPage } from "./pages.ts";
 import { linkedPalette } from "./palette.ts";
 
 const ONE_PER_PROMPT: Record<NodeKind, boolean> = { art: false, style: true, palette: true };
 
-const sentFromKind = <A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, kind: NodeKind) => ONE_PER_PROMPT[kind] && from !== null && doc.nodes[from]?.kind === kind;
+const sentFromKind = <F extends Form>(doc: BoardDoc<F>, from: NodeId | null, kind: NodeKind) => ONE_PER_PROMPT[kind] && from !== null && doc.nodes[from]?.kind === kind;
 
-const attachedOnPage = <A extends ArtFields>(doc: BoardDoc<A>, attached: ReadonlyArray<NodeId>, page: PageId) => attached.filter((id) => doc.nodes[id]?.page === page);
+const attachedOnPage = <F extends Form>(doc: BoardDoc<F>, attached: ReadonlyArray<NodeId>, page: PageId) => attached.filter((id) => doc.nodes[id]?.page === page);
 
-export function toggleAttached<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, id: NodeId, page: PageId): Array<NodeId> {
+export function toggleAttached<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, attached: ReadonlyArray<NodeId>, id: NodeId, page: PageId): Array<NodeId> {
   const here = attachedOnPage(doc, attached, page);
   if (here.includes(id)) { return here.filter((a) => a !== id); }
   const node = doc.nodes[id];
@@ -18,7 +18,7 @@ export function toggleAttached<A extends ArtFields>(doc: BoardDoc<A>, from: Node
   return kept.length < MAX_ATTACHED_NODES ? [...kept, id] : here;
 }
 
-export function attachedProblem<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): string | null {
+export function attachedProblem<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): string | null {
   const gone = attached.filter((id) => doc.nodes[id] === undefined);
   if (gone.length > 0) { return `${gone.join(", ")} ${gone.length === 1 ? "is" : "are"} not on the board`; }
   const elsewhere = attached.find((id) => doc.nodes[id].page !== page);
@@ -39,14 +39,14 @@ export function attachedProblem<A extends ArtFields>(doc: BoardDoc<A>, from: Nod
   return null;
 }
 
-export function promptAttachments<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): Array<BoardNode<A>> {
+export function promptAttachments<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): Array<BoardNode<F>> {
   return attached.flatMap((id) => {
     const node = doc.nodes[id];
     return node?.page === page && id !== from && !sentFromKind(doc, from, node.kind) ? [node] : [];
   });
 }
 
-export function promptPalette<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): PaletteNode | null {
+export function promptPalette<F extends Form>(doc: BoardDoc<F>, from: NodeId | null, attached: ReadonlyArray<NodeId>, page: PageId): PaletteNode | null {
   const brought = promptAttachments(doc, from, attached, page).find((node) => node.kind === "palette");
   if (brought?.kind === "palette") { return brought; }
   const sent = from === null ? undefined : doc.nodes[from];

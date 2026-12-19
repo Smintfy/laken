@@ -1,13 +1,13 @@
-import type { BoardDoc, BoardNode, NodeId, Page, PageId } from "./doc.ts";
+import type { BoardDoc, BoardNode, Form, NodeId, Page, PageId } from "./doc.ts";
 
 export function findPage(doc: Pick<BoardDoc, "pages">, id: PageId): Page | undefined {
   return doc.pages.find((page) => page.id === id);
 }
 
-export function onPage<A>(doc: BoardDoc<A>, page: PageId): BoardDoc<A> {
+export function onPage<F extends Form>(doc: BoardDoc<F>, page: PageId): BoardDoc<F> {
   const all = Object.values(doc.nodes);
   if (all.every((node) => node.page === page)) { return doc; }
-  const nodes: Record<NodeId, BoardNode<A>> = {};
+  const nodes: Record<NodeId, BoardNode<F>> = {};
   for (const node of all) { if (node.page === page) { nodes[node.id] = node; } }
   return { ...doc, nodes, edges: doc.edges.filter((e) => nodes[e.from.node] !== undefined && nodes[e.to.node] !== undefined) };
 }

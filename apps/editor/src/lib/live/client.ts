@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { decodeClip, decodeKept, encodeKept } from "../board/clip.ts";
 import { applyDelta } from "../board/delta.ts";
-import type { ArtCard, ViewDoc } from "../board/delta.ts";
+import type { CardForm, ViewDoc } from "../board/delta.ts";
 import { EMPTY_BOARD, FIRST_PAGE_ID, newNodeId, newPageId, toNodeId } from "../board/doc.ts";
 import type { BoardNode, NodeId, PageId, Position, SlotName, Viewport } from "../board/doc.ts";
 import type { Counted, PaletteColors } from "../board/palette.ts";
@@ -67,7 +67,7 @@ function written(doc: ViewDoc, write: FieldWrite): ViewDoc {
   }
 }
 
-function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<ArtCard>) => BoardNode<ArtCard>): ViewDoc {
+function withNode(doc: ViewDoc, id: NodeId, change: (node: BoardNode<CardForm>) => BoardNode<CardForm>): ViewDoc {
   const node = doc.nodes[id];
   if (node === undefined) { return doc; }
   const patched = change(node);

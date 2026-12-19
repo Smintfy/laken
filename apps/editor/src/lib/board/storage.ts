@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AUTHORS, DEFAULT_BOARD_TITLE, EMPTY_BOARD, FIRST_PAGE, FIRST_PAGE_ID, KINDS, edgeIdSchema, exportFolderSchema, newEdgeId, newNodeId, nodeIdSchema, pageIdSchema, slotNameSchema } from "./doc.ts";
 import type { StudioUIMessage } from "../agent/tools.ts";
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeId, NodeKind, NodeOfKind, Page, PageId, Slot, SlotFill, SlotName, Viewport } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, NodeId, NodeKind, NodeOfKind, Page, PageId, Slot, SlotFill, SlotName, Viewport } from "./doc.ts";
 import { diffDocs } from "./delta.ts";
 import { dependents, inputTaken } from "./graph.ts";
 import { findPage } from "./pages.ts";
@@ -11,7 +11,11 @@ import { compareSlotNames, sameSlotName } from "./slots.ts";
 
 type Said = Pick<ArtData, "turn" | "inherited" | "versions">;
 
-export type StoredNode = BoardNode<ArtFields>;
+export interface StoredForm extends Form {
+  art: ArtFields;
+}
+
+export type StoredNode = BoardNode<StoredForm>;
 
 export interface BoardMeta {
   title: string;
@@ -171,7 +175,7 @@ const looseMessage = z.looseObject({ id: z.string(), role: z.enum(["user", "assi
 const messages = z.array(z.custom<StudioUIMessage>((value) => looseMessage.safeParse(value).success));
 const versionSchema = z.object({ source: z.string(), by: z.enum(AUTHORS).nullable(), at: z.number().nullable() });
 
-type KindRecords = { [K in NodeKind]: z.ZodType<NodeOfKind<K, ArtFields>> };
+type KindRecords = { [K in NodeKind]: z.ZodType<NodeOfKind<K, StoredForm>> };
 
 export function boardRecords(png: z.ZodType<Uint8Array>, from: "storage" | "file") {
   const later = <T extends z.ZodType>(schema: T, fallback: z.util.NoUndefined<z.output<T>>) => (from === "storage" ? schema.catch(fallback) : schema.default(fallback));

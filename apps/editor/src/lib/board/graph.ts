@@ -1,30 +1,29 @@
 import { KINDS, NODE_SIZE } from "./doc.ts";
-import type { ArtFields, BoardDoc, BoardNode, Edge, InputSpec, NodeId, PortRef, Position } from "./doc.ts";
-
+import type { BoardDoc, BoardNode, Edge, Form, InputSpec, NodeId, PortRef, Position } from "./doc.ts";
 const GAP = { x: 96, y: 96 } as const;
 
 export const inputSpec = (node: Pick<BoardNode, "kind">, port: string) => KINDS[node.kind].inputs.find((i) => i.id === port);
 export const outputSpec = (node: Pick<BoardNode, "kind">, port: string) => KINDS[node.kind].outputs.find((o) => o.id === port);
 
-function intoLineage<A extends ArtFields>(doc: BoardDoc<A>, edge: Edge): boolean {
+function intoLineage<F extends Form>(doc: BoardDoc<F>, edge: Edge): boolean {
   const target = doc.nodes[edge.to.node];
   return target !== undefined && inputSpec(target, edge.to.port)?.lineage === true;
 }
 
-function intoChild<A extends ArtFields>(doc: BoardDoc<A>, edge: Edge): boolean {
+function intoChild<F extends Form>(doc: BoardDoc<F>, edge: Edge): boolean {
   const target = doc.nodes[edge.to.node];
   return target !== undefined && inputSpec(target, edge.to.port)?.multiple !== true;
 }
 
-export function baseOf<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): NodeId | null {
+export function baseOf<F extends Form>(doc: BoardDoc<F>, id: NodeId): NodeId | null {
   return doc.edges.find((e) => e.to.node === id && intoLineage(doc, e))?.from.node ?? null;
 }
 
-export function lineage<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Array<BoardNode<A>> {
-  const chain: Array<BoardNode<A>> = [];
+export function lineage<F extends Form>(doc: BoardDoc<F>, id: NodeId): Array<BoardNode<F>> {
+  const chain: Array<BoardNode<F>> = [];
   const seen = new Set<NodeId>();
   for (let at: NodeId | null = id; at !== null && !seen.has(at); at = baseOf(doc, at)) {
-    const node: BoardNode<A> | undefined = doc.nodes[at];
+    const node: BoardNode<F> | undefined = doc.nodes[at];
     if (!node) { break; }
     seen.add(at);
     chain.unshift(node);
@@ -32,7 +31,7 @@ export function lineage<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): Arra
   return chain;
 }
 
-export function dependents<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Array<NodeId> {
+export function dependents<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Array<NodeId> {
   const seen = new Set(ids);
   const queue = [...seen];
   const found: Array<NodeId> = [];
@@ -51,7 +50,7 @@ export function inputTaken(edges: ReadonlyArray<Edge>, from: PortRef, to: PortRe
   return edges.some((e) => e.to.node === to.node && e.to.port === to.port && (!input.multiple || (e.from.node === from.node && e.from.port === from.port)));
 }
 
-function reaches<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId, to: NodeId): boolean {
+function reaches<F extends Form>(doc: BoardDoc<F>, from: NodeId, to: NodeId): boolean {
   const queue = [from];
   const seen = new Set(queue);
   for (const at of queue) {
@@ -66,7 +65,7 @@ function reaches<A extends ArtFields>(doc: BoardDoc<A>, from: NodeId, to: NodeId
   return false;
 }
 
-export function canConnect<A extends ArtFields>(doc: BoardDoc<A>, from: PortRef, to: PortRef): { ok: true } | { ok: false; reason: string } {
+export function canConnect<F extends Form>(doc: BoardDoc<F>, from: PortRef, to: PortRef): { ok: true } | { ok: false; reason: string } {
   const source = doc.nodes[from.node], target = doc.nodes[to.node];
   if (!source || !target) { return { ok: false, reason: "that node is not on the board" }; }
   const output = outputSpec(source, from.port), input = inputSpec(target, to.port);
@@ -79,7 +78,7 @@ export function canConnect<A extends ArtFields>(doc: BoardDoc<A>, from: PortRef,
   return { ok: true };
 }
 
-export function outputSource<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId): string | null {
+export function outputSource<F extends Form>(doc: BoardDoc<F>, id: NodeId): string | null {
   const node = doc.nodes[id];
   if (!node) { return null; }
   switch (node.kind) {
@@ -93,12 +92,12 @@ export function outputSource<A extends ArtFields>(doc: BoardDoc<A>, id: NodeId):
 
 const ROW = NODE_SIZE.height + GAP.y;
 
-function crowding<A extends ArtFields>(doc: BoardDoc<A>, at: Position, count: number): Array<BoardNode<A>> {
+function crowding<F extends Form>(doc: BoardDoc<F>, at: Position, count: number): Array<BoardNode<F>> {
   return Object.values(doc.nodes).filter((n) =>
     Math.abs(n.position.x - at.x) < NODE_SIZE.width + GAP.x && n.position.y > at.y - ROW && n.position.y < at.y + count * ROW);
 }
 
-function freeBelow<A extends ArtFields>(doc: BoardDoc<A>, start: Position, count: number): Array<Position> {
+function freeBelow<F extends Form>(doc: BoardDoc<F>, start: Position, count: number): Array<Position> {
   let at = start;
   for (let near = crowding(doc, at, count); near.length; near = crowding(doc, at, count)) {
     at = { x: at.x, y: Math.max(...near.map((n) => n.position.y)) + ROW };
@@ -108,7 +107,7 @@ function freeBelow<A extends ArtFields>(doc: BoardDoc<A>, start: Position, count
 
 const column = (top: Position, count: number) => Array.from({ length: count }, (_, i) => ({ x: top.x, y: top.y + i * ROW }));
 
-export function placeChildren<A extends ArtFields>(doc: BoardDoc<A>, parent: NodeId, count: number): Array<Position> {
+export function placeChildren<F extends Form>(doc: BoardDoc<F>, parent: NodeId, count: number): Array<Position> {
   const { position } = doc.nodes[parent];
   const children = doc.edges.filter((e) => e.from.node === parent && intoChild(doc, e)).map((e) => doc.nodes[e.to.node].position.y);
   const y = children.length ? Math.max(...children) + ROW : position.y - ((count - 1) * ROW) / 2;
@@ -128,7 +127,7 @@ function shell(d: number): Array<Step> {
   return steps.sort((a, b) => turn(a) - turn(b));
 }
 
-export function placeShape<A extends ArtFields>(doc: BoardDoc<A>, shape: ReadonlyArray<Position>): Array<Position> {
+export function placeShape<F extends Form>(doc: BoardDoc<F>, shape: ReadonlyArray<Position>): Array<Position> {
   for (let d = 0; ; d++) {
     for (const { dx, dy } of shell(d)) {
       const moved = shape.map((p) => ({ x: p.x + dx * (NODE_SIZE.width + GAP.x), y: p.y + dy * ROW }));
@@ -137,28 +136,28 @@ export function placeShape<A extends ArtFields>(doc: BoardDoc<A>, shape: Readonl
   }
 }
 
-export function placeLeftOf<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Position | null {
+export function placeLeftOf<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Position | null {
   const at = ids.flatMap((id) => (doc.nodes[id] ? [doc.nodes[id].position] : []));
   if (at.length === 0) { return null; }
   return placeShape(doc, [{ x: Math.min(...at.map((p) => p.x)) - NODE_SIZE.width - GAP.x, y: at.reduce((sum, p) => sum + p.y, 0) / at.length }])[0];
 }
 
-export function placeInSight<A extends ArtFields>(doc: BoardDoc<A>, center: Position, count: number): Array<Position> {
+export function placeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, count: number): Array<Position> {
   return placeShapeInSight(doc, center, column({ x: 0, y: 0 }, count));
 }
 
-export function placeShapeInSight<A extends ArtFields>(doc: BoardDoc<A>, center: Position, shape: ReadonlyArray<Position>): Array<Position> {
+export function placeShapeInSight<F extends Form>(doc: BoardDoc<F>, center: Position, shape: ReadonlyArray<Position>): Array<Position> {
   const xs = shape.map((p) => p.x), ys = shape.map((p) => p.y);
   const dx = center.x - (Math.min(...xs) + Math.max(...xs) + NODE_SIZE.width) / 2;
   const dy = center.y - (Math.min(...ys) + Math.max(...ys) + NODE_SIZE.height) / 2;
   return placeShape(doc, shape.map((p) => ({ x: p.x + dx, y: p.y + dy })));
 }
 
-export function placeCopies<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Array<Position> {
+export function placeCopies<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Array<Position> {
   return placeShape(doc, ids.map((id) => doc.nodes[id].position));
 }
 
-export function upstreamFirst<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Array<NodeId> {
+export function upstreamFirst<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Array<NodeId> {
   const pending = new Set(ids);
   const order: Array<NodeId> = [];
   const visit = (id: NodeId) => {
@@ -172,7 +171,7 @@ export function upstreamFirst<A extends ArtFields>(doc: BoardDoc<A>, ids: Readon
 
 const byPlace = (a: Pick<BoardNode, "id" | "position">, b: Pick<BoardNode, "id" | "position">) => a.position.y - b.position.y || a.position.x - b.position.x || (a.id < b.id ? -1 : 1);
 
-export function tidied<A extends ArtFields>(doc: BoardDoc<A>, ids: ReadonlyArray<NodeId>): Map<NodeId, Position> {
+export function tidied<F extends Form>(doc: BoardDoc<F>, ids: ReadonlyArray<NodeId>): Map<NodeId, Position> {
   const nodes = [...new Set(ids)].flatMap((id) => (doc.nodes[id] ? [doc.nodes[id]] : []));
   const chosen = new Set(nodes.map((n) => n.id));
   const edges = doc.edges.filter((e) => chosen.has(e.from.node) && chosen.has(e.to.node));

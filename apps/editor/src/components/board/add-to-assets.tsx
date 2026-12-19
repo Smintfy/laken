@@ -29,7 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
 import { Spinner } from "@laken/ui/components/ui/spinner";
-import type { ArtCard } from "@/lib/board/delta";
+import type { CardForm } from "@/lib/board/delta";
 import type { ArtNode } from "@/lib/board/doc";
 import { exportedNames } from "@/lib/board/slot-files";
 import { ADD_LABEL, addChoices, fillOf, nameList, replaceQuestion } from "./slot-view";
@@ -123,7 +123,7 @@ function sayAdded(fills: ReadonlyArray<Fill>) {
   toast.success(`Added ${nameList(fills.map((f) => f.name))} to Assets`);
 }
 
-export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
+export function AddToAssets({ node }: { node: ArtNode<CardForm> }) {
   const { fill, dialog } = useFillSlots(sayAdded);
   return (
     <>
@@ -140,7 +140,7 @@ export function AddToAssets({ node }: { node: ArtNode<ArtCard> }) {
   );
 }
 
-function AddItems({ node, onAdd }: { node: ArtNode<ArtCard>; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
+function AddItems({ node, onAdd }: { node: ArtNode<CardForm>; onAdd: (fills: ReadonlyArray<Fill>) => void }) {
   const { doc } = useBoardSnapshot();
   const names = useExportedNames(node.data.source);
   if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }

@@ -1,8 +1,7 @@
 import type { Definition } from "@laken/engine/runtime/protocol";
 import { ART_FILE } from "../agent/config.ts";
 import { paletteCode } from "../agent/palette-note.ts";
-import type { ArtNode, ArtFields, BoardDoc, BoardNode, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, StyleNode } from "../board/doc.ts";
-import { baseOf } from "../board/graph.ts";
+import type { ArtNode, BoardDoc, BoardNode, Form, NodeId, NodeKind, NodeOfKind, PageId, PaletteNode, SlotFill, SlotName, StyleNode } from "../board/doc.ts";import { baseOf } from "../board/graph.ts";
 import { findPage } from "../board/pages.ts";
 import { linkedArt, linkedPalette, paletteCheck } from "../board/palette.ts";
 import type { PaletteCheck } from "../board/palette.ts";
@@ -35,7 +34,7 @@ function statusText(status: ArtStatus): string {
   }
 }
 
-export function named(node: BoardNode<ArtFields>): string {
+export function named(node: BoardNode<Form>): string {
   return `${node.kind} ${node.id} ${JSON.stringify(node.data.title)}`;
 }
 
@@ -57,7 +56,7 @@ function clip(text: string, max: number): string {
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
 
-export function nodeContext<A extends ArtFields>(doc: BoardDoc<A>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
+export function nodeContext<F extends Form>(doc: BoardDoc<F>, project: { id: string; title: string }, ids: ReadonlyArray<NodeId>): string {
   const lines = ids.flatMap((id) => {
     const node = doc.nodes[id];
     if (!node) { return []; }
@@ -181,7 +180,7 @@ function offPalette(check: PaletteCheck): Pick<ArtRecord, "palette" | "offPalett
 const SHOWN_OFF = 16;
 
 /** How an art node's colors sit against its palette, as a sentence or a few. Null when it is linked to none. */
-export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+export function paletteCheckText<F extends Form>(doc: BoardDoc<F>, node: ArtNode<F>): string | null {
   const check = paletteCheck(doc, node.id);
   const palette = linkedPalette(doc, node.id);
   if (check.kind === "unlinked" || palette === null) { return null; }
@@ -208,13 +207,13 @@ export function paletteCheckText<A extends ArtFields>(doc: BoardDoc<A>, node: Ar
   return [head, ...unchecked].join(" ");
 }
 
-export function checkLine<A extends ArtFields>(doc: BoardDoc<A>, node: ArtNode<A>): string | null {
+export function checkLine<F extends Form>(doc: BoardDoc<F>, node: ArtNode<F>): string | null {
   const text = paletteCheckText(doc, node);
   return text === null ? null : `${named(node)}: ${text}`;
 }
 
 /** A palette node for look: its size, the art linked to it, and the two statements a file drawn with it starts with. */
-export function paletteLines<A extends ArtFields>(doc: BoardDoc<A>, node: PaletteNode): Array<string> {
+export function paletteLines<F extends Form>(doc: BoardDoc<F>, node: PaletteNode): Array<string> {
   const { colors } = node.data;
   const linked = linkedArt(doc, node.id).length;
   const head = `${named(node)}: ${colors.length === 0 ? "no colors yet" : plural(colors.length, "color")}, ${plural(linked, "art node")} linked.`;
@@ -358,13 +357,13 @@ export function readBoard(snapshot: BoardSnapshot, runs: ReadonlyMap<NodeId, Run
   return { header, records, prints };
 }
 
-export function fillText<A extends ArtFields>(doc: BoardDoc<A>, fill: SlotFill): string {
+export function fillText<F extends Form>(doc: BoardDoc<F>, fill: SlotFill): string {
   const node = doc.nodes[fill.node];
   if (node?.kind === "art") { return `${fill.asset} of ${named(node)}`; }
   return `${fill.asset} of deleted node ${fill.node} ${JSON.stringify(fill.kept?.title ?? "")} (Laken keeps a copy of its art)`;
 }
 
-export function slotsOutline<A extends ArtFields>(doc: BoardDoc<A>, runs: ReadonlyMap<NodeId, Run>): string {
+export function slotsOutline<F extends Form>(doc: BoardDoc<F>, runs: ReadonlyMap<NodeId, Run>): string {
   const filled = doc.slots.filter((slot) => slot.fill !== null).length;
   const counts = doc.slots.length === 0 ? "no slots yet" : `${plural(doc.slots.length, "slot")}, ${filled} filled, ${doc.slots.length - filled} empty`;
   const folder = doc.exportFolder === "" ? "LAKEN_EXPORT_DIR itself" : `${doc.exportFolder}, inside LAKEN_EXPORT_DIR`;

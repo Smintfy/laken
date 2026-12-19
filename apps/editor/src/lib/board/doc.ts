@@ -103,8 +103,17 @@ export interface PaletteData {
   colors: PaletteColors;
 }
 
-export interface NodeData<A = ArtData> {
-  art: A;
+/** What each kind's data holds in one form of the board: in full on the host, as stored, or as a tab's card. Kinds missing here hold the same data in every form. */
+export interface Form {
+  art: ArtFields;
+}
+
+export interface FullForm extends Form {
+  art: ArtData;
+}
+
+export interface NodeData<F extends Form = FullForm> {
+  art: F["art"];
   style: StyleData;
   palette: PaletteData;
 }
@@ -119,11 +128,11 @@ export interface NodeOf<K extends NodeKind, D> {
   data: D;
 }
 
-export type NodeOfKind<K extends NodeKind, A = ArtData> = NodeOf<K, NodeData<A>[K]>;
+export type NodeOfKind<K extends NodeKind, F extends Form = FullForm> = NodeOf<K, NodeData<F>[K]>;
 
-export type BoardNode<A = ArtData> = { [K in NodeKind]: NodeOfKind<K, A> }[NodeKind];
+export type BoardNode<F extends Form = FullForm> = { [K in NodeKind]: NodeOfKind<K, F> }[NodeKind];
 
-export type ArtNode<A = ArtData> = NodeOfKind<"art", A>;
+export type ArtNode<F extends Form = FullForm> = NodeOfKind<"art", F>;
 
 export type StyleNode = NodeOfKind<"style">;
 
@@ -184,10 +193,10 @@ export interface Slot {
   fill: SlotFill | null;
 }
 
-export interface BoardDoc<A = ArtData> {
+export interface BoardDoc<F extends Form = FullForm> {
   title: string;
   pages: ReadonlyArray<Page>;
-  nodes: Readonly<Record<NodeId, BoardNode<A>>>;
+  nodes: Readonly<Record<NodeId, BoardNode<F>>>;
   edges: ReadonlyArray<Edge>;
   slots: ReadonlyArray<Slot>;
   exportFolder: string;

@@ -1,21 +1,25 @@
-import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName } from "./doc.ts";
+import type { ArtData, ArtFields, BoardDoc, BoardNode, Edge, Form, FullForm, NodeData, NodeId, NodeKind, Page, PageId, Position, Slot, SlotName } from "./doc.ts";
 import { compareSlotNames } from "./slots.ts";
 import { turnDigest } from "./status.ts";
 import type { TurnDigest } from "./status.ts";
 
 export type ArtCard = ArtFields & { digest: TurnDigest };
 
-export type ViewDoc = BoardDoc<ArtCard>;
+export interface CardForm extends Form {
+  art: ArtCard;
+}
 
-export type NodePatch<A = ArtData> = { [K in NodeKind]: { id: NodeId; kind: K; page?: PageId; position?: Position; data?: Partial<NodeData<A>[K]> } }[NodeKind];
+export type ViewDoc = BoardDoc<CardForm>;
 
-export interface DocDelta<A = ArtData> {
+export type NodePatch<F extends Form = FullForm> = { [K in NodeKind]: { id: NodeId; kind: K; page?: PageId; position?: Position; data?: Partial<NodeData<F>[K]> } }[NodeKind];
+
+export interface DocDelta<F extends Form = FullForm> {
   title?: string;
   exportFolder?: string;
   pages?: ReadonlyArray<Page>;
   edges?: ReadonlyArray<Edge>;
-  added: ReadonlyArray<BoardNode<A>>;
-  patched: ReadonlyArray<NodePatch<A>>;
+  added: ReadonlyArray<BoardNode<F>>;
+  patched: ReadonlyArray<NodePatch<F>>;
   removed: ReadonlyArray<NodeId>;
   slots: ReadonlyArray<Slot>;
   unslot: ReadonlyArray<SlotName>;
@@ -41,14 +45,14 @@ function sameItems<T>(a: ReadonlyArray<T>, b: ReadonlyArray<T>): boolean {
   return a === b || (a.length === b.length && a.every((item, i) => item === b[i]));
 }
 
-function isEmpty<A>(delta: DocDelta<A>): boolean {
+function isEmpty<F extends Form>(delta: DocDelta<F>): boolean {
   return delta.title === undefined && delta.exportFolder === undefined && delta.pages === undefined && delta.edges === undefined
     && delta.added.length + delta.patched.length + delta.removed.length + delta.slots.length + delta.unslot.length === 0;
 }
 
-export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<A>): DocDelta<A> | null {
-  const added: Array<BoardNode<A>> = [];
-  const patched: Array<NodePatch<A>> = [];
+export function diffDocs<F extends Form>(before: BoardDoc<F>, after: BoardDoc<F>): DocDelta<F> | null {
+  const added: Array<BoardNode<F>> = [];
+  const patched: Array<NodePatch<F>> = [];
   for (const node of Object.values(after.nodes)) {
     const was = before.nodes[node.id];
     if (was === node) { continue; }
@@ -66,7 +70,7 @@ export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<
   const slots = after.slots.filter((slot) => had.get(slot.name) !== slot);
   const kept = new Set(after.slots.map((slot) => slot.name));
   const unslot = before.slots.filter((slot) => !kept.has(slot.name)).map((slot) => slot.name);
-  const delta: DocDelta<A> = {
+  const delta: DocDelta<F> = {
     ...(before.title !== after.title && { title: after.title }),
     ...(before.exportFolder !== after.exportFolder && { exportFolder: after.exportFolder }),
     ...(!sameItems(before.pages, after.pages) && { pages: after.pages }),
@@ -76,8 +80,8 @@ export function diffDocs<A extends object>(before: BoardDoc<A>, after: BoardDoc<
   return isEmpty(delta) ? null : delta;
 }
 
-export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A>): BoardDoc<A> {
-  const nodes: Record<NodeId, BoardNode<A>> = { ...doc.nodes };
+export function applyDelta<F extends Form>(doc: BoardDoc<F>, delta: DocDelta<F>): BoardDoc<F> {
+  const nodes: Record<NodeId, BoardNode<F>> = { ...doc.nodes };
   for (const id of delta.removed) { Reflect.deleteProperty(nodes, id); }
   for (const node of delta.added) { nodes[node.id] = node; }
   for (const patch of delta.patched) {
@@ -85,7 +89,7 @@ export function applyDelta<A extends object>(doc: BoardDoc<A>, delta: DocDelta<A
     if (node === undefined || node.kind !== patch.kind) { continue; }
     const at = { page: patch.page ?? node.page, position: patch.position ?? node.position };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a node keeps its kind for good, so a patch of its kind holds fields of its data
-    nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data } as BoardNode<A>;
+    nodes[patch.id] = { ...node, ...at, data: patch.data ? { ...node.data, ...patch.data } : node.data } as BoardNode<F>;
   }
   let { slots } = doc;
   if (delta.slots.length > 0 || delta.unslot.length > 0) {
@@ -109,9 +113,9 @@ export function cardOf(art: ArtData): ArtCard {
   return { title, source, component, unseen, preview, built, lastRun, wrote, colors, digest: turnDigest(turn) };
 }
 
-const cards = new WeakMap<BoardNode, BoardNode<ArtCard>>();
+const cards = new WeakMap<BoardNode, BoardNode<CardForm>>();
 
-function lightNode(node: BoardNode): BoardNode<ArtCard> {
+function lightNode(node: BoardNode): BoardNode<CardForm> {
   if (node.kind !== "art") { return node; }
   let card = cards.get(node);
   if (card === undefined) {
@@ -122,7 +126,7 @@ function lightNode(node: BoardNode): BoardNode<ArtCard> {
 }
 
 export function lightDoc(doc: BoardDoc): ViewDoc {
-  const nodes: Record<NodeId, BoardNode<ArtCard>> = {};
+  const nodes: Record<NodeId, BoardNode<CardForm>> = {};
   for (const node of Object.values(doc.nodes)) { nodes[node.id] = lightNode(node); }
   return { ...doc, nodes };
 }
@@ -133,8 +137,8 @@ function lightArt(patch: Partial<ArtData>): Partial<ArtCard> | undefined {
   return Object.keys(light).length > 0 ? light : undefined;
 }
 
-export function lighten(delta: DocDelta): DocDelta<ArtCard> | null {
-  const patched: Array<NodePatch<ArtCard>> = [];
+export function lighten(delta: DocDelta): DocDelta<CardForm> | null {
+  const patched: Array<NodePatch<CardForm>> = [];
   for (const patch of delta.patched) {
     if (patch.kind !== "art") {
       patched.push(patch);
@@ -144,6 +148,6 @@ export function lighten(delta: DocDelta): DocDelta<ArtCard> | null {
     const { data: _data, ...at } = patch;
     if (at.page !== undefined || at.position !== undefined || data) { patched.push({ ...at, ...(data && { data }) }); }
   }
-  const light: DocDelta<ArtCard> = { ...delta, added: delta.added.map(lightNode), patched };
+  const light: DocDelta<CardForm> = { ...delta, added: delta.added.map(lightNode), patched };
   return isEmpty(light) ? null : light;
 }

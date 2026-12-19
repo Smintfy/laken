@@ -5,7 +5,7 @@ import { Position } from "@xyflow/react";
 import type { Edge as FlowEdge, Node as FlowNode, NodeHandle } from "@xyflow/react";
 
 import { KINDS, NODE_SIZE } from "../../lib/board/doc.ts";
-import type { ArtCard, ViewDoc } from "../../lib/board/delta.ts";
+import type { ArtCard, CardForm, ViewDoc } from "../../lib/board/delta.ts";
 import type { BoardNode, Edge, InputSpec, NodeId, PaletteData, PortType, SlotName, StyleData } from "../../lib/board/doc.ts";
 import { inputSpec } from "../../lib/board/graph.ts";
 import { paletteCheck } from "../../lib/board/palette.ts";
@@ -44,7 +44,7 @@ const HANDLE = 8;
 
 export const portY = (index: number, count: number) => LABEL_ROW + Math.round(((NODE_SIZE.height - LABEL_ROW) * (index + 1)) / (count + 1));
 
-function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
+function handles(node: BoardNode<CardForm>): Array<NodeHandle> {
   const { inputs, outputs } = KINDS[node.kind];
   const side = (ports: ReadonlyArray<{ id: string }>, type: "target" | "source", x: number, position: Position) =>
     ports.map((port, i): NodeHandle => ({
@@ -59,7 +59,7 @@ function handles(node: BoardNode<ArtCard>): Array<NodeHandle> {
   return [...side(inputs, "target", -HANDLE / 2, Position.Left), ...side(outputs, "source", NODE_SIZE.width - HANDLE / 2, Position.Right)];
 }
 
-function toFlowNode(node: BoardNode<ArtCard>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
+function toFlowNode(node: BoardNode<CardForm>, selected: boolean, card: CardData, links: Links): BoardFlowNode {
   const shared = {
     id: node.id,
     position: node.position,
@@ -138,7 +138,7 @@ function paletteLinks(doc: ViewDoc): Map<NodeId, NodeId> {
   return links;
 }
 
-function linksOf(doc: ViewDoc, node: BoardNode<ArtCard>, palettes: Map<NodeId, NodeId>, linked: Map<NodeId, number>): Links {
+function linksOf(doc: ViewDoc, node: BoardNode<CardForm>, palettes: Map<NodeId, NodeId>, linked: Map<NodeId, number>): Links {
   const palette = node.kind === "art" ? palettes.get(node.id) : undefined;
   const from = palette === undefined ? undefined : doc.nodes[palette];
   const mark = from?.kind === "palette" ? { check: paletteCheck(doc, node.id), title: from.data.title } : UNLINKED;
@@ -146,7 +146,7 @@ function linksOf(doc: ViewDoc, node: BoardNode<ArtCard>, palettes: Map<NodeId, N
 }
 
 export function createFlowMapping() {
-  const nodes = new WeakMap<BoardNode<ArtCard>, BoardFlowNode>();
+  const nodes = new WeakMap<BoardNode<CardForm>, BoardFlowNode>();
   const edges = new WeakMap<Edge, WireFlowEdge>();
   return {
     nodes(doc: ViewDoc, selected: ReadonlyArray<NodeId>, attached: ReadonlyArray<NodeId>): Array<BoardFlowNode> {

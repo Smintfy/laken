@@ -1,12 +1,12 @@
 import { slotNameSchema } from "../../lib/board/doc.ts";
-import type { ArtFields, BoardDoc, NodeId, Slot, SlotName } from "../../lib/board/doc.ts";
+import type { BoardDoc, Form, NodeId, Slot, SlotName } from "../../lib/board/doc.ts";
 import { findSlot, slotArt } from "../../lib/board/slots.ts";
 
 export type Fill = { name: SlotName; node: NodeId; asset: string };
 
 export type NameCheck = { ok: true; name: SlotName } | { ok: false; why: string | null };
 
-export function checkSlotName<A extends ArtFields>(doc: BoardDoc<A>, typed: string, self?: Slot): NameCheck {
+export function checkSlotName<F extends Form>(doc: BoardDoc<F>, typed: string, self?: Slot): NameCheck {
   const name = typed.trim();
   if (name === "") { return { ok: false, why: null }; }
   const parsed = slotNameSchema.safeParse(name);
@@ -20,7 +20,7 @@ export type SlotStatus = "filled" | "painting" | "empty" | "kept" | "lost";
 
 export const SLOT_MARK: Record<SlotStatus, string | null> = { filled: null, painting: "Painting", empty: "Empty", kept: "Kept", lost: "Lost" };
 
-export function slotFill<A extends ArtFields>(doc: BoardDoc<A>, slot: Slot, painting: (id: NodeId) => boolean): { status: SlotStatus; from: string | null } {
+export function slotFill<F extends Form>(doc: BoardDoc<F>, slot: Slot, painting: (id: NodeId) => boolean): { status: SlotStatus; from: string | null } {
   const { fill } = slot;
   if (fill === null) { return { status: "empty", from: null }; }
   const art = slotArt(doc, fill);
@@ -34,7 +34,7 @@ export type AddChoice = { asset: string; does: "rename" } | { asset: string; slo
 
 export const ADD_LABEL: Record<AddChoice["does"], string> = { new: "New", fills: "Fills empty", added: "Added", replaces: "Replaces", rename: "Rename to add" };
 
-export function addChoices<A extends ArtFields>(doc: BoardDoc<A>, node: NodeId, assets: ReadonlyArray<string>): Array<AddChoice> {
+export function addChoices<F extends Form>(doc: BoardDoc<F>, node: NodeId, assets: ReadonlyArray<string>): Array<AddChoice> {
   return assets.map((asset): AddChoice => {
     const slot = findSlot(doc, asset);
     if (slot === undefined) {
@@ -57,7 +57,7 @@ export function nameList(names: ReadonlyArray<string>): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-export function replaceQuestion<A extends ArtFields>(doc: BoardDoc<A>, fills: ReadonlyArray<Fill>): { title: string; text: string } | null {
+export function replaceQuestion<F extends Form>(doc: BoardDoc<F>, fills: ReadonlyArray<Fill>): { title: string; text: string } | null {
   const replaced: Array<string> = [];
   const lines: Array<string> = [];
   for (const { name, node, asset } of fills) {

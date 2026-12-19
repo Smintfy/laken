@@ -3,7 +3,7 @@ import { EFFORTS, MAX_PALETTE_TITLE, VARIATIONS } from "../agent/config.ts";
 import { base64, fromBase64 } from "../agent/reference.ts";
 import { MODEL_IDS } from "../agent/models.ts";
 import { studioDataSchemas } from "../agent/tools.ts";
-import type { ArtCard, DocDelta, ViewDoc } from "../board/delta.ts";
+import type { CardForm, DocDelta, ViewDoc } from "../board/delta.ts";
 import { exportFolderSchema, nodeIdSchema, pageIdSchema, slotNameSchema } from "../board/doc.ts";
 import type { NodeId } from "../board/doc.ts";
 import { paletteColorsSchema } from "../board/palette.ts";
@@ -162,7 +162,7 @@ export type LiveEvent =
   | { type: "hello"; wire: number; epoch: string }
   | { type: "projects"; projects: Array<ProjectEntry>; working: Array<ProjectId> }
   | { type: "snapshot"; rev: number; doc: ViewDoc; runs: RunStates; storage: StoreSnapshot["storage"]; kept: Pick<StoreSnapshot, "page" | "viewports"> }
-  | { type: "delta"; rev: number; delta: DocDelta<ArtCard> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
+  | { type: "delta"; rev: number; delta: DocDelta<CardForm> | null; runs?: RunStates; storage?: StoreSnapshot["storage"] }
   | { type: "follow"; intent: Intent }
   | { type: "open"; project: ProjectId }
   | { type: "agent"; agent: AgentStatus | null }

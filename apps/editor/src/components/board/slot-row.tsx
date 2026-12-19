@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@laken/ui/components/ui/dropdown-menu";
 import { InputGroup, InputGroupInput } from "@laken/ui/components/ui/input-group";
-import type { ArtCard, ViewDoc } from "@/lib/board/delta";
+import type { CardForm, ViewDoc } from "@/lib/board/delta";
 import type { ArtNode, NodeId, Slot, SlotName } from "@/lib/board/doc";
 import { slotArt } from "@/lib/board/slots";
 import { NamesNote, useExportedNames } from "./add-to-assets";
@@ -33,7 +33,7 @@ type SlotRowProps = {
   doc: ViewDoc;
   slot: Slot;
   painting: (id: NodeId) => boolean;
-  selected: ArtNode<ArtCard> | null;
+  selected: ArtNode<CardForm> | null;
   canExport: boolean;
   onExport: () => void;
   onFill: (fills: ReadonlyArray<Fill>) => void;
@@ -155,7 +155,7 @@ export function SlotRow({ doc, slot, painting, selected, canExport, onExport, on
   );
 }
 
-function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<ArtCard>; onFill: (fills: ReadonlyArray<Fill>) => void }) {
+function FillItems({ slot, node, onFill }: { slot: Slot; node: ArtNode<CardForm>; onFill: (fills: ReadonlyArray<Fill>) => void }) {
   const names = useExportedNames(node.data.source);
   if (names.status !== "built" || names.names.length === 0) { return <NamesNote names={names} />; }
   return names.names.map((asset) => {
